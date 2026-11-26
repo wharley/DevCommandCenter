@@ -90,7 +90,7 @@ pub struct Preset {
 }
 
 /// `CONNECTOR_PRESETS`
-pub const PRESETS: [Preset; 17] = [
+pub const PRESETS: [Preset; 18] = [
     Preset {
         id: "clickup",
         name: "ClickUp",
@@ -268,6 +268,20 @@ pub const PRESETS: [Preset; 17] = [
         auth: Auth::OAuth,
         token_help_url: None,
         hidden: false,
+    },
+    // Built but not launched yet (checked 2026-11-26): the host has no DNS
+    // record and its docs page is hidden. Its metadata promises PRM, CIMD,
+    // DCR and PKCE S256, so it should connect in one click once it is live.
+    Preset {
+        id: "trigger",
+        name: "Trigger.dev",
+        category: Category::Developer,
+        url: "https://mcp.trigger.dev/mcp",
+        docs_url: "https://trigger.dev/docs/mcp-introduction",
+        logo: Some("trigger"),
+        auth: Auth::OAuth,
+        token_help_url: None,
+        hidden: true,
     },
     // Production answers 403 until the server is deployed.
     Preset {

@@ -3,7 +3,7 @@
 //! where it stays legible on the neutral tile; dark marks follow the text.
 
 /// `(id, color, path)` on a 24×24 view box.
-pub const MARKS: [(&str, Option<u32>, &str); 16] = [
+pub const MARKS: [(&str, Option<u32>, &str); 17] = [
     (
         "clickup",
         Some(0x7B68EE),
@@ -79,6 +79,14 @@ pub const MARKS: [(&str, Option<u32>, &str); 16] = [
         "trello",
         Some(0x0052CC),
         "M21.147 0H2.853A2.86 2.86 0 000 2.853v18.294A2.86 2.86 0 002.853 24h18.294A2.86 2.86 0 0024 21.147V2.853A2.86 2.86 0 0021.147 0zM10.34 17.287a.953.953 0 01-.953.953h-4a.954.954 0 01-.954-.953V5.38a.953.953 0 01.954-.953h4a.954.954 0 01.953.953zm9.233-5.467a.944.944 0 01-.953.947h-4a.947.947 0 01-.953-.947V5.38a.953.953 0 01.953-.953h4a.954.954 0 01.953.953z",
+    ),
+    // Not in simple-icons: the triangle from Trigger.dev's own `LogoIcon`,
+    // rescaled to the view box. Its green gradient is too light for the
+    // tile, so it follows the text.
+    (
+        "trigger",
+        None,
+        "M7.158 9.966L12 1.463L24 22.537H0L4.842 14.033L8.267 16.038L6.851 18.526H17.149L12 9.484L10.583 11.972L7.158 9.966Z",
     ),
 ];
 
