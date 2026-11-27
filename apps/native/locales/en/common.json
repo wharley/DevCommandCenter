@@ -4386,11 +4386,12 @@
           "Click [New skill]. Give it a short name, like review-pr, and describe when to use it.",
           "Write the instructions in [Skill content].",
           "Check the [Target agents] that should receive the skill and click [Save skill].",
-          "Turn on [Disable model invocation] if you want to use the skill only by slash, manually."
+          "Turn on [Disable model invocation] if you want to use the skill only by slash, manually.",
+          "For what always holds, use the [Rules] tab (e.g. the checkout never blocks a sale): it reaches every agent on every turn. With [This must change too], DCC checks when the turn ends and sends the agent back what is missing."
         ],
         "prompt": "Skill review-pr: review for risk, regressions and missing tests. List findings by severity, cite file and line, and do not suggest refactors outside the scope.",
         "tip": "The [Detected in project] section shows agent files and external rules that already exist in the repository.",
-        "keywords": "skill skills instructions prompt reuse target agents slash rules"
+        "keywords": "skill skills instructions prompt reuse target agents slash rules rule check tests always"
       },
       "delivery": {
         "label": "Commit and PR",
@@ -5634,7 +5635,48 @@
       "deleteError": "Failed to delete skill"
     },
     "legacyTargetHint": "This skill is still linked to legacy AGENTS.md. You can remove that link when saving.",
-    "removeLegacyTarget": "Remove AGENTS.md link"
+    "removeLegacyTarget": "Remove AGENTS.md link",
+    "rules": {
+      "tab": "Rules",
+      "intro": "Rules always apply, in every task and for every agent: DCC writes each one into this checkout's CLAUDE.md, AGENTS.md and GEMINI.md. With a check, DCC looks at what changed when a turn ends and sends the agent back what is missing.",
+      "new": "New rule",
+      "examples": "Examples",
+      "exampleTests": "Tests with the code",
+      "exampleTestsBody": "Every code change comes with its tests in the same commit.\n- Logic (calculation, rule, parser) → unit test. Screen flow (checkout, payment, cart) → e2e test.\n- Test the error path, not only the happy one: API failing, timeout, empty data.\n- Run the tests before saying you are done, and show the result.",
+      "exampleCritical": "Checkout never blocks a sale",
+      "exampleCriticalBody": "No failure of a helper service (installments, card brand, postcode, coupon, shipping) may stop the customer from reaching payment.\n- When it fails (error, wrong key, timeout): use a fallback and go on. E.g. installments failed → offer a single payment.\n- The only place that may refuse the purchase is the gateway, at the end.\n- Log the error with context; never swallow it.\n- Before adding a blocking error or a disabled button to the flow, ask.",
+      "empty": "No rules yet. Write what always holds in this project, like \"the checkout never blocks a sale\" or \"every change comes with tests\".",
+      "editTitle": "Edit rule",
+      "formHint": "Short and direct: it goes into every turn's context. Long explanations belong in a skill.",
+      "title": "Title",
+      "titlePlaceholder": "Checkout never blocks a sale",
+      "body": "What holds",
+      "bodyPlaceholder": "If the installments API fails, offer a single payment and go on to the gateway…",
+      "paths": "Applies to (optional)",
+      "pathsPlaceholder": "src/checkout/**",
+      "pathsHint": "Folders or files, comma-separated. Empty: the whole project.",
+      "checkTitle": "Check when the turn ends (optional)",
+      "checkHint": "No model: when the turn changed the first field and nothing in the second, DCC sends it back to the agent once; if it is still missing, it tells you and automatic delivery waits.",
+      "when": "When this changes",
+      "whenPlaceholder": "src/** (empty: where the rule applies)",
+      "requires": "This must change too",
+      "requiresPlaceholder": "*.test.*, e2e/",
+      "checked": "Checked when the turn ends",
+      "wholeProject": "Whole project",
+      "compileNote": "Saving writes the rule into this checkout's CLAUDE.md, AGENTS.md and GEMINI.md. Commit it so it holds in the next tasks.",
+      "saved": "Rule \"{{name}}\" saved",
+      "deleted": "Rule \"{{name}}\" removed",
+      "saveError": "Could not save the rule",
+      "deleteError": "Could not remove the rule",
+      "titleRequired": "Give the rule a title",
+      "notice": {
+        "sent": "\"{{task}}\" did not meet {{rules}}: sent back to the agent",
+        "still": "\"{{task}}\" still does not meet {{rules}}",
+        "stillBody": "The agent got the rule once already. Automatic delivery waits until you decide.",
+        "failed": "Could not send \"{{task}}\" back to the agent"
+      },
+      "save": "Save rule"
+    }
   },
   "diffAnnotate": {
     "close": "Close annotation",

@@ -118,6 +118,12 @@ impl Skills {
                 count(self.skills.len()),
             ),
             (
+                Section::Rules,
+                "shield-check",
+                cx.t("skills.rules.tab"),
+                count(self.rules.len()),
+            ),
+            (
                 Section::Detected,
                 "folder-search",
                 cx.t("skills.detected.title"),
@@ -221,7 +227,11 @@ impl Skills {
             .child(
                 div()
                     .font_family(fonts::MONO)
-                    .child(".devcommandcenter/skills/"),
+                    .child(if self.section == Section::Rules {
+                        ".devcommandcenter/rules/"
+                    } else {
+                        ".devcommandcenter/skills/"
+                    }),
             )
             .into_any_element()
     }
@@ -274,6 +284,12 @@ impl Render for Skills {
                     )
                     .into_any_element(),
             );
+        } else if let Some(form) = self.rule_form.take() {
+            body.push(self.rule_heading(&form, cx));
+            let content = self.rule_body(&form, window, cx);
+            body.push(self.scroll(content).into_any_element());
+            body.push(self.rule_footer(cx));
+            self.rule_form = Some(form);
         } else if let Some(form) = self.form.take() {
             body.push(self.form_heading(&form, cx));
             let content = self.form_body(&form, window, cx);
@@ -285,11 +301,15 @@ impl Render for Skills {
             if self.section == super::Section::Library {
                 body.push(self.library_tools(window, cx));
             }
+            if self.section == super::Section::Rules {
+                body.push(self.rules_tools(cx));
+            }
             let content = if self.loading {
                 self.loading_state(cx)
             } else {
                 match self.section {
                     Section::Library => self.library(cx),
+                    Section::Rules => self.rules_list(cx),
                     Section::Detected => self.detected(cx),
                     Section::Catalog => self.catalog(cx),
                 }
@@ -299,7 +319,7 @@ impl Render for Skills {
         }
         let close = cx.entity().downgrade();
         // The search takes the focus when it shows; else the card does.
-        let focus = (self.root.is_some() && self.form.is_none())
+        let focus = (self.root.is_some() && self.form.is_none() && self.rule_form.is_none())
             .then(|| gpui::Focusable::focus_handle(self.search.read(cx), cx));
         Dialog::new("skills-dialog", move |_: &mut Window, cx| {
             let _ = close.update(cx, |skills, cx| skills.close(cx));

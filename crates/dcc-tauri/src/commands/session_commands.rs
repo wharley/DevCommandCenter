@@ -2219,10 +2219,12 @@ pub async fn send_turn_with_state(
             record_decision_provider_model_route(&state, &session, &input.prompt).await;
         }
     };
-    let ((), skill_context, memory_context) = futures::join!(
+    let ((), skill_context, memory_context, ()) = futures::join!(
         model_route_lookup,
         decision_provider_skill_context_for_turn(&state, &session, &input.prompt),
         ai_memory_context_for_turn(&state, &session, &input.prompt),
+        // The project rules in the files every CLI reads (`turn_rules`).
+        crate::turn_rules::ensure_rules_for_turn(&state, &session.workspace_id),
     );
     if let Some(skill_context) = skill_context {
         tool_instructions = Some(match tool_instructions {

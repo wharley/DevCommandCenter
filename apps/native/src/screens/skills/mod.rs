@@ -5,6 +5,8 @@
 
 mod form;
 mod library;
+mod rule_form;
+mod rules;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -31,6 +33,8 @@ pub enum Section {
     Library,
     Detected,
     Catalog,
+    /// Shown second; last here so the sections keep their numbers.
+    Rules,
 }
 
 /// `FormState`: one skill being written.
@@ -57,6 +61,9 @@ pub struct Skills {
     search: Entity<TextInput>,
     github_url: Entity<TextInput>,
     skills: Vec<SkillRecord>,
+    /// The project's rules (`.devcommandcenter/rules/`).
+    rules: Vec<dcc_core::domain::project_rules::ProjectRule>,
+    rule_form: Option<rules::RuleForm>,
     detections: Vec<SkillContextDetection>,
     loading: bool,
     form: Option<Form>,
@@ -110,6 +117,8 @@ impl Skills {
             search,
             github_url,
             skills: Vec::new(),
+            rules: Vec::new(),
+            rule_form: None,
             detections: Vec::new(),
             loading: false,
             form: None,
@@ -144,6 +153,7 @@ impl Skills {
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let Some(root) = self.root.clone() else {
             self.skills.clear();
+            self.rules.clear();
             self.detections.clear();
             return;
         };
@@ -156,12 +166,13 @@ impl Skills {
                     (
                         dcc_infra::skills::load_skills(&root),
                         dcc_infra::skills_context::detect_context_sources(&root, Some(&root)),
+                        dcc_infra::project_rules::load_rules(&root),
                     )
                 })
                 .await;
             let _ = this.update(cx, |skills, cx| {
                 skills.loading = false;
-                (skills.skills, skills.detections) = read;
+                (skills.skills, skills.detections, skills.rules) = read;
                 cx.notify();
             });
         }));

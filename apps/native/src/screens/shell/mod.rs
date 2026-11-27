@@ -40,6 +40,7 @@ mod room_notices;
 #[cfg(test)]
 mod room_notices_tests;
 mod routines;
+mod rules_check;
 mod session_search;
 mod settings;
 mod shipped;
@@ -199,6 +200,7 @@ pub struct Shell {
     shipped: shipped::ShippedWatch,
     reply_auto_send: reply_auto_send::ReplyAutoSend,
     deliver: deliver_auto::DeliverWatch,
+    rules: rules_check::RulesWatch,
     /// The reviews cut short by the last quit were started again.
     reviews_resumed: bool,
     /// The review being started now is one of those (`review_resume`).
@@ -281,6 +283,9 @@ impl Shell {
             this.watch_rooms(cx);
             // A task whose pull request just merged (`shipped`).
             this.shipped_seen(cx);
+            // A turn that ended, checked against the project's rules
+            // (`rules_check`) before its delivery may go.
+            this.rules_due(cx);
             // A task of an agent's ready to be sent (`deliver_auto`).
             this.deliver_due(cx);
             // A review the last quit cut short (`review_resume`).
@@ -418,6 +423,7 @@ impl Shell {
             shipped: shipped::ShippedWatch::new(),
             reply_auto_send: reply_auto_send::ReplyAutoSend::new(cx),
             deliver: deliver_auto::DeliverWatch::default(),
+            rules: rules_check::RulesWatch::default(),
             reviews_resumed: false,
             resuming_review: false,
             notes,

@@ -135,6 +135,7 @@ pub mod task_origin;
 pub mod session_search_rooms;
 pub mod setup_report;
 pub mod shortcuts;
+pub mod project_rules;
 pub mod skills;
 pub mod snooze;
 pub(crate) mod sse;

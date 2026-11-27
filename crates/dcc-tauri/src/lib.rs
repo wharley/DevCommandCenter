@@ -27,6 +27,7 @@ pub mod task_gate;
 pub mod task_group;
 mod task_same_work;
 mod task_finished;
+mod turn_rules;
 mod task_adoption;
 mod agent_task_policy;
 pub mod terminal_arbiter;

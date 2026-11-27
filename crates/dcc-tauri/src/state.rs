@@ -7527,6 +7527,10 @@ impl SessionCommandState {
         // guard must never create TurnStarted or remove themselves on failure.
         self.validate_queued_turn_approval_policy(session_id, input.approval_policy)
             .await?;
+        // The project rules in the files every CLI reads (`turn_rules`).
+        if let Ok(Some(session)) = SessionRepo::get_session(self, session_id).await {
+            crate::turn_rules::ensure_rules_for_turn(self, &session.workspace_id).await;
+        }
         let provider_input = dcc_core::ports::ProviderTurnInput {
             prompt: input.prompt.clone(),
             tool_instructions: self

@@ -1,0 +1,44 @@
+//! The project rules reach every provider on every turn: before a turn
+//! starts, the block in the checkout's `CLAUDE.md`, `AGENTS.md` and
+//! `GEMINI.md` is written again from the rules (`dcc_infra::project_rules`).
+//! Those files are often git-ignored, so a new worktree comes without them;
+//! a rule saved in the project's folder and not committed yet reaches its
+//! worktrees too. Only what differs is written, before the turn's capture
+//! starts, so it never counts as the agent's change.
+
+use dcc_core::domain::workspace::WorkspaceId;
+use dcc_core::ports::WorkspaceRepo;
+use dcc_infra::db::SqliteWorkspaceRepo;
+use dcc_infra::project_rules::{compile_rules_from, rules_source};
+
+use crate::state::SessionCommandState;
+
+/// Puts the rules' block in place in the task's checkout. A failure only
+/// leaves the files as they were; the turn goes on.
+pub(crate) async fn ensure_rules_for_turn(state: &SessionCommandState, task: &WorkspaceId) {
+    let Ok(repo) = SqliteWorkspaceRepo::open(state.db_path()) else {
+        return;
+    };
+    let Ok(Some(workspace)) = repo.get_workspace(task).await else {
+        return;
+    };
+    let project_root = workspace.root_path.trim().to_string();
+    let checkout = workspace
+        .worktree_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| project_root.clone());
+    if checkout.is_empty() {
+        return;
+    }
+    let written = tokio::task::spawn_blocking(move || {
+        let source = rules_source(&checkout, &project_root).to_string();
+        compile_rules_from(&source, &checkout)
+    })
+    .await;
+    if let Ok(Err(error)) = written {
+        eprintln!("[DCC] project rules not written before the turn: {error}");
+    }
+}

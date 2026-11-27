@@ -4386,11 +4386,12 @@
           "Clique em [Nova skill]. Dê um nome curto, como review-pr, e descreva quando usar.",
           "Escreva as instruções em [Conteúdo da skill].",
           "Marque os [Agentes alvo] que devem receber a skill e clique em [Salvar skill].",
-          "Ative [Desativar invocação pelo modelo] se quiser usar a skill só por slash, manualmente."
+          "Ative [Desativar invocação pelo modelo] se quiser usar a skill só por slash, manualmente.",
+          "Para o que vale sempre, use a aba [Regras] (ex.: o checkout nunca trava a venda): ela vai para todos os agentes em todo turno. Com [Precisa mudar também], o DCC confere no fim do turno e devolve ao agente o que faltou."
         ],
         "prompt": "Skill review-pr: revise por risco, regressão e testes faltando. Liste achados por severidade, cite arquivo e linha, e não sugira refatorações fora do escopo.",
         "tip": "A seção [Detectado no projeto] mostra arquivos de agente e regras externas que já existem no repositório.",
-        "keywords": "skill skills instruções prompt reutilizar agentes alvo slash regras"
+        "keywords": "skill skills instruções prompt reutilizar agentes alvo slash regras regra conferência testes sempre"
       },
       "delivery": {
         "label": "Commit e PR",
@@ -5634,7 +5635,48 @@
       "deleteError": "Falha ao excluir skill"
     },
     "legacyTargetHint": "Esta skill ainda está vinculada ao AGENTS.md legado. Você pode remover esse vínculo ao salvar.",
-    "removeLegacyTarget": "Remover vínculo com AGENTS.md"
+    "removeLegacyTarget": "Remover vínculo com AGENTS.md",
+    "rules": {
+      "tab": "Regras",
+      "intro": "Regras valem sempre, em toda tarefa e para todo agente: o DCC escreve cada uma no CLAUDE.md, AGENTS.md e GEMINI.md deste checkout. Com conferência, o DCC olha o que mudou no fim do turno e devolve ao agente o que faltou.",
+      "new": "Nova regra",
+      "examples": "Exemplos",
+      "exampleTests": "Testes junto com o código",
+      "exampleTestsBody": "Toda mudança de código vem com teste no mesmo commit.\n- Lógica (cálculo, regra, parser) → teste unitário. Fluxo de tela (checkout, pagamento, carrinho) → teste e2e.\n- Testar o caminho de erro, não só o feliz: API falhando, timeout, dado vazio.\n- Rodar os testes antes de dizer que terminou e mostrar o resultado.",
+      "exampleCritical": "Checkout nunca trava a venda",
+      "exampleCriticalBody": "Nenhuma falha de serviço auxiliar (parcelas, bandeira do cartão, CEP, cupom, frete) pode impedir o cliente de chegar ao pagamento.\n- Se falhar (erro, chave inválida, timeout): usar um fallback e seguir. Ex.: parcelas falhou → oferecer só 1x à vista.\n- O único ponto que pode recusar a compra é o gateway, no final.\n- Logar o erro com contexto; nunca engolir em silêncio.\n- Antes de adicionar erro bloqueante ou botão desabilitado no fluxo, pergunte.",
+      "empty": "Nenhuma regra ainda. Escreva o que vale sempre neste projeto, como \"o checkout nunca trava a venda\" ou \"toda mudança vem com teste\".",
+      "editTitle": "Editar regra",
+      "formHint": "Curta e direta: ela entra no contexto de todo turno. Explicação longa vai numa skill.",
+      "title": "Título",
+      "titlePlaceholder": "Checkout nunca trava a venda",
+      "body": "O que vale",
+      "bodyPlaceholder": "Se a API de parcelas falhar, mostrar 1x à vista e seguir até o gateway…",
+      "paths": "Vale para (opcional)",
+      "pathsPlaceholder": "src/checkout/**",
+      "pathsHint": "Pastas ou arquivos, separados por vírgula. Vazio: o projeto todo.",
+      "checkTitle": "Conferência no fim do turno (opcional)",
+      "checkHint": "Sem modelo: se o turno mudou o primeiro campo e nada do segundo, o DCC devolve ao agente uma vez; se continuar faltando, avisa você e a entrega automática espera.",
+      "when": "Quando mudar",
+      "whenPlaceholder": "src/** (vazio: onde a regra vale)",
+      "requires": "Precisa mudar também",
+      "requiresPlaceholder": "*.test.*, e2e/",
+      "checked": "Conferida no fim do turno",
+      "wholeProject": "Projeto todo",
+      "compileNote": "Salvar escreve a regra no CLAUDE.md, AGENTS.md e GEMINI.md deste checkout. Faça commit para ela valer nas próximas tarefas.",
+      "saved": "Regra \"{{name}}\" salva",
+      "deleted": "Regra \"{{name}}\" removida",
+      "saveError": "Não deu para salvar a regra",
+      "deleteError": "Não deu para remover a regra",
+      "titleRequired": "Dê um título à regra",
+      "notice": {
+        "sent": "\"{{task}}\" não cumpriu {{rules}}: devolvido ao agente",
+        "still": "\"{{task}}\" ainda não cumpre {{rules}}",
+        "stillBody": "O agente já recebeu a regra uma vez. A entrega automática espera até você decidir.",
+        "failed": "Não deu para devolver \"{{task}}\" ao agente"
+      },
+      "save": "Salvar regra"
+    }
   },
   "diffAnnotate": {
     "close": "Fechar anotação de código",

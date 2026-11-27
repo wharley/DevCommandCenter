@@ -102,6 +102,8 @@ impl Shell {
                 .filter(|task| {
                     !self.deliver.tried.contains(&task.key)
                         && !self.deliver.sending.contains(&task.id)
+                        // Its turn is checked against the rules, or missed one.
+                        && !self.rules.holds(&task.id)
                 })
                 .collect()
         };

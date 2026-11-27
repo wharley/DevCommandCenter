@@ -109,6 +109,7 @@ mod review_fix;
 mod review_received;
 mod room_approval_respond;
 mod room_cards;
+mod project_rules;
 mod room_feed;
 mod room_handoffs;
 mod room_lead;
@@ -983,6 +984,8 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .route("/api/v1/skills/delete", post(skills::delete))
         .route("/api/v1/skills/import", post(skills::import))
         .route("/api/v1/skills/compile", post(skills::compile))
+        .route("/api/v1/rules/save", post(project_rules::save))
+        .route("/api/v1/rules/delete", post(project_rules::delete))
         .route("/api/v1/git/stage-file", post(git_changes::stage_file))
         .route("/api/v1/git/unstage-file", post(git_changes::unstage_file))
         .route("/api/v1/git/discard-file", post(git_changes::discard_file))
@@ -2166,6 +2169,8 @@ async fn root_handler(State(config): State<Arc<RwLock<HttpConfig>>>) -> Json<Val
             "POST /api/v1/skills/delete",
             "POST /api/v1/skills/import",
             "POST /api/v1/skills/compile",
+            "POST /api/v1/rules/save",
+            "POST /api/v1/rules/delete",
             "POST /api/v1/sessions/:session_id/agent",
             "POST /api/v1/agents/:agent_id",
             "POST /api/v1/agents/:agent_id/limit-override",
@@ -6654,6 +6659,62 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn rules_reach_every_agents_file_in_the_tasks_checkout() {
+        use dcc_core::domain::workspace::{Workspace, WorkspaceState};
+        let fixture = embedded_fixture().await;
+        let base = tempfile::tempdir().expect("checkout");
+        let repo = std::fs::canonicalize(base.path()).unwrap().to_path_buf();
+        git(&repo, &["init", "-b", "main"]);
+        let workspaces =
+            dcc_infra::db::SqliteWorkspaceRepo::open(&fixture.backend.workspace.db_path).unwrap();
+        dcc_core::ports::WorkspaceRepo::save_workspace(
+            &workspaces,
+            &Workspace {
+                id: WorkspaceId("w-rules".to_string()),
+                project_id: ProjectId("project".to_string()),
+                name: None,
+                root_path: repo.to_string_lossy().to_string(),
+                base_branch: "main".to_string(),
+                worktree_path: None,
+                source: None,
+                state: WorkspaceState::Ready,
+                setup_report: None,
+                pinned_at: None,
+                snoozed_until: None,
+                created_at: "2026-11-26T00:00:00Z".to_string(),
+                updated_at: "2026-11-26T00:00:00Z".to_string(),
+            },
+        )
+        .await
+        .unwrap();
+        let root = repo.to_string_lossy().to_string();
+        let (status, saved) = post_json(
+            &fixture.app,
+            "/api/v1/rules/save",
+            json!({ "checkoutRoot": root, "workspaceId": "w-rules",
+                "rule": { "name": "", "title": "Checkout nunca trava", "body": "1x à vista." } }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        assert_eq!(saved["name"], "checkout-nunca-trava");
+        for file in ["AGENTS.md", "CLAUDE.md", "GEMINI.md"] {
+            let text = std::fs::read_to_string(repo.join(file)).unwrap();
+            assert!(text.contains("### Checkout nunca trava"), "{file}");
+        }
+        let (status, _) = post_json(
+            &fixture.app,
+            "/api/v1/rules/delete",
+            json!({ "checkoutRoot": root, "workspaceId": "w-rules", "name": "checkout-nunca-trava" }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(!repo.join("AGENTS.md").exists());
+        assert!(!repo
+            .join(".devcommandcenter/rules/checkout-nunca-trava.md")
+            .exists());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -148,8 +148,14 @@ pub fn review_prompt(item: &Item, detail: &Detail, instruction: &str) -> String 
         .and_then(|login| super::pr_review_follow_up::section(detail, login))
         .map(|section| format!("\n\n{section}"))
         .unwrap_or_default();
+    let rules = super::project_rules::review_section(&item.repository_root);
+    let rules = if rules.is_empty() {
+        rules
+    } else {
+        format!("\n\n{}", rules.trim_end())
+    };
     format!(
-        "{}\n\nReview this pull request for correctness, regressions, security, data loss, concurrency, and missing tests. Focus only on actionable findings introduced by the diff. {}{follow_up}\n\n{VERDICT_RULES}\n\nReturn JSON only with this exact shape:\n{{\"verdict\":\"approve|request_changes|undecided\",\"summary\":\"editable review summary\",\"comments\":[{{\"path\":\"exact changed file path\",\"line\":123,\"side\":\"right\",\"body\":\"concise actionable finding\"}}]}}\nA comment that covers several lines adds \"startLine\" (its first line; \"line\" is its last).\n\n{SUGGESTION_RULES}\n\nUse only lines visible in the supplied patches. If there are no findings, return an empty comments array. Do not publish or modify anything.",
+        "{}\n\nReview this pull request for correctness, regressions, security, data loss, concurrency, and missing tests. Focus only on actionable findings introduced by the diff. {}{follow_up}{rules}\n\n{VERDICT_RULES}\n\nReturn JSON only with this exact shape:\n{{\"verdict\":\"approve|request_changes|undecided\",\"summary\":\"editable review summary\",\"comments\":[{{\"path\":\"exact changed file path\",\"line\":123,\"side\":\"right\",\"body\":\"concise actionable finding\"}}]}}\nA comment that covers several lines adds \"startLine\" (its first line; \"line\" is its last).\n\n{SUGGESTION_RULES}\n\nUse only lines visible in the supplied patches. If there are no findings, return an empty comments array. Do not publish or modify anything.",
         pull_request_context(item, detail),
         instruction_text(instruction),
     )

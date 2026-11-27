@@ -203,21 +203,25 @@ fn render_agents_inner(skills: &[SkillRecord]) -> String {
 /// Idempotently inserts/replaces the DCC block in an existing AGENTS.md, preserving
 /// hand-written content. When `inner` is empty the block is removed entirely.
 fn upsert_agents_block(existing: &str, inner: &str) -> String {
+    upsert_marked_block(existing, AGENTS_BLOCK_START, AGENTS_BLOCK_END, inner)
+}
+
+/// `upsert_agents_block` for any pair of markers (the project rules' too).
+pub(crate) fn upsert_marked_block(
+    existing: &str,
+    start_marker: &str,
+    end_marker: &str,
+    inner: &str,
+) -> String {
     let block = if inner.is_empty() {
         String::new()
     } else {
-        format!(
-            "{AGENTS_BLOCK_START}\n{}\n{AGENTS_BLOCK_END}\n",
-            inner.trim_end()
-        )
+        format!("{start_marker}\n{}\n{end_marker}\n", inner.trim_end())
     };
 
-    if let (Some(start), Some(end)) = (
-        existing.find(AGENTS_BLOCK_START),
-        existing.find(AGENTS_BLOCK_END),
-    ) {
+    if let (Some(start), Some(end)) = (existing.find(start_marker), existing.find(end_marker)) {
         if end >= start {
-            let end = end + AGENTS_BLOCK_END.len();
+            let end = end + end_marker.len();
             let before = existing[..start].trim_end();
             let after = existing[end..].trim_start();
             let mut result = String::new();

@@ -42,6 +42,7 @@ mod sections;
 mod skills_count;
 pub mod state;
 pub(crate) mod task_checkout;
+pub(crate) mod turn_ends;
 mod tasks_header;
 
 pub use navigation::NavPage;

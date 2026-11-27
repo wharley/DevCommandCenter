@@ -148,3 +148,53 @@ fn without_a_project_it_asks_for_one(cx: &mut TestAppContext) {
     assert!(cx.update(|_, cx| skills.read(cx).skills.is_empty()));
     assert!(cx.debug_bounds("skills-section-0").is_none());
 }
+
+#[gpui::test]
+fn a_rule_is_written_from_the_example_and_deleted(cx: &mut TestAppContext) {
+    let dir = checkout();
+    let root = dir.path().to_string_lossy().into_owned();
+    dcc_infra::project_rules::save_rule(
+        &root,
+        dcc_core::domain::project_rules::ProjectRule {
+            title: "Checkout nunca trava".into(),
+            body: "1x à vista.".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let (skills, cx) = open(Some(root.clone()), cx);
+    click(cx, "skills-section-3");
+    assert_eq!(cx.update(|_, cx| skills.read(cx).section), Section::Rules);
+    assert!(cx.debug_bounds("rules-card-0").is_some());
+    let ok = r#"{"ok":true,"name":"testes-junto-com-o-codigo"}"#.to_string();
+    let (port, server) = fake_desktop_routes(vec![
+        ("/api/v1/rules/save", 200, ok.clone()),
+        ("/api/v1/rules/delete", 200, ok),
+    ]);
+    cx.update(|_, cx| skills.update(cx, |skills, _| skills.set_api(DesktopApi::new(port, "k"))));
+    click(cx, "rules-example-tests");
+    cx.update(|_, cx| {
+        let form = skills
+            .read(cx)
+            .rule_form
+            .as_ref()
+            .expect("the example's form");
+        assert_eq!(form.title.read(cx).text(), "Testes junto com o código");
+        assert!(form.requires_changed.read(cx).text().contains("*.test.*"));
+    });
+    click(cx, "rules-save");
+    assert!(cx.update(|_, cx| skills.read(cx).rule_form.is_none()));
+    click(cx, "rules-delete-0");
+    let seen = server.join().unwrap();
+    let paths: Vec<&str> = seen.iter().map(|(request, _)| request.as_str()).collect();
+    assert_eq!(
+        paths,
+        ["POST /api/v1/rules/save", "POST /api/v1/rules/delete"]
+    );
+    let saved: serde_json::Value = serde_json::from_str(&seen[0].1).unwrap();
+    assert_eq!(saved["checkoutRoot"], root.as_str());
+    assert_eq!(saved["rule"]["name"], "");
+    assert_eq!(saved["rule"]["whenChanged"][0], "src/**");
+    let deleted: serde_json::Value = serde_json::from_str(&seen[1].1).unwrap();
+    assert_eq!(deleted["name"], "checkout-nunca-trava");
+}
