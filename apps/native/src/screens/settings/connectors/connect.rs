@@ -266,7 +266,17 @@ impl ConnectorConnect {
                                 .spawn(async move { tester.test_connector(&test_id) })
                                 .await
                             {
-                                Ok(check) => Finish::Connected { check: Some(check) },
+                                // A server that needs no sign-in answered the
+                                // initialize, but only counts as connected when
+                                // its test (tools/list) does too, as on the
+                                // token path.
+                                Ok(check) if check.state == "connected" => {
+                                    Finish::Connected { check: Some(check) }
+                                }
+                                Ok(check) => Finish::Failed {
+                                    reason: "other".into(),
+                                    message: check.message.unwrap_or_else(|| check.state.clone()),
+                                },
                                 Err(error) => Finish::Failed {
                                     reason: "other".into(),
                                     message: error.to_string(),
