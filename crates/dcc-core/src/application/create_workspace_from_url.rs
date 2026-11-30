@@ -19,6 +19,11 @@ pub struct CreateWorkspaceFromUrlInput {
     pub workspace_root: String,
     pub base_branch: String,
     pub name: Option<String>,
+    /// "Só consultar" (`domain::consult`): only the latest commit is
+    /// fetched, an existing clone is refreshed instead of failing, and the
+    /// task works in the folder itself, since it only reads.
+    #[serde(default)]
+    pub consult: bool,
 }
 
 pub async fn create_workspace_from_url<R, G, B>(
@@ -43,6 +48,7 @@ where
             &input.repository_url,
             &input.workspace_root,
             &input.base_branch,
+            input.consult,
         )
         .await?;
 
@@ -51,7 +57,9 @@ where
         workspace_root: cloned.path,
         base_branch: cloned.branch,
         name: input.name,
-        isolation_mode: None,
+        isolation_mode: input
+            .consult
+            .then_some(super::create_workspace_for_repo::WorkspaceIsolationMode::LocalDirect),
         context_folders: Vec::new(),
     };
 
@@ -164,6 +172,7 @@ mod tests {
     struct FakeGitOps {
         cloned_path: String,
         worktree_path: String,
+        consulted: Arc<Mutex<Option<bool>>>,
     }
 
     #[async_trait]
@@ -173,7 +182,9 @@ mod tests {
             _repository_url: &str,
             _destination_path: &str,
             base_branch: &str,
+            consult: bool,
         ) -> Result<ClonedRepository> {
+            *self.consulted.lock().expect("consulted lock poisoned") = Some(consult);
             Ok(ClonedRepository {
                 path: self.cloned_path.clone(),
                 branch: base_branch.to_string(),
@@ -216,6 +227,7 @@ mod tests {
         let git = FakeGitOps {
             cloned_path: "/tmp/dcc-projects/demo".to_string(),
             worktree_path: "/tmp/dcc-worktrees/main-123".to_string(),
+            consulted: Arc::default(),
         };
         let events = FakeEventBus::default();
 
@@ -229,6 +241,7 @@ mod tests {
                 workspace_root: "/tmp/dcc-projects/demo".to_string(),
                 base_branch: "main".to_string(),
                 name: Some("Demo".to_string()),
+                consult: false,
             },
         ))
         .expect("create workspace from url");
@@ -246,5 +259,38 @@ mod tests {
             .expect("saved repositories lock poisoned");
         assert_eq!(repositories.len(), 1);
         assert_eq!(repositories[0].root_path, "/tmp/dcc-projects/demo");
+    }
+
+    #[test]
+    fn a_consultation_works_in_the_clone_itself() {
+        let repo = FakeWorkspaceRepo::default();
+        let git = FakeGitOps {
+            cloned_path: "/Users/me/.dcc/consultas/acme/demo".to_string(),
+            worktree_path: "/tmp/dcc-worktrees/never".to_string(),
+            consulted: Arc::default(),
+        };
+        let events = FakeEventBus::default();
+
+        let result = futures::executor::block_on(create_workspace_from_url(
+            &repo,
+            &git,
+            &events,
+            CreateWorkspaceFromUrlInput {
+                project_id: ProjectId("demo".to_string()),
+                repository_url: "https://github.com/acme/demo.git".to_string(),
+                workspace_root: "/Users/me/.dcc/consultas/acme/demo".to_string(),
+                base_branch: "main".to_string(),
+                name: None,
+                consult: true,
+            },
+        ))
+        .expect("consult a repository");
+
+        assert_eq!(*git.consulted.lock().unwrap(), Some(true));
+        assert_eq!(result.workspace.worktree_path, None);
+        assert_eq!(
+            result.workspace.root_path,
+            "/Users/me/.dcc/consultas/acme/demo"
+        );
     }
 }

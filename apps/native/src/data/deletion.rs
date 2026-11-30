@@ -232,7 +232,7 @@ async fn delete_task_with<R: DeletionRuntime>(
 }
 
 /// Removes a project from DCC with its tasks (`delete_repository`); the
-/// folder on disk stays.
+/// folder on disk stays, unless it is a consultation's (`domain::consult`).
 pub fn remove_project(db_path: &Path, repository_id: &str) -> Result<(), DeleteError> {
     if let Some(host) = crate::data::host::current() {
         return crate::data::host::block_on(remove_project_with(

@@ -39,6 +39,8 @@ pub enum PaletteCommand {
     OpenProject,
     /// "Clonar a partir de URL": `openWorkspaceDialog("clone")`.
     Clone,
+    /// "Consultar repositório pela URL": "Clonar" with "Só consultar".
+    Consult,
     Shortcuts,
     Settings,
     /// "DCC Usage".
@@ -199,6 +201,12 @@ fn actions(selected: bool, cx: &App) -> Vec<Action> {
             "commandPalette.keywords.clone",
             None,
             PaletteCommand::Clone,
+        ),
+        action(
+            "commandPalette.consultFromUrl",
+            "commandPalette.keywords.consult",
+            None,
+            PaletteCommand::Consult,
         ),
         // The desktop shows ⌘, here, though nothing listens for it.
         action(

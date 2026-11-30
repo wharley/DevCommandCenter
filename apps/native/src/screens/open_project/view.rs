@@ -1048,8 +1048,12 @@ fn clone_sections(
                         .min_w_0()
                         .child(dialog.repository_url.clone()),
                 ),
-            ),
+            )
+            .child(super::consult::consult_toggle(dialog, cx)),
     );
+    if dialog.consult {
+        return vec![origin.into_any_element()];
+    }
     let destination = section(
         "folder-open",
         cx.t("workspaceDialog.design.destination"),

@@ -32,6 +32,7 @@ pub mod check_in;
 pub mod code_annotation;
 pub mod commit_mode;
 pub mod computer_use_conformance;
+pub mod consult;
 pub mod decision;
 pub mod delegation;
 pub mod delegation_apply;

@@ -28,6 +28,7 @@ impl OpenProjectDialog {
             return false;
         }
         match self.mode {
+            DialogMode::Clone if self.consult => self.consult_target(cx).is_some(),
             DialogMode::Clone => {
                 !text(&self.project_id, cx).is_empty()
                     && !text(&self.root, cx).is_empty()
@@ -120,12 +121,19 @@ impl OpenProjectDialog {
             return;
         }
         let name = text(&self.name, cx);
-        let input = CreateWorkspaceFromUrlInput {
-            project_id: ProjectId(text(&self.project_id, cx)),
-            repository_url: text(&self.repository_url, cx),
-            workspace_root: text(&self.root, cx),
-            base_branch: text(&self.clone_base, cx),
-            name: (!name.is_empty()).then_some(name),
+        let input = match self.consult {
+            true => match self.consult_input(cx) {
+                Some(input) => input,
+                None => return,
+            },
+            false => CreateWorkspaceFromUrlInput {
+                project_id: ProjectId(text(&self.project_id, cx)),
+                repository_url: text(&self.repository_url, cx),
+                workspace_root: text(&self.root, cx),
+                base_branch: text(&self.clone_base, cx),
+                name: (!name.is_empty()).then_some(name),
+                consult: false,
+            },
         };
         self.run_single(true, move |api| api.clone_workspace(&input), cx);
     }

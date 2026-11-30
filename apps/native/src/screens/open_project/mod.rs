@@ -3,6 +3,7 @@
 //! projects it brings, the worktree choice and an optional name. The
 //! desktop creates the task; the dialog then closes and the task opens.
 
+mod consult;
 mod sources;
 #[cfg(test)]
 mod tests;
@@ -90,6 +91,8 @@ pub struct OpenRequest {
     /// "Abrir outro projeto…": straight to the folder picker.
     pub pick_folder: bool,
     pub context: Option<RepositoryContext>,
+    /// "Clonar" with "Só consultar" already checked.
+    pub consult: bool,
 }
 
 pub struct OpenProjectDialog {
@@ -102,6 +105,8 @@ pub struct OpenProjectDialog {
     pub(crate) repository_url: Entity<TextInput>,
     pub(crate) project_id: Entity<TextInput>,
     pub(crate) clone_base: Entity<TextInput>,
+    /// Clone: "Só consultar" (`consult`).
+    pub(crate) consult: bool,
     /// Branch: the URL and, once validated, what it points at.
     pub(crate) source_url: Entity<TextInput>,
     pub(crate) resolution: Option<(String, crate::data::desktop_api::SourceResolution)>,
@@ -218,6 +223,7 @@ impl OpenProjectDialog {
             repository_url,
             project_id,
             clone_base,
+            consult: request.consult,
             source_url,
             resolution: None,
             resolving: false,

@@ -3,6 +3,7 @@
 //! checkpoint, the git mutation coordinator, delivery failures kept in
 //! memory) comes from [`DeletionRuntime`].
 
+mod consult;
 pub mod delegation;
 pub mod remote_branch;
 
@@ -208,7 +209,7 @@ pub async fn delete_workspace<R: DeletionRuntime>(
     if let Some(worktree_path) = workspace.worktree_path.as_deref() {
         runtime.clear_delivery_failures(worktree_path);
     }
-    Ok(())
+    consult::close_if_last(runtime, &repo, &session_repo, &workspace.root_path).await
 }
 
 /// The members a multi-project task created for itself: what deleting it
@@ -507,6 +508,7 @@ pub async fn delete_repository_with_workspaces<R: DeletionRuntime>(
     repo.delete_repository(id)
         .await
         .map_err(|error| error.to_string())?;
+    consult::remove_folder(repository_root);
     Ok(workspaces)
 }
 

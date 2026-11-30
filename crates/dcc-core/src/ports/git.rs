@@ -25,6 +25,8 @@ pub trait GitOps: Send + Sync {
         repository_url: &str,
         destination_path: &str,
         base_branch: &str,
+        // "Só consultar": shallow, and an existing clone is refreshed.
+        consult: bool,
     ) -> Result<ClonedRepository>;
 
     async fn prepare_worktree(

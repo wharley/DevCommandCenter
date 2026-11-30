@@ -1,5 +1,5 @@
 //! "Remover projeto": drops a project and its tasks from DCC; the folder on
-//! disk stays.
+//! disk stays, unless DCC cloned it for a consultation ("Só consultar").
 
 use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*, px};
 
@@ -167,11 +167,22 @@ pub fn render(dialog: &RemoveProjectDialog, cx: &mut Context<Sidebar>) -> AnyEle
                     ),
             )
     });
+    let consult = dirs::home_dir().is_some_and(|home| {
+        dcc_core::domain::consult::is_consult_root(&home, std::path::Path::new(&dialog.root_path))
+    });
     let warning = div()
         .text_size(px(12.0))
         .line_height(px(20.0))
         .text_color(colors.muted_foreground)
-        .child(cx.t("sidebar.removeProjectWarning"));
+        .child(cx.t("sidebar.removeProjectWarning"))
+        .when(consult, |warning| {
+            warning.child(
+                div()
+                    .mt(px(6.0))
+                    .text_color(colors.foreground)
+                    .child(cx.t("sidebar.removeProjectConsult")),
+            )
+        });
     let footer = dialog_footer(
         [
             Button::new("remove-project-cancel")

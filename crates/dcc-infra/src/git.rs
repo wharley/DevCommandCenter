@@ -344,6 +344,7 @@ impl GitOps for CommandGitOps {
         repository_url: &str,
         destination_path: &str,
         base_branch: &str,
+        consult: bool,
     ) -> Result<ClonedRepository> {
         let repository_url = repository_url.trim();
         let base_branch = base_branch.trim();
@@ -351,6 +352,16 @@ impl GitOps for CommandGitOps {
 
         if repository_url.is_empty() {
             return Err(CoreError::Git("repository URL cannot be empty".to_string()));
+        }
+
+        if consult {
+            if let Some(branch) = crate::consult_clone::refresh_existing(destination_path)? {
+                return Ok(ClonedRepository {
+                    path: destination_path.to_string_lossy().to_string(),
+                    branch,
+                    created_at: Utc::now().to_rfc3339(),
+                });
+            }
         }
 
         let resolved_branch = if base_branch.is_empty() {
@@ -371,6 +382,11 @@ impl GitOps for CommandGitOps {
             OsString::from(repository_url),
             destination_path.as_os_str().to_os_string(),
         ];
+        let clone_args = if consult {
+            crate::consult_clone::shallow_clone_args(clone_args)
+        } else {
+            clone_args
+        };
 
         run_git_stdout(clone_args, None, GIT_CLONE_TIMEOUT, "git clone failed")?;
 

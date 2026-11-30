@@ -201,6 +201,42 @@ fn clone_takes_the_url_and_a_destination(cx: &mut TestAppContext) {
     assert_eq!(body["projectId"], "meu-repo");
     assert_eq!(body["baseBranch"], "");
     assert_eq!(body["name"], serde_json::Value::Null);
+    assert_eq!(body["consult"], false);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("open-project").is_some());
+}
+
+#[gpui::test]
+fn consulting_needs_only_the_url(cx: &mut TestAppContext) {
+    use super::DialogMode;
+    let (port, server) = fake_desktop(CREATED.into());
+    let request = OpenRequest {
+        mode: DialogMode::Clone,
+        consult: true,
+        ..OpenRequest::default()
+    };
+    let (dialog, cx) = open(cx, vec![], HashMap::new(), request);
+    dialog.update(cx, |dialog, cx| {
+        dialog.endpoint = Some(DesktopApi::new(port, "k"));
+        dialog
+            .repository_url
+            .update(cx, |input, cx| input.set_text("https://github.com/org", cx));
+        assert!(!dialog.can_submit(cx), "no owner/repo, no folder");
+        dialog.repository_url.update(cx, |input, cx| {
+            input.set_text("git@github.com:org/meu-repo.git", cx)
+        });
+        assert!(dialog.can_submit(cx));
+        dialog.submit(cx);
+    });
+    cx.run_until_parked();
+    let (request, body) = server.join().unwrap();
+    assert_eq!(request, "POST /api/v1/workspaces/clone");
+    let body: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let root = body["workspaceRoot"].as_str().unwrap();
+    assert!(root.ends_with("/.dcc/consultas/org/meu-repo"), "{root}");
+    assert_eq!(body["projectId"], "meu-repo");
+    assert_eq!(body["consult"], true);
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     assert!(cx.debug_bounds("open-project").is_some());

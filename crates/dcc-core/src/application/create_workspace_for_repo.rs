@@ -325,6 +325,7 @@ mod tests {
             _repository_url: &str,
             _destination_path: &str,
             base_branch: &str,
+            _consult: bool,
         ) -> Result<ClonedRepository> {
             Ok(ClonedRepository {
                 path: "/tmp/dcc-clone".to_string(),

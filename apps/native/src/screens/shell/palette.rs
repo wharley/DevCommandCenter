@@ -115,8 +115,9 @@ impl Shell {
     ) {
         match command {
             PaletteCommand::Workbench(command) => self.run_workbench_command(command, window, cx),
-            PaletteCommand::OpenProject | PaletteCommand::Clone => {
-                let clone = command == PaletteCommand::Clone;
+            PaletteCommand::OpenProject | PaletteCommand::Clone | PaletteCommand::Consult => {
+                let consult = command == PaletteCommand::Consult;
+                let clone = consult || command == PaletteCommand::Clone;
                 self.show(Surface::Conversation, cx);
                 self.open_project_dialog(
                     OpenRequest {
@@ -126,6 +127,7 @@ impl Shell {
                             DialogMode::default()
                         },
                         worktree: true,
+                        consult,
                         ..OpenRequest::default()
                     },
                     window,

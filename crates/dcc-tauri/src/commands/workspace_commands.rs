@@ -6023,6 +6023,22 @@ pub async fn create_workspace_from_url_with_state(
     app: &AppEvents,
     input: CreateWorkspaceFromUrlInput,
 ) -> Result<CreateWorkspaceFromUrlOutput, String> {
+    // A consultation's folder is removed with it, so it may only be DCC's own.
+    if input.consult {
+        let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+        let owned = home.is_some_and(|home| {
+            dcc_core::domain::consult::is_consult_root(
+                &home,
+                Path::new(input.workspace_root.trim()),
+            )
+        });
+        if !owned {
+            return Err(format!(
+                "a consultation clones only into ~/.dcc/consultas/<owner>/<repo>, not {}",
+                input.workspace_root
+            ));
+        }
+    }
     let repo = SqliteWorkspaceRepo::open(&state.db_path).map_err(|error| error.to_string())?;
     let git = CommandGitOps::new();
     let events = app.clone();
