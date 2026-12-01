@@ -1,6 +1,7 @@
 use dcc_core::domain::decision::DecisionEvaluation;
 
 mod agent_budget;
+mod ai_memory_export;
 mod agent_conversation;
 mod agent_memory;
 mod agent_changes;
@@ -660,23 +661,20 @@ impl WorkspaceCommandState {
                 if AiMemoryConfig::from_env_for_project(&session.project_id.0).is_none() {
                     continue;
                 }
-                self.session_state.enqueue_ai_memory_export(&session.id)?;
-                if let Err(error) = self.session_state.drain_ai_memory_outbox(1).await {
+                if let Err(error) = self
+                    .session_state
+                    .export_ai_memory_session_now(&session.id)
+                    .await
+                {
                     if require_success {
                         return Err(error);
                     }
                     eprintln!("[DCC] ai-memory automatic checkpoint failed: {error}");
                 }
-                if require_success
-                    && self
-                        .session_state
-                        .ai_memory_export_status(&session.id)?
-                        .is_some()
-                {
-                    return Err(dcc_core::CoreError::Repository(format!(
-                        "ai-memory export is still pending for session {}",
-                        session.id.0
-                    )));
+                if require_success {
+                    if let Some(entry) = self.session_state.ai_memory_export_status(&session.id)? {
+                        return Err(ai_memory_export::export_pending_error(&session.id, &entry));
+                    }
                 }
             }
         }
@@ -2843,8 +2841,7 @@ impl SessionCommandState {
     }
 
     pub async fn retry_ai_memory_export(&self, session_id: &SessionId) -> Result<()> {
-        self.session_repo.enqueue_ai_memory_export(session_id)?;
-        self.drain_ai_memory_outbox(1).await.map(|_| ())
+        self.export_ai_memory_session_now(session_id).await
     }
 
     pub fn list_ai_memory_source_actions(&self, limit: usize) -> Result<Vec<AiMemorySourceAction>> {
@@ -2864,136 +2861,6 @@ impl SessionCommandState {
 
     pub fn clear_ai_memory_source_action(&self, source_key: &str) -> Result<()> {
         self.session_repo.clear_ai_memory_source_action(source_key)
-    }
-
-    /// Retries due exports without holding any provider/session transition
-    /// lock. A failed attempt is delayed with bounded exponential backoff.
-    pub async fn drain_ai_memory_outbox(&self, limit: usize) -> Result<usize> {
-        let now = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
-        let entries = self.session_repo.list_due_ai_memory_exports(&now, limit)?;
-        let mut completed = 0;
-        for entry in entries {
-            let Some(session) = self.peek_session(&entry.session_id).await? else {
-                self.session_repo
-                    .complete_ai_memory_export(&entry.session_id)?;
-                continue;
-            };
-            let event_count =
-                SessionEventRepo::list_events_by_session(&self.session_repo, &entry.session_id)
-                    .await?
-                    .len();
-            let started_at = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
-            let Some(config) = AiMemoryConfig::from_env_for_project(&session.project_id.0) else {
-                // Keep the request durable when memory is disabled for this
-                // run; enabling it again will resume the pending export.
-                continue;
-            };
-            let endpoint = config.base_url.clone();
-            if !self.allow_ai_memory_export(&endpoint) {
-                eprintln!(
-                    "[DCC] ai-memory export circuit is open for {}; keeping session {} pending",
-                    endpoint, entry.session_id.0
-                );
-                continue;
-            }
-            match self
-                .export_session_to_ai_memory(&entry.session_id, config)
-                .await
-            {
-                Ok(ack) if ack.failed_index.is_none() => {
-                    self.record_ai_memory_export_success(&endpoint);
-                    let finished_at = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
-                    // A drop is terminal: retrying would be refused the same
-                    // way, so the export completes but says what was lost.
-                    let dropped_note = ack.dropped_summary().map(|summary| {
-                        format!(
-                            "ai-memory discarded {} of {} events ({summary})",
-                            ack.dropped().len(),
-                            ack.accepted
-                        )
-                    });
-                    self.record_ai_memory_export_history(
-                        &entry.session_id,
-                        "completed",
-                        entry.attempts.saturating_add(1),
-                        event_count,
-                        ack.kept(),
-                        None,
-                        dropped_note.as_deref(),
-                        &started_at,
-                        &finished_at,
-                    )?;
-                    self.session_repo
-                        .complete_ai_memory_export(&entry.session_id)?;
-                    completed += 1;
-                }
-                Ok(ack) => {
-                    self.record_ai_memory_export_success(&endpoint);
-                    let error = format!(
-                        "ai-memory acknowledged a partial batch; failed event index {}",
-                        ack.failed_index.unwrap_or_default()
-                    );
-                    let delay_seconds = (5_i64 << entry.attempts.min(9)).min(900);
-                    let next_attempt = (Utc::now() + ChronoDuration::seconds(delay_seconds))
-                        .to_rfc3339_opts(SecondsFormat::Millis, true);
-                    let finished_at = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
-                    self.record_ai_memory_export_history(
-                        &entry.session_id,
-                        "retrying",
-                        entry.attempts.saturating_add(1),
-                        event_count,
-                        ack.kept(),
-                        Some(&next_attempt),
-                        Some(&error),
-                        &started_at,
-                        &finished_at,
-                    )?;
-                    self.session_repo.fail_ai_memory_export(
-                        &entry.session_id,
-                        &next_attempt,
-                        &error,
-                    )?;
-                    eprintln!(
-                        "[DCC] ai-memory export retry scheduled in {delay_seconds}s for session {}: {error}",
-                        entry.session_id.0
-                    );
-                }
-                Err(error) => {
-                    let opened = self.record_ai_memory_export_failure(&endpoint);
-                    let delay_seconds = (5_i64 << entry.attempts.min(9)).min(900);
-                    let next_attempt = (Utc::now() + ChronoDuration::seconds(delay_seconds))
-                        .to_rfc3339_opts(SecondsFormat::Millis, true);
-                    let bounded_error = error.to_string().chars().take(500).collect::<String>();
-                    let finished_at = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
-                    self.record_ai_memory_export_history(
-                        &entry.session_id,
-                        "retrying",
-                        entry.attempts.saturating_add(1),
-                        event_count,
-                        0,
-                        Some(&next_attempt),
-                        Some(&bounded_error),
-                        &started_at,
-                        &finished_at,
-                    )?;
-                    self.session_repo.fail_ai_memory_export(
-                        &entry.session_id,
-                        &next_attempt,
-                        &bounded_error,
-                    )?;
-                    let circuit_note = if opened {
-                        " (circuit opened for 30s)"
-                    } else {
-                        ""
-                    };
-                    eprintln!(
-                        "[DCC] ai-memory export retry scheduled in {delay_seconds}s for session {}{}: {bounded_error}",
-                        entry.session_id.0, circuit_note
-                    );
-                }
-            }
-        }
-        Ok(completed)
     }
 
     pub async fn query_ai_memory(
