@@ -130,6 +130,18 @@ pub fn block_on<F: Future>(future: F) -> Option<F::Output> {
         .map(|hosted| hosted.runtime.handle().block_on(future))
 }
 
+/// Starts `future` on the backend's runtime without waiting; `false` when
+/// not hosting.
+pub fn spawn<F>(future: F) -> bool
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    HOSTED
+        .get()
+        .map(|hosted| drop(hosted.runtime.spawn(future)))
+        .is_some()
+}
+
 /// Phones are not notified while the person is looking at this window.
 pub fn set_focused(focused: bool) {
     if let Some(remote) = current().and_then(|host| host.remote.as_ref()) {

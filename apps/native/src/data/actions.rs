@@ -10,6 +10,8 @@ use dcc_infra::db::SqliteWorkspaceRepo;
 use dcc_infra::workspace_actions as actions;
 use futures::executor::block_on;
 
+use crate::data::completion_memory;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TaskAction {
     Rename(String),
@@ -37,8 +39,8 @@ impl TaskAction {
 }
 
 /// Runs `action` on a task; a multi-project task changes state as a whole.
-/// Unlike the desktop, completing does not checkpoint the task's memory:
-/// that runs in the desktop process (its outbox catches up).
+/// Completing also sends the task's memory, in the background
+/// (`completion_memory`).
 pub fn run(
     db_path: &Path,
     task_id: &str,
@@ -55,27 +57,35 @@ pub fn run(
     };
     if let (Some(bundle_id), Some(state)) = (bundle_id, bundle_state) {
         let bundle_id = WorkspaceBundleId(bundle_id.to_string());
-        return block_on(repo.set_workspace_bundle_state(
-            &bundle_id,
-            state,
-            Utc::now().to_rfc3339(),
-        ))
-        .map_err(|error| error.to_string())?
-        .map(|_| ())
-        .ok_or_else(|| format!("workspace bundle not found: {}", bundle_id.0));
+        block_on(repo.set_workspace_bundle_state(&bundle_id, state, Utc::now().to_rfc3339()))
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| format!("workspace bundle not found: {}", bundle_id.0))?;
+        if *action == TaskAction::Complete {
+            completion_memory::export_after_completion(repo, id, Some(bundle_id.0));
+        }
+        return Ok(());
     }
+    let target = id.clone();
     block_on(async {
         match action {
-            TaskAction::Rename(name) => actions::rename_workspace(&repo, id, name).await.map(drop),
-            TaskAction::SetPinned(pinned) => actions::set_workspace_pinned(&repo, id, *pinned)
+            TaskAction::Rename(name) => actions::rename_workspace(&repo, target, name)
                 .await
                 .map(drop),
-            TaskAction::Snooze(until) => actions::set_workspace_snooze(&repo, id, until.as_deref())
+            TaskAction::SetPinned(pinned) => actions::set_workspace_pinned(&repo, target, *pinned)
                 .await
                 .map(drop),
-            TaskAction::Archive => actions::archive_workspace(&repo, id).await.map(drop),
-            TaskAction::Complete => actions::complete_workspace(&repo, id).await.map(drop),
-            TaskAction::Restore => actions::restore_workspace(&repo, id).await.map(drop),
+            TaskAction::Snooze(until) => {
+                actions::set_workspace_snooze(&repo, target, until.as_deref())
+                    .await
+                    .map(drop)
+            }
+            TaskAction::Archive => actions::archive_workspace(&repo, target).await.map(drop),
+            TaskAction::Complete => actions::complete_workspace(&repo, target).await.map(drop),
+            TaskAction::Restore => actions::restore_workspace(&repo, target).await.map(drop),
         }
-    })
+    })?;
+    if *action == TaskAction::Complete {
+        completion_memory::export_after_completion(repo, id, None);
+    }
+    Ok(())
 }

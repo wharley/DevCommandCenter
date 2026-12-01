@@ -32,6 +32,7 @@ pub mod check_ins;
 pub mod child_tasks;
 pub mod cleanup_alert;
 pub mod code_tree;
+pub mod completion_memory;
 pub mod command_palette;
 pub mod composer_settings;
 pub mod computer_use;
