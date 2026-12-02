@@ -4,6 +4,7 @@ pub mod consult_clone;
 pub mod credential_file_store;
 pub mod credential_store;
 pub mod db;
+pub mod browser_local_storage;
 pub mod browser_sessions;
 pub mod editor_launch;
 pub mod delegation_apply;

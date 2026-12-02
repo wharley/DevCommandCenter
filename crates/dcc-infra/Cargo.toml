@@ -38,6 +38,9 @@ pbkdf2 = "0.12"
 sha1 = "0.10"
 psl = "2"
 zeroize = "1"
+# Its localStorage (a LevelDB read from a private copy).
+rusty-leveldb = "4"
+tempfile = "3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3.7"

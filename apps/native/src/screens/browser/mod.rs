@@ -22,6 +22,7 @@ pub mod page;
 mod popup;
 pub mod sessions;
 mod sessions_view;
+mod storage_import;
 pub mod surface;
 mod surface_view;
 #[cfg(test)]

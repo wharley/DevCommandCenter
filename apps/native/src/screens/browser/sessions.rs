@@ -1,8 +1,8 @@
 //! "Sessões" (`BrowserSessionImportDialog`): a login the person already has
 //! in Chrome or Arc on this Mac, for the site open in the Browser. The
 //! profiles come from metadata alone; importing reads that site's cookies
-//! (macOS asks for the browser's Keychain key), sets them in this Browser's
-//! store and reloads the page. It stops when the page moved meanwhile, and
+//! (macOS asks for the browser's Keychain key) and localStorage, sets them
+//! in this Browser's store and page (`storage_import`) and reloads it. It stops when the page moved meanwhile, and
 //! a reply for a dialog that closed or reopened is dropped.
 
 use std::rc::Rc;
@@ -13,14 +13,16 @@ use dcc_infra::browser_sessions::{BrowserSessionProfile, PreparedImport};
 use futures::future::{Either, select};
 use gpui::{Context, Task};
 
+use super::storage_import::{self, Pending};
 use super::surface::BrowserSurface;
 use crate::i18n::{Args, Translate};
 use crate::ui::Toaster;
 
-/// How long the cookie store may take (`apply_prepared_cookies`).
+/// How long the cookie store and the page may take together.
 const APPLY_TIMEOUT: Duration = Duration::from_secs(8);
 
-/// A profile's cookies for a URL (`prepare_import`), off the main thread.
+/// A profile's cookies and localStorage for a URL (`prepare_import`), off
+/// the main thread.
 pub type Prepare = Arc<dyn Fn(&str, &str) -> Result<PreparedImport, String> + Send + Sync>;
 
 /// Where profiles and cookies come from (the real profiles; a fake in tests).
@@ -128,8 +130,9 @@ impl BrowserSurface {
         }
     }
 
-    /// `importSelected`: the site's cookies read (Keychain asked), set in
-    /// this Browser's store, the page reloaded.
+    /// `importSelected`: the site's cookies (Keychain asked) and
+    /// localStorage read, set in this Browser's store and page, the page
+    /// reloaded.
     pub fn import_session(&mut self, cx: &mut Context<Self>) {
         let ready = !self.loading;
         let revision = self.page_loads;
@@ -165,15 +168,11 @@ impl BrowserSurface {
                 surface.apply_session(prepared, &url, revision)
             });
             let outcome = match applied {
-                Ok(Ok((skipped, answer))) => {
-                    match select(answer, cx.background_executor().timer(APPLY_TIMEOUT)).await {
-                        Either::Left((Ok((imported, applied_skipped)), _)) => {
-                            Ok((imported, skipped + applied_skipped))
-                        }
-                        Either::Left((Err(_), _)) => {
-                            Err("Browser cookie import was cancelled".into())
-                        }
-                        Either::Right(_) => Err("Browser cookie import timed out".into()),
+                Ok(Ok(pending)) => {
+                    let timeout = cx.background_executor().timer(APPLY_TIMEOUT);
+                    match select(Box::pin(pending.finish()), timeout).await {
+                        Either::Left((outcome, _)) => outcome,
+                        Either::Right(_) => Err("Browser session import timed out".into()),
                     }
                 }
                 Ok(Err(error)) => Err(error),
@@ -188,26 +187,35 @@ impl BrowserSurface {
         }
     }
 
-    /// The page is still the one the import was for: its cookies go in.
+    /// The page is still the one the import was for: its cookies go in the
+    /// store, its localStorage items in the page (same origin).
     fn apply_session(
         &self,
         prepared: PreparedImport,
         url: &str,
         revision: u64,
-    ) -> Result<(usize, futures::channel::oneshot::Receiver<(usize, usize)>), String> {
+    ) -> Result<Pending, String> {
         let page = self.page.clone().ok_or("browser is not open")?;
         let current = page.url().or_else(|| self.url.clone());
         if self.loading || self.page_loads != revision || current.as_deref() != Some(url) {
             return Err("browser changed page; reopen Sessions and try again".into());
         }
-        let (reply, answer) = futures::channel::oneshot::channel();
-        let skipped = prepared.skipped;
+        let (reply, cookies) = futures::channel::oneshot::channel();
         if prepared.cookies.is_empty() {
             let _ = reply.send((0, 0));
         } else {
             page.set_cookies(prepared.cookies, reply);
         }
-        Ok((skipped, answer))
+        let storage = (!prepared.local_storage.is_empty()).then(|| {
+            let (reply, answer) = futures::channel::oneshot::channel();
+            page.evaluate(&storage_import::script(&prepared.local_storage), reply);
+            (answer, prepared.local_storage.len())
+        });
+        Ok(Pending {
+            skipped: prepared.skipped,
+            cookies,
+            storage,
+        })
     }
 
     fn finish_import(

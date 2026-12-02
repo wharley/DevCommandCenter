@@ -260,7 +260,7 @@ fn the_pages_context_goes_to_the_agent_or_says_why_not(cx: &mut TestAppContext) 
 
 fn fake_sessions() -> super::sessions::SessionSource {
     use dcc_infra::browser_sessions::{
-        BrowserSessionProfile, PreparedImport, PreparedSessionCookie,
+        BrowserSessionProfile, LocalStorageItem, PreparedImport, PreparedSessionCookie,
     };
     let cookie = |name: &str| PreparedSessionCookie {
         name: name.into(),
@@ -285,6 +285,10 @@ fn fake_sessions() -> super::sessions::SessionSource {
             assert_eq!(url, "https://example.com/conta");
             Ok(PreparedImport {
                 cookies: vec![cookie("sid"), cookie("csrf")],
+                local_storage: vec![LocalStorageItem {
+                    key: "accessToken".into(),
+                    value: "t".into(),
+                }],
                 skipped: 1,
             })
         }),
@@ -304,6 +308,8 @@ fn a_chrome_session_goes_into_the_browser_and_the_page_reloads(cx: &mut TestAppC
         cx,
     );
     cx.update(|_, cx| surface.update(cx, |surface, _| surface.session_source = fake_sessions()));
+    // The page takes the one localStorage item it is given.
+    *pages.page.answer.borrow_mut() = Some("1".into());
     let click = |cx: &mut VisualTestContext, selector: &'static str| {
         cx.run_until_parked();
         let bounds = cx
@@ -327,7 +333,13 @@ fn a_chrome_session_goes_into_the_browser_and_the_page_reloads(cx: &mut TestAppC
             .calls
             .borrow()
             .iter()
-            .any(|call| call == "cookies 2"),
+            .any(|call| call == "cookies 2")
+            && pages
+                .page
+                .calls
+                .borrow()
+                .iter()
+                .any(|call| call == "evaluate"),
         "{:?}",
         pages.page.calls.borrow()
     );
@@ -347,7 +359,7 @@ fn a_chrome_session_goes_into_the_browser_and_the_page_reloads(cx: &mut TestAppC
     assert!(
         toasts
             .iter()
-            .any(|toast| toast.contains("2 sessão(ões) importada(s) · 1 ignorada(s)"))
+            .any(|toast| toast.contains("Sessão importada: 3 item(ns) · 1 ignorado(s)"))
     );
     // A page that moved on meanwhile stops the import.
     send(

@@ -4,8 +4,9 @@
 //! one for the site open in the Browser — that site's cookies read from the
 //! profile's database (read-only, one snapshot, partitioned cookies left
 //! out, never a public suffix's), decrypted with the browser's Keychain key
-//! and bounded. Values never reach a log or a serialized answer; each app
-//! sets them in its own Browser's store.
+//! and bounded, and the site's localStorage (`browser_local_storage`),
+//! where many web apps keep their login token. Values never reach a log or
+//! a serialized answer; each app sets them in its own Browser's store.
 #![cfg_attr(not(target_os = "macos"), allow(dead_code, unused_imports))]
 
 use std::fs;
@@ -22,6 +23,8 @@ use sha2::{Digest, Sha256};
 use url::Url;
 use zeroize::Zeroize;
 
+pub use crate::browser_local_storage::LocalStorageItem;
+
 const CHROMIUM_EPOCH_MICROS: i64 = 11_644_473_600_000_000;
 const MAX_IMPORTED_COOKIES: usize = 200;
 const MAX_COOKIE_NAME_BYTES: usize = 1024;
@@ -35,10 +38,13 @@ pub struct BrowserSessionProfile {
     pub name: String,
 }
 
-/// What an import found for the site: the cookies to set, and how many
-/// were left out (beyond the limit, undecryptable, expired, malformed).
+/// What an import found for the site: the cookies and the localStorage
+/// items to set, and how many were left out (beyond the limit,
+/// undecryptable, expired, malformed).
+#[derive(Default)]
 pub struct PreparedImport {
     pub cookies: Vec<PreparedSessionCookie>,
+    pub local_storage: Vec<LocalStorageItem>,
     pub skipped: usize,
 }
 
@@ -200,16 +206,29 @@ pub fn prepare_import(profile_id: &str, current_url: &str) -> Result<PreparedImp
     // browser's locally stored Keychain item. Neither values nor failures are
     // logged or returned to the renderer.
     let encrypted = read_matching_cookies(&cookie_db(&profile.directory), &host)?;
+    // localStorage is not encrypted: no Keychain prompt for it. A failure
+    // there only matters when there is no cookie to bring either.
+    let origin = url.origin().ascii_serialization();
+    let storage = crate::browser_local_storage::read_origin(
+        &crate::browser_local_storage::leveldb_dir(&profile.directory),
+        &origin,
+    );
+    let storage = match storage {
+        Ok(storage) => storage,
+        Err(error) if encrypted.is_empty() => return Err(error),
+        Err(_) => Default::default(),
+    };
     if encrypted.is_empty() {
         return Ok(PreparedImport {
             cookies: Vec::new(),
-            skipped: 0,
+            local_storage: storage.items,
+            skipped: storage.skipped,
         });
     }
     let mut key = macos_safe_storage_key(profile.source.keychain_service)?;
     // Bounded work protects the UI thread. Cookies beyond the limit are
     // truthfully counted as skipped rather than silently discarded.
-    let mut skipped = encrypted.len().saturating_sub(MAX_IMPORTED_COOKIES);
+    let mut skipped = encrypted.len().saturating_sub(MAX_IMPORTED_COOKIES) + storage.skipped;
     let mut cookies = Vec::new();
     for cookie in encrypted.into_iter().take(MAX_IMPORTED_COOKIES) {
         match decrypt_and_map_cookie(cookie, &key, &host) {
@@ -218,7 +237,11 @@ pub fn prepare_import(profile_id: &str, current_url: &str) -> Result<PreparedImp
         }
     }
     key.zeroize();
-    Ok(PreparedImport { cookies, skipped })
+    Ok(PreparedImport {
+        cookies,
+        local_storage: storage.items,
+        skipped,
+    })
 }
 
 #[cfg(target_os = "macos")]
@@ -431,6 +454,27 @@ mod tests {
     fn lists_this_macs_profiles() {
         for profile in list_profiles() {
             println!("{} {} {}", profile.id, profile.browser, profile.name);
+        }
+    }
+
+    /// How many localStorage items each profile of this Mac holds for one
+    /// origin, counts only (no Keychain, no key or value printed):
+    /// `DCC_ORIGIN=https://site cargo test -p dcc-infra counts_this_macs_local_storage -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn counts_this_macs_local_storage() {
+        let origin = std::env::var("DCC_ORIGIN").expect("DCC_ORIGIN");
+        for (profile, resolved) in discover_profiles() {
+            let dir = crate::browser_local_storage::leveldb_dir(&resolved.directory);
+            match crate::browser_local_storage::read_origin(&dir, &origin) {
+                Ok(found) => println!(
+                    "{}: {} item(s), {} skipped",
+                    profile.id,
+                    found.items.len(),
+                    found.skipped
+                ),
+                Err(error) => println!("{}: {error}", profile.id),
+            }
         }
     }
 
