@@ -132,7 +132,7 @@ impl BrowserSurface {
 
     /// `importSelected`: the site's cookies (Keychain asked) and
     /// localStorage read, set in this Browser's store and page, the page
-    /// reloaded.
+    /// reloaded (a sign-in page leaves for the site's start page).
     pub fn import_session(&mut self, cx: &mut Context<Self>) {
         let ready = !self.loading;
         let revision = self.page_loads;
@@ -241,8 +241,17 @@ impl BrowserSurface {
                         .with("skipped", skipped.to_string()),
                 );
                 Toaster::success(text, cx);
+                let next = dialog.url.as_deref().and_then(storage_import::after_import);
                 self.sessions = None;
-                self.reload(cx);
+                match (next, self.page.clone()) {
+                    (Some(start), Some(page)) => {
+                        self.set_address(&start, cx);
+                        self.loading = true;
+                        self.error = None;
+                        page.load_url(&start);
+                    }
+                    _ => self.reload(cx),
+                }
             }
             Ok(_) => dialog.error = Some(cx.t("browser.sessions.notImported").to_string()),
             Err(error) => dialog.error = Some(error),

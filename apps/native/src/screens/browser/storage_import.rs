@@ -1,7 +1,9 @@
 //! The second half of a session import: the site's localStorage items
 //! (where many web apps keep their login token) set in the page, which is
 //! on that same origin, before it reloads. `Pending` waits for the
-//! cookie store and the page and adds up what each really took.
+//! cookie store and the page and adds up what each really took. A sign-in
+//! page often does not send someone already signed in onwards, so the
+//! import leaves it for the site's start page (`after_import`).
 
 use dcc_infra::browser_sessions::LocalStorageItem;
 use futures::channel::oneshot::Receiver;
@@ -55,6 +57,27 @@ pub fn script(items: &[LocalStorageItem]) -> String {
     )
 }
 
+/// Words that mark a sign-in page in a URL's path, query or fragment.
+const SIGN_IN_WORDS: [&str; 5] = ["login", "signin", "sign-in", "sign_in", "entrar"];
+
+/// Where the page goes once the session is in: the site's start page when
+/// it sits on a sign-in page (its own guard sends a signed-in visitor
+/// home), `None` to reload where it is.
+pub fn after_import(url: &str) -> Option<String> {
+    let parsed = url::Url::parse(url).ok()?;
+    let route = format!(
+        "{}?{}#{}",
+        parsed.path(),
+        parsed.query().unwrap_or_default(),
+        parsed.fragment().unwrap_or_default()
+    )
+    .to_ascii_lowercase();
+    SIGN_IN_WORDS
+        .iter()
+        .any(|word| route.contains(word))
+        .then(|| format!("{}/", parsed.origin().ascii_serialization()))
+}
+
 /// The page's JSON answer as a count.
 fn parse_count(raw: &str) -> Option<usize> {
     let number = serde_json::from_str::<serde_json::Value>(raw).ok()?;
@@ -91,6 +114,27 @@ mod tests {
             storage: Some((answer, 3)),
         };
         assert_eq!(futures::executor::block_on(pending.finish()), Ok((4, 3)));
+    }
+
+    #[test]
+    fn a_sign_in_page_leaves_for_the_sites_start_page() {
+        assert_eq!(
+            after_import("https://avia.unipix.com.br/#/login").as_deref(),
+            Some("https://avia.unipix.com.br/")
+        );
+        assert_eq!(
+            after_import("https://crm.example.test/login?redirectURL=%2Fhome").as_deref(),
+            Some("https://crm.example.test/")
+        );
+        assert_eq!(
+            after_import("http://localhost:4200/auth/sign-in").as_deref(),
+            Some("http://localhost:4200/")
+        );
+        assert_eq!(after_import("https://example.com/conta"), None);
+        assert_eq!(
+            after_import("https://example.com/#/settings/cost-center"),
+            None
+        );
     }
 
     #[test]
