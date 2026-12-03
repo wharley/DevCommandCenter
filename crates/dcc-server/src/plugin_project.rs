@@ -39,22 +39,15 @@ pub fn folder_project_json(project: &FolderProject) -> Value {
     })
 }
 
+/// The checkout `cwd` is in (a linked worktree is its own), when it is in one.
+pub fn git_toplevel(cwd: &Path) -> Option<String> {
+    git_rev_parse(cwd, "--show-toplevel")
+}
+
 /// The main checkout of the repository `cwd` is in: the folder holding the
 /// common `.git`, so a linked worktree answers with the folder it came from.
 fn git_main_root(cwd: &Path) -> Option<String> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(cwd)
-        .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
-        // A host's hook may run with these set for another repository.
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let common = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let common = git_rev_parse(cwd, "--git-common-dir")?;
     let common = Path::new(&common);
     (common.file_name()? == ".git")
         .then(|| {
@@ -63,6 +56,20 @@ fn git_main_root(cwd: &Path) -> Option<String> {
                 .map(|root| root.to_string_lossy().to_string())
         })
         .flatten()
+}
+
+fn git_rev_parse(cwd: &Path, what: &str) -> Option<String> {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(cwd)
+        .args(["rev-parse", "--path-format=absolute", what])
+        // A host's hook may run with these set for another repository.
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .output()
+        .ok()?;
+    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    (output.status.success() && !path.is_empty()).then_some(path)
 }
 
 /// The person's projects and DCC tasks' checkouts; none when there is no
