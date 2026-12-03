@@ -58,6 +58,7 @@ fn print_usage() {
     eprintln!("  dcc daemon attach <project-id> <task-id>");
     eprintln!("  dcc daemon detach <project-id> <task-id>");
     eprintln!("  dcc mcp");
+    eprintln!("  dcc project [--cwd <pasta>]   (o projeto do DCC de uma pasta)");
     eprintln!("  dcc serve   (o servidor inteiro, sem tela, até SIGTERM ou Ctrl-C)");
 }
 
@@ -492,6 +493,20 @@ fn main() {
                 eprintln!("{error}");
                 std::process::exit(1);
             }
+        }
+        "project" => {
+            // `dcc project [--cwd <folder>]`: the DCC project of a folder.
+            let cwd = match args.as_slice() {
+                [] => std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+                [flag, folder] if flag == "--cwd" => PathBuf::from(folder),
+                _ => {
+                    print_usage();
+                    std::process::exit(1);
+                }
+            };
+            let db_path = dcc_server::plugin_project::default_db_path();
+            let found = dcc_server::plugin_project::folder_project(&cwd, &db_path);
+            print_json(&dcc_server::plugin_project::folder_project_json(&found));
         }
         "serve" => {
             let options = dcc_server::headless_host::ServeOptions::from_environment();

@@ -47,6 +47,7 @@ pub mod help_tool;
 pub mod overview_tool;
 pub mod team_state_tool;
 pub mod pairing;
+pub mod plugin_project;
 pub mod prompt_attachments;
 pub mod quick_composer_journal;
 pub mod remote_connector;

@@ -40,6 +40,7 @@ pub mod delegation_worktree;
 pub mod delivery_failure_prompt;
 pub mod execution_dock;
 pub mod file_reference;
+pub mod folder_project;
 pub mod forge;
 pub mod goal;
 pub mod guarded_undo;
