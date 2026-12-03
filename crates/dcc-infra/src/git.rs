@@ -373,6 +373,7 @@ impl GitOps for CommandGitOps {
         if let Some(parent) = destination_path.parent() {
             std::fs::create_dir_all(parent).map_err(|error| CoreError::Git(error.to_string()))?;
         }
+        let destination_existed = destination_path.exists();
 
         let clone_args = vec![
             OsString::from("clone"),
@@ -388,7 +389,16 @@ impl GitOps for CommandGitOps {
             clone_args
         };
 
-        run_git_stdout(clone_args, None, GIT_CLONE_TIMEOUT, "git clone failed")?;
+        if let Err(error) =
+            crate::git_transfer::run_git_transfer(clone_args, None, "git clone failed")
+        {
+            // A clone that was stopped leaves a `.git` with no commit behind,
+            // which the next attempt cannot use; the folder was ours to make.
+            if !destination_existed {
+                let _ = std::fs::remove_dir_all(destination_path);
+            }
+            return Err(CoreError::Git(error));
+        }
 
         Ok(ClonedRepository {
             path: destination_path.to_string_lossy().to_string(),

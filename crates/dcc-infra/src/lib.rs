@@ -24,6 +24,7 @@ pub mod workspace_search;
 pub mod workspace_env;
 pub mod worktree_include;
 mod git_command;
+mod git_transfer;
 mod git_parsing;
 #[cfg(feature = "guarded-undo-capture-v2")]
 pub mod guarded_undo;
