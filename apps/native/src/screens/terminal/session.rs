@@ -8,6 +8,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use gpui::{Context, EventEmitter, FocusHandle, Task};
 
 use super::emulator::Emulator;
+use super::line_ready::{line_editor_ready, ready_fallback};
 use super::palette::TerminalPalette;
 use crate::data::desktop_api::{ApiError, DesktopApi};
 use crate::data::terminal_api::{OpenedTerminal, ShellSpec, TerminalActivity};
@@ -124,9 +125,12 @@ pub struct TerminalSession {
     pub activity: Option<TerminalActivity>,
     pub(super) pty_id: Option<String>,
     sender: Option<Sender<Command>>,
-    /// What was typed for it before its PTY opened (a command run from the
-    /// conversation), written once it does.
+    /// A command run from the conversation before the shell asked for one,
+    /// written once it does (`line_ready`).
     queued: Vec<String>,
+    /// The shell's line editor has asked for a command since it opened.
+    line_ready: bool,
+    _ready_wait: Option<Task<()>>,
     api: Option<DesktopApi>,
     /// Output that came before the shell was known (`bootstrappingWrites`).
     early: Vec<String>,
@@ -178,6 +182,8 @@ impl TerminalSession {
             pty_id: None,
             sender: None,
             queued: Vec::new(),
+            line_ready: false,
+            _ready_wait: None,
             api,
             early: Vec::new(),
             focus: cx.focus_handle(),
@@ -287,10 +293,13 @@ impl TerminalSession {
             SessionStatus::Running
         };
         self.pty_id = Some(opened.pty_id.clone());
-        for data in self.queued.drain(..) {
-            let _ = sender.send(Command::Write(data));
-        }
         self.sender = Some(sender);
+        self.line_ready = line_editor_ready(&self.emulator);
+        if self.line_ready {
+            self.write_queued();
+        } else {
+            self.wait_for_line(cx);
+        }
         self.answer();
         cx.emit(SessionEvent::Opened(opened.pty_id));
         if found {
@@ -315,6 +324,11 @@ impl TerminalSession {
         self.emulator.feed(data.as_bytes());
         if self.dev_servers.feed(data) {
             cx.emit(SessionEvent::Changed);
+        }
+        if !self.line_ready && line_editor_ready(&self.emulator) {
+            self.line_ready = true;
+            self._ready_wait = None;
+            self.write_queued();
         }
         self.answer();
         cx.notify();
@@ -354,14 +368,35 @@ impl TerminalSession {
         }
     }
 
-    /// A command line run as if typed and entered; kept until the PTY opens.
+    /// A command line run as if typed and entered; kept until the shell asks
+    /// for one, so its startup does not eat the first letters.
     pub fn run_line(&mut self, command: &str, cx: &mut Context<Self>) {
         let line = format!("{command}\r");
-        if self.sender.is_none() {
+        if self.sender.is_none() || !self.line_ready {
             self.queued.push(line);
             return;
         }
         self.input(line, cx);
+    }
+
+    fn write_queued(&mut self) {
+        for data in std::mem::take(&mut self.queued) {
+            self.send(Command::Write(data));
+        }
+    }
+
+    /// The queued line goes anyway once the shell had its time to say so.
+    fn wait_for_line(&mut self, cx: &mut Context<Self>) {
+        let wait = ready_fallback(&self.spec.command);
+        self._ready_wait = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = this.update(cx, |session, _| {
+                if session.sender.is_some() && !session.line_ready {
+                    session.line_ready = true;
+                    session.write_queued();
+                }
+            });
+        }));
     }
 
     /// Keys and pastes; the view jumps back to the bottom like xterm.
@@ -418,6 +453,8 @@ impl TerminalSession {
         self.activity = None;
         self.dev_servers = Default::default();
         self.early.clear();
+        self.line_ready = false;
+        self._ready_wait = None;
         self.open_after(ending, cx);
         cx.emit(SessionEvent::Changed);
         ended

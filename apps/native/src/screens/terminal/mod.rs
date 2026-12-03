@@ -13,6 +13,7 @@ mod dock_view;
 pub mod emulator;
 mod floating;
 pub mod keys;
+mod line_ready;
 pub mod palette;
 mod run_command;
 mod select;
