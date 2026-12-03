@@ -5970,6 +5970,13 @@
     "actualSize": "Tamanho real (100%)",
     "unavailable": "Não foi possível mostrar esta imagem. O arquivo pode ter sido removido ou passa de 15 MB."
   },
+  "filePreview": {
+    "binary": "Arquivo binário: não aparece como texto.",
+    "openWithSystem": "Abrir no app padrão",
+    "revealInFinder": "Mostrar no Finder",
+    "before": "Antes",
+    "after": "Depois"
+  },
   "fileSurface": {
     "ariaLabel": "Visualização do arquivo inteiro",
     "viewDiff": "Diff",

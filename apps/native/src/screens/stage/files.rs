@@ -14,6 +14,8 @@ pub(crate) enum FileLoad {
     Loading(#[allow(dead_code)] Task<()>),
     Text(Entity<FileView>),
     Image(Entity<ImageView>),
+    /// Not text (a PDF, a font…): its size, and the way to open it.
+    Binary(u64),
     Failed(String),
 }
 
@@ -45,6 +47,20 @@ pub(crate) struct FileTabs {
 impl FileTabs {
     pub fn active(&self) -> Option<&OpenFile> {
         self.files.get(self.active)
+    }
+}
+
+/// Why a file did not come back as text.
+enum Read {
+    Binary(u64),
+    Failed(String),
+}
+
+use Read::Binary;
+
+impl From<String> for Read {
+    fn from(error: String) -> Self {
+        Read::Failed(error)
     }
 }
 
@@ -180,14 +196,19 @@ impl Stage {
                 .background_executor()
                 .spawn(async move {
                     if let Some(remote) = remote {
-                        return remote.read(&read_path);
+                        return remote.read(&read_path).map_err(Read::from);
                     }
                     use dcc_infra::workspace_file_preview::{
-                        read_worktree_file_text, validate_git_relative_path,
+                        looks_binary, read_worktree_file_bytes, read_worktree_file_text,
+                        validate_git_relative_path,
                     };
                     let relative = validate_git_relative_path(&read_path)?;
-                    let text = read_worktree_file_text(&root, &relative)?
+                    let bytes = read_worktree_file_bytes(&root, &relative)?
                         .ok_or_else(|| "file not found".to_string())?;
+                    if looks_binary(&bytes) {
+                        return Err(Binary(bytes.len() as u64));
+                    }
+                    let text = String::from_utf8_lossy(&bytes).into_owned();
                     // `useFileIndentation`: the project's rule, then the file's own.
                     let config = read_worktree_file_text(&root, ".editorconfig")
                         .ok()
@@ -197,7 +218,7 @@ impl Stage {
                         &relative,
                         &text,
                     );
-                    Ok::<_, String>((text, indentation))
+                    Ok::<_, Read>((text, indentation))
                 })
                 .await;
             let _ = this.update(cx, |stage, cx| {
@@ -210,6 +231,7 @@ impl Stage {
                     return;
                 };
                 file.load = Some(match text {
+                    Err(Read::Binary(size)) => FileLoad::Binary(size),
                     Ok((text, indentation)) => {
                         let line = file.focus_line.take();
                         let name = file.path.clone();
@@ -239,7 +261,7 @@ impl Stage {
                         ));
                         FileLoad::Text(view)
                     }
-                    Err(error) => FileLoad::Failed(error),
+                    Err(Read::Failed(error)) => FileLoad::Failed(error),
                 });
                 stage.focus_editor = true;
                 cx.notify();

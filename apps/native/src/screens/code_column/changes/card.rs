@@ -26,6 +26,24 @@ fn body(card: &ChangeCard, at: usize, cx: &mut Context<CodeColumn>) -> AnyElemen
     };
     let content = match &card.diff {
         CardDiff::Ready(diff) => diff.clone().into_any_element(),
+        CardDiff::Image { before, after } => crate::screens::file_preview::image_pair(
+            format!("change-card-{at}"),
+            before.clone(),
+            after.clone(),
+            cx,
+        ),
+        CardDiff::Binary { before, after } => crate::screens::file_preview::binary_card(
+            "change-card-binary",
+            card.entry
+                .path
+                .rsplit('/')
+                .next()
+                .unwrap_or(&card.entry.path),
+            *before,
+            *after,
+            None,
+            cx,
+        ),
         CardDiff::Failed(error) => centered()
             .px(px(16.0))
             .text_color(colors.destructive)

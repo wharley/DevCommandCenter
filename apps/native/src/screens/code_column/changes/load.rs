@@ -161,13 +161,16 @@ impl CodeColumn {
             let content = cx
                 .background_executor()
                 .spawn(async move {
-                    dcc_infra::workspace_file_preview::file_preview_content(
+                    dcc_infra::workspace_file_preview::file_preview_bytes(
                         &read_root,
                         &path,
                         &status,
                         &group.preview_scope(),
                         base.as_deref(),
                     )
+                    .map(|(original, modified, inline)| {
+                        crate::screens::file_preview::classify(&path, original, modified, inline)
+                    })
                 })
                 .await;
             let _ = this.update(cx, |column, cx| {
@@ -185,8 +188,15 @@ impl CodeColumn {
                 if !matches!(card.diff, CardDiff::Loading(_)) {
                     return;
                 }
+                use crate::screens::file_preview::ChangePreview;
                 card.diff = match content {
-                    Ok((original, modified, _)) => {
+                    Ok(ChangePreview::Image { before, after }) => CardDiff::Image { before, after },
+                    Ok(ChangePreview::Binary { before, after }) => {
+                        CardDiff::Binary { before, after }
+                    }
+                    Ok(ChangePreview::Text {
+                        original, modified, ..
+                    }) => {
                         let path = entry.path.clone();
                         let view = cx.new(|cx| {
                             DiffView::new(path, original, modified, dark, cx).annotatable()

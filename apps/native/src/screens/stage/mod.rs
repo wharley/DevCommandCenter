@@ -9,6 +9,8 @@
 mod dialogs;
 mod files;
 mod image;
+mod image_diff;
+mod image_copy;
 mod remote_file;
 mod review;
 mod review_view;
@@ -76,11 +78,22 @@ pub struct DiffRequest {
     pub review: Option<ReviewRequest>,
 }
 
+pub use image::format_bytes;
 pub use review::ReviewRequest;
 
 pub(crate) enum DiffLoad {
     Loading(#[allow(dead_code)] Task<()>),
     Ready(Entity<DiffView>),
+    /// A changed picture: its versions to look at, not its bytes as text.
+    Image {
+        before: Option<Entity<image::ImageView>>,
+        after: Option<Entity<image::ImageView>>,
+    },
+    /// Another binary: what it is and its sizes.
+    Binary {
+        before: Option<u64>,
+        after: Option<u64>,
+    },
     Failed(String),
 }
 
@@ -258,16 +271,26 @@ impl Stage {
             let content = cx
                 .background_executor()
                 .spawn(async move {
+                    use crate::screens::file_preview::{ChangePreview, classify};
                     if let Some(remote) = remote {
-                        return remote.preview(&read.path, &status, &scope, base.as_deref());
+                        return remote
+                            .preview(&read.path, &status, &scope, base.as_deref())
+                            .map(|(original, modified, inline)| ChangePreview::Text {
+                                original,
+                                modified,
+                                inline,
+                            });
                     }
-                    dcc_infra::workspace_file_preview::file_preview_content(
+                    dcc_infra::workspace_file_preview::file_preview_bytes(
                         &read.root,
                         &read.path,
                         &status,
                         &scope,
                         base.as_deref(),
                     )
+                    .map(|(original, modified, inline)| {
+                        classify(&read.path, original, modified, inline)
+                    })
                 })
                 .await;
             let _ = this.update(cx, |stage, cx| {
@@ -275,10 +298,24 @@ impl Stage {
                 else {
                     return;
                 };
+                use crate::screens::file_preview::ChangePreview;
                 diff.load = match content {
+                    Ok(ChangePreview::Image { before, after }) => DiffLoad::Image {
+                        before: before
+                            .map(|image| cx.new(|cx| image::ImageView::from_image(image, cx))),
+                        after: after
+                            .map(|image| cx.new(|cx| image::ImageView::from_image(image, cx))),
+                    },
+                    Ok(ChangePreview::Binary { before, after }) => {
+                        DiffLoad::Binary { before, after }
+                    }
                     // `diffStyle: inline ? "unified" : "split"`: added, removed and
                     // new files read as one column, a modified one side by side.
-                    Ok((original, modified, inline)) => {
+                    Ok(ChangePreview::Text {
+                        original,
+                        modified,
+                        inline,
+                    }) => {
                         let view = cx.new(|cx| {
                             if inline {
                                 DiffView::new(path.clone(), original, modified, dark, cx)

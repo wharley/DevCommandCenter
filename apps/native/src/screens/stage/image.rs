@@ -5,11 +5,12 @@
 //! pixels and in bytes.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use gpui::{
-    AnyElement, ClickEvent, Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, Point, Render, ScrollHandle, ScrollWheelEvent, SharedString, Task, Window, canvas, div,
-    img, point, prelude::*, px,
+    AnyElement, ClickEvent, Context, ImageSource, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, Point, Render, ScrollHandle, ScrollWheelEvent, SharedString, Task,
+    Window, canvas, div, img, point, prelude::*, px,
 };
 
 use crate::i18n::Translate;
@@ -27,10 +28,7 @@ const STEPS: [f32; 17] = [
 
 /// `isViewableImagePath`: the formats the app reads back as an image.
 pub fn is_viewable_image(path: &str) -> bool {
-    let lower = path.trim().to_ascii_lowercase();
-    [".png", ".jpg", ".jpeg", ".gif", ".webp"]
-        .iter()
-        .any(|extension| lower.ends_with(extension))
+    crate::screens::file_preview::image_format(path).is_some()
 }
 
 pub fn clamp_zoom(zoom: f32) -> f32 {
@@ -83,7 +81,7 @@ pub(crate) enum Zoom {
 pub(crate) enum Picture {
     Loading(#[allow(dead_code)] Task<()>),
     Ready {
-        path: PathBuf,
+        source: ImageSource,
         width: u32,
         height: u32,
         bytes: u64,
@@ -94,17 +92,30 @@ pub(crate) enum Picture {
 /// `read_image_preview`'s rules: an absolute path to a known image of at
 /// most 15 MB; then its size in pixels.
 fn read(path: &Path) -> Option<(u32, u32, u64)> {
-    use dcc_infra::prompt_attachments::{IMAGE_PREVIEW_MAX_BYTES, image_media_type};
-    if !path.is_absolute() {
+    use dcc_infra::prompt_attachments::IMAGE_PREVIEW_MAX_BYTES;
+    if !path.is_absolute() || !is_viewable_image(&path.to_string_lossy()) {
         return None;
     }
-    image_media_type(path)?;
     let metadata = std::fs::metadata(path).ok()?;
     if !metadata.is_file() || metadata.len() > IMAGE_PREVIEW_MAX_BYTES {
         return None;
     }
     let (width, height) = image::image_dimensions(path).ok()?;
     Some((width, height, metadata.len()))
+}
+
+/// An image's bytes (a side of a change, read from git): its size in pixels.
+fn read_bytes(bytes: &[u8]) -> Option<(u32, u32, u64)> {
+    use dcc_infra::prompt_attachments::IMAGE_PREVIEW_MAX_BYTES;
+    if bytes.len() as u64 > IMAGE_PREVIEW_MAX_BYTES {
+        return None;
+    }
+    let (width, height) = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()?;
+    Some((width, height, bytes.len() as u64))
 }
 
 pub struct ImageView {
@@ -116,20 +127,38 @@ pub struct ImageView {
     /// A zoom around a point: the point in the view and in the image.
     anchor: Option<((f32, f32), (f32, f32))>,
     drag: Option<(Point<Pixels>, Point<Pixels>)>,
+    /// Where the picture comes from, to put it on the clipboard.
+    pub(crate) origin: super::image_copy::Origin,
+    /// "Copiar" just done: its check shows for a moment.
+    pub(crate) copied: Option<Task<()>>,
 }
 
 impl ImageView {
     pub fn new(path: PathBuf, cx: &mut Context<Self>) -> Self {
         let read_path = path.clone();
+        let origin = super::image_copy::Origin::Path(path.clone());
+        Self::reading(path.into(), origin, move || read(&read_path), cx)
+    }
+
+    /// An image held in memory: a version of a change that git keeps.
+    pub fn from_image(image: Arc<gpui::Image>, cx: &mut Context<Self>) -> Self {
+        let held = image.clone();
+        let origin = super::image_copy::Origin::Held(image.clone());
+        Self::reading(image.into(), origin, move || read_bytes(held.bytes()), cx)
+    }
+
+    fn reading(
+        source: ImageSource,
+        origin: super::image_copy::Origin,
+        read: impl FnOnce() -> Option<(u32, u32, u64)> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let task = cx.spawn(async move |this, cx| {
-            let found = cx
-                .background_executor()
-                .spawn(async move { read(&read_path) })
-                .await;
+            let found = cx.background_executor().spawn(async move { read() }).await;
             let _ = this.update(cx, |view, cx| {
                 view.picture = match found {
                     Some((width, height, bytes)) => Picture::Ready {
-                        path,
+                        source,
                         width,
                         height,
                         bytes,
@@ -146,6 +175,8 @@ impl ImageView {
             area: (0.0, 0.0),
             anchor: None,
             drag: None,
+            origin,
+            copied: None,
         }
     }
 
@@ -283,7 +314,7 @@ impl Render for ImageView {
         let overflows = self.overflows();
         let content: AnyElement = match &self.picture {
             Picture::Ready {
-                path,
+                source,
                 width,
                 height,
                 ..
@@ -311,7 +342,7 @@ impl Render for ImageView {
                             .border_color(colors.border.opacity(0.6))
                             .shadow_sm()
                             .child(checkerboard(colors.muted))
-                            .child(img(path.clone()).size_full()),
+                            .child(img(source.clone()).size_full()),
                     )
                     .into_any_element()
             }
@@ -417,6 +448,13 @@ impl Render for ImageView {
                                     },
                                     cx,
                                 ))
+                                .child(bar_button(
+                                    "image-copy",
+                                    if self.copied.is_some() { "check" } else { "copy" },
+                                    false,
+                                    |view, cx| view.copy(cx),
+                                    cx,
+                                ))
                                 .child(
                                     div()
                                         .ml(px(4.0))
@@ -515,6 +553,7 @@ mod tests {
     fn images_are_told_apart_by_their_extension() {
         assert!(is_viewable_image("shots/home.PNG"));
         assert!(is_viewable_image("a.jpeg"));
+        assert!(is_viewable_image("icons/app.ico"));
         assert!(!is_viewable_image("logo.svg"));
     }
 

@@ -50,9 +50,19 @@ pub fn run_git_show_text(
     revision_path: &str,
     command: &str,
 ) -> Result<Option<String>, String> {
+    Ok(run_git_show_bytes(root, revision_path, command)?
+        .map(|bytes| String::from_utf8_lossy(&bytes).to_string()))
+}
+
+/// A file at a revision as git keeps it (an image or any binary intact).
+pub fn run_git_show_bytes(
+    root: &str,
+    revision_path: &str,
+    command: &str,
+) -> Result<Option<Vec<u8>>, String> {
     let output = run_git_output(root, &["show", revision_path])?;
     if output.status.success() {
-        return Ok(Some(String::from_utf8_lossy(&output.stdout).to_string()));
+        return Ok(Some(output.stdout));
     }
 
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -68,6 +78,11 @@ pub fn run_git_show_text(
     }
 
     Err(git_output_err(command, &output.stderr))
+}
+
+/// Git's own test (`buffer_is_binary`): a NUL in the first 8000 bytes.
+pub fn looks_binary(bytes: &[u8]) -> bool {
+    bytes.iter().take(8000).any(|byte| *byte == 0)
 }
 
 pub fn resolve_worktree_file_path(root: &str, rel: &str) -> Result<Option<PathBuf>, String> {
@@ -123,11 +138,15 @@ pub fn main_checkout_root(root: &str) -> Option<PathBuf> {
 }
 
 pub fn read_worktree_file_text(root: &str, rel: &str) -> Result<Option<String>, String> {
+    Ok(read_worktree_file_bytes(root, rel)?
+        .map(|bytes| String::from_utf8_lossy(&bytes).to_string()))
+}
+
+pub fn read_worktree_file_bytes(root: &str, rel: &str) -> Result<Option<Vec<u8>>, String> {
     let Some(path) = resolve_worktree_file_path(root, rel)? else {
         return Ok(None);
     };
-    let bytes = fs::read(&path).map_err(|error| error.to_string())?;
-    Ok(Some(String::from_utf8_lossy(&bytes).to_string()))
+    fs::read(&path).map(Some).map_err(|error| error.to_string())
 }
 
 /// `workspaceGitFilePreviewContent`: (original, modified, whether the diff
@@ -139,6 +158,23 @@ pub fn file_preview_content(
     scope: &WorkspaceGitPreviewScope,
     base_branch: Option<&str>,
 ) -> Result<(String, String, bool), String> {
+    let (original, modified, inline) =
+        file_preview_bytes(root, relative_path, status, scope, base_branch)?;
+    Ok((
+        String::from_utf8_lossy(&original).to_string(),
+        String::from_utf8_lossy(&modified).to_string(),
+        inline,
+    ))
+}
+
+/// The two sides as bytes, so an image or a binary file is not read as text.
+pub fn file_preview_bytes(
+    root: &str,
+    relative_path: &str,
+    status: &str,
+    scope: &WorkspaceGitPreviewScope,
+    base_branch: Option<&str>,
+) -> Result<(Vec<u8>, Vec<u8>, bool), String> {
     let root = root.trim();
     if root.is_empty() {
         return Err("workspace_root is empty".to_string());
@@ -147,28 +183,28 @@ pub fn file_preview_content(
     let absolute = PathBuf::from(root).join(&rel);
     let status = status.trim();
     let base_branch = base_branch.map(str::trim).filter(|value| !value.is_empty());
-    let (original_text, modified_text, inline) = match scope {
+    let (original, modified, inline) = match scope {
         WorkspaceGitPreviewScope::Committed => {
             let base = base_branch
                 .ok_or_else(|| "base_branch is required for committed previews".to_string())?;
-            let original = run_git_show_text(root, &format!("{base}:{rel}"), "git show base")?
+            let original = run_git_show_bytes(root, &format!("{base}:{rel}"), "git show base")?
                 .unwrap_or_default();
-            let modified = run_git_show_text(root, &format!("HEAD:{rel}"), "git show HEAD")?
+            let modified = run_git_show_bytes(root, &format!("HEAD:{rel}"), "git show HEAD")?
                 .unwrap_or_default();
             (original, modified, matches!(status, "A" | "D" | "?"))
         }
         WorkspaceGitPreviewScope::Staged | WorkspaceGitPreviewScope::Unstaged => {
             let original = if status == "?" {
-                String::new()
+                Vec::new()
             } else {
-                run_git_show_text(root, &format!("HEAD:{rel}"), "git show HEAD")?
+                run_git_show_bytes(root, &format!("HEAD:{rel}"), "git show HEAD")?
                     .unwrap_or_default()
             };
             let modified = match status {
-                "D" => String::new(),
-                "?" => read_worktree_file_text(root, &rel)?.unwrap_or_default(),
-                _ => read_worktree_file_text(root, &rel)?.unwrap_or_else(|| {
-                    run_git_show_text(root, &format!(":{rel}"), "git show index")
+                "D" => Vec::new(),
+                "?" => read_worktree_file_bytes(root, &rel)?.unwrap_or_default(),
+                _ => read_worktree_file_bytes(root, &rel)?.unwrap_or_else(|| {
+                    run_git_show_bytes(root, &format!(":{rel}"), "git show index")
                         .ok()
                         .flatten()
                         .unwrap_or_default()
@@ -177,11 +213,26 @@ pub fn file_preview_content(
             (original, modified, matches!(status, "A" | "D" | "?"))
         }
     };
-    if original_text.is_empty() && modified_text.is_empty() {
+    if original.is_empty() && modified.is_empty() {
         return Err("no content available for this file".to_string());
     }
     if !absolute.is_file() && *scope != WorkspaceGitPreviewScope::Committed && status != "D" {
         return Err("file not found".to_string());
     }
-    Ok((original_text, modified_text, inline))
+    Ok((original, modified, inline))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::looks_binary;
+
+    #[test]
+    fn a_nul_byte_near_the_start_marks_a_binary() {
+        assert!(looks_binary(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"));
+        assert!(!looks_binary("texto com acentuação\n".as_bytes()));
+        assert!(!looks_binary(b""));
+        let mut late = vec![b'a'; 9000];
+        late.push(0);
+        assert!(!looks_binary(&late));
+    }
 }

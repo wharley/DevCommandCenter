@@ -8,10 +8,10 @@
 mod actions;
 mod bar;
 mod card;
+mod layout;
 mod load;
 #[cfg(test)]
 mod tests;
-mod layout;
 pub(super) mod tree;
 pub(super) mod view;
 
@@ -86,6 +86,16 @@ pub(crate) enum CardDiff {
     Idle,
     Loading(#[allow(dead_code)] Task<()>),
     Ready(Entity<DiffView>),
+    /// A changed picture, shown as itself.
+    Image {
+        before: Option<std::sync::Arc<gpui::Image>>,
+        after: Option<std::sync::Arc<gpui::Image>>,
+    },
+    /// Another binary: its sizes.
+    Binary {
+        before: Option<u64>,
+        after: Option<u64>,
+    },
     Failed(String),
 }
 

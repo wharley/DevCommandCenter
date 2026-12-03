@@ -248,6 +248,17 @@ fn file_body(stage: &Stage, cx: &mut Context<Stage>) -> Option<AnyElement> {
     Some(match &file.load {
         Some(FileLoad::Text(view)) => view.clone().into_any_element(),
         Some(FileLoad::Image(view)) => view.clone().into_any_element(),
+        Some(FileLoad::Binary(size)) => crate::screens::file_preview::binary_card(
+            "stage-file-binary",
+            &file.name,
+            None,
+            Some(*size),
+            stage
+                .files
+                .as_ref()
+                .map(|tabs| std::path::Path::new(&tabs.root).join(&file.path)),
+            cx,
+        ),
         Some(FileLoad::Failed(error)) => centered(error.clone().into(), colors.destructive),
         Some(FileLoad::Loading(_)) | None => {
             centered(cx.t("fileSurface.loading"), colors.muted_foreground)
@@ -313,6 +324,20 @@ impl Render for Stage {
             .as_ref()
             .map(|diff| match &diff.load {
                 DiffLoad::Ready(view) => view.clone().into_any_element(),
+                DiffLoad::Image { before, after } => {
+                    super::image_diff::image_diff(before.as_ref(), after.as_ref(), cx)
+                }
+                DiffLoad::Binary { before, after } => {
+                    let request = &diff.request;
+                    crate::screens::file_preview::binary_card(
+                        "stage-diff-binary",
+                        &request.name,
+                        *before,
+                        *after,
+                        Some(std::path::Path::new(&request.root).join(&request.path)),
+                        cx,
+                    )
+                }
                 DiffLoad::Failed(error) => centered(error.clone().into(), colors.destructive),
                 DiffLoad::Loading(_) => {
                     centered(cx.t("commit.loadingFile"), colors.muted_foreground)

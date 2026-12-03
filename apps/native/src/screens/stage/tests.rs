@@ -136,6 +136,76 @@ fn a_modified_file_reads_side_by_side_and_a_new_one_in_one_column(cx: &mut TestA
     assert!(!split(&stage, cx), "new: one column");
 }
 
+#[gpui::test]
+fn a_new_image_shows_as_a_picture_and_a_binary_as_a_card(cx: &mut TestAppContext) {
+    let (stage, cx, repo, _) = open(cx);
+    let picture = image::RgbaImage::from_pixel(5, 2, image::Rgba([10, 20, 30, 255]));
+    picture.save(repo.path().join("shot.png")).unwrap();
+    std::fs::write(repo.path().join("doc.pdf"), b"%PDF-1.7\n\0\x01\x02").unwrap();
+    let mut added = request(repo.path());
+    added.path = "shot.png".into();
+    added.name = "shot.png".into();
+    added.status = "?".into();
+    stage.update_in(cx, |stage, window, cx| stage.open_diff(added, window, cx));
+    cx.run_until_parked();
+    stage.read_with(cx, |stage, cx| {
+        let DiffLoad::Image {
+            before: None,
+            after: Some(view),
+        } = &stage.diff.as_ref().unwrap().load
+        else {
+            panic!("a picture, not text");
+        };
+        assert!(matches!(
+            view.read(cx).picture,
+            super::image::Picture::Ready {
+                width: 5,
+                height: 2,
+                ..
+            }
+        ));
+    });
+    assert!(cx.debug_bounds("stage-image-diff").is_some());
+    // "Copiar" puts the picture itself on the clipboard.
+    let copy = cx.debug_bounds("image-copy").expect("the copy button");
+    cx.simulate_click(copy.center(), Modifiers::none());
+    let copied = cx.update(|_, cx| cx.read_from_clipboard());
+    assert!(matches!(
+        copied.as_ref().and_then(|item| item.entries().first()),
+        Some(gpui::ClipboardEntry::Image(image)) if image.format() == gpui::ImageFormat::Png
+    ));
+    let mut binary = request(repo.path());
+    binary.path = "doc.pdf".into();
+    binary.name = "doc.pdf".into();
+    binary.status = "?".into();
+    stage.update_in(cx, |stage, window, cx| stage.open_diff(binary, window, cx));
+    cx.run_until_parked();
+    stage.read_with(cx, |stage, _| {
+        assert!(matches!(
+            stage.diff.as_ref().unwrap().load,
+            DiffLoad::Binary {
+                before: None,
+                after: Some(12)
+            }
+        ));
+    });
+    assert!(cx.debug_bounds("stage-diff-binary-card").is_some());
+    // The same file in "Arquivos" is a card too, not its bytes as text.
+    let root = repo.path().to_string_lossy().into_owned();
+    stage.update_in(cx, |stage, window, cx| {
+        stage.open_file(root, "doc.pdf".into(), None, window, cx)
+    });
+    cx.run_until_parked();
+    stage.read_with(cx, |stage, _| {
+        let file = stage.files.as_ref().unwrap().active().unwrap();
+        assert!(matches!(
+            file.load,
+            Some(super::files::FileLoad::Binary(12))
+        ));
+    });
+    assert!(cx.debug_bounds("stage-file-binary-card").is_some());
+}
+
 fn open_files(
     cx: &mut TestAppContext,
 ) -> (

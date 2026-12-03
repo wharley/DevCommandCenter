@@ -13,6 +13,7 @@ pub mod device;
 pub mod conversation;
 pub mod diff_view;
 pub mod feedback;
+pub mod file_preview;
 pub mod file_view;
 pub mod help;
 pub mod menu_bar;
