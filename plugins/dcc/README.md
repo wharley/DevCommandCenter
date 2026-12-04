@@ -15,6 +15,10 @@ agent's work land well, inside the app you already use:
   not count against the turn. `/dcc:regra` adds one with you, from ready templates (tests with
   the code, a migration with its rollback, the changelog with an API change) fitted to the
   project's folders, and writes it once you agree (`dcc_rules_add`).
+- **What DCC did, on request.** `/dcc:status` (`dcc_status`) says whether DCC works in the
+  project, how the memory and its import stand, the rules and how your changes meet them, and
+  what DCC did there lately: memory brought to prompts, turns kept, turns sent back for a rule,
+  reviews.
 - **DCC's reviewer.** `dcc_review_changes` gives a separate, read-only review of the changes, with
   the project's rules, before the work is called done.
 

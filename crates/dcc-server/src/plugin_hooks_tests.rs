@@ -220,6 +220,14 @@ fn the_turn_is_sent_back_once_then_the_person_is_told() {
     assert_eq!(kept[0]["prompt"], "fix the cart");
     assert_eq!(kept[0]["response"], "Fixed.");
     assert_eq!(kept[0]["agent"], "claude-code");
+
+    // What happened is kept for `dcc_status`.
+    let project = folder_project(&root, &host.db_path()).project_id;
+    let kinds: Vec<String> = crate::plugin_activity::read(&host.state_dir(), &project)
+        .iter()
+        .map(|line| line["kind"].as_str().unwrap_or("").to_string())
+        .collect();
+    assert_eq!(kinds, vec!["rule-returned", "turn-kept", "rule-told"]);
 }
 
 #[test]

@@ -127,24 +127,11 @@ fn session_batch(session: &PastSession) -> Vec<AiMemoryHookEvent> {
 }
 
 fn mark_path(project_id: &str) -> PathBuf {
-    let name: String = project_id
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .take(120)
-        .collect();
-    crate::daemon_client::default_app_data_dir()
-        .join("plugin-imports")
-        .join(format!("{name}.json"))
+    crate::plugin_activity::import_mark_path(project_id)
 }
 
 fn read_mark(path: &std::path::Path) -> Option<Value> {
-    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+    crate::plugin_activity::read_json(path)
 }
 
 /// A failed import is tried again, and so is one that never finished.

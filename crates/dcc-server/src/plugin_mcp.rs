@@ -9,14 +9,19 @@ use std::sync::Mutex;
 
 use serde_json::{json, Value};
 
+use crate::plugin_activity as activity;
 use crate::plugin_backend::Backend;
-use crate::{plugin_memory_tools, plugin_review_tool, plugin_rules, plugin_rules_add};
+use crate::{
+    plugin_memory_tools, plugin_review_tool, plugin_rules, plugin_rules_add, plugin_status_tool,
+};
 
 pub const RULES_CHECK_TOOL: &str = "dcc_rules_check";
 const DEFAULT_PROTOCOL: &str = "2025-06-18";
 
 pub struct McpContext {
     pub db_path: PathBuf,
+    /// Where the hooks keep their state, and the project's activity.
+    pub state_dir: PathBuf,
     /// The session's folder, for a call that names none.
     pub folder: PathBuf,
     /// The host, as the memory's notes name it.
@@ -41,6 +46,7 @@ impl McpContext {
         };
         Self {
             db_path: crate::plugin_project::default_db_path(),
+            state_dir: crate::plugin_turns::state_dir(),
             folder,
             agent: agent.to_string(),
             backend: Mutex::new(None),
@@ -54,6 +60,12 @@ impl McpContext {
             *backend = Some(Backend::connect()?);
         }
         backend.as_ref().expect("connected").post(path, body)
+    }
+
+    /// Keeps what a tool did for `dcc_status`.
+    fn note(&self, folder: &Path, kind: &str, detail: &str) {
+        let project = crate::plugin_project::folder_project(folder, &self.db_path).project_id;
+        activity::record(&self.state_dir, &project, kind, "", detail);
     }
 
     fn folder_of(&self, arguments: &Value) -> PathBuf {
@@ -112,7 +124,7 @@ fn handle(message: &Value, context: &McpContext) -> Option<Value> {
                 .unwrap_or(DEFAULT_PROTOCOL),
             "serverInfo": { "name": "dcc", "version": env!("CARGO_PKG_VERSION") },
             "capabilities": { "tools": {} },
-            "instructions": "Dev Command Center for the folder you work in: its project rules (check and add), the project's memory and DCC's reviewer.",
+            "instructions": "Dev Command Center for the folder you work in: its project rules (check and add), the project's memory, DCC's reviewer and what DCC did here.",
         }),
         "ping" => json!({}),
         "tools/list" => json!({ "tools": tools() }),
@@ -145,6 +157,7 @@ fn tools() -> Vec<Value> {
         "annotations": { "readOnlyHint": true }
     })];
     tools.push(plugin_rules_add::definition());
+    tools.push(plugin_status_tool::definition());
     tools.extend(plugin_memory_tools::definitions());
     tools.push(plugin_review_tool::definition());
     tools
@@ -167,7 +180,19 @@ fn call(params: &Value, context: &McpContext) -> Value {
                 return tool_text(&format!("{} is not a folder.", folder.display()), true);
             }
             let (text, is_error) = plugin_rules_add::call(&arguments, &folder, &context.db_path);
+            if !is_error {
+                let title = arguments["title"].as_str().unwrap_or("");
+                context.note(&folder, activity::RULE_ADDED, title);
+            }
             tool_text(&text, is_error)
+        }
+        plugin_status_tool::STATUS_TOOL => {
+            let folder = context.folder_of(&arguments);
+            if !folder.is_dir() {
+                return tool_text(&format!("{} is not a folder.", folder.display()), true);
+            }
+            let text = plugin_status_tool::call(&folder, &context.db_path, &context.state_dir);
+            tool_text(&text, false)
         }
         name if plugin_memory_tools::is_memory_tool(name) => {
             let folder = context.folder_of(&arguments);
@@ -180,6 +205,15 @@ fn call(params: &Value, context: &McpContext) -> Value {
                 &context.agent,
                 &post,
             );
+            if !is_error && name == plugin_memory_tools::REMEMBER_TOOL {
+                let note: String = arguments["note"]
+                    .as_str()
+                    .unwrap_or("")
+                    .chars()
+                    .take(80)
+                    .collect();
+                context.note(&folder, activity::REMEMBERED, &note);
+            }
             tool_text(&text, is_error)
         }
         plugin_review_tool::REVIEW_TOOL => {
@@ -189,6 +223,13 @@ fn call(params: &Value, context: &McpContext) -> Value {
             }
             let post = |path: &str, body: &Value| context.post(path, body);
             let (text, is_error) = plugin_review_tool::call(&arguments, &folder, &post);
+            if !is_error {
+                let first = text
+                    .lines()
+                    .find(|line| !line.trim().is_empty())
+                    .unwrap_or("");
+                context.note(&folder, activity::REVIEWED, first);
+            }
             tool_text(&text, is_error)
         }
         other => tool_text(&format!("Unknown tool `{other}`."), true),
@@ -207,6 +248,7 @@ fn rpc_error(id: Value, code: i64, message: &str) -> Value {
 pub fn context_for(folder: &Path, db_path: &Path) -> McpContext {
     McpContext {
         db_path: db_path.to_path_buf(),
+        state_dir: db_path.with_file_name("plugin-turns"),
         folder: folder.to_path_buf(),
         agent: "dcc-plugin".to_string(),
         backend: Mutex::new(None),
@@ -275,6 +317,7 @@ mod tests {
             vec![
                 RULES_CHECK_TOOL,
                 plugin_rules_add::RULES_ADD_TOOL,
+                plugin_status_tool::STATUS_TOOL,
                 plugin_memory_tools::RECALL_TOOL,
                 plugin_memory_tools::REMEMBER_TOOL,
                 plugin_review_tool::REVIEW_TOOL
