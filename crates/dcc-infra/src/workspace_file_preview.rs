@@ -80,9 +80,11 @@ pub fn run_git_show_bytes(
     Err(git_output_err(command, &output.stderr))
 }
 
-/// Git's own test (`buffer_is_binary`): a NUL in the first 8000 bytes.
+/// Git's own test (`buffer_is_binary`): a NUL in the first 8000 bytes. A
+/// PDF also counts by its signature: writers such as ReportLab encode every
+/// stream as ASCII85, so it carries no NUL and would open as its source.
 pub fn looks_binary(bytes: &[u8]) -> bool {
-    bytes.iter().take(8000).any(|byte| *byte == 0)
+    bytes.starts_with(b"%PDF-") || bytes.iter().take(8000).any(|byte| *byte == 0)
 }
 
 pub fn resolve_worktree_file_path(root: &str, rel: &str) -> Result<Option<PathBuf>, String> {
@@ -234,5 +236,8 @@ mod tests {
         let mut late = vec![b'a'; 9000];
         late.push(0);
         assert!(!looks_binary(&late));
+        assert!(looks_binary(
+            b"%PDF-1.4\n%\x93\x8c\x8b\x9e ReportLab Generated PDF document\n"
+        ));
     }
 }
