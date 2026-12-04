@@ -44,7 +44,9 @@ impl HookHost for FakeHost {
             .push((path.to_string(), body.clone()));
         Some(match path {
             "/api/v1/plugin/memory/recall" => json!({ "hits": [
-                { "title": "Discounts", "snippet": "Discounts are <mark>capped</mark> at 50%." }
+                { "title": "Discounts", "snippet": "The <mark>discount</mark> <mark>cap</mark> is 50%.", "sessionId": "old" },
+                { "title": "Chat", "snippet": "<mark>raise</mark> it later", "sessionId": "old" },
+                { "title": "Mine", "snippet": "the <mark>discount</mark> <mark>cap</mark>", "sessionId": "s1" }
             ]}),
             _ => json!({ "kept": 2 }),
         })
@@ -136,7 +138,7 @@ fn a_prompt_brings_the_memory_when_dcc_is_up_and_wakes_it_when_not() {
     let prompt = event(
         "UserPromptSubmit",
         &root,
-        json!({ "prompt": "add a discount" }),
+        json!({ "prompt": "raise the discount cap" }),
     );
     assert!(handle(&prompt, &down).is_none());
     assert_eq!(down.woke.get(), 1);
@@ -151,12 +153,13 @@ fn a_prompt_brings_the_memory_when_dcc_is_up_and_wakes_it_when_not() {
         "{text}"
     );
     assert!(
-        text.contains("[1] Discounts\nDiscounts are capped at 50%."),
+        text.contains("[1] Discounts\nThe discount cap is 50%."),
         "{text}"
     );
+    assert!(!text.contains("Chat") && !text.contains("Mine"), "{text}");
     let sent = up.posted("/api/v1/plugin/memory/recall");
     assert_eq!(sent[0]["projectId"], "shop");
-    assert_eq!(sent[0]["query"], "add a discount");
+    assert_eq!(sent[0]["query"], "raise the discount cap");
 }
 
 #[test]

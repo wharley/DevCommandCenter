@@ -51,6 +51,7 @@ pub mod plugin_backend;
 pub mod plugin_diff;
 pub mod plugin_hooks;
 pub mod plugin_mcp;
+pub mod plugin_memory_relevance;
 pub mod plugin_memory_tools;
 pub mod plugin_project;
 pub mod plugin_review_tool;

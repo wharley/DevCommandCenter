@@ -1,4 +1,5 @@
 pub mod ai_memory;
+pub mod ai_memory_relevance;
 pub mod connector_icon;
 pub mod consult_clone;
 pub mod credential_file_store;

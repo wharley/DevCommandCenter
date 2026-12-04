@@ -85,6 +85,7 @@ pub(super) async fn recall(
                 "snippet": hit.snippet,
                 "createdAt": hit.created_at,
                 "kind": hit.kind,
+                "sessionId": hit.session_id,
             })
         })
         .collect();

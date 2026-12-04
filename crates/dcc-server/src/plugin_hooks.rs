@@ -16,9 +16,11 @@ use std::time::Duration;
 
 use dcc_core::domain::project_rules::{render_block, RULES_BLOCK_START};
 use dcc_core::domain::project_rules_check::{miss_prompt, RuleMiss};
+use dcc_infra::ai_memory_relevance::worth_asking;
 use serde_json::{json, Value};
 
 use crate::plugin_backend::Backend;
+use crate::plugin_memory_relevance::relevant;
 use crate::plugin_memory_tools::hit_lines;
 use crate::plugin_project::{folder_project, git_toplevel};
 use crate::plugin_rules::{check_with, folder_rules, FolderRules};
@@ -137,7 +139,7 @@ fn prompt_submitted(input: &Value, cwd: &Path, host: &dyn HookHost) -> Option<Va
             eprintln!("[DCC] could not keep the turn's picture: {error}");
         }
     }
-    if prompt.is_empty() {
+    if !worth_asking(prompt) {
         return None;
     }
     if !host.backend_running() {
@@ -150,7 +152,7 @@ fn prompt_submitted(input: &Value, cwd: &Path, host: &dyn HookHost) -> Option<Va
         "/api/v1/plugin/memory/recall",
         &json!({ "projectId": project.project_id, "query": query, "limit": MEMORY_HITS }),
     )?;
-    let hits = hit_lines(&answer);
+    let hits = hit_lines(&relevant(prompt, &session_of(input), &answer));
     if hits.is_empty() {
         return None;
     }
