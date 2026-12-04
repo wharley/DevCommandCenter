@@ -6,7 +6,8 @@ run-name: "${{ github.event_name == 'push' && format('chore(release): {0}', gith
 # The native app (apps/native): macOS Apple silicon and Intel (.app.tar.gz for
 # the updater, notarized DMG) and Linux x86_64 (.deb), each archive signed with
 # the updater key, and the latest.json both the native app and a v0.2.0 Tauri
-# desktop read. A tag publishes a draft release; a manual run only builds and
+# desktop read. Also the engine of the Claude Code and Codex plugin: macOS
+# from the signed app, Linux x86_64 and aarch64 built on its own. A tag publishes a draft release; a manual run only builds and
 # verifies.
 on:
   workflow_dispatch:
@@ -337,8 +338,92 @@ jobs:
           path: ${{ runner.temp }}/dist/*
           if-no-files-found: error
 
+  engine-linux:
+    needs: version
+    name: Plugin engine, Linux (${{ matrix.arch }})
+    # Built on the oldest supported Ubuntu: the engine then runs on any
+    # distribution with glibc 2.35 and OpenSSL 3 (Ubuntu 22.04, Debian 12 and
+    # newer), servers with no desktop included.
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: x86_64
+          - runner: ubuntu-22.04-arm
+            arch: aarch64
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev curl
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: yarn
+
+      - name: Enable Corepack (Yarn)
+        run: corepack enable
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile --ignore-engines
+
+      - name: Build the engine
+        run: node scripts/build-sidecars.mjs
+
+      - name: Package and try the engine
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          # What the plugin of Claude Code and Codex runs on Linux. No code
+          # signature there: the launcher checks the archive's sha256.
+          out="${RUNNER_TEMP}/dist"
+          engine="${RUNNER_TEMP}/engine"
+          rm -rf "${engine}" && mkdir -p "${engine}" "${out}"
+          cp target/release/dcc target/release/ai-memory sidecar/dist/dcc-claude-sidecar "${engine}/"
+          asset="dcc-engine_${VERSION}_linux_${ARCH}.tar.gz"
+          tar -czf "${out}/${asset}" -C "${engine}" .
+          (cd "${out}" && sha256sum "${asset}" > "${asset}.sha256")
+          "${engine}/dcc" project --cwd "${GITHUB_WORKSPACE}"
+          "${engine}/ai-memory" --version
+          tools="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | "${engine}/dcc" mcp)"
+          echo "${tools}" | grep -q dcc_status
+          # A session's first hook, with DCC's backend off so nothing starts.
+          off="${RUNNER_TEMP}/http-config.json"
+          echo '{"enabled":false,"host":"127.0.0.1","port":9876,"api_key":"ci"}' > "${off}"
+          printf '%s' "{\"hook_event_name\":\"SessionStart\",\"session_id\":\"ci\",\"cwd\":\"${GITHUB_WORKSPACE}\"}" \
+            | DCC_HTTP_CONFIG_PATH="${off}" "${engine}/dcc" hook | grep -q additionalContext
+          ls -la "${out}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-engine-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/dist/*
+          if-no-files-found: error
+
   publish:
-    needs: [version, macos, linux]
+    needs: [version, macos, linux, engine-linux]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     name: Draft release
     runs-on: ubuntu-latest
@@ -353,6 +438,13 @@ jobs:
           path: dist
           pattern: release-*
           merge-multiple: true
+
+      - name: The plugin for other tools
+        run: |
+          # The plugin's folder for a host with no plugin catalog (Cursor,
+          # Gemini CLI, VS Code): its launcher names this release's engine.
+          tar -czf "dist/dcc-plugin_${VERSION}.tar.gz" -C plugins dcc
+          cp "dist/dcc-plugin_${VERSION}.tar.gz" dist/dcc-plugin.tar.gz
 
       - name: latest.json
         run: |

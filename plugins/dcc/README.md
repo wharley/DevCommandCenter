@@ -47,4 +47,68 @@ codex plugin add dcc@devcommandcenter
 Codex asks you to review and trust a plugin's hooks before they run (`/hooks` in the CLI,
 **Settings › Hooks** in the app).
 
-macOS (Apple silicon and Intel) for now.
+macOS (Apple silicon and Intel) and Linux (x86_64 and arm64, glibc 2.35 or newer: Ubuntu 22.04,
+Debian 12 and later, servers included).
+
+## Other tools (MCP)
+
+Cursor, Gemini CLI, VS Code and any other tool that speaks MCP get DCC's tools: the memory
+(`dcc_memory_recall`, `dcc_memory_remember`), the rules (`dcc_rules_check`, `dcc_rules_add`), the
+reviewer (`dcc_review_changes`) and `dcc_status`. They have no hooks DCC can use, so the memory
+does not come with each prompt by itself and the rules are not checked when a turn ends: ask the
+agent to use the tools. The reviewer still runs on your Claude Code or Codex login.
+
+Put the plugin's folder in `~/.dcc/plugin` once (again to update it):
+
+```
+mkdir -p ~/.dcc/plugin && curl -fsSL https://github.com/wharley/DevCommandCenter/releases/latest/download/dcc-plugin.tar.gz | tar -xz -C ~/.dcc/plugin --strip-components=1
+```
+
+Then add the server. The tools work on the folder named in `DCC_PROJECT_DIR`, else the folder
+the tool starts the server in.
+
+Cursor (`~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project):
+
+```json
+{
+  "mcpServers": {
+    "dcc": {
+      "command": "sh",
+      "args": ["-c", "exec sh \"$HOME/.dcc/plugin/scripts/dcc-engine.sh\" mcp"],
+      "env": { "DCC_PROJECT_DIR": "${workspaceFolder}" }
+    }
+  }
+}
+```
+
+VS Code (`.vscode/mcp.json`):
+
+```json
+{
+  "servers": {
+    "dcc": {
+      "type": "stdio",
+      "command": "sh",
+      "args": ["-c", "exec sh \"$HOME/.dcc/plugin/scripts/dcc-engine.sh\" mcp"],
+      "env": { "DCC_PROJECT_DIR": "${workspaceFolder}" }
+    }
+  }
+}
+```
+
+Gemini CLI (`~/.gemini/settings.json`; it starts the server in the folder you run `gemini` in):
+
+```json
+{
+  "mcpServers": {
+    "dcc": {
+      "command": "sh",
+      "args": ["-c", "exec sh \"$HOME/.dcc/plugin/scripts/dcc-engine.sh\" mcp"]
+    }
+  }
+}
+```
+
+The project rules in `.devcommandcenter/rules/` are plain files: to have such a tool follow them
+on every request, point its instruction file (`AGENTS.md`, `GEMINI.md`, Cursor's rules) at
+that folder.

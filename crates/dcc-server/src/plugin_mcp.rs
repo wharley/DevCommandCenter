@@ -32,9 +32,13 @@ pub struct McpContext {
 
 impl McpContext {
     pub fn from_environment() -> Self {
-        let folder = std::env::var_os("CLAUDE_PROJECT_DIR")
+        // DCC_PROJECT_DIR: a host with no variable of its own (Cursor,
+        // Gemini CLI, VS Code) names the project in the server's settings.
+        let folder = ["DCC_PROJECT_DIR", "CLAUDE_PROJECT_DIR"]
+            .iter()
+            .filter_map(std::env::var_os)
             .map(PathBuf::from)
-            .filter(|path| path.is_dir())
+            .find(|path| path.is_dir())
             .or_else(|| std::env::current_dir().ok())
             .unwrap_or_else(|| PathBuf::from("."));
         let agent = if std::env::var_os("CLAUDE_PROJECT_DIR").is_some() {
@@ -124,7 +128,10 @@ fn handle(message: &Value, context: &McpContext) -> Option<Value> {
                 .unwrap_or(DEFAULT_PROTOCOL),
             "serverInfo": { "name": "dcc", "version": env!("CARGO_PKG_VERSION") },
             "capabilities": { "tools": {} },
-            "instructions": "Dev Command Center for the folder you work in: its project rules (check and add), the project's memory, DCC's reviewer and what DCC did here.",
+            "instructions": format!(
+                "Dev Command Center for the folder you work in: its project rules (check and add), the project's memory, DCC's reviewer and what DCC did here. Its tools use {} unless you pass `path`: pass the project's folder when you work somewhere else.",
+                context.folder.display()
+            ),
         }),
         "ping" => json!({}),
         "tools/list" => json!({ "tools": tools() }),
