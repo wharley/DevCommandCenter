@@ -57,6 +57,7 @@ fn print_usage() {
     eprintln!("  dcc daemon attach <project-id> <task-id>");
     eprintln!("  dcc daemon detach <project-id> <task-id>");
     eprintln!("  dcc mcp   (servidor MCP do plugin do DCC, por stdio)");
+    eprintln!("  dcc hook   (hook do Claude Code/Codex: JSON na entrada)");
     eprintln!("  dcc project [--cwd <pasta>]   (o projeto do DCC de uma pasta)");
     eprintln!("  dcc serve   (o servidor inteiro, sem tela, até SIGTERM ou Ctrl-C)");
     eprintln!("  dcc serve --plugin   (só o que o plugin do Claude Code/Codex usa)");
@@ -110,6 +111,22 @@ fn main() {
             if let Err(error) = dcc_server::plugin_mcp::serve(&context) {
                 eprintln!("{error}");
                 std::process::exit(1);
+            }
+        }
+        "hook" => {
+            // `dcc hook`: a hook of Claude Code or Codex, its JSON on stdin.
+            // It never fails the session: on any error it says nothing.
+            let mut input = String::new();
+            let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut input);
+            let Ok(input) = serde_json::from_str::<serde_json::Value>(&input) else {
+                return;
+            };
+            let output = std::panic::catch_unwind(|| {
+                let host = dcc_server::plugin_hooks::EnvironmentHost::default();
+                dcc_server::plugin_hooks::handle(&input, &host)
+            });
+            if let Ok(Some(output)) = output {
+                println!("{output}");
             }
         }
         "project" => {

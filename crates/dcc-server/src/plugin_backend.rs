@@ -57,6 +57,24 @@ impl Backend {
         })
     }
 
+    /// The backend answering now, for a request that must not wait (a hook):
+    /// none when nothing answers, and no request lasts beyond `timeout`.
+    pub fn running(timeout: Duration) -> Option<Self> {
+        let config = HttpConfig::load().ok().filter(|config| config.enabled)?;
+        if !crate::host::api_answers_on(config.port) {
+            return None;
+        }
+        let http = reqwest::blocking::Client::builder()
+            .timeout(timeout)
+            .build()
+            .ok()?;
+        Some(Self {
+            base_url: format!("http://127.0.0.1:{}", config.port),
+            api_key: config.api_key,
+            http,
+        })
+    }
+
     pub fn post(&self, path: &str, body: &Value) -> Result<Value, String> {
         let response = self
             .http
@@ -76,6 +94,19 @@ impl Backend {
             .map(str::to_string)
             .unwrap_or_else(|| value.to_string());
         Err(format!("DCC answered {status}: {message}"))
+    }
+}
+
+/// Starts the backend when nothing answers, without waiting for it: the
+/// host's session goes on, and the next hook or tool finds it up.
+pub fn wake() {
+    let Ok(config) = HttpConfig::load() else {
+        return;
+    };
+    if config.enabled && !crate::host::api_answers_on(config.port) {
+        if let Err(error) = start_plugin_server() {
+            eprintln!("[DCC] {error}");
+        }
     }
 }
 

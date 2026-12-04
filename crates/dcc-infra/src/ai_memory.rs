@@ -503,6 +503,16 @@ fn comparable_text(value: Option<&str>) -> String {
         .to_lowercase()
 }
 
+/// A prompt cut the way DCC's own turns go to ai-memory.
+pub fn fit_prompt(prompt: &str) -> String {
+    truncate(prompt, MAX_PROMPT_CHARS)
+}
+
+/// An assistant's answer cut the way DCC's own turns go to ai-memory.
+pub fn fit_assistant_message(content: &str) -> String {
+    fit_head_and_tail(content, MAX_ASSISTANT_BYTES, ASSISTANT_HEAD_BYTES)
+}
+
 /// Stamps the DCC's own event time so a session exported later keeps its real
 /// chronology. ai-memory falls back to "now" for a missing or invalid value.
 fn with_occurred_at(mut body: Value, occurred_at: &str) -> Value {

@@ -1,12 +1,14 @@
 //! The project rules' check for a folder a host opened (`dcc_rules_check`
-//! and, later, the host's end-of-turn hook): the same check DCC runs when a
-//! task's turn ends (`dcc_core::domain::project_rules_check`), with no model.
-//! There is no turn capture here, so what starts a check and what meets it
-//! are both everything not committed in the folder's checkout.
+//! and the host's end-of-turn hook, `plugin_hooks`): the same check DCC runs
+//! when a task's turn ends (`dcc_core::domain::project_rules_check`), with no
+//! model. The tool has no turn, so what starts a check and what meets it are
+//! both everything not committed; the hook passes what its turn changed
+//! (`plugin_turns`).
 
 use std::path::Path;
 
 use dcc_core::domain::folder_project::FolderProject;
+use dcc_core::domain::project_rules::ProjectRule;
 use dcc_core::domain::project_rules_check::{unmet_in, RuleMiss};
 
 use crate::plugin_project::{folder_project, git_toplevel};
@@ -20,17 +22,50 @@ pub struct RulesCheck {
     pub misses: Vec<RuleMiss>,
 }
 
-pub fn check_folder(cwd: &Path, db_path: &Path) -> RulesCheck {
+/// A folder's project, its checkout and the project's rules.
+pub struct FolderRules {
+    pub project: FolderProject,
+    pub checkout: String,
+    pub rules: Vec<ProjectRule>,
+}
+
+pub fn folder_rules(cwd: &Path, db_path: &Path) -> FolderRules {
     let project = folder_project(cwd, db_path);
     let checkout = git_toplevel(cwd).unwrap_or_else(|| project.root_path.clone());
     let source = dcc_infra::project_rules::rules_source(&checkout, &project.root_path);
     let rules = dcc_infra::project_rules::load_rules(source);
+    FolderRules {
+        project,
+        checkout,
+        rules,
+    }
+}
+
+pub fn check_folder(cwd: &Path, db_path: &Path) -> RulesCheck {
+    check_with(cwd, db_path, |checkout| {
+        let present = uncommitted(checkout);
+        (present.clone(), present)
+    })
+}
+
+/// The check with what started it and what is there to meet it, `(touched,
+/// present)`, read from the checkout only when a rule has a check.
+pub fn check_with(
+    cwd: &Path,
+    db_path: &Path,
+    changes: impl FnOnce(&str) -> (Vec<String>, Vec<String>),
+) -> RulesCheck {
+    let FolderRules {
+        project,
+        checkout,
+        rules,
+    } = folder_rules(cwd, db_path);
     let checked_rules = rules.iter().filter(|rule| rule.has_check()).count();
     let misses = if checked_rules == 0 {
         Vec::new()
     } else {
-        let present = uncommitted(&checkout);
-        unmet_in(&rules, &present, &present)
+        let (touched, present) = changes(&checkout);
+        unmet_in(&rules, &touched, &present)
     };
     RulesCheck {
         project,
@@ -41,7 +76,7 @@ pub fn check_folder(cwd: &Path, db_path: &Path) -> RulesCheck {
 }
 
 /// Every path not committed in the checkout: staged, unstaged and new.
-fn uncommitted(checkout: &str) -> Vec<String> {
+pub(crate) fn uncommitted(checkout: &str) -> Vec<String> {
     let Ok(status) = dcc_infra::workspace_git::read_rail_git_status(checkout) else {
         return Vec::new();
     };
