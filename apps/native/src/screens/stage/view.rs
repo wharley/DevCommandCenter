@@ -246,6 +246,10 @@ fn file_body(stage: &Stage, cx: &mut Context<Stage>) -> Option<AnyElement> {
     let colors = cx.theme().colors.clone();
     let file = stage.files.as_ref()?.active()?;
     Some(match &file.load {
+        Some(FileLoad::Text(_)) if file.html.as_ref().is_some_and(|html| html.showing) => file
+            .html
+            .as_ref()
+            .map(|html| html.view.clone().into_any_element())?,
         Some(FileLoad::Text(view)) => view.clone().into_any_element(),
         Some(FileLoad::Image(view)) => view.clone().into_any_element(),
         Some(FileLoad::Pdf(view)) => view.clone().into_any_element(),
@@ -284,6 +288,7 @@ impl Render for Stage {
         }
         self.follow_theme(cx);
         self.follow_files_theme(cx);
+        self.sync_html(cx);
         let colors = cx.theme().colors.clone();
         // The tab to keep in view: the Chat, the diff, or the active file.
         let (active, key) = match (&self.files, self.chat_active) {
@@ -308,6 +313,11 @@ impl Render for Stage {
         .chain((0..file_count).filter_map(|at| file_tab(self, at, cx)))
         .collect();
         let actions = self.files.is_some().then(|| file_actions(self, cx));
+        let html = if self.diff.is_some() {
+            super::html_tab::diff_preview(self, cx)
+        } else {
+            super::html_tab::html_switch(self, cx)
+        };
         let strip = div()
             .flex()
             .h(px(36.0))
@@ -316,6 +326,7 @@ impl Render for Stage {
             .border_b_1()
             .border_color(colors.border)
             .child(TabStrip::new("stage-tabs", &mut self.strip).children(tabs))
+            .children(html)
             .children(actions);
         let drawer = (!self.chat_active)
             .then(|| super::review_view::thread_drawer(self, window, cx))

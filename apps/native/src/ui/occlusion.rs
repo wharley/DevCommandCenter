@@ -1,22 +1,29 @@
-//! A native view (the Browser's page) sits above everything GPUI draws, so
-//! the overlays that open over it say where they are (the desktop's
-//! `data-dcc-browser-occluder`): a dialog, a menu, a popover. The page
-//! hides while one covers it and comes back when it closes.
+//! A native view (the Browser's page, an HTML file's preview) sits above
+//! everything GPUI draws, so the overlays that open over it say where they
+//! are (the desktop's `data-dcc-browser-occluder`): a dialog, a menu, a
+//! popover. The page hides while one covers it and comes back when it
+//! closes.
 //!
 //! Overlays paint after the page has placed itself, so a page reads the
 //! overlays of the frame before; one that newly covers it asks for another
 //! frame.
 
-use gpui::{App, Bounds, Global, Pixels, Window};
+use std::collections::HashMap;
 
+use gpui::{App, Bounds, EntityId, Global, Pixels, Window};
+
+/// One native page (the Browser's, a file's preview on the stage).
+struct Page {
+    bounds: Bounds<Pixels>,
+    visible: bool,
+    /// Overlays painted since it last placed itself.
+    overlays: Vec<Bounds<Pixels>>,
+}
+
+/// The pages up now, by the entity that owns each.
 #[derive(Default)]
 struct Overlays {
-    /// Painted in the frame being drawn.
-    current: Vec<Bounds<Pixels>>,
-    /// Where the page is, while there is one.
-    page: Option<Bounds<Pixels>>,
-    /// Whether the page shows now.
-    page_visible: bool,
+    pages: HashMap<EntityId, Page>,
 }
 
 impl Global for Overlays {}
@@ -24,15 +31,16 @@ impl Global for Overlays {}
 /// An overlay painted at `bounds`.
 pub fn mark(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
     let overlays = cx.default_global::<Overlays>();
-    let Some(page) = overlays.page else {
-        return;
-    };
-    // A page that stopped drawing reads none; keep only the latest.
-    if overlays.current.len() >= 64 {
-        overlays.current.remove(0);
+    let mut covers_one = false;
+    for page in overlays.pages.values_mut() {
+        // A page that stopped drawing reads none; keep only the latest.
+        if page.overlays.len() >= 64 {
+            page.overlays.remove(0);
+        }
+        page.overlays.push(bounds);
+        covers_one |= page.visible && page.bounds.intersects(&bounds);
     }
-    overlays.current.push(bounds);
-    if overlays.page_visible && page.intersects(&bounds) {
+    if covers_one {
         window.refresh();
     }
 }
@@ -43,36 +51,39 @@ pub fn marker() -> impl gpui::IntoElement {
     gpui::canvas(mark, |_, _, _, _| {}).absolute().inset_0()
 }
 
-/// Called by the page as it places itself: whether the overlays of the
-/// frame before cover it.
-pub fn page_covered(page: Bounds<Pixels>, cx: &mut App) -> bool {
+/// Called by a page (`owner`'s) as it places itself: whether the overlays
+/// of the frame before cover it.
+pub fn page_covered(owner: EntityId, bounds: Bounds<Pixels>, cx: &mut App) -> bool {
     let overlays = cx.default_global::<Overlays>();
-    let covered = overlays
-        .current
+    let page = overlays.pages.entry(owner).or_insert(Page {
+        bounds,
+        visible: true,
+        overlays: Vec::new(),
+    });
+    let covered = page
+        .overlays
         .drain(..)
-        .any(|overlay| overlay.intersects(&page));
-    overlays.page = Some(page);
-    overlays.page_visible = !covered;
+        .any(|overlay| overlay.intersects(&bounds));
+    page.bounds = bounds;
+    page.visible = !covered;
     covered
 }
 
-/// Whether the Browser's page is up: cached views draw fresh meanwhile, so
+/// Whether a native page is up: cached views draw fresh meanwhile, so
 /// their overlays keep saying where they are.
 pub fn page_open(cx: &App) -> bool {
     cx.try_global::<Overlays>()
-        .is_some_and(|overlays| overlays.page.is_some())
+        .is_some_and(|overlays| !overlays.pages.is_empty())
 }
 
-/// The page is gone.
-pub fn page_closed(cx: &mut App) {
-    let overlays = cx.default_global::<Overlays>();
-    overlays.page = None;
-    overlays.current.clear();
+/// `owner`'s page is gone (or hidden away).
+pub fn page_closed(owner: EntityId, cx: &mut App) {
+    cx.default_global::<Overlays>().pages.remove(&owner);
 }
 
 #[cfg(test)]
 mod tests {
-    use gpui::{TestAppContext, point, px, size};
+    use gpui::{AppContext, TestAppContext, point, px, size};
 
     use super::*;
 
@@ -81,17 +92,28 @@ mod tests {
         let page = Bounds::new(point(px(100.0), px(100.0)), size(px(400.0), px(300.0)));
         let menu = Bounds::new(point(px(450.0), px(120.0)), size(px(200.0), px(100.0)));
         let aside = Bounds::new(point(px(0.0), px(0.0)), size(px(50.0), px(50.0)));
+        let preview = Bounds::new(point(px(600.0), px(100.0)), size(px(300.0), px(300.0)));
         let window = cx.add_empty_window();
+        let (browser, file) =
+            window.update(|_, cx| (cx.new(|_| ()).entity_id(), cx.new(|_| ()).entity_id()));
         window.update(|window, cx| {
-            assert!(!page_covered(page, cx));
+            assert!(!page_covered(browser, page, cx));
+            assert!(!page_covered(file, preview, cx));
             mark(aside, window, cx);
-            assert!(!page_covered(page, cx), "an overlay elsewhere");
+            assert!(!page_covered(browser, page, cx), "an overlay elsewhere");
             mark(menu, window, cx);
-            assert!(page_covered(page, cx), "the menu over the page");
-            assert!(!page_covered(page, cx), "the menu closed");
-            page_closed(cx);
+            // Each page reads the overlays for itself.
+            assert!(page_covered(browser, page, cx), "the menu over the page");
+            assert!(page_covered(file, preview, cx), "and over the preview");
+            assert!(!page_covered(browser, page, cx), "the menu closed");
+            page_closed(browser, cx);
+            page_closed(file, cx);
+            assert!(!page_open(cx));
             mark(menu, window, cx);
-            assert!(!page_covered(page, cx), "nothing kept without a page");
+            assert!(
+                !page_covered(browser, page, cx),
+                "nothing kept without a page"
+            );
         });
     }
 }

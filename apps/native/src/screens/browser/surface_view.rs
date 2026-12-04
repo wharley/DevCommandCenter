@@ -65,7 +65,7 @@ impl Element for Viewport {
         _: &mut Window,
         cx: &mut App,
     ) {
-        let covered = crate::ui::occlusion::page_covered(bounds, cx);
+        let covered = crate::ui::occlusion::page_covered(self.surface.entity_id(), bounds, cx);
         self.surface.update(cx, |surface, _| {
             let visible = !covered && !surface.force_hidden;
             if visible && let Some(page) = &surface.page {

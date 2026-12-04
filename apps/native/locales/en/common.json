@@ -5977,6 +5977,12 @@
     "before": "Before",
     "after": "After"
   },
+  "htmlPreview": {
+    "preview": "Preview",
+    "code": "Code",
+    "reload": "Reload the page",
+    "visualize": "Preview"
+  },
   "pdfView": {
     "pages_one": "{{count}} page",
     "pages_other": "{{count}} pages",

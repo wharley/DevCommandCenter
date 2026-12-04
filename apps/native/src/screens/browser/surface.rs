@@ -402,7 +402,7 @@ impl BrowserSurface {
 
     pub fn close(&mut self, cx: &mut Context<Self>) {
         self.show_page(false);
-        crate::ui::occlusion::page_closed(cx);
+        crate::ui::occlusion::page_closed(cx.entity_id(), cx);
         cx.emit(BrowserEvent::Closed);
     }
 }

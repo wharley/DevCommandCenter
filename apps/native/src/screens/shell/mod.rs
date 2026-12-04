@@ -1029,7 +1029,10 @@ impl Render for Shell {
                 }
                 Surface::Conversation => {
                     let content = match self.merge_resolver() {
-                        Some(resolver) => resolver.into_any_element(),
+                        Some(resolver) => {
+                            self.stage.update(cx, |stage, cx| stage.hide_html(cx));
+                            resolver.into_any_element()
+                        }
                         None => self.conversation_with_stage(cx),
                     };
                     let content = self.with_browser(content, window, cx);

@@ -169,6 +169,8 @@ impl Shell {
             open.surface
                 .update(cx, |surface, _| surface.show_page(false));
         }
+        // An HTML file's page on the stage is native too.
+        self.stage.update(cx, |stage, cx| stage.hide_html(cx));
     }
 
     pub(super) fn browser_open(&self) -> bool {

@@ -8,7 +8,7 @@ use super::{DiffLoad, DiffRequest, ShowChat, Stage, StageEvent};
 use crate::test_support::git_checkout;
 use crate::theme::{Theme, ThemePreference};
 
-fn request(root: &std::path::Path) -> DiffRequest {
+pub(super) fn request(root: &std::path::Path) -> DiffRequest {
     DiffRequest {
         root: root.to_string_lossy().into_owned(),
         path: "src/main.rs".into(),
@@ -21,7 +21,7 @@ fn request(root: &std::path::Path) -> DiffRequest {
     }
 }
 
-fn open(
+pub(super) fn open(
     cx: &mut TestAppContext,
 ) -> (
     gpui::Entity<Stage>,

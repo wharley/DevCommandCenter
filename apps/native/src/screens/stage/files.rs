@@ -30,6 +30,8 @@ pub(crate) struct OpenFile {
     pub load: Option<FileLoad>,
     /// "Salvar" running.
     pub saving: bool,
+    /// An HTML file's page, beside its editor.
+    pub html: Option<super::html_tab::HtmlPreview>,
     _edited: Option<gpui::Subscription>,
 }
 
@@ -113,6 +115,7 @@ impl Stage {
                     focus_line: line,
                     load: None,
                     saving: false,
+                    html: None,
                     _edited: None,
                 });
                 tabs.files.len() - 1
@@ -141,6 +144,7 @@ impl Stage {
             && let Some(leaving) = tabs.files.get_mut(tabs.active)
         {
             leaving.load = None;
+            leaving.html = None;
             leaving._edited = None;
         }
         tabs.active = at;
@@ -195,6 +199,7 @@ impl Stage {
         let read_path = path.clone();
         let read_only = remote.is_some();
         let on_disk = std::path::Path::new(&root).join(&path);
+        let page_root = root.clone();
         let task = cx.spawn(async move |this, cx| {
             let text = cx
                 .background_executor()
@@ -274,6 +279,10 @@ impl Stage {
                     }
                     Err(Read::Failed(error)) => FileLoad::Failed(error),
                 });
+                // An HTML file of this machine opens on its page.
+                if !read_only && matches!(file.load, Some(FileLoad::Text(_))) {
+                    file.html = super::html_tab::HtmlPreview::new(&page_root, &path, cx);
+                }
                 stage.focus_editor = true;
                 cx.notify();
             });

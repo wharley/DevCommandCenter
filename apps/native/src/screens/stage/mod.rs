@@ -8,6 +8,8 @@
 
 mod dialogs;
 mod files;
+mod html_tab;
+mod html_view;
 mod image;
 mod image_copy;
 mod image_diff;
@@ -19,6 +21,8 @@ mod save;
 mod session;
 mod view;
 
+#[cfg(test)]
+mod html_tests;
 #[cfg(test)]
 mod tests;
 

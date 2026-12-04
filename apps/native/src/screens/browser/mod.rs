@@ -20,6 +20,7 @@ pub mod layout;
 mod linux;
 pub mod page;
 mod popup;
+pub mod preview_page;
 pub mod sessions;
 mod sessions_view;
 mod storage_import;

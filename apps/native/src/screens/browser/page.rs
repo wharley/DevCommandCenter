@@ -133,7 +133,7 @@ impl WryPage {
     }
 
     #[cfg(target_os = "linux")]
-    fn build(
+    pub(super) fn build(
         builder: wry::WebViewBuilder,
         window: &gpui::Window,
         popups: super::popup::Popups,
@@ -155,7 +155,7 @@ impl WryPage {
     }
 
     #[cfg(not(target_os = "linux"))]
-    fn build(
+    pub(super) fn build(
         builder: wry::WebViewBuilder,
         window: &gpui::Window,
         popups: super::popup::Popups,
