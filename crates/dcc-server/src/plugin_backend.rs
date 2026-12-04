@@ -15,7 +15,8 @@ use crate::http_config::HttpConfig;
 /// The backend opens its database and memory first; give it this long.
 const START_WAIT: Duration = Duration::from_secs(30);
 const POLL: Duration = Duration::from_millis(250);
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+/// A review runs a model turn: minutes, not seconds.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 
 pub struct Backend {
     base_url: String,

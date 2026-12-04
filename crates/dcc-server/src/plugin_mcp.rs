@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use serde_json::{json, Value};
 
 use crate::plugin_backend::Backend;
-use crate::{plugin_memory_tools, plugin_rules};
+use crate::{plugin_memory_tools, plugin_review_tool, plugin_rules};
 
 pub const RULES_CHECK_TOOL: &str = "dcc_rules_check";
 const DEFAULT_PROTOCOL: &str = "2025-06-18";
@@ -112,7 +112,7 @@ fn handle(message: &Value, context: &McpContext) -> Option<Value> {
                 .unwrap_or(DEFAULT_PROTOCOL),
             "serverInfo": { "name": "dcc", "version": env!("CARGO_PKG_VERSION") },
             "capabilities": { "tools": {} },
-            "instructions": "Dev Command Center for the folder you work in: its project rules' check and the project's memory (and, soon, DCC's reviewer).",
+            "instructions": "Dev Command Center for the folder you work in: its project rules' check, the project's memory and DCC's reviewer.",
         }),
         "ping" => json!({}),
         "tools/list" => json!({ "tools": tools() }),
@@ -145,6 +145,7 @@ fn tools() -> Vec<Value> {
         "annotations": { "readOnlyHint": true }
     })];
     tools.extend(plugin_memory_tools::definitions());
+    tools.push(plugin_review_tool::definition());
     tools
 }
 
@@ -170,6 +171,15 @@ fn call(params: &Value, context: &McpContext) -> Value {
                 &context.agent,
                 &post,
             );
+            tool_text(&text, is_error)
+        }
+        plugin_review_tool::REVIEW_TOOL => {
+            let folder = context.folder_of(&arguments);
+            if !folder.is_dir() {
+                return tool_text(&format!("{} is not a folder.", folder.display()), true);
+            }
+            let post = |path: &str, body: &Value| context.post(path, body);
+            let (text, is_error) = plugin_review_tool::call(&arguments, &folder, &post);
             tool_text(&text, is_error)
         }
         other => tool_text(&format!("Unknown tool `{other}`."), true),
@@ -256,7 +266,8 @@ mod tests {
             vec![
                 RULES_CHECK_TOOL,
                 plugin_memory_tools::RECALL_TOOL,
-                plugin_memory_tools::REMEMBER_TOOL
+                plugin_memory_tools::REMEMBER_TOOL,
+                plugin_review_tool::REVIEW_TOOL
             ]
         );
 
