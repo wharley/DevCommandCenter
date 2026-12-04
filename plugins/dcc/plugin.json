@@ -1,0 +1,15 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "dcc",
+  "version": "0.3.14",
+  "description": "Dev Command Center inside Codex: the project's memory across sessions, the project rules checked when a turn ends, and DCC's reviewer for a second opinion.",
+  "mcpServers": "./mcp.json",
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "Dev Command Center",
+    "shortDescription": "Project memory, rules checked at the end of each turn, and a reviewer.",
+    "developerName": "wharley",
+    "category": "Coding",
+    "websiteURL": "https://github.com/wharley/DevCommandCenter"
+  }
+}

@@ -49,6 +49,20 @@ jobs:
             echo "crates/dcc-server/Cargo.toml (${daemon}) does not match apps/native/Cargo.toml (${version})"
             exit 1
           fi
+          # The plugin of Claude Code and Codex downloads the engine of its
+          # own version from this release (plugins/dcc/scripts/dcc-engine.sh).
+          engine="$(tr -d ' \n\r' < plugins/dcc/engine-version)"
+          if [[ "${engine}" != "${version}" ]]; then
+            echo "plugins/dcc/engine-version (${engine}) does not match apps/native/Cargo.toml (${version})"
+            exit 1
+          fi
+          for manifest in plugins/dcc/.claude-plugin/plugin.json plugins/dcc/plugin.json; do
+            listed="$(jq -r .version "${manifest}")"
+            if [[ "${listed}" != "${version}" ]]; then
+              echo "${manifest} (${listed}) does not match apps/native/Cargo.toml (${version})"
+              exit 1
+            fi
+          done
           if [[ "${GITHUB_REF_TYPE}" == "tag" && "${GITHUB_REF_NAME}" != "v${version}" ]]; then
             echo "Tag ${GITHUB_REF_NAME} does not match apps/native/Cargo.toml (${version})"
             exit 1
@@ -209,6 +223,27 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "${check}/Dev Command Center.app"
           xcrun stapler validate "${check}/Dev Command Center.app"
           ls -la "${out}"
+
+      - name: Engine for the plugin
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          # What the plugin of Claude Code and Codex runs: the app's own
+          # signed and notarized helpers, without the app.
+          case "${ARCH}" in aarch64) engine_arch=aarch64 ;; x64) engine_arch=x86_64 ;; esac
+          out="${RUNNER_TEMP}/dist"
+          engine="${RUNNER_TEMP}/engine"
+          rm -rf "${engine}" && mkdir -p "${engine}"
+          for bin in dcc ai-memory dcc-claude-sidecar; do
+            cp "${APP}/Contents/MacOS/${bin}" "${engine}/"
+            codesign --verify --strict --verbose=2 "${engine}/${bin}"
+          done
+          asset="dcc-engine_${VERSION}_macos_${engine_arch}.tar.gz"
+          tar -czf "${out}/${asset}" -C "${engine}" .
+          (cd "${out}" && shasum -a 256 "${asset}" > "${asset}.sha256")
+          "${engine}/dcc" project --cwd "${GITHUB_WORKSPACE}"
 
       - uses: actions/upload-artifact@v4
         with:

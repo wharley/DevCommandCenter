@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "dcc": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/scripts/dcc-engine.sh",
+      "args": ["mcp"]
+    }
+  }
+}
