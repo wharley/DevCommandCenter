@@ -201,7 +201,7 @@ impl HttpConfig {
         if config.api_key.is_empty() || config.api_key == LEGACY_DEFAULT_API_KEY {
             config.api_key = generate_api_key();
             match config.save(path) {
-                Ok(()) => println!("[DCC HTTP] Generated a new API key in {}", path.display()),
+                Ok(()) => eprintln!("[DCC HTTP] Generated a new API key in {}", path.display()),
                 Err(error) => eprintln!(
                     "[DCC HTTP] WARNING: could not persist the generated API key ({error}); using it for this run only."
                 ),

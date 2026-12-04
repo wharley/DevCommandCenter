@@ -119,11 +119,13 @@ pub(crate) fn stop_stale_http_sidecar(port: u16) {
 }
 
 /// The API on loopback for the life of the process, with the relay; `None`
-/// when it is turned off or could not be built.
+/// when it is turned off or could not be built. For the plugin (`plugin`),
+/// the API alone: no relay, no agents' clocks, no pull request search.
 pub(crate) fn serve(
     backend: HttpBackend,
     db_path: PathBuf,
     events: NamedEvents,
+    plugin: bool,
 ) -> Option<(Arc<EmbeddedHttpServer>, Option<Arc<RemoteHub>>)> {
     let mut config = match HttpConfig::load() {
         Ok(config) if config.enabled => config,
@@ -138,12 +140,17 @@ pub(crate) fn serve(
     };
     config.db_path = db_path.clone();
     let server = Arc::new(EmbeddedHttpServer::new(config, backend));
-    let remote = start_remote_connector(&server, db_path, events);
-    // Routines and sources wake the agents from here, with or without a
-    // screen (the native app had the clocks).
-    crate::http_api::agent_clock::start(server.config(), server.backend().clone());
-    // The reviewed pull requests, searched here every 5 minutes.
-    crate::http_api::pr_watch::start(server.backend().clone());
+    let remote = if plugin {
+        None
+    } else {
+        let remote = start_remote_connector(&server, db_path, events);
+        // Routines and sources wake the agents from here, with or without a
+        // screen (the native app had the clocks).
+        crate::http_api::agent_clock::start(server.config(), server.backend().clone());
+        // The reviewed pull requests, searched here every 5 minutes.
+        crate::http_api::pr_watch::start(server.backend().clone());
+        remote
+    };
     let listening = server.clone();
     crate::runtime::spawn(async move {
         let port = listening.port();

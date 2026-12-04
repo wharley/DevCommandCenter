@@ -109,6 +109,7 @@ mod review_fix;
 mod review_received;
 mod room_approval_respond;
 mod room_cards;
+mod plugin_memory;
 mod project_rules;
 mod room_feed;
 mod room_handoffs;
@@ -984,6 +985,8 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .route("/api/v1/skills/delete", post(skills::delete))
         .route("/api/v1/skills/import", post(skills::import))
         .route("/api/v1/skills/compile", post(skills::compile))
+        .route("/api/v1/plugin/memory/recall", post(plugin_memory::recall))
+        .route("/api/v1/plugin/memory/remember", post(plugin_memory::remember))
         .route("/api/v1/rules/save", post(project_rules::save))
         .route("/api/v1/rules/delete", post(project_rules::delete))
         .route("/api/v1/git/stage-file", post(git_changes::stage_file))

@@ -71,6 +71,11 @@ pub struct HostConfig {
     pub keep_awake_listener: keep_awake::HoldListener,
     pub shortcuts: Option<Arc<dyn DesktopShortcuts>>,
     pub restart: Arc<dyn Fn() + Send + Sync>,
+    /// For the DCC plugin of Claude Code or Codex (`dcc serve --plugin`):
+    /// the API, memory and the models' runtime only; no relay, no agents'
+    /// clocks, no pull request search and no `dccd`, which a person who only
+    /// installed a plugin did not ask for.
+    pub plugin: bool,
 }
 
 /// Everything the backend runs on, for the host to keep and share.
@@ -112,6 +117,7 @@ impl Host {
             keep_awake_listener,
             shortcuts,
             restart,
+            plugin,
         } = config;
         let _ = std::fs::create_dir_all(&app_data_dir);
         // This process owns the agents, terminals and git coordinator of
@@ -133,15 +139,23 @@ impl Host {
         if let Err(error) = DecisionProviderSettings::load_persisted_settings(&app_data_dir).await {
             eprintln!("[DCC][decision-provider] persisted settings unavailable: {error}");
         }
-        let ai_memory = Arc::new(
-            match AiMemorySidecar::start(resource_dir.as_deref(), &app_data_dir) {
-                Ok(sidecar) => sidecar,
-                Err(error) => {
-                    eprintln!("[DCC][ai-memory] sidecar unavailable: {error}");
-                    AiMemorySidecar::unavailable(error)
-                }
-            },
-        );
+        // The sidecar's start waits on it with blocking HTTP, which must not
+        // run on the runtime's own threads.
+        let sidecar_start = {
+            let (resource_dir, app_data_dir) = (resource_dir.clone(), app_data_dir.clone());
+            tokio::task::spawn_blocking(move || {
+                AiMemorySidecar::start(resource_dir.as_deref(), &app_data_dir)
+            })
+            .await
+            .unwrap_or_else(|error| Err(format!("sidecar start failed: {error}")))
+        };
+        let ai_memory = Arc::new(match sidecar_start {
+            Ok(sidecar) => sidecar,
+            Err(error) => {
+                eprintln!("[DCC][ai-memory] sidecar unavailable: {error}");
+                AiMemorySidecar::unavailable(error)
+            }
+        });
         let db_path = app_data_dir.join("database.sqlite");
         let conn = crate::database::open_app_database(&db_path)?;
         if let Some(prepare) = prepare_database {
@@ -253,7 +267,7 @@ impl Host {
                     backend = backend.with_desktop_shortcuts(shortcuts);
                 }
                 backend.attach_agent_requests(Arc::new(agent_requests.clone()));
-                match http::serve(backend, db_path.clone(), events.clone()) {
+                match http::serve(backend, db_path.clone(), events.clone(), plugin) {
                     Some((server, remote)) => (Some(server), remote),
                     None => (None, None),
                 }
@@ -277,12 +291,16 @@ impl Host {
         crate::runtime::spawn(dcc_tauri::delegation_runtime::run_delegation_watchdog(
             sessions.clone(),
         ));
-        let daemon = crate::daemon_client::ensure_sidecar_running(
-            resource_dir.as_deref(),
-            dev,
-            &db_path,
-            &app_data_dir,
-        );
+        let daemon = if plugin {
+            Err("not started for the plugin".to_string())
+        } else {
+            crate::daemon_client::ensure_sidecar_running(
+                resource_dir.as_deref(),
+                dev,
+                &db_path,
+                &app_data_dir,
+            )
+        };
         if let (Ok(info), Ok(mut pid)) = (&daemon, daemon_pid.lock()) {
             *pid = Some(info.pid);
         }

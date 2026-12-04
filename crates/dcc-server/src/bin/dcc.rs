@@ -59,6 +59,7 @@ fn print_usage() {
     eprintln!("  dcc mcp   (servidor MCP do plugin do DCC, por stdio)");
     eprintln!("  dcc project [--cwd <pasta>]   (o projeto do DCC de uma pasta)");
     eprintln!("  dcc serve   (o servidor inteiro, sem tela, até SIGTERM ou Ctrl-C)");
+    eprintln!("  dcc serve --plugin   (só o que o plugin do Claude Code/Codex usa)");
 }
 
 fn main() {
@@ -126,7 +127,8 @@ fn main() {
             print_json(&dcc_server::plugin_project::folder_project_json(&found));
         }
         "serve" => {
-            let options = dcc_server::headless_host::ServeOptions::from_environment();
+            let mut options = dcc_server::headless_host::ServeOptions::from_environment();
+            options.plugin = args.iter().any(|arg| arg == "--plugin");
             if let Err(error) = dcc_server::headless_host::serve(options) {
                 eprintln!("[DCC] {error}");
                 std::process::exit(1);

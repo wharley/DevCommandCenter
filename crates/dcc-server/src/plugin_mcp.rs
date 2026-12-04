@@ -5,10 +5,12 @@
 
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use serde_json::{json, Value};
 
-use crate::plugin_rules;
+use crate::plugin_backend::Backend;
+use crate::{plugin_memory_tools, plugin_rules};
 
 pub const RULES_CHECK_TOOL: &str = "dcc_rules_check";
 const DEFAULT_PROTOCOL: &str = "2025-06-18";
@@ -17,6 +19,10 @@ pub struct McpContext {
     pub db_path: PathBuf,
     /// The session's folder, for a call that names none.
     pub folder: PathBuf,
+    /// The host, as the memory's notes name it.
+    pub agent: String,
+    /// DCC's backend, found (or started) on the first tool that needs it.
+    backend: Mutex<Option<Backend>>,
 }
 
 impl McpContext {
@@ -26,10 +32,28 @@ impl McpContext {
             .filter(|path| path.is_dir())
             .or_else(|| std::env::current_dir().ok())
             .unwrap_or_else(|| PathBuf::from("."));
+        let agent = if std::env::var_os("CLAUDE_PROJECT_DIR").is_some() {
+            "claude-code"
+        } else if std::env::var_os("CODEX_HOME").is_some() {
+            "codex"
+        } else {
+            "dcc-plugin"
+        };
         Self {
             db_path: crate::plugin_project::default_db_path(),
             folder,
+            agent: agent.to_string(),
+            backend: Mutex::new(None),
         }
+    }
+
+    /// A request to DCC's backend, connecting on the first one.
+    fn post(&self, path: &str, body: &Value) -> Result<Value, String> {
+        let mut backend = self.backend.lock().map_err(|_| "DCC's connection broke")?;
+        if backend.is_none() {
+            *backend = Some(Backend::connect()?);
+        }
+        backend.as_ref().expect("connected").post(path, body)
     }
 
     fn folder_of(&self, arguments: &Value) -> PathBuf {
@@ -88,7 +112,7 @@ fn handle(message: &Value, context: &McpContext) -> Option<Value> {
                 .unwrap_or(DEFAULT_PROTOCOL),
             "serverInfo": { "name": "dcc", "version": env!("CARGO_PKG_VERSION") },
             "capabilities": { "tools": {} },
-            "instructions": "Dev Command Center for the folder you work in: its project rules' check, and (soon) the project's memory and DCC's reviewer.",
+            "instructions": "Dev Command Center for the folder you work in: its project rules' check and the project's memory (and, soon, DCC's reviewer).",
         }),
         "ping" => json!({}),
         "tools/list" => json!({ "tools": tools() }),
@@ -105,7 +129,7 @@ fn handle(message: &Value, context: &McpContext) -> Option<Value> {
 }
 
 fn tools() -> Vec<Value> {
-    vec![json!({
+    let mut tools = vec![json!({
         "name": RULES_CHECK_TOOL,
         "description": "Check this project's rules (`.devcommandcenter/rules/`) against the changes not committed yet, the same check Dev Command Center runs when a turn ends: rules like \"a change to src/** needs a test changed too\". Run it before you say the work is done; it reports which rules are not met and what each asks.",
         "inputSchema": {
@@ -119,7 +143,9 @@ fn tools() -> Vec<Value> {
             "additionalProperties": false
         },
         "annotations": { "readOnlyHint": true }
-    })]
+    })];
+    tools.extend(plugin_memory_tools::definitions());
+    tools
 }
 
 fn call(params: &Value, context: &McpContext) -> Value {
@@ -132,6 +158,19 @@ fn call(params: &Value, context: &McpContext) -> Value {
             }
             let check = plugin_rules::check_folder(&folder, &context.db_path);
             tool_text(&plugin_rules::report(&check), false)
+        }
+        name if plugin_memory_tools::is_memory_tool(name) => {
+            let folder = context.folder_of(&arguments);
+            let post = |path: &str, body: &Value| context.post(path, body);
+            let (text, is_error) = plugin_memory_tools::call(
+                name,
+                &arguments,
+                &folder,
+                &context.db_path,
+                &context.agent,
+                &post,
+            );
+            tool_text(&text, is_error)
         }
         other => tool_text(&format!("Unknown tool `{other}`."), true),
     }
@@ -150,6 +189,8 @@ pub fn context_for(folder: &Path, db_path: &Path) -> McpContext {
     McpContext {
         db_path: db_path.to_path_buf(),
         folder: folder.to_path_buf(),
+        agent: "dcc-plugin".to_string(),
+        backend: Mutex::new(None),
     }
 }
 
@@ -210,7 +251,14 @@ mod tests {
             .iter()
             .filter_map(|tool| tool["name"].as_str())
             .collect();
-        assert_eq!(names, vec![RULES_CHECK_TOOL]);
+        assert_eq!(
+            names,
+            vec![
+                RULES_CHECK_TOOL,
+                plugin_memory_tools::RECALL_TOOL,
+                plugin_memory_tools::REMEMBER_TOOL
+            ]
+        );
 
         let answer = ask(
             &context,

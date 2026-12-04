@@ -86,6 +86,7 @@ fn config() -> HostConfig {
         keep_awake_listener: Box::new(|_| {}),
         shortcuts: shortcuts(&app_data_dir),
         restart: Arc::new(relaunch),
+        plugin: false,
     }
 }
 

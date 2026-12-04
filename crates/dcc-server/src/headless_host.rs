@@ -24,6 +24,9 @@ pub struct ServeOptions {
     /// `dccd`, `ai-memory` and the Claude helper; the folder of the `dcc`
     /// binary, as the Linux package and a release build lay them out.
     pub resource_dir: Option<PathBuf>,
+    /// `dcc serve --plugin`: what the DCC plugin of Claude Code or Codex
+    /// needs, nothing in the background (`HostConfig::plugin`).
+    pub plugin: bool,
 }
 
 impl ServeOptions {
@@ -33,6 +36,7 @@ impl ServeOptions {
             resource_dir: std::env::current_exe()
                 .ok()
                 .and_then(|exe| exe.parent().map(Path::to_path_buf)),
+            plugin: false,
         }
     }
 }
@@ -69,6 +73,7 @@ pub fn serve(options: ServeOptions) -> Result<(), String> {
     let ServeOptions {
         app_data_dir,
         resource_dir,
+        plugin,
     } = options;
     std::fs::create_dir_all(&app_data_dir)
         .map_err(|error| format!("não deu para criar {}: {error}", app_data_dir.display()))?;
@@ -103,6 +108,7 @@ pub fn serve(options: ServeOptions) -> Result<(), String> {
             // `restart_dcc` from a client: leave, and let the service manager
             // (systemd) start it again.
             restart: Arc::new(|| std::process::exit(0)),
+            plugin,
         })
         .await?;
         report(&host, port);
