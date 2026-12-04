@@ -132,6 +132,22 @@ fn a_session_starts_with_the_rules_and_wakes_dcc() {
 }
 
 #[test]
+fn a_session_asks_for_what_the_person_did_here_before() {
+    let (dir, root) = shop();
+    let down = FakeHost::new(dir.path(), false);
+    handle(&event("SessionStart", &root, json!({})), &down);
+    assert!(down.posts.borrow().is_empty());
+
+    let up = FakeHost::new(dir.path(), true);
+    handle(&event("SessionStart", &root, json!({})), &up);
+    let asked = up.posted("/api/v1/plugin/memory/import");
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0]["projectId"], "shop");
+    assert_eq!(asked[0]["checkout"], root.to_string_lossy().as_ref());
+    assert_eq!(asked[0]["sessionId"], "s1");
+}
+
+#[test]
 fn a_prompt_brings_the_memory_when_dcc_is_up_and_wakes_it_when_not() {
     let (dir, root) = shop();
     let down = FakeHost::new(dir.path(), false);

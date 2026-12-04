@@ -95,6 +95,11 @@ pub fn load(dir: &Path, session: &str) -> Option<TurnSnapshot> {
     serde_json::from_slice(&std::fs::read(file_of(dir, session)).ok()?).ok()
 }
 
+/// Whether the hooks saw `session` (in the last week).
+pub fn knows(dir: &Path, session: &str) -> bool {
+    file_of(dir, session).exists()
+}
+
 fn file_of(dir: &Path, session: &str) -> PathBuf {
     let name: String = session
         .chars()

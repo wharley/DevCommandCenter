@@ -5,7 +5,10 @@ agent's work land well, inside the app you already use:
 
 - **Project memory.** What earlier sessions in this project decided and found comes back with
   each prompt, and every turn is kept for the next ones. The agent can also search it
-  (`dcc_memory_recall`) and keep a note (`dcc_memory_remember`).
+  (`dcc_memory_recall`) and keep a note (`dcc_memory_remember`). The first time it runs in a
+  project, it brings in the conversations you already had there in Claude Code and Codex (what
+  you typed and each final answer, read from their logs on your machine), so the memory is
+  useful from the first prompt.
 - **Project rules, checked when a turn ends.** Rules live in `.devcommandcenter/rules/*.md`.
   When what the turn changed breaks one (for example, code without its test), the agent is sent
   back once to fix it; if it still does not, you are told. Changes you had before the prompt do

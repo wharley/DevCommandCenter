@@ -93,20 +93,31 @@ pub fn handle(input: &Value, host: &dyn HookHost) -> Option<Value> {
         .map(PathBuf::from)
         .or_else(|| std::env::current_dir().ok())?;
     match input["hook_event_name"].as_str()? {
-        "SessionStart" => session_start(&cwd, host),
+        "SessionStart" => session_start(input, &cwd, host),
         "UserPromptSubmit" => prompt_submitted(input, &cwd, host),
         "Stop" => turn_ended(input, &cwd, host),
         _ => None,
     }
 }
 
-fn session_start(cwd: &Path, host: &dyn HookHost) -> Option<Value> {
+fn session_start(input: &Value, cwd: &Path, host: &dyn HookHost) -> Option<Value> {
     host.wake();
     let FolderRules {
         project,
         checkout,
         rules,
     } = folder_rules(cwd, &host.db_path());
+    // What the person already did here, once per project, in the background.
+    if host.backend_running() {
+        let _ = host.post(
+            "/api/v1/plugin/memory/import",
+            &json!({
+                "projectId": project.project_id,
+                "checkout": checkout,
+                "sessionId": session_of(input),
+            }),
+        );
+    }
     let checked = rules.iter().any(|rule| rule.has_check());
     let mut text = format!(
         "Dev Command Center (DCC) is on for this folder, project `{}`. Its memory holds what earlier sessions here decided and found: search it with `dcc_memory_recall` before changing something with history, and keep a decision or a pitfall with `dcc_memory_remember`. Before you call a change done, `dcc_review_changes` gives a separate, read-only review.",
