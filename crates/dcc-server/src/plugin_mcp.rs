@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use serde_json::{json, Value};
 
 use crate::plugin_backend::Backend;
-use crate::{plugin_memory_tools, plugin_review_tool, plugin_rules};
+use crate::{plugin_memory_tools, plugin_review_tool, plugin_rules, plugin_rules_add};
 
 pub const RULES_CHECK_TOOL: &str = "dcc_rules_check";
 const DEFAULT_PROTOCOL: &str = "2025-06-18";
@@ -112,7 +112,7 @@ fn handle(message: &Value, context: &McpContext) -> Option<Value> {
                 .unwrap_or(DEFAULT_PROTOCOL),
             "serverInfo": { "name": "dcc", "version": env!("CARGO_PKG_VERSION") },
             "capabilities": { "tools": {} },
-            "instructions": "Dev Command Center for the folder you work in: its project rules' check, the project's memory and DCC's reviewer.",
+            "instructions": "Dev Command Center for the folder you work in: its project rules (check and add), the project's memory and DCC's reviewer.",
         }),
         "ping" => json!({}),
         "tools/list" => json!({ "tools": tools() }),
@@ -144,6 +144,7 @@ fn tools() -> Vec<Value> {
         },
         "annotations": { "readOnlyHint": true }
     })];
+    tools.push(plugin_rules_add::definition());
     tools.extend(plugin_memory_tools::definitions());
     tools.push(plugin_review_tool::definition());
     tools
@@ -159,6 +160,14 @@ fn call(params: &Value, context: &McpContext) -> Value {
             }
             let check = plugin_rules::check_folder(&folder, &context.db_path);
             tool_text(&plugin_rules::report(&check), false)
+        }
+        plugin_rules_add::RULES_ADD_TOOL => {
+            let folder = context.folder_of(&arguments);
+            if !folder.is_dir() {
+                return tool_text(&format!("{} is not a folder.", folder.display()), true);
+            }
+            let (text, is_error) = plugin_rules_add::call(&arguments, &folder, &context.db_path);
+            tool_text(&text, is_error)
         }
         name if plugin_memory_tools::is_memory_tool(name) => {
             let folder = context.folder_of(&arguments);
@@ -265,6 +274,7 @@ mod tests {
             names,
             vec![
                 RULES_CHECK_TOOL,
+                plugin_rules_add::RULES_ADD_TOOL,
                 plugin_memory_tools::RECALL_TOOL,
                 plugin_memory_tools::REMEMBER_TOOL,
                 plugin_review_tool::REVIEW_TOOL

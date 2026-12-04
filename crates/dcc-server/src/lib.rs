@@ -56,6 +56,7 @@ pub mod plugin_memory_tools;
 pub mod plugin_project;
 pub mod plugin_review_tool;
 pub mod plugin_rules;
+pub mod plugin_rules_add;
 pub mod plugin_turns;
 pub mod prompt_attachments;
 pub mod quick_composer_journal;

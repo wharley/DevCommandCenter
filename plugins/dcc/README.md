@@ -12,7 +12,9 @@ agent's work land well, inside the app you already use:
 - **Project rules, checked when a turn ends.** Rules live in `.devcommandcenter/rules/*.md`.
   When what the turn changed breaks one (for example, code without its test), the agent is sent
   back once to fix it; if it still does not, you are told. Changes you had before the prompt do
-  not count against the turn.
+  not count against the turn. `/dcc:regra` adds one with you, from ready templates (tests with
+  the code, a migration with its rollback, the changelog with an API change) fitted to the
+  project's folders, and writes it once you agree (`dcc_rules_add`).
 - **DCC's reviewer.** `dcc_review_changes` gives a separate, read-only review of the changes, with
   the project's rules, before the work is called done.
 
