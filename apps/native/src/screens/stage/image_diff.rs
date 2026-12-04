@@ -1,13 +1,12 @@
-//! A changed image on the stage: the version there is (added or deleted),
-//! or "Antes" and "Depois" side by side, each with its own zoom.
+//! A changed image or PDF on the stage: the version there is (added or
+//! deleted), or "Antes" and "Depois" side by side, each with its own zoom.
 
-use gpui::{AnyElement, App, Entity, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, App, Entity, Render, SharedString, div, prelude::*, px};
 
-use super::image::ImageView;
 use crate::i18n::Translate;
 use crate::theme::ActiveTheme;
 
-fn pane(label: Option<SharedString>, view: Entity<ImageView>, cx: &App) -> gpui::Div {
+fn pane<V: Render>(label: Option<SharedString>, view: Entity<V>, cx: &App) -> gpui::Div {
     let colors = cx.theme().colors.clone();
     div()
         .flex()
@@ -31,9 +30,9 @@ fn pane(label: Option<SharedString>, view: Entity<ImageView>, cx: &App) -> gpui:
         .child(div().flex_1().min_h_0().child(view))
 }
 
-pub(crate) fn image_diff(
-    before: Option<&Entity<ImageView>>,
-    after: Option<&Entity<ImageView>>,
+pub(crate) fn image_diff<V: Render>(
+    before: Option<&Entity<V>>,
+    after: Option<&Entity<V>>,
     cx: &App,
 ) -> AnyElement {
     let colors = cx.theme().colors.clone();

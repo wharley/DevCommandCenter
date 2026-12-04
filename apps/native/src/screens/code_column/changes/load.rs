@@ -191,6 +191,11 @@ impl CodeColumn {
                 use crate::screens::file_preview::ChangePreview;
                 card.diff = match content {
                     Ok(ChangePreview::Image { before, after }) => CardDiff::Image { before, after },
+                    // A card stays small: a PDF says what it is, the stage draws it.
+                    Ok(ChangePreview::Pdf { before, after }) => CardDiff::Binary {
+                        before: before.map(|bytes| bytes.len() as u64),
+                        after: after.map(|bytes| bytes.len() as u64),
+                    },
                     Ok(ChangePreview::Binary { before, after }) => {
                         CardDiff::Binary { before, after }
                     }

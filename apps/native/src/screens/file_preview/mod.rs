@@ -5,6 +5,7 @@
 
 mod binary_card;
 mod image_pair;
+pub mod pdf_pages;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -45,6 +46,11 @@ pub enum ChangePreview {
         before: Option<Arc<Image>>,
         after: Option<Arc<Image>>,
     },
+    /// A PDF where this build draws its pages: each side's bytes.
+    Pdf {
+        before: Option<Arc<[u8]>>,
+        after: Option<Arc<[u8]>>,
+    },
     /// Each side's size in bytes.
     Binary {
         before: Option<u64>,
@@ -65,6 +71,15 @@ pub fn classify(path: &str, original: Vec<u8>, modified: Vec<u8>, inline: bool) 
         return ChangePreview::Image {
             before: side(original, picture),
             after: side(modified, picture),
+        };
+    }
+    if pdf_pages::PDF_PAGES
+        && (pdf_pages::is_pdf(path, &original) || pdf_pages::is_pdf(path, &modified))
+    {
+        let held = |bytes: Vec<u8>| Arc::<[u8]>::from(bytes);
+        return ChangePreview::Pdf {
+            before: side(original, held),
+            after: side(modified, held),
         };
     }
     if looks_binary(&original) || looks_binary(&modified) {

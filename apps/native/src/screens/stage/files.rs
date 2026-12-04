@@ -14,7 +14,9 @@ pub(crate) enum FileLoad {
     Loading(#[allow(dead_code)] Task<()>),
     Text(Entity<FileView>),
     Image(Entity<ImageView>),
-    /// Not text (a PDF, a font…): its size, and the way to open it.
+    /// A PDF, its pages drawn.
+    Pdf(Entity<super::pdf_view::PdfView>),
+    /// Not text (a font, an archive…): its size, and the way to open it.
     Binary(u64),
     Failed(String),
 }
@@ -52,6 +54,7 @@ impl FileTabs {
 
 /// Why a file did not come back as text.
 enum Read {
+    Pdf(std::sync::Arc<[u8]>),
     Binary(u64),
     Failed(String),
 }
@@ -191,6 +194,7 @@ impl Stage {
         }
         let read_path = path.clone();
         let read_only = remote.is_some();
+        let on_disk = std::path::Path::new(&root).join(&path);
         let task = cx.spawn(async move |this, cx| {
             let text = cx
                 .background_executor()
@@ -205,6 +209,10 @@ impl Stage {
                     let relative = validate_git_relative_path(&read_path)?;
                     let bytes = read_worktree_file_bytes(&root, &relative)?
                         .ok_or_else(|| "file not found".to_string())?;
+                    use crate::screens::file_preview::pdf_pages::{PDF_PAGES, is_pdf};
+                    if PDF_PAGES && is_pdf(&relative, &bytes) {
+                        return Err(Read::Pdf(bytes.into()));
+                    }
                     if looks_binary(&bytes) {
                         return Err(Binary(bytes.len() as u64));
                     }
@@ -232,6 +240,9 @@ impl Stage {
                 };
                 file.load = Some(match text {
                     Err(Read::Binary(size)) => FileLoad::Binary(size),
+                    Err(Read::Pdf(bytes)) => FileLoad::Pdf(
+                        cx.new(|cx| super::pdf_view::PdfView::new(bytes, Some(on_disk), cx)),
+                    ),
                     Ok((text, indentation)) => {
                         let line = file.focus_line.take();
                         let name = file.path.clone();

@@ -9,8 +9,9 @@
 mod dialogs;
 mod files;
 mod image;
-mod image_diff;
 mod image_copy;
+mod image_diff;
+mod pdf_view;
 mod remote_file;
 mod review;
 mod review_view;
@@ -88,6 +89,11 @@ pub(crate) enum DiffLoad {
     Image {
         before: Option<Entity<image::ImageView>>,
         after: Option<Entity<image::ImageView>>,
+    },
+    /// A changed PDF: its versions' pages.
+    Pdf {
+        before: Option<Entity<pdf_view::PdfView>>,
+        after: Option<Entity<pdf_view::PdfView>>,
     },
     /// Another binary: what it is and its sizes.
     Binary {
@@ -268,6 +274,7 @@ impl Stage {
         );
         let task = cx.spawn(async move |this, cx| {
             let path = read.path.clone();
+            let root = read.root.clone();
             let content = cx
                 .background_executor()
                 .spawn(async move {
@@ -306,6 +313,16 @@ impl Stage {
                         after: after
                             .map(|image| cx.new(|cx| image::ImageView::from_image(image, cx))),
                     },
+                    Ok(ChangePreview::Pdf { before, after }) => {
+                        let on_disk = std::path::Path::new(&root).join(&path);
+                        DiffLoad::Pdf {
+                            before: before
+                                .map(|bytes| cx.new(|cx| pdf_view::PdfView::new(bytes, None, cx))),
+                            after: after.map(|bytes| {
+                                cx.new(|cx| pdf_view::PdfView::new(bytes, Some(on_disk), cx))
+                            }),
+                        }
+                    }
                     Ok(ChangePreview::Binary { before, after }) => {
                         DiffLoad::Binary { before, after }
                     }

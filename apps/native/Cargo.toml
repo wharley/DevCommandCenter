@@ -85,7 +85,8 @@ raw-window-handle = "0.6"
 global-hotkey = "0.8"
 # Tags the Metal layer as sRGB (see src/app/color_space.rs).
 objc2 = "0.6"
-objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "objc2", "CGColorSpace"] }
+# CGPDF*, CGBitmapContext: the stage draws a PDF's pages (stage/pdf_view.rs).
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "objc2", "CGColorSpace", "CGPDFDocument", "CGPDFPage", "CGDataProvider", "CGContext", "CGBitmapContext", "CGImage"] }
 raw-window-handle = "0.6"
 # The Browser's sign-in windows and download save panel, on the same objc2
 # crates wry already uses.
@@ -96,7 +97,7 @@ objc2-web-kit = { version = "0.3", default-features = false, features = ["std", 
 block2 = "0.6"
 # Voice notes in the person's message: CoreAudio reads Ogg Opus (WhatsApp).
 objc2-avf-audio = { version = "0.3", default-features = false, features = ["std", "AVAudioPlayer", "AVAudioFile", "AVAudioBuffer", "AVAudioFormat", "AVAudioTypes", "AVAudioSettings"] }
-objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes", "CFDictionary", "CFNumber", "CFString"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes", "CFData", "CFDictionary", "CFNumber", "CFString"] }
 # The Device panel decodes the iOS Simulator's H.264 into the CVPixelBuffer
 # GPUI draws (`surface`).
 objc2-video-toolbox = { version = "0.3", default-features = false, features = ["std", "VTDecompressionSession", "VTErrors", "VTBase", "objc2-core-media", "objc2-core-video"] }

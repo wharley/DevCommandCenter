@@ -248,6 +248,7 @@ fn file_body(stage: &Stage, cx: &mut Context<Stage>) -> Option<AnyElement> {
     Some(match &file.load {
         Some(FileLoad::Text(view)) => view.clone().into_any_element(),
         Some(FileLoad::Image(view)) => view.clone().into_any_element(),
+        Some(FileLoad::Pdf(view)) => view.clone().into_any_element(),
         Some(FileLoad::Binary(size)) => crate::screens::file_preview::binary_card(
             "stage-file-binary",
             &file.name,
@@ -325,6 +326,9 @@ impl Render for Stage {
             .map(|diff| match &diff.load {
                 DiffLoad::Ready(view) => view.clone().into_any_element(),
                 DiffLoad::Image { before, after } => {
+                    super::image_diff::image_diff(before.as_ref(), after.as_ref(), cx)
+                }
+                DiffLoad::Pdf { before, after } => {
                     super::image_diff::image_diff(before.as_ref(), after.as_ref(), cx)
                 }
                 DiffLoad::Binary { before, after } => {

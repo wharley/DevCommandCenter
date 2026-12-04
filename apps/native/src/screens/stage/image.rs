@@ -450,7 +450,11 @@ impl Render for ImageView {
                                 ))
                                 .child(bar_button(
                                     "image-copy",
-                                    if self.copied.is_some() { "check" } else { "copy" },
+                                    if self.copied.is_some() {
+                                        "check"
+                                    } else {
+                                        "copy"
+                                    },
                                     false,
                                     |view, cx| view.copy(cx),
                                     cx,

@@ -141,7 +141,11 @@ fn a_new_image_shows_as_a_picture_and_a_binary_as_a_card(cx: &mut TestAppContext
     let (stage, cx, repo, _) = open(cx);
     let picture = image::RgbaImage::from_pixel(5, 2, image::Rgba([10, 20, 30, 255]));
     picture.save(repo.path().join("shot.png")).unwrap();
-    std::fs::write(repo.path().join("doc.pdf"), b"%PDF-1.7\n\0\x01\x02").unwrap();
+    std::fs::write(
+        repo.path().join("font.woff2"),
+        b"wOF2\0\x01\x02\x03\x04\x05\x06\x07",
+    )
+    .unwrap();
     let mut added = request(repo.path());
     added.path = "shot.png".into();
     added.name = "shot.png".into();
@@ -175,8 +179,8 @@ fn a_new_image_shows_as_a_picture_and_a_binary_as_a_card(cx: &mut TestAppContext
         Some(gpui::ClipboardEntry::Image(image)) if image.format() == gpui::ImageFormat::Png
     ));
     let mut binary = request(repo.path());
-    binary.path = "doc.pdf".into();
-    binary.name = "doc.pdf".into();
+    binary.path = "font.woff2".into();
+    binary.name = "font.woff2".into();
     binary.status = "?".into();
     stage.update_in(cx, |stage, window, cx| stage.open_diff(binary, window, cx));
     cx.run_until_parked();
@@ -193,7 +197,7 @@ fn a_new_image_shows_as_a_picture_and_a_binary_as_a_card(cx: &mut TestAppContext
     // The same file in "Arquivos" is a card too, not its bytes as text.
     let root = repo.path().to_string_lossy().into_owned();
     stage.update_in(cx, |stage, window, cx| {
-        stage.open_file(root, "doc.pdf".into(), None, window, cx)
+        stage.open_file(root, "font.woff2".into(), None, window, cx)
     });
     cx.run_until_parked();
     stage.read_with(cx, |stage, _| {
@@ -204,6 +208,56 @@ fn a_new_image_shows_as_a_picture_and_a_binary_as_a_card(cx: &mut TestAppContext
         ));
     });
     assert!(cx.debug_bounds("stage-file-binary-card").is_some());
+}
+
+#[cfg(target_os = "macos")]
+#[gpui::test]
+fn a_pdf_shows_its_pages_in_the_diff_and_as_a_file(cx: &mut TestAppContext) {
+    use crate::screens::file_preview::pdf_pages::tests::two_pages;
+    let (stage, cx, repo, _) = open(cx);
+    std::fs::write(repo.path().join("plano.pdf"), two_pages()).unwrap();
+    let mut added = request(repo.path());
+    added.path = "plano.pdf".into();
+    added.name = "plano.pdf".into();
+    added.status = "?".into();
+    stage.update_in(cx, |stage, window, cx| stage.open_diff(added, window, cx));
+    cx.run_until_parked();
+    stage.read_with(cx, |stage, cx| {
+        let DiffLoad::Pdf {
+            before: None,
+            after: Some(view),
+        } = &stage.diff.as_ref().unwrap().load
+        else {
+            panic!("its pages, not its source");
+        };
+        let super::pdf_view::Document::Ready(pages) = &view.read(cx).document else {
+            panic!("the pages drawn");
+        };
+        assert_eq!((pages.pages.len(), pages.total), (2, 2));
+    });
+    assert!(cx.debug_bounds("pdf-view-page-2").is_some());
+    assert!(cx.debug_bounds("pdf-view-bar").is_some());
+    // The same file in "Arquivos" draws its pages too.
+    let root = repo.path().to_string_lossy().into_owned();
+    stage.update_in(cx, |stage, window, cx| {
+        stage.open_file(root, "plano.pdf".into(), None, window, cx)
+    });
+    cx.run_until_parked();
+    stage.read_with(cx, |stage, _| {
+        let file = stage.files.as_ref().unwrap().active().unwrap();
+        assert!(matches!(file.load, Some(super::files::FileLoad::Pdf(_))));
+    });
+    assert!(cx.debug_bounds("pdf-view-page-1").is_some());
+    let zoom_in = cx.debug_bounds("pdf-zoom-in").expect("the zoom");
+    cx.simulate_click(zoom_in.center(), Modifiers::none());
+    stage.read_with(cx, |stage, cx| {
+        let Some(super::files::FileLoad::Pdf(view)) =
+            &stage.files.as_ref().unwrap().active().unwrap().load
+        else {
+            unreachable!()
+        };
+        assert!(matches!(view.read(cx).zoom, super::image::Zoom::Manual(_)));
+    });
 }
 
 fn open_files(

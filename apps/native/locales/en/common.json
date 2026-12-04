@@ -5977,6 +5977,12 @@
     "before": "Before",
     "after": "After"
   },
+  "pdfView": {
+    "pages_one": "{{count}} page",
+    "pages_other": "{{count}} pages",
+    "firstPages": "Showing the first {{shown}} of {{count}} pages. Open it in the default app to see the rest.",
+    "unavailable": "This PDF could not be opened (damaged or locked by a password)."
+  },
   "fileSurface": {
     "ariaLabel": "Whole file view",
     "viewDiff": "Diff",

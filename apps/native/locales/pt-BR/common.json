@@ -5977,6 +5977,12 @@
     "before": "Antes",
     "after": "Depois"
   },
+  "pdfView": {
+    "pages_one": "{{count}} página",
+    "pages_other": "{{count}} páginas",
+    "firstPages": "Mostrando as primeiras {{shown}} de {{count}} páginas. Abra no app padrão para ver o resto.",
+    "unavailable": "Não deu para abrir este PDF (danificado ou protegido por senha)."
+  },
   "fileSurface": {
     "ariaLabel": "Visualização do arquivo inteiro",
     "viewDiff": "Diff",
