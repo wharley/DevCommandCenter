@@ -30,6 +30,7 @@ import { createDccMcpPermissionHooks } from "./mcp-permission-hook.mjs";
 import { createNativeSubagentHooks } from "./native-subagent-hook.mjs";
 import { finishTurn } from "./turn-lifecycle.mjs";
 import { createTurnInput, SESSION_STATE_ENV } from "./turn-input.mjs";
+import { DCC_AGENT_SESSION_ENV, DCC_SESSION_SETTINGS } from "./dcc-plugin.mjs";
 import { waitForPendingResponse } from "./pending-response.mjs";
 import { claudeCommand, resolveClaudeExecutable } from "./claude-executable.mjs";
 import { runDevice } from "./device.mjs";
@@ -327,7 +328,7 @@ async function runTurn(payload, state, trace = createTurnTrace()) {
 		prompt: turnInput.stream,
 		options: {
 			cwd: process.cwd(),
-			env: { ...process.env, ...SESSION_STATE_ENV },
+			env: { ...process.env, ...SESSION_STATE_ENV, ...DCC_AGENT_SESSION_ENV },
 			additionalDirectories,
 			pathToClaudeCodeExecutable: claudeBinPath,
 			executable: "node",
@@ -336,6 +337,7 @@ async function runTurn(payload, state, trace = createTurnTrace()) {
 			...approvalOptions,
 			includePartialMessages: true,
 			settingSources: ["user", "project", "local"],
+			settings: DCC_SESSION_SETTINGS,
 			...mcpOptions,
 			...mergedDisallowedTools(approvalOptions, mcpOptions),
 			hooks: {

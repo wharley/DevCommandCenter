@@ -591,6 +591,9 @@ fn detect_codex_multi_agent_v2_support() -> bool {
 }
 
 const MAX_CONFIGURED_CODEX_SUBAGENTS: u16 = 64;
+/// DCC's own plugin (`plugins/dcc`) stays off in a session DCC opens: DCC
+/// checks the rules and keeps the memory there itself.
+const WITHOUT_DCC_PLUGIN: &str = "plugins.\"dcc@devcommandcenter\".enabled=false";
 
 fn codex_app_server_args(
     enable_multi_agent_v2: bool,
@@ -600,6 +603,8 @@ fn codex_app_server_args(
         "app-server".to_string(),
         "-c".to_string(),
         "notify=[]".to_string(),
+        "-c".to_string(),
+        WITHOUT_DCC_PLUGIN.to_string(),
     ];
     if enable_multi_agent_v2 {
         args.extend([
@@ -3360,6 +3365,7 @@ impl CodexAppServerAdapter {
         cmd.env("PATH", augmented_path());
         cmd.envs(cfg.run_env.iter().map(|(key, value)| (key, value)));
         cmd.env("DCC_PROVIDER_ID", "codex");
+        cmd.env("DCC_AGENT_SESSION", "1");
         cmd.env("DCC_WORKSPACE_ID", &cfg.workspace_id.0);
         cmd.env("DCC_SESSION_ID", &cfg.session_id.0);
         if let Some(ref m) = cfg.model {
@@ -4927,6 +4933,8 @@ unified_exec                         stable             true
                 "app-server".to_string(),
                 "-c".to_string(),
                 "notify=[]".to_string(),
+                "-c".to_string(),
+                WITHOUT_DCC_PLUGIN.to_string(),
                 "--enable".to_string(),
                 "multi_agent_v2".to_string()
             ]
@@ -4936,7 +4944,9 @@ unified_exec                         stable             true
             vec![
                 "app-server".to_string(),
                 "-c".to_string(),
-                "notify=[]".to_string()
+                "notify=[]".to_string(),
+                "-c".to_string(),
+                WITHOUT_DCC_PLUGIN.to_string(),
             ]
         );
     }
@@ -4949,6 +4959,8 @@ unified_exec                         stable             true
                 "app-server".to_string(),
                 "-c".to_string(),
                 "notify=[]".to_string(),
+                "-c".to_string(),
+                WITHOUT_DCC_PLUGIN.to_string(),
                 "--enable".to_string(),
                 "multi_agent_v2".to_string(),
                 "-c".to_string(),

@@ -22,6 +22,13 @@ mode="${1:-}"
 
 say() { printf '[DCC] %s\n' "$*" >&2; }
 
+# A session the DCC app opened (DCC_AGENT_SESSION): DCC checks the rules and
+# keeps the memory there itself, so a hook says nothing.
+if [ "$mode" = hook ] && [ -n "${DCC_AGENT_SESSION:-}" ]; then
+  cat >/dev/null
+  exit 0
+fi
+
 if [ -n "${DCC_PLUGIN_ENGINE:-}" ]; then
   exec "$DCC_PLUGIN_ENGINE" "$@"
 fi
