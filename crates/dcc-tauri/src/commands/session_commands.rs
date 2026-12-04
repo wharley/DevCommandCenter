@@ -37,6 +37,7 @@ use dcc_core::{
     },
 };
 use dcc_infra::ai_memory::{AiMemoryConfig, AiMemoryHit};
+use dcc_infra::ai_memory_relevance::{relevant_hits, worth_asking};
 use dcc_infra::db::{
     AiMemorySourceAction, GuardedUndoCaptureSummary as InfraGuardedUndoCaptureSummary,
     SqliteSessionRepo, SqliteWorkspaceRepo,
@@ -1938,6 +1939,12 @@ async fn ai_memory_context_for_turn(
     session: &dcc_core::domain::session::Session,
     prompt: &str,
 ) -> Option<String> {
+    // Conversation alone ("pode sim", "segue") has nothing to look up, and
+    // word search would match old turns on it (`ai_memory_relevance`).
+    if !worth_asking(prompt) {
+        state.record_ai_memory_hits(&session.id, Vec::new());
+        return None;
+    }
     let config = AiMemoryConfig::from_env_for_project(&session.project_id.0)?
         .with_timeout(std::time::Duration::from_millis(500));
     let endpoint = config.base_url.clone();
@@ -1972,6 +1979,7 @@ async fn ai_memory_context_for_turn(
             eprintln!("[DCC] could not read ai-memory source actions: {error}");
             Vec::new()
         });
+    let hits = relevant_hits(prompt, &session.id.0, hits);
     let (hits, corrections) = apply_ai_memory_source_actions(hits, &actions);
     let hits = apply_decision_provider_memory_filter(state, &session.id, prompt, hits).await;
     state.record_ai_memory_hits(&session.id, hits.clone());
