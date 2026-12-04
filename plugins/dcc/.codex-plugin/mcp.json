@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "dcc": {
+      "command": "sh",
+      "args": ["./scripts/dcc-engine.sh", "mcp"],
+      "cwd": "."
+    }
+  }
+}
