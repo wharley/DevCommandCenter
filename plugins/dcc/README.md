@@ -28,6 +28,25 @@ signature) into `~/.dcc/engine/`. If the DCC app is open, the plugin uses it; ot
 a small background server (`dcc serve --plugin`) that only holds the memory and the reviewer.
 The reviewer runs on your own Claude Code or Codex login.
 
+## What it runs, fetches and sends
+
+- **Runs.** `scripts/dcc-engine.sh` is the plugin's one command: its hooks (SessionStart,
+  UserPromptSubmit, Stop) and its MCP server all go through it to DCC's engine, `dcc`. The engine
+  may start its server (`dcc serve --plugin`) and the memory (`ai-memory`), both listening only on
+  `127.0.0.1`, with no relay, no scheduled agents and no background model work.
+- **Fetches.** The engine, once per version, from this repository's GitHub releases. The
+  download's sha256 is checked, and on macOS each binary must carry DCC's Apple signature.
+  Nothing else is downloaded or installed.
+- **Reads.** The project's files and uncommitted changes, what you type and each final answer,
+  and, once per project, your earlier Claude Code and Codex conversations there, from their
+  local logs.
+- **Sends.** Nothing to DCC's authors: no account, telemetry or analytics. Only a review you
+  ask for leaves your machine, through your own Claude Code or Codex, to Anthropic or OpenAI.
+- **Keeps.** The project's memory and DCC's state in DCC's data folder on your machine, until you
+  delete it.
+
+Details: [privacy policy](PRIVACY.md) and [terms of use](TERMS.md).
+
 ## Install
 
 Claude Code (terminal, or the Code tab of the Claude desktop app):

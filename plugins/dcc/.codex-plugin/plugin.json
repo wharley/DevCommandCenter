@@ -2,15 +2,42 @@
   "name": "dcc",
   "version": "0.3.15",
   "description": "Dev Command Center inside Codex: the project's memory across sessions, the project rules checked when a turn ends, and DCC's reviewer for a second opinion.",
-  "keywords": ["memory", "rules", "review"],
+  "author": {
+    "name": "wharley",
+    "url": "https://github.com/wharley/DevCommandCenter"
+  },
+  "homepage": "https://github.com/wharley/DevCommandCenter",
+  "repository": "https://github.com/wharley/DevCommandCenter",
+  "license": "Apache-2.0",
+  "keywords": [
+    "memory",
+    "rules",
+    "review"
+  ],
   "mcpServers": "./.codex-plugin/mcp.json",
   "skills": "./skills/",
   "hooks": "./hooks/hooks.json",
   "interface": {
     "displayName": "Dev Command Center",
-    "shortDescription": "Project memory, rules checked at the end of each turn, and a reviewer.",
+    "shortDescription": "Memory, rules and a reviewer",
+    "longDescription": "Dev Command Center (DCC) inside Codex. The project's memory brings back what earlier sessions decided, with each prompt; the first time, it imports the conversations you already had in the project. Project rules in .devcommandcenter/rules/ are checked with no model when each turn ends, and a turn that breaks one is sent back once. DCC's reviewer gives a separate, read-only review before the work is called done. /dcc:regra adds a rule from ready templates and /dcc:status shows what DCC did. Everything runs on your computer.",
     "developerName": "wharley",
-    "category": "Coding",
-    "websiteURL": "https://github.com/wharley/DevCommandCenter"
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/wharley/DevCommandCenter",
+    "supportURL": "https://github.com/wharley/DevCommandCenter/issues",
+    "privacyPolicyURL": "https://github.com/wharley/DevCommandCenter/blob/main/plugins/dcc/PRIVACY.md",
+    "termsOfServiceURL": "https://github.com/wharley/DevCommandCenter/blob/main/plugins/dcc/TERMS.md",
+    "defaultPrompt": [
+      "/dcc:status",
+      "Add a project rule: code changes come with tests",
+      "What did we decide here about this before?"
+    ],
+    "logo": "./assets/icon.png",
+    "composerIcon": "./assets/icon.png"
   }
 }
