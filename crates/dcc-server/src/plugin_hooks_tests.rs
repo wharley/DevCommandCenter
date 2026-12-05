@@ -90,6 +90,8 @@ fn shop() -> (tempfile::TempDir, PathBuf) {
     write(&root, "src/tax.ts", "export const t = 1;\n");
     git(&root, &["add", "."]);
     git(&root, &["commit", "-q", "-m", "init"]);
+    // Welcomed already: the tests below are about the rest of each hook.
+    write(dir.path(), "turns/welcomed/shop.json", "2026-12-04");
     (dir, root)
 }
 
@@ -122,10 +124,7 @@ fn a_session_starts_with_the_rules_and_wakes_dcc() {
     );
     let text = context_of(&output);
     assert!(text.contains("project `shop`"), "{text}");
-    assert_eq!(
-        output["systemMessage"],
-        "DCC ligado em `shop`: 1 regra, conferida no fim de cada turno. `/dcc:status` mostra o resto."
-    );
+    assert!(output.get("systemMessage").is_none());
     assert!(text.contains("checks the project rules"), "{text}");
     assert!(text.contains("### Testes junto"), "{text}");
     assert_eq!(host.woke.get(), 1);
@@ -133,7 +132,6 @@ fn a_session_starts_with_the_rules_and_wakes_dcc() {
     write(&root, "CLAUDE.md", &format!("{RULES_BLOCK_START}\nrules\n"));
     let output = handle(&event("SessionStart", &root, json!({})), &host).unwrap();
     assert!(!context_of(&output).contains("### Testes junto"));
-    assert!(output.get("systemMessage").is_none(), "once per project");
 }
 
 #[test]
@@ -177,6 +175,26 @@ fn a_session_gets_the_teams_decisions_and_puts_them_in_the_memory() {
     assert_eq!(sent.len(), 2);
     assert_eq!(sent[1]["projectId"], "shop");
     assert_eq!(sent[1]["checkout"], root.to_string_lossy().as_ref());
+}
+
+#[test]
+fn the_first_prompt_in_a_project_asks_the_agent_to_say_dcc_is_on() {
+    let (dir, root) = shop();
+    std::fs::remove_file(dir.path().join("turns/welcomed/shop.json")).unwrap();
+    let down = FakeHost::new(dir.path(), false);
+    let hello = event("UserPromptSubmit", &root, json!({ "prompt": "oi" }));
+    let output = handle(&hello, &down).unwrap();
+    let text = context_of(&output);
+    assert!(
+        text.starts_with("This is the first prompt with Dev Command Center"),
+        "{text}"
+    );
+    assert!(text.contains("project `shop`"), "{text}");
+    assert!(
+        text.contains("1 project rule(s), 1 checked when each turn ends"),
+        "{text}"
+    );
+    assert!(handle(&hello, &down).is_none(), "once per project");
 }
 
 #[test]

@@ -28,8 +28,8 @@ agent's work land well, inside the app you already use:
 - **DCC's reviewer.** `dcc_review_changes` gives a separate, read-only review of the changes, with
   the project's rules, before the work is called done.
 
-The first time it runs in a project, one line tells you DCC is on there and what it found: the
-memory's import, the rules and the team's decisions.
+The first time you prompt in a project, the agent's reply opens with one line saying DCC is on there
+and what it found: the memory's import, the rules and the team's decisions.
 
 Everything runs on your machine. The first time, the plugin downloads DCC's engine for its own
 version from this repository's release (checked against its checksum and DCC's Apple

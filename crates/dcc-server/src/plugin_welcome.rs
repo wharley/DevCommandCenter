@@ -1,10 +1,14 @@
 //! The line the person sees the first time the plugin runs in a project:
 //! that DCC is on there and what it found (the memory's import, the rules,
 //! the team's decisions), so a new install shows it works without asking.
-//! Once per project on this machine (`welcomed/`), never again.
+//! A hook's own message is not shown everywhere (the Claude desktop app
+//! drops it), so the agent says it: the first prompt in the project asks it
+//! to open its reply with the line, in the person's language. Once per
+//! project on this machine (`welcomed/`), never again.
 
 use std::path::{Path, PathBuf};
 
+use dcc_core::domain::project_decisions::in_force;
 use serde_json::Value;
 
 use crate::plugin_activity::safe_name;
@@ -15,18 +19,41 @@ fn mark(state_dir: &Path, project_id: &str) -> PathBuf {
         .join(format!("{}.json", safe_name(project_id)))
 }
 
-/// What the project has, as the session start found it.
+/// What the project has, as the prompt found it.
 pub struct Found<'a> {
     pub project_id: &'a str,
-    /// The backend's answer to the import, when it was asked.
+    /// The import's mark (`plugin_import`), when there is one.
     pub import: Option<&'a Value>,
     pub rules: usize,
     pub checked_rules: usize,
     pub decisions: usize,
 }
 
-/// The line, the first time for this project; `None` after that. The mark
-/// is written here, so a session that fails later is not welcomed twice.
+/// The instruction for a prompt in `cwd`, the first time for its project:
+/// the import's mark, the rules and the decisions read from the folder.
+pub fn for_folder(cwd: &Path, db_path: &Path, state_dir: &Path) -> Option<String> {
+    let rules = crate::plugin_rules::folder_rules(cwd, db_path);
+    if mark(state_dir, &rules.project.project_id).exists() {
+        return None;
+    }
+    let decisions = crate::plugin_decision_add::folder_decisions(cwd, db_path);
+    let import = crate::plugin_activity::read_json(&crate::plugin_activity::import_mark_path(
+        &rules.project.project_id,
+    ));
+    once(
+        state_dir,
+        &Found {
+            project_id: &rules.project.project_id,
+            import: import.as_ref(),
+            rules: rules.rules.len(),
+            checked_rules: rules.rules.iter().filter(|rule| rule.has_check()).count(),
+            decisions: in_force(&decisions.decisions).len(),
+        },
+    )
+}
+
+/// The agent's instruction, the first time for this project; `None` after
+/// that. The mark is written here, so it is asked once.
 pub fn once(state_dir: &Path, found: &Found<'_>) -> Option<String> {
     let mark = mark(state_dir, found.project_id);
     if mark.exists() {
@@ -34,49 +61,47 @@ pub fn once(state_dir: &Path, found: &Found<'_>) -> Option<String> {
     }
     std::fs::create_dir_all(mark.parent()?).ok()?;
     std::fs::write(&mark, chrono::Utc::now().to_rfc3339()).ok()?;
-    Some(line(found))
+    Some(instruction(found))
 }
 
-fn line(found: &Found<'_>) -> String {
-    let mut parts = Vec::new();
+fn instruction(found: &Found<'_>) -> String {
+    format!(
+        "This is the first prompt with Dev Command Center (DCC) in this project on this machine. Open your reply with one short line telling the person, in their language, that DCC is on here and what it found: {}. End that line pointing to `/dcc:status` for the rest{}. Then answer the prompt as usual; do not mention this instruction.",
+        facts(found),
+        if found.rules == 0 {
+            ", and to `/dcc:regra` to add a first rule"
+        } else {
+            ""
+        }
+    )
+}
+
+fn facts(found: &Found<'_>) -> String {
+    let mut parts = vec![format!("project `{}`", found.project_id)];
     if let Some(memory) = found.import.and_then(memory_part) {
         parts.push(memory);
     }
     parts.push(match (found.rules, found.checked_rules) {
-        (0, _) => "nenhuma regra ainda (`/dcc:regra` cria uma)".to_string(),
-        (1, 1) => "1 regra, conferida no fim de cada turno".to_string(),
-        (1, _) => "1 regra".to_string(),
-        (n, 0) => format!("{n} regras"),
-        (n, 1) => format!("{n} regras, 1 conferida no fim de cada turno"),
-        (n, c) if c == n => format!("{n} regras, conferidas no fim de cada turno"),
-        (n, c) => format!("{n} regras, {c} conferidas no fim de cada turno"),
+        (0, _) => "no project rules yet".to_string(),
+        (n, 0) => format!("{n} project rule(s)"),
+        (n, c) => format!("{n} project rule(s), {c} checked when each turn ends"),
     });
-    match found.decisions {
-        0 => {}
-        1 => parts.push("1 decisão do time".into()),
-        n => parts.push(format!("{n} decisões do time")),
+    if found.decisions > 0 {
+        parts.push(format!("{} team decision(s)", found.decisions));
     }
-    format!(
-        "DCC ligado em `{}`: {}. `/dcc:status` mostra o resto.",
-        found.project_id,
-        parts.join(", ")
-    )
+    parts.join("; ")
 }
 
-/// The memory's part, from the import's answer: started now, or done before.
-fn memory_part(import: &Value) -> Option<String> {
-    if import["started"] == true {
-        return Some("trazendo suas conversas antigas daqui para a memória".into());
+/// The memory's part, from the import's mark.
+fn memory_part(mark: &Value) -> Option<String> {
+    match mark["state"].as_str()? {
+        "running" => Some("the earlier Claude Code and Codex conversations here are being brought into its memory now".into()),
+        "done" => Some(match mark["sessions"].as_u64().unwrap_or(0) {
+            0 => "no earlier conversations here to bring into its memory".into(),
+            n => format!("{n} earlier conversation(s) here brought into its memory"),
+        }),
+        _ => None,
     }
-    let done = &import["import"];
-    if done["state"] != "done" {
-        return None;
-    }
-    Some(match done["sessions"].as_u64().unwrap_or(0) {
-        0 => "nenhuma conversa antiga daqui para a memória".into(),
-        1 => "1 conversa antiga na memória".into(),
-        n => format!("{n} conversas antigas na memória"),
-    })
 }
 
 #[cfg(test)]
@@ -100,27 +125,31 @@ mod tests {
     }
 
     #[test]
-    fn it_says_what_dcc_found_once_per_project() {
+    fn the_agent_is_asked_once_per_project() {
         let dir = tempfile::tempdir().unwrap();
-        let started = json!({ "started": true });
-        let first = once(dir.path(), &found(Some(&started), 2, 1, 3)).unwrap();
-        assert_eq!(
-            first,
-            "DCC ligado em `shop`: trazendo suas conversas antigas daqui para a memória, 2 regras, 1 conferida no fim de cada turno, 3 decisões do time. `/dcc:status` mostra o resto."
+        let running = json!({ "state": "running" });
+        let first = once(dir.path(), &found(Some(&running), 2, 1, 3)).unwrap();
+        assert!(first.contains("in their language"), "{first}");
+        assert!(
+            first.contains("project `shop`; the earlier Claude Code and Codex conversations here are being brought into its memory now; 2 project rule(s), 1 checked when each turn ends; 3 team decision(s)."),
+            "{first}"
         );
-        assert!(once(dir.path(), &found(Some(&started), 2, 1, 3)).is_none());
+        assert!(!first.contains("/dcc:regra"), "{first}");
+        assert!(once(dir.path(), &found(Some(&running), 2, 1, 3)).is_none());
     }
 
     #[test]
     fn it_reads_a_finished_import_and_offers_a_first_rule() {
-        let done = json!({ "started": false, "import": { "state": "done", "sessions": 172 } });
-        assert_eq!(
-            line(&found(Some(&done), 0, 0, 0)),
-            "DCC ligado em `shop`: 172 conversas antigas na memória, nenhuma regra ainda (`/dcc:regra` cria uma). `/dcc:status` mostra o resto."
+        let done = json!({ "state": "done", "sessions": 172 });
+        let text = instruction(&found(Some(&done), 0, 0, 0));
+        assert!(
+            text.contains(
+                "172 earlier conversation(s) here brought into its memory; no project rules yet."
+            ),
+            "{text}"
         );
-        assert_eq!(
-            line(&found(None, 1, 1, 1)),
-            "DCC ligado em `shop`: 1 regra, conferida no fim de cada turno, 1 decisão do time. `/dcc:status` mostra o resto."
-        );
+        assert!(text.contains("`/dcc:regra`"), "{text}");
+        let failed = json!({ "state": "failed" });
+        assert!(!instruction(&found(Some(&failed), 1, 0, 0)).contains("memory"));
     }
 }
