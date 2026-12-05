@@ -14,7 +14,7 @@ use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use dcc_core::domain::project_decisions::index_text;
+use dcc_core::domain::project_decisions::{in_force, index_text};
 use dcc_core::domain::project_rules::{render_block, RULES_BLOCK_START};
 use dcc_core::domain::project_rules_check::{miss_prompt, RuleMiss};
 use dcc_infra::ai_memory_relevance::worth_asking;
@@ -28,6 +28,7 @@ use crate::plugin_memory_tools::hit_lines;
 use crate::plugin_project::{folder_project, git_toplevel};
 use crate::plugin_rules::{check_with, folder_rules, FolderRules};
 use crate::plugin_turns;
+use crate::plugin_welcome;
 
 /// Under the 10,000 characters a host takes from a hook.
 const MAX_CONTEXT_CHARS: usize = 9_500;
@@ -113,8 +114,9 @@ fn session_start(input: &Value, cwd: &Path, host: &dyn HookHost) -> Option<Value
         rules,
     } = folder_rules(cwd, &host.db_path());
     // What the person already did here, once per project, in the background.
+    let mut import = None;
     if host.backend_running() {
-        let _ = host.post(
+        import = host.post(
             "/api/v1/plugin/memory/import",
             &json!({
                 "projectId": project.project_id,
@@ -153,7 +155,19 @@ fn session_start(input: &Value, cwd: &Path, host: &dyn HookHost) -> Option<Value
         text.push_str("\n\n");
         text.push_str(index_text(&decisions.decisions, DECISIONS_CHARS).trim());
     }
-    Some(context("SessionStart", cut(text)))
+    let mut output = context("SessionStart", cut(text));
+    // The first time here, the person sees that DCC is on (`plugin_welcome`).
+    let found = plugin_welcome::Found {
+        project_id: &project.project_id,
+        import: import.as_ref(),
+        rules: rules.len(),
+        checked_rules: rules.iter().filter(|rule| rule.has_check()).count(),
+        decisions: in_force(&decisions.decisions).len(),
+    };
+    if let Some(line) = plugin_welcome::once(&host.state_dir(), &found) {
+        output["systemMessage"] = json!(line);
+    }
+    Some(output)
 }
 
 fn rules_already_given(checkout: &Path) -> bool {

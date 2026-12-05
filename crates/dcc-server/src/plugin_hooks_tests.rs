@@ -122,6 +122,10 @@ fn a_session_starts_with_the_rules_and_wakes_dcc() {
     );
     let text = context_of(&output);
     assert!(text.contains("project `shop`"), "{text}");
+    assert_eq!(
+        output["systemMessage"],
+        "DCC ligado em `shop`: 1 regra, conferida no fim de cada turno. `/dcc:status` mostra o resto."
+    );
     assert!(text.contains("checks the project rules"), "{text}");
     assert!(text.contains("### Testes junto"), "{text}");
     assert_eq!(host.woke.get(), 1);
@@ -129,6 +133,7 @@ fn a_session_starts_with_the_rules_and_wakes_dcc() {
     write(&root, "CLAUDE.md", &format!("{RULES_BLOCK_START}\nrules\n"));
     let output = handle(&event("SessionStart", &root, json!({})), &host).unwrap();
     assert!(!context_of(&output).contains("### Testes junto"));
+    assert!(output.get("systemMessage").is_none(), "once per project");
 }
 
 #[test]

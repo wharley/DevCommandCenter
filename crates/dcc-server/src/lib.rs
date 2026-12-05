@@ -61,6 +61,7 @@ pub mod plugin_rules;
 pub mod plugin_rules_add;
 pub mod plugin_status_tool;
 pub mod plugin_turns;
+pub mod plugin_welcome;
 pub mod prompt_attachments;
 pub mod quick_composer_journal;
 pub mod remote_connector;
