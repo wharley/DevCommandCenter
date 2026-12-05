@@ -12,7 +12,8 @@ use serde_json::{json, Value};
 use crate::plugin_activity as activity;
 use crate::plugin_backend::Backend;
 use crate::{
-    plugin_memory_tools, plugin_review_tool, plugin_rules, plugin_rules_add, plugin_status_tool,
+    plugin_decision_add, plugin_memory_tools, plugin_review_tool, plugin_rules, plugin_rules_add,
+    plugin_status_tool,
 };
 
 pub const RULES_CHECK_TOOL: &str = "dcc_rules_check";
@@ -129,7 +130,7 @@ fn handle(message: &Value, context: &McpContext) -> Option<Value> {
             "serverInfo": { "name": "dcc", "version": env!("CARGO_PKG_VERSION") },
             "capabilities": { "tools": {} },
             "instructions": format!(
-                "Dev Command Center for the folder you work in: its project rules (check and add), the project's memory, DCC's reviewer and what DCC did here. Its tools use {} unless you pass `path`: pass the project's folder when you work somewhere else.",
+                "Dev Command Center for the folder you work in: its project rules (check and add), the team's decisions, the project's memory, DCC's reviewer and what DCC did here. Its tools use {} unless you pass `path`: pass the project's folder when you work somewhere else.",
                 context.folder.display()
             ),
         }),
@@ -164,6 +165,7 @@ fn tools() -> Vec<Value> {
         "annotations": { "readOnlyHint": true }
     })];
     tools.push(plugin_rules_add::definition());
+    tools.push(plugin_decision_add::definition());
     tools.push(plugin_status_tool::definition());
     tools.extend(plugin_memory_tools::definitions());
     tools.push(plugin_review_tool::definition());
@@ -190,6 +192,21 @@ fn call(params: &Value, context: &McpContext) -> Value {
             if !is_error {
                 let title = arguments["title"].as_str().unwrap_or("");
                 context.note(&folder, activity::RULE_ADDED, title);
+            }
+            tool_text(&text, is_error)
+        }
+        plugin_decision_add::DECISION_ADD_TOOL => {
+            let folder = context.folder_of(&arguments);
+            if !folder.is_dir() {
+                return tool_text(&format!("{} is not a folder.", folder.display()), true);
+            }
+            let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+            let post = |path: &str, body: &Value| context.post(path, body);
+            let (text, is_error) =
+                plugin_decision_add::call(&arguments, &folder, &context.db_path, &today, &post);
+            if !is_error {
+                let title = arguments["title"].as_str().unwrap_or("");
+                context.note(&folder, activity::DECISION_ADDED, title);
             }
             tool_text(&text, is_error)
         }
@@ -324,6 +341,7 @@ mod tests {
             vec![
                 RULES_CHECK_TOOL,
                 plugin_rules_add::RULES_ADD_TOOL,
+                plugin_decision_add::DECISION_ADD_TOOL,
                 plugin_status_tool::STATUS_TOOL,
                 plugin_memory_tools::RECALL_TOOL,
                 plugin_memory_tools::REMEMBER_TOOL,

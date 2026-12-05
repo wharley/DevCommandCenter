@@ -49,6 +49,7 @@ pub mod team_state_tool;
 pub mod pairing;
 pub mod plugin_activity;
 pub mod plugin_backend;
+pub mod plugin_decision_add;
 pub mod plugin_diff;
 pub mod plugin_hooks;
 pub mod plugin_mcp;

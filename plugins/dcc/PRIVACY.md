@@ -7,8 +7,8 @@ own, sends no telemetry or analytics, and its authors receive nothing you do wit
 
 ## What it reads
 
-- The project you open: its files, its uncommitted Git changes and its rules in
-  `.devcommandcenter/rules/`.
+- The project you open: its files, its uncommitted Git changes, its rules in
+  `.devcommandcenter/rules/` and its team decisions in `.devcommandcenter/decisions/`.
 - What you type and the agent's final answer in each turn, which Claude Code or Codex hands to
   the plugin's hooks.
 - The first time it runs in a project, your earlier Claude Code and Codex conversations in that

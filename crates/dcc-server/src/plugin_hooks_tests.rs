@@ -148,6 +148,32 @@ fn a_session_asks_for_what_the_person_did_here_before() {
 }
 
 #[test]
+fn a_session_gets_the_teams_decisions_and_puts_them_in_the_memory() {
+    let (dir, root) = shop();
+    let up = FakeHost::new(dir.path(), true);
+    let output = handle(&event("SessionStart", &root, json!({})), &up).unwrap();
+    assert!(!context_of(&output).contains("Team decisions"));
+    assert!(up.posted("/api/v1/plugin/memory/decisions").is_empty());
+
+    write(
+        &root,
+        ".devcommandcenter/decisions/precos.md",
+        "---\ntitle: Preços em centavos\ndate: 2026-12-04\n---\nPreço em centavos. Arredonda no checkout.\n",
+    );
+    let output = handle(&event("SessionStart", &root, json!({})), &up).unwrap();
+    let text = context_of(&output);
+    assert!(text.contains("## Team decisions (1 in"), "{text}");
+    assert!(
+        text.contains("**Preços em centavos** (2026-12-04): Preço em centavos. `precos.md`"),
+        "{text}"
+    );
+    let sent = up.posted("/api/v1/plugin/memory/decisions");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["projectId"], "shop");
+    assert_eq!(sent[0]["checkout"], root.to_string_lossy().as_ref());
+}
+
+#[test]
 fn a_prompt_brings_the_memory_when_dcc_is_up_and_wakes_it_when_not() {
     let (dir, root) = shop();
     let down = FakeHost::new(dir.path(), false);

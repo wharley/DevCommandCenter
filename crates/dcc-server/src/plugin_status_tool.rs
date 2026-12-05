@@ -6,6 +6,7 @@
 use std::path::Path;
 
 use chrono::{DateTime, Duration, Utc};
+use dcc_core::domain::project_decisions::{in_force, DECISIONS_DIR};
 use dcc_core::domain::project_rules::check_sentence;
 use serde_json::{json, Value};
 
@@ -20,7 +21,7 @@ const LATEST: usize = 8;
 pub fn definition() -> Value {
     json!({
         "name": STATUS_TOOL,
-        "description": "What Dev Command Center (DCC) is doing in this project: the project it is, the engine and whether DCC's backend runs, the memory and the import of earlier conversations, the project rules and how the changes not committed stand, and what DCC did here lately (memory brought to prompts, turns kept, turns sent back for a rule, reviews). Use it when the person asks whether DCC works or what it did.",
+        "description": "What Dev Command Center (DCC) is doing in this project: the project it is, the engine and whether DCC's backend runs, the memory and the import of earlier conversations, the project rules and how the changes not committed stand, and the team's decisions, and what DCC did here lately (memory brought to prompts, turns kept, turns sent back for a rule, reviews). Use it when the person asks whether DCC works or what it did.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -89,6 +90,8 @@ fn status(
         }
         out.push(rules_report(&check));
     }
+    out.push(String::new());
+    out.push(decisions_line(folder, db_path));
 
     out.push(String::new());
     let done = activity::read(state_dir, &project.project_id);
@@ -119,6 +122,7 @@ fn status(
         (activity::REVIEWED, "reviews"),
         (activity::REMEMBERED, "notes kept on request"),
         (activity::RULE_ADDED, "rules added"),
+        (activity::DECISION_ADDED, "team decisions written"),
     ] {
         let n = count(kind);
         if n > 0 {
@@ -137,6 +141,27 @@ fn status(
         ));
     }
     out.join("\n")
+}
+
+/// The team's decisions: how many hold, and the newest.
+fn decisions_line(folder: &Path, db_path: &Path) -> String {
+    let all = crate::plugin_decision_add::folder_decisions(folder, db_path).decisions;
+    let current = in_force(&all);
+    let Some(newest) = current.first() else {
+        return "Team decisions: none yet (`/dcc:decisao` writes one with you).".into();
+    };
+    let replaced = all.len() - current.len();
+    let history = if replaced > 0 {
+        format!(", {replaced} replaced kept as history")
+    } else {
+        String::new()
+    };
+    format!(
+        "Team decisions: {} in force{history}, in `{DECISIONS_DIR}/`; newest \"{}\"{}. Sessions get the list when they start, and the memory brings each one to prompts on its subject.",
+        current.len(),
+        newest.title,
+        if newest.date.is_empty() { String::new() } else { format!(" ({})", newest.date) },
+    )
 }
 
 fn import_line(mark: Option<&Value>) -> String {
@@ -210,6 +235,7 @@ mod tests {
         assert!(text.contains("\"Tests\": when `src/**` changes"), "{text}");
         assert!(text.contains("1 turns sent back to meet a rule"), "{text}");
         assert!(text.contains("1 turns kept in the memory"), "{text}");
+        assert!(text.contains("Team decisions: none yet"), "{text}");
 
         let later = status(
             dir.path(),
@@ -222,6 +248,25 @@ mod tests {
         assert!(
             later.contains("nothing yet") && later.contains("not imported yet"),
             "{later}"
+        );
+
+        let decisions = dir.path().join(".devcommandcenter/decisions");
+        std::fs::create_dir_all(&decisions).unwrap();
+        std::fs::write(
+            decisions.join("reais.md"),
+            "---\ntitle: Reais\ndate: 2026-10-01\n---\nReais.\n",
+        )
+        .unwrap();
+        std::fs::write(
+            decisions.join("centavos.md"),
+            "---\ntitle: Centavos\ndate: 2026-12-04\nreplaces: reais\n---\nCentavos.\n",
+        )
+        .unwrap();
+        let text = status(dir.path(), &db, &state, None, None, Utc::now());
+        assert!(
+            text.contains("1 in force, 1 replaced kept as history")
+                && text.contains("newest \"Centavos\" (2026-12-04)"),
+            "{text}"
         );
     }
 }

@@ -14,6 +14,7 @@ use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use dcc_core::domain::project_decisions::index_text;
 use dcc_core::domain::project_rules::{render_block, RULES_BLOCK_START};
 use dcc_core::domain::project_rules_check::{miss_prompt, RuleMiss};
 use dcc_infra::ai_memory_relevance::worth_asking;
@@ -21,6 +22,7 @@ use serde_json::{json, Value};
 
 use crate::plugin_activity as activity;
 use crate::plugin_backend::Backend;
+use crate::plugin_decision_add;
 use crate::plugin_memory_relevance::relevant;
 use crate::plugin_memory_tools::hit_lines;
 use crate::plugin_project::{folder_project, git_toplevel};
@@ -32,6 +34,8 @@ const MAX_CONTEXT_CHARS: usize = 9_500;
 /// What of a prompt the memory is searched with.
 const MAX_QUERY_CHARS: usize = 2_000;
 const MEMORY_HITS: usize = 6;
+/// The share of the session's start the team's decisions may take.
+const DECISIONS_CHARS: usize = 3_000;
 /// A hook's request to the backend: the person is waiting.
 const REQUEST_TIMEOUT: Duration = Duration::from_millis(2_500);
 /// Files a host reads its instructions from, where DCC may have written the
@@ -121,7 +125,7 @@ fn session_start(input: &Value, cwd: &Path, host: &dyn HookHost) -> Option<Value
     }
     let checked = rules.iter().any(|rule| rule.has_check());
     let mut text = format!(
-        "Dev Command Center (DCC) is on for this folder, project `{}`. Its memory holds what earlier sessions here decided and found: search it with `dcc_memory_recall` before changing something with history, and keep a decision or a pitfall with `dcc_memory_remember`. Before you call a change done, `dcc_review_changes` gives a separate, read-only review.",
+        "Dev Command Center (DCC) is on for this folder, project `{}`. Its memory holds what earlier sessions here decided and found: search it with `dcc_memory_recall` before changing something with history, keep a pitfall or a finding with `dcc_memory_remember`, and a choice the whole team should keep with `dcc_decision_add`, once the person agrees. Before you call a change done, `dcc_review_changes` gives a separate, read-only review.",
         project.project_id
     );
     if checked {
@@ -132,6 +136,18 @@ fn session_start(input: &Value, cwd: &Path, host: &dyn HookHost) -> Option<Value
     if !rules.is_empty() && !rules_already_given(Path::new(&checkout)) {
         text.push_str("\n\n");
         text.push_str(render_block(&rules).trim());
+    }
+    // The team's decisions: the list here, and each one in the memory.
+    let decisions = plugin_decision_add::folder_decisions(cwd, &host.db_path());
+    if let Some(source) = plugin_decision_add::session_source(&decisions) {
+        if host.backend_running() {
+            let _ = host.post(
+                plugin_decision_add::DECISIONS_MEMORY_PATH,
+                &json!({ "projectId": project.project_id, "checkout": source }),
+            );
+        }
+        text.push_str("\n\n");
+        text.push_str(index_text(&decisions.decisions, DECISIONS_CHARS).trim());
     }
     Some(context("SessionStart", cut(text)))
 }

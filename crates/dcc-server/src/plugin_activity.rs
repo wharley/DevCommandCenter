@@ -18,6 +18,7 @@ pub const RULE_TOLD: &str = "rule-told";
 pub const REVIEWED: &str = "reviewed";
 pub const REMEMBERED: &str = "remembered";
 pub const RULE_ADDED: &str = "rule-added";
+pub const DECISION_ADDED: &str = "decision-added";
 
 /// A project id as a file name.
 pub fn safe_name(project_id: &str) -> String {

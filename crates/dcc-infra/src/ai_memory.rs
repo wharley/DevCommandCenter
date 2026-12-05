@@ -311,7 +311,7 @@ impl AiMemoryClient {
         parse_query_hits(value).map(dedupe_hits)
     }
 
-    fn endpoint(&self, path: &str) -> Result<String, AiMemoryError> {
+    pub(crate) fn endpoint(&self, path: &str) -> Result<String, AiMemoryError> {
         if !self.config.base_url.starts_with("http://")
             && !self.config.base_url.starts_with("https://")
         {
@@ -320,7 +320,7 @@ impl AiMemoryClient {
         Ok(format!("{}{}", self.config.base_url, path))
     }
 
-    fn request_builder(
+    pub(crate) fn request_builder(
         &self,
         method: reqwest::Method,
         endpoint: String,
@@ -339,7 +339,7 @@ impl AiMemoryClient {
         self.http.request(method, endpoint).headers(headers)
     }
 
-    async fn decode_http<T: for<'de> Deserialize<'de>>(
+    pub(crate) async fn decode_http<T: for<'de> Deserialize<'de>>(
         &self,
         response: reqwest::Response,
     ) -> Result<T, AiMemoryError> {

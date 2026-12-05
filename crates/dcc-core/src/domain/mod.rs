@@ -19,6 +19,7 @@ pub mod agent_run;
 pub mod agent_source;
 pub mod agent_source_suggest;
 pub mod claude_usage;
+pub mod project_decisions;
 pub mod project_rules;
 pub mod project_rules_check;
 pub mod room_context;

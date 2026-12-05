@@ -33,6 +33,8 @@ pub(crate) async fn ensure_rules_for_turn(state: &SessionCommandState, task: &Wo
     if checkout.is_empty() {
         return;
     }
+    // The team's decisions go to the memory beside the turn (`turn_decisions`).
+    crate::turn_decisions::remember_for_turn(&workspace.project_id.0, &checkout, &project_root);
     let written = tokio::task::spawn_blocking(move || {
         let source = rules_source(&checkout, &project_root).to_string();
         compile_rules_from(&source, &checkout)

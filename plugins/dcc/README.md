@@ -15,6 +15,12 @@ agent's work land well, inside the app you already use:
   not count against the turn. `/dcc:regra` adds one with you, from ready templates (tests with
   the code, a migration with its rollback, the changelog with an API change) fitted to the
   project's folders, and writes it once you agree (`dcc_rules_add`).
+- **Team decisions, in the repository.** A choice the team made and why ("prices are kept in
+  cents, because of rounding at checkout") goes in `.devcommandcenter/decisions/`, one file each,
+  committed with the change it came from: a colleague who pulls has it. Every session starts with
+  the list of decisions in force, and the memory brings each one back when a prompt is about its
+  subject. `/dcc:decisao` writes one with you, once you agree (`dcc_decision_add`); a newer one can
+  replace an older one, which stays as history.
 - **What DCC did, on request.** `/dcc:status` (`dcc_status`) says whether DCC works in the
   project, how the memory and its import stand, the rules and how your changes meet them, and
   what DCC did there lately: memory brought to prompts, turns kept, turns sent back for a rule,
@@ -72,8 +78,8 @@ Debian 12 and later, servers included).
 ## Other tools (MCP)
 
 Cursor, Gemini CLI, VS Code and any other tool that speaks MCP get DCC's tools: the memory
-(`dcc_memory_recall`, `dcc_memory_remember`), the rules (`dcc_rules_check`, `dcc_rules_add`), the
-reviewer (`dcc_review_changes`) and `dcc_status`. They have no hooks DCC can use, so the memory
+(`dcc_memory_recall`, `dcc_memory_remember`), the rules (`dcc_rules_check`, `dcc_rules_add`), the team's
+decisions (`dcc_decision_add`), the reviewer (`dcc_review_changes`) and `dcc_status`. They have no hooks DCC can use, so the memory
 does not come with each prompt by itself and the rules are not checked when a turn ends: ask the
 agent to use the tools. The reviewer still runs on your Claude Code or Codex login.
 

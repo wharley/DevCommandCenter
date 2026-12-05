@@ -1,4 +1,5 @@
 pub mod ai_memory;
+pub mod ai_memory_pages;
 pub mod ai_memory_relevance;
 pub mod connector_icon;
 pub mod consult_clone;
@@ -39,6 +40,7 @@ pub mod notes;
 pub mod past_sessions;
 pub mod process;
 pub mod project_actions;
+pub mod project_decisions;
 pub mod project_rules;
 pub mod prompt_attachments;
 pub mod runtime_owner;
