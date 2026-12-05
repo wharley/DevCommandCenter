@@ -104,22 +104,73 @@ fn sent() -> &'static Mutex<HashMap<String, String>> {
     SENT.get_or_init(Default::default)
 }
 
-/// Puts the decisions read from `source` in the project's memory as pages.
-/// Returns how many pages were written; none when nothing changed since the
-/// last time. Nothing to send is not an error.
-pub async fn remember_decisions(config: AiMemoryConfig, source: &str) -> Result<usize, String> {
+/// The pages this machine wrote for a project last time, kept in
+/// `record_dir`: one whose decision file is gone (deleted from the
+/// repository, or a pull that removed it) is deleted from the memory too.
+fn record_path(record_dir: &Path, project: &str) -> PathBuf {
+    let name: String = project
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    record_dir.join(format!("{name}.json"))
+}
+
+fn read_record(path: &Path) -> Vec<String> {
+    fs::read(path)
+        .ok()
+        .and_then(|raw| serde_json::from_slice(&raw).ok())
+        .unwrap_or_default()
+}
+
+/// The pages written before that are not written now: their decision was
+/// replaced, or its file is gone.
+pub fn stale_pages(
+    before: &[String],
+    writes: &[(String, String)],
+    replaced: &[String],
+) -> Vec<String> {
+    let mut stale: Vec<String> = before
+        .iter()
+        .chain(replaced)
+        .filter(|path| !writes.iter().any(|(written, _)| written == *path))
+        .cloned()
+        .collect();
+    stale.sort();
+    stale.dedup();
+    stale
+}
+
+/// Puts the decisions read from `source` in the project's memory as pages,
+/// and takes out the pages of decisions that are gone. Returns how many
+/// pages were written; none when nothing changed since the last time.
+/// Nothing to do is not an error.
+pub async fn remember_decisions(
+    config: AiMemoryConfig,
+    source: &str,
+    record_dir: &Path,
+) -> Result<usize, String> {
     let decisions = load_decisions(source);
-    if decisions.is_empty() {
+    let project = config.project.clone();
+    let record = record_path(record_dir, &project);
+    let before = read_record(&record);
+    if decisions.is_empty() && before.is_empty() {
         return Ok(0);
     }
-    let (writes, deletes) = memory_pages(&decisions);
+    let (writes, replaced) = memory_pages(&decisions);
+    let deletes = stale_pages(&before, &writes, &replaced);
     let key = content_key(&format!("{writes:?}{deletes:?}"));
-    let project = config.project.clone();
-    if sent()
-        .lock()
-        .ok()
-        .and_then(|sent| sent.get(&project).cloned())
-        == Some(key.clone())
+    if deletes.is_empty()
+        && sent()
+            .lock()
+            .ok()
+            .and_then(|sent| sent.get(&project).cloned())
+            == Some(key.clone())
     {
         return Ok(0);
     }
@@ -136,6 +187,13 @@ pub async fn remember_decisions(config: AiMemoryConfig, source: &str) -> Result<
             .await
             .map_err(|error| error.to_string())?;
     }
+    let written: Vec<&String> = writes.iter().map(|(path, _)| path).collect();
+    fs::create_dir_all(record_dir).map_err(|error| error.to_string())?;
+    fs::write(
+        &record,
+        serde_json::to_vec(&written).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())?;
     if let Ok(mut sent) = sent().lock() {
         sent.insert(project, key);
     }
@@ -206,5 +264,21 @@ mod tests {
         assert!(writes[0].1.starts_with("# Centavos\n"));
         assert_eq!(deletes, vec!["decisions/reais.md".to_string()]);
         assert_eq!(memory_pages(&[]), (vec![], vec![]));
+    }
+
+    #[test]
+    fn a_page_whose_decision_is_gone_or_replaced_is_stale() {
+        let writes = vec![("decisions/b.md".to_string(), "B".to_string())];
+        let before = vec!["decisions/a.md".to_string(), "decisions/b.md".to_string()];
+        let replaced = vec!["decisions/c.md".to_string(), "decisions/a.md".to_string()];
+        assert_eq!(
+            stale_pages(&before, &writes, &replaced),
+            vec!["decisions/a.md".to_string(), "decisions/c.md".to_string()]
+        );
+        assert!(stale_pages(&[], &writes, &[]).is_empty());
+        let dir = tempfile::tempdir().unwrap();
+        let record = record_path(dir.path(), "dcc-project::shop");
+        assert!(record.ends_with("dcc-project__shop.json"));
+        assert!(read_record(&record).is_empty());
     }
 }

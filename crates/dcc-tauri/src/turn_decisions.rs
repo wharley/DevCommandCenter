@@ -6,22 +6,27 @@
 //! (`dcc_infra::project_decisions::remember_decisions`).
 
 use dcc_infra::ai_memory::AiMemoryConfig;
-use dcc_infra::project_decisions::{decisions_root, decisions_source, remember_decisions};
+use std::path::PathBuf;
 
-/// Starts putting the checkout's decisions in the project's memory, when it
-/// has any.
-pub(crate) fn remember_for_turn(project_id: &str, checkout: &str, project_root: &str) {
+use dcc_infra::project_decisions::{decisions_source, remember_decisions};
+
+/// Starts putting the checkout's decisions in the project's memory, and
+/// taking out the page of one whose file is gone. `record_dir` keeps which
+/// pages were written, shared with the plugin's backend on this machine.
+pub(crate) fn remember_for_turn(
+    project_id: &str,
+    checkout: &str,
+    project_root: &str,
+    record_dir: PathBuf,
+) {
     let source = decisions_source(checkout, project_root).to_string();
-    if !decisions_root(&source).is_dir() {
-        return;
-    }
     let Some(config) = AiMemoryConfig::from_env_for_project(project_id)
         .map(|config| config.with_timeout(std::time::Duration::from_secs(5)))
     else {
         return;
     };
     tokio::spawn(async move {
-        if let Err(error) = remember_decisions(config, &source).await {
+        if let Err(error) = remember_decisions(config, &source, &record_dir).await {
             eprintln!("[DCC] team decisions not put in the memory: {error}");
         }
     });

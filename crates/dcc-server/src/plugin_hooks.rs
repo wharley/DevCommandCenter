@@ -137,15 +137,19 @@ fn session_start(input: &Value, cwd: &Path, host: &dyn HookHost) -> Option<Value
         text.push_str("\n\n");
         text.push_str(render_block(&rules).trim());
     }
-    // The team's decisions: the list here, and each one in the memory.
+    // The team's decisions: the list here, and each one in the memory (which
+    // also takes out the page of one whose file is gone).
     let decisions = plugin_decision_add::folder_decisions(cwd, &host.db_path());
-    if let Some(source) = plugin_decision_add::session_source(&decisions) {
-        if host.backend_running() {
-            let _ = host.post(
-                plugin_decision_add::DECISIONS_MEMORY_PATH,
-                &json!({ "projectId": project.project_id, "checkout": source }),
-            );
-        }
+    if host.backend_running() {
+        let _ = host.post(
+            plugin_decision_add::DECISIONS_MEMORY_PATH,
+            &json!({
+                "projectId": project.project_id,
+                "checkout": plugin_decision_add::source_of(&decisions),
+            }),
+        );
+    }
+    if !decisions.decisions.is_empty() {
         text.push_str("\n\n");
         text.push_str(index_text(&decisions.decisions, DECISIONS_CHARS).trim());
     }

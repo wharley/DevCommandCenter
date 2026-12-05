@@ -40,12 +40,9 @@ pub fn folder_decisions(cwd: &Path, db_path: &Path) -> FolderDecisions {
     }
 }
 
-/// The folder a session's decisions are read from, when there are any.
-pub fn session_source(decisions: &FolderDecisions) -> Option<String> {
-    if decisions.decisions.is_empty() {
-        return None;
-    }
-    Some(decisions_source(&decisions.checkout, &decisions.project.root_path).to_string())
+/// The folder the decisions are read from.
+pub fn source_of(decisions: &FolderDecisions) -> String {
+    decisions_source(&decisions.checkout, &decisions.project.root_path).to_string()
 }
 
 pub fn definition() -> Value {

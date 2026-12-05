@@ -153,7 +153,8 @@ fn a_session_gets_the_teams_decisions_and_puts_them_in_the_memory() {
     let up = FakeHost::new(dir.path(), true);
     let output = handle(&event("SessionStart", &root, json!({})), &up).unwrap();
     assert!(!context_of(&output).contains("Team decisions"));
-    assert!(up.posted("/api/v1/plugin/memory/decisions").is_empty());
+    // Asked even with none: a decision whose file is gone leaves the memory.
+    assert_eq!(up.posted("/api/v1/plugin/memory/decisions").len(), 1);
 
     write(
         &root,
@@ -168,9 +169,9 @@ fn a_session_gets_the_teams_decisions_and_puts_them_in_the_memory() {
         "{text}"
     );
     let sent = up.posted("/api/v1/plugin/memory/decisions");
-    assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0]["projectId"], "shop");
-    assert_eq!(sent[0]["checkout"], root.to_string_lossy().as_ref());
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[1]["projectId"], "shop");
+    assert_eq!(sent[1]["checkout"], root.to_string_lossy().as_ref());
 }
 
 #[test]

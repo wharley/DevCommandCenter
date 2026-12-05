@@ -28,8 +28,14 @@ pub(super) async fn remember(
     let config = AiMemoryConfig::from_env_for_project(&project_id).ok_or_else(|| {
         HttpApiError::service_unavailable("DCC's memory (ai-memory) is not running")
     })?;
-    let kept = remember_decisions(config, &checkout)
+    let kept = remember_decisions(config, &checkout, &record_dir())
         .await
         .map_err(HttpApiError::service_unavailable)?;
     Ok(Json(json!({ "kept": kept })))
+}
+
+/// Where the backend keeps which decision pages it wrote per project, the
+/// same folder the DCC app's turns use.
+fn record_dir() -> PathBuf {
+    crate::daemon_client::default_app_data_dir().join("decision-pages")
 }
