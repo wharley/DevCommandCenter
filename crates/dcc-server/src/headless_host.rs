@@ -111,6 +111,10 @@ pub fn serve(options: ServeOptions) -> Result<(), String> {
             plugin,
         })
         .await?;
+        // The app opened later finds it and asks it to leave.
+        let _mark = plugin
+            .then(|| crate::plugin_serve_mark::PluginServeMark::write(&app_data_dir))
+            .flatten();
         report(&host, port);
         wait_for_stop().await;
         eprintln!("[DCC] saindo…");

@@ -32,6 +32,7 @@ impl AppEmitter for Quiet {
 }
 
 /// Hosts unless a desktop already answers on the port (or it is turned off).
+/// The plugin's backend answering there steps aside first.
 pub fn start() {
     if cfg!(test) || std::env::var("DCC_NATIVE_HOST").as_deref() == Ok("0") {
         return;
@@ -39,7 +40,8 @@ pub fn start() {
     std::thread::Builder::new()
         .name("dcc-host".into())
         .spawn(|| {
-            if DesktopApi::load().is_some_and(|api| api.get("/").is_ok()) {
+            let api_answers = DesktopApi::load().is_some_and(|api| api.get("/").is_ok());
+            if !hosts(api_answers, plugin_backend_left) {
                 eprintln!("[dcc-native] the desktop serves the API; not hosting");
                 return;
             }
@@ -68,12 +70,35 @@ pub fn start() {
         .unwrap_or_else(|error| eprintln!("[dcc-native] no thread for the backend: {error}"));
 }
 
-fn config() -> HostConfig {
-    let db_path = crate::data::loader::database_path();
-    let app_data_dir = db_path
+/// Whether this app hosts: when nothing answers on the port, or when what
+/// answers is the plugin's backend, which then leaves (asked only then).
+fn hosts(api_answers: bool, plugin_backend_left: impl FnOnce() -> bool) -> bool {
+    !api_answers || plugin_backend_left()
+}
+
+/// A Claude Code or Codex session with the DCC plugin started
+/// `dcc serve --plugin` before the app opened: it leaves, and the plugin then
+/// uses this app's backend (`dcc_server::plugin_serve_mark`).
+fn plugin_backend_left() -> bool {
+    let Ok(config) = dcc_server::http_config::HttpConfig::load() else {
+        return false;
+    };
+    let left = dcc_server::plugin_serve_mark::ask_to_leave(&app_data_dir(), config.port);
+    if left {
+        eprintln!("[dcc-native] the plugin's backend was asked to leave; hosting");
+    }
+    left
+}
+
+fn app_data_dir() -> PathBuf {
+    crate::data::loader::database_path()
         .parent()
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn config() -> HostConfig {
+    let app_data_dir = app_data_dir();
     HostConfig {
         app_data_dir: app_data_dir.clone(),
         resource_dir: resource_dir(),
@@ -154,5 +179,23 @@ pub fn set_focused(focused: bool) {
 pub fn shutdown() {
     if let Some(host) = current() {
         host.shutdown();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::hosts;
+    use std::cell::Cell;
+
+    #[test]
+    fn hosts_alone_or_after_the_plugins_backend_leaves() {
+        let asked = Cell::new(false);
+        assert!(hosts(false, || {
+            asked.set(true);
+            false
+        }));
+        assert!(!asked.get(), "nothing answers: nobody to ask");
+        assert!(hosts(true, || true));
+        assert!(!hosts(true, || false), "the desktop answers: it stays");
     }
 }

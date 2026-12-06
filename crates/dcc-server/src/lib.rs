@@ -59,6 +59,7 @@ pub mod plugin_project;
 pub mod plugin_review_tool;
 pub mod plugin_rules;
 pub mod plugin_rules_add;
+pub mod plugin_serve_mark;
 pub mod plugin_status_tool;
 pub mod plugin_turns;
 pub mod plugin_welcome;
