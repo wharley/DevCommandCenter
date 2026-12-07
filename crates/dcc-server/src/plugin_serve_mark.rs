@@ -59,10 +59,11 @@ fn is_plugin_serve(cmd: &[String]) -> bool {
 /// data folder's lock). `false` when no plugin's backend runs for this folder:
 /// the desktop or a plain `dcc serve` answers, and those stay.
 pub fn ask_to_leave(app_data_dir: &Path, port: u16) -> bool {
-    let Some(pid) = read_pid(&app_data_dir.join(FILE)) else {
-        return false;
-    };
-    if !signal_leave(pid) {
+    // A server from an engine before the mark (the plugin keeps the released
+    // one) leaves none: what listens on the port is asked too.
+    let asked = read_pid(&app_data_dir.join(FILE)).is_some_and(signal_leave)
+        || listener_pid(port).is_some_and(signal_leave);
+    if !asked {
         return false;
     }
     if !wait_until(LEAVE_WAIT, || !crate::host::api_answers_on(port)) {
@@ -82,6 +83,23 @@ fn signal_leave(pid: u32) -> bool {
     system.process(pid).is_some_and(|process| {
         is_plugin_serve(process.cmd()) && process.kill_with(sysinfo::Signal::Term) == Some(true)
     })
+}
+
+/// The process listening on `port` on this machine, if `lsof` says.
+#[cfg(unix)]
+fn listener_pid(port: u16) -> Option<u32> {
+    let output = std::process::Command::new("lsof")
+        .args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-t"])
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .find_map(|line| line.trim().parse().ok())
+}
+
+#[cfg(not(unix))]
+fn listener_pid(_port: u16) -> Option<u32> {
+    None
 }
 
 /// No clean stop to ask for (`serve` only hears Ctrl-C there): it stays.
@@ -159,5 +177,19 @@ mod tests {
         let status = child.wait().unwrap();
         use std::os::unix::process::ExitStatusExt;
         assert_eq!(status.signal(), Some(15));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_listens_on_the_port_is_found_without_a_mark() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        assert_eq!(listener_pid(port), Some(std::process::id()));
+        drop(listener);
+        assert_eq!(listener_pid(port), None);
+        // The listener is this test, no plugin's serve: left alone.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!ask_to_leave(dir.path(), listener.local_addr().unwrap().port()));
     }
 }
