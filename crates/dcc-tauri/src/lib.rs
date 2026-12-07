@@ -11,6 +11,7 @@ pub mod conversation_rewind;
 pub(crate) use dcc_infra::delegation_apply;
 pub mod delegation_runtime;
 pub mod delivery_failure;
+mod ephemeral_reply;
 pub mod device_routing;
 pub mod git;
 pub mod guarded_undo_runtime;

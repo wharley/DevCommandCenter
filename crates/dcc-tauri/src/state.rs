@@ -2194,19 +2194,12 @@ impl SessionCommandState {
         drop(availability_transition);
 
         let run = tokio::time::timeout(std::time::Duration::from_secs(300), async {
-            let mut response = String::new();
+            let mut reply = crate::ephemeral_reply::EphemeralReply::default();
             while let Some(event) = events.next().await {
-                match event? {
-                    ProviderEvent::TextDelta { content } => response.push_str(&content),
-                    ProviderEvent::AssistantMessageDelta { content, .. } => {
-                        response.push_str(&content)
-                    }
-                    ProviderEvent::AssistantMessageCompleted {
-                        phase: AssistantMessagePhase::FinalAnswer,
-                        content: Some(content),
-                        ..
-                    } => response = content,
-                    ProviderEvent::Completed { .. } => return Ok(response),
+                let event = event?;
+                reply.push(&event);
+                match event {
+                    ProviderEvent::Completed { .. } => return Ok(reply.text()),
                     ProviderEvent::Failed { message, .. } => {
                         return Err(dcc_core::CoreError::Provider(message));
                     }
