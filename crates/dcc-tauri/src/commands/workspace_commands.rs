@@ -1072,7 +1072,7 @@ fn append_forge_binding_pending(
     next
 }
 
-fn recompute_workspace_setup_status(report: &mut WorkspaceSetupReport) {
+pub(super) fn recompute_workspace_setup_status(report: &mut WorkspaceSetupReport) {
     report.status = if report
         .steps
         .iter()
@@ -5648,6 +5648,7 @@ pub async fn create_workspace_from_source_url_with_state(
     let setup_report = append_forge_binding_pending(&setup_report, &workspace.root_path);
     persist_workspace_setup_outcome(&repo, &mut workspace, &setup_report).await?;
     schedule_repository_forge_metadata_refresh(&repo, &workspace, app.clone());
+    super::dependency_clone_step::schedule_dependency_clone(&repo, &workspace);
 
     Ok(CreateWorkspaceForRepoOutput {
         workspace,
@@ -5703,6 +5704,7 @@ async fn create_workspace_for_repo_without_context(
     let setup_report = append_forge_binding_pending(&setup_report, &workspace.root_path);
     persist_workspace_setup_outcome(repo, &mut workspace, &setup_report).await?;
     schedule_repository_forge_metadata_refresh(repo, &workspace, app.clone());
+    super::dependency_clone_step::schedule_dependency_clone(repo, &workspace);
 
     Ok(CreateWorkspaceForRepoOutput {
         workspace,
@@ -6055,6 +6057,7 @@ pub async fn create_workspace_from_url_with_state(
     let setup_report = append_forge_binding_pending(&setup_report, &workspace.root_path);
     persist_workspace_setup_outcome(&repo, &mut workspace, &setup_report).await?;
     schedule_repository_forge_metadata_refresh(&repo, &workspace, app.clone());
+    super::dependency_clone_step::schedule_dependency_clone(&repo, &workspace);
 
     Ok(CreateWorkspaceFromUrlOutput {
         workspace,

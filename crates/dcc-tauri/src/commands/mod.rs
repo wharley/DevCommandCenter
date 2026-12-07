@@ -13,6 +13,7 @@ pub mod delivery_draft;
 mod forge_avatar;
 pub mod forge_commands;
 pub mod issue_hub;
+mod dependency_clone_step;
 pub mod mcp_commands;
 pub mod permission_always;
 pub mod pr_hub_checkin;

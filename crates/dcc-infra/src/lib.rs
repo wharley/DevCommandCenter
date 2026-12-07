@@ -25,6 +25,7 @@ pub mod workspace_git;
 pub mod workspace_search;
 pub mod workspace_env;
 pub mod worktree_include;
+pub mod worktree_deps;
 mod git_command;
 mod git_transfer;
 mod git_parsing;

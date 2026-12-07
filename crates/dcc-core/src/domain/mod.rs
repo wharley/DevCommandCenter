@@ -38,6 +38,7 @@ pub mod decision;
 pub mod delegation;
 pub mod delegation_apply;
 pub mod delegation_worktree;
+pub mod dependency_clone;
 pub mod delivery_failure_prompt;
 pub mod execution_dock;
 pub mod file_reference;

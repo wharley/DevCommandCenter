@@ -2968,6 +2968,30 @@
         "directCheckout": "Checkout compartilhado com o diretório local",
         "worktreePath": "Caminho do worktree",
         "activeWorktree": "Worktree ativo"
+      },
+      "deps": {
+        "copying": "Copiando dependências…",
+        "copyingHint": "Clonando o node_modules do checkout do projeto. O agente já pode trabalhar; se ele instalar antes, a cópia é descartada.",
+        "ready": "Dependências prontas",
+        "readyHint_one": "node_modules clonado do checkout do projeto em {{seconds}} s.",
+        "readyHint_other": "node_modules clonado do checkout do projeto em {{seconds}} s · {{count}} pastas.",
+        "readyNoteApfs": "Cópia do APFS: só ocupa disco quando um arquivo muda.",
+        "readyNoteReflink": "Cópia por reflink: só ocupa disco quando um arquivo muda.",
+        "skipped": "Dependências não copiadas · {{reason}}",
+        "reason": {
+          "lockfileChanged": "lockfile mudou",
+          "otherDisk": "outro disco",
+          "tooSlow": "demorou demais",
+          "unsafeLinks": "links fora da pasta"
+        },
+        "why": {
+          "lockfileChanged": "O {{file}} desta branch é diferente do checkout do projeto.",
+          "otherDisk": "A worktree está em outro disco; lá a cópia ocuparia espaço de verdade.",
+          "tooSlow": "A cópia passou de 30 s e foi deixada de lado.",
+          "unsafeLinks": "Um link dentro do node_modules aponta para fora da worktree; copiar deixaria a tarefa mexer no projeto."
+        },
+        "installLater": "Rode o install quando precisar.",
+        "popoverReady": "Dependências prontas · clonadas em {{seconds}} s"
       }
     },
     "delegate": {

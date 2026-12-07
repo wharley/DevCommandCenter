@@ -64,9 +64,10 @@ fn mode_option(
     icon: &'static str,
     title: SharedString,
     description: SharedString,
-    chosen: bool,
-    highlight: gpui::Hsla,
+    // The chosen option's background.
+    chosen: Option<gpui::Hsla>,
     protected: bool,
+    extra: Option<AnyElement>,
     cx: &gpui::App,
 ) -> AnyElement {
     let colors = &cx.theme().colors;
@@ -76,7 +77,7 @@ fn mode_option(
         .gap(px(8.0))
         .rounded(px(8.0))
         .p(px(8.0))
-        .when(chosen, |option| option.bg(highlight))
+        .when_some(chosen, |option, highlight| option.bg(highlight))
         .child(
             div()
                 .mt(px(2.0))
@@ -100,14 +101,17 @@ fn mode_option(
                         .text_size(px(11.0))
                         .font_weight(FontWeight::MEDIUM)
                         .child(title)
-                        .when(chosen, |row| row.child(Icon::new("check").size(12.0))),
+                        .when(chosen.is_some(), |row| {
+                            row.child(Icon::new("check").size(12.0))
+                        }),
                 )
                 .child(
                     div()
                         .text_size(px(10.0))
                         .text_color(colors.muted_foreground)
                         .child(description),
-                ),
+                )
+                .children(extra),
         )
         .into_any_element()
 }
@@ -283,6 +287,7 @@ pub(super) fn context_rail(composer: &Composer, cx: &mut Context<Composer>) -> O
         ),
     ];
     let fixed = cx.t("newTask.execution.fixedAfterCreation");
+    let mut deps_line = super::deps_chip::popover_line(&context, cx);
     let entity = cx.entity().downgrade();
     let mode = Popover::new(
         "execution-mode",
@@ -296,7 +301,9 @@ pub(super) fn context_rail(composer: &Composer, cx: &mut Context<Composer>) -> O
                 .gap(px(4.0))
                 .children(options.into_iter().map(
                     |(icon, title, description, chosen, highlight, protected)| {
-                        mode_option(icon, title, description, chosen, highlight, protected, cx)
+                        let extra = if protected { deps_line.take() } else { None };
+                        let chosen = chosen.then_some(highlight);
+                        mode_option(icon, title, description, chosen, protected, extra, cx)
                     },
                 ))
                 .child(
@@ -363,6 +370,7 @@ pub(super) fn context_rail(composer: &Composer, cx: &mut Context<Composer>) -> O
         .offset(10.0)
     };
     let port = context.port.map(|port| task_port(port, cx));
+    let deps = super::deps_chip::deps_chip(&context, cx);
     Some(
         div()
             .mt(px(8.0))
@@ -402,6 +410,7 @@ pub(super) fn context_rail(composer: &Composer, cx: &mut Context<Composer>) -> O
                             .items_center()
                             .justify_end()
                             .gap(px(16.0))
+                            .children(deps)
                             .children(port)
                             .child(
                                 div()

@@ -11,6 +11,7 @@ mod appshots;
 mod attachments;
 mod cli_models;
 mod context_rail;
+mod deps_chip;
 mod controls;
 mod drafts;
 mod first_send;

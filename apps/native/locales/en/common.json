@@ -2968,6 +2968,30 @@
         "directCheckout": "Checkout shared with the local directory",
         "worktreePath": "Worktree path",
         "activeWorktree": "Active worktree"
+      },
+      "deps": {
+        "copying": "Copying dependencies…",
+        "copyingHint": "Cloning node_modules from the project's checkout. The agent can already work; if it installs first, the copy is dropped.",
+        "ready": "Dependencies ready",
+        "readyHint_one": "node_modules cloned from the project's checkout in {{seconds}} s.",
+        "readyHint_other": "node_modules cloned from the project's checkout in {{seconds}} s · {{count}} folders.",
+        "readyNoteApfs": "APFS clone: it only takes disk space when a file changes.",
+        "readyNoteReflink": "Reflink copy: it only takes disk space when a file changes.",
+        "skipped": "Dependencies not copied · {{reason}}",
+        "reason": {
+          "lockfileChanged": "lockfile changed",
+          "otherDisk": "another disk",
+          "tooSlow": "took too long",
+          "unsafeLinks": "links outside the folder"
+        },
+        "why": {
+          "lockfileChanged": "This branch's {{file}} differs from the project's checkout.",
+          "otherDisk": "The worktree is on another disk, where a copy would take real space.",
+          "tooSlow": "The copy took over 30 s and was dropped.",
+          "unsafeLinks": "A link inside node_modules points outside the worktree; copying it would let the task touch the project."
+        },
+        "installLater": "Run the install when you need it.",
+        "popoverReady": "Dependencies ready · cloned in {{seconds}} s"
       }
     },
     "delegate": {

@@ -38,6 +38,7 @@ mod session_stall;
 mod usage_marks;
 mod side_questions;
 mod task_issues;
+mod setup_report_update;
 mod agent_rooms;
 mod task_origin;
 use agent_memory::AGENT_MEMORY_TABLE_SQL;
