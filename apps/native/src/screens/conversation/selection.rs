@@ -1,8 +1,9 @@
 //! Selecting the thread's text (`markdown::selection`): a press on prose
 //! starts a selection and takes the keyboard so ⌘C copies it; dragging
 //! extends it, a double click takes a word and a triple the block. A right
-//! click on it offers "Copiar" and "Perguntar à parte". Anywhere else, a
-//! press drops it.
+//! click on it offers "Copiar", "Responder" and "Perguntar à parte"; the
+//! last two also show in a bar where the selection ended
+//! (`reply_selection`). Anywhere else, a press drops it.
 
 use gpui::{
     AnyElement, ClipboardItem, Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
@@ -19,7 +20,7 @@ impl ConversationView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let menu = self.copy_menu.take().is_some();
+        let menu = self.copy_menu.take().is_some() | self.selection_bar.take().is_some();
         if self.selection.press(event.position, event.click_count) {
             window.focus(&self.focus, cx);
             cx.notify();
@@ -41,12 +42,13 @@ impl ConversationView {
 
     pub(super) fn select_release(
         &mut self,
-        _: &MouseUpEvent,
+        event: &MouseUpEvent,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.selection.dragging() {
             self.selection.release();
+            self.offer_selection_bar(event.position);
             cx.notify();
         }
     }
@@ -60,6 +62,7 @@ impl ConversationView {
     ) {
         if self.selection.covers(event.position) {
             cx.stop_propagation();
+            self.selection_bar = None;
             self.copy_menu = Some(event.position);
             cx.notify();
         }
@@ -75,8 +78,8 @@ impl ConversationView {
         }
     }
 
-    /// "Copiar", and "Perguntar à parte" while the conversation can take
-    /// side questions (the selection goes as the question's quote).
+    /// "Copiar", then "Responder" and "Perguntar à parte" while the
+    /// conversation offers them (`reply_selection`).
     pub(super) fn copy_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let at: Point<Pixels> = self.copy_menu?;
         let mut items: Vec<crate::ui::SelectionItem> = vec![(
@@ -85,21 +88,14 @@ impl ConversationView {
             cx.t("native.copySelection"),
             Box::new(cx.listener(|view, _, _, cx| view.copy_selection(cx))),
         )];
-        if self.side.read(cx).available() {
-            items.push((
-                "conversation-ask-aside",
-                "message-circle",
-                cx.t("sideQuestion.toggle"),
-                Box::new(cx.listener(|view, _, window, cx| view.ask_aside_selection(window, cx))),
-            ));
-        }
+        items.extend(self.selection_actions(cx));
         Some(crate::ui::selection_popup(at, items, cx))
     }
 
     /// "Perguntar à parte" on a selection: a side question about it.
-    fn ask_aside_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn ask_aside_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.selection.text();
-        if self.copy_menu.take().is_some() {
+        if self.copy_menu.take().is_some() | self.selection_bar.take().is_some() {
             cx.notify();
         }
         if let Some(text) = text.filter(|text| !text.trim().is_empty()) {

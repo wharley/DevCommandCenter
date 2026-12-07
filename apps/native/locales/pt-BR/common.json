@@ -6869,5 +6869,29 @@
     "closed": "Fechada",
     "seeInHub": "Ver no hub",
     "noComments": "sem comentários"
+  },
+  "reply": {
+    "action": "Responder",
+    "to": "Respondendo a {{agent}}",
+    "toYou": "Respondendo à sua mensagem",
+    "sentYou": "Retomando minha mensagem",
+    "theAgent": "o agente"
+  },
+  "annotate": {
+    "tool": {
+      "arrow": "Seta",
+      "box": "Caixa",
+      "number": "Número",
+      "text": "Texto"
+    },
+    "undo": "Desfazer",
+    "cancel": "Cancelar",
+    "done": "Pronto",
+    "saving": "Salvando…",
+    "failed": "Não deu para salvar a imagem anotada. Tente de novo ou cancele.",
+    "notePlaceholder": "O que é o {{n}}? (opcional)",
+    "textPlaceholder": "Texto da marca",
+    "hint": "Os números vão para o pedido como lista. A imagem é salva como uma cópia nova; a original fica intacta.",
+    "notesHeading": "Na imagem:"
   }
 }

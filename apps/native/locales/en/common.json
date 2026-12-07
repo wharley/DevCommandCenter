@@ -6869,5 +6869,29 @@
     "closed": "Closed",
     "seeInHub": "See in hub",
     "noComments": "no comments"
+  },
+  "reply": {
+    "action": "Reply",
+    "to": "Replying to {{agent}}",
+    "toYou": "Replying to your message",
+    "sentYou": "Back to my message",
+    "theAgent": "the agent"
+  },
+  "annotate": {
+    "tool": {
+      "arrow": "Arrow",
+      "box": "Box",
+      "number": "Number",
+      "text": "Text"
+    },
+    "undo": "Undo",
+    "cancel": "Cancel",
+    "done": "Done",
+    "saving": "Saving…",
+    "failed": "The annotated image could not be saved. Try again or cancel.",
+    "notePlaceholder": "What is {{n}}? (optional)",
+    "textPlaceholder": "Label text",
+    "hint": "Numbers go into the request as a list. The image is saved as a new copy; the original stays untouched.",
+    "notesHeading": "In the image:"
   }
 }

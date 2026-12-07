@@ -27,6 +27,9 @@ mod permission_panel;
 mod proposal_card;
 #[cfg(test)]
 mod proposal_card_tests;
+mod reply_selection;
+#[cfg(test)]
+mod reply_selection_tests;
 mod requests;
 mod review_strip;
 mod rewind;
@@ -137,6 +140,8 @@ pub struct ConversationView {
     focus: gpui::FocusHandle,
     /// "Copiar" open at this point after a right click on the selection.
     copy_menu: Option<gpui::Point<gpui::Pixels>>,
+    /// "Responder" and "Perguntar à parte" offered where a selection ended.
+    selection_bar: Option<gpui::Point<gpui::Pixels>>,
     /// An attached image opened full size.
     image_open: Option<String>,
     /// Frames this view drew (the shell's cache test).
@@ -256,6 +261,7 @@ impl ConversationView {
             #[cfg(test)]
             renders: Default::default(),
             selection: Default::default(),
+            selection_bar: None,
             focus: cx.focus_handle(),
             copy_menu: None,
             image_open: None,
@@ -936,8 +942,10 @@ impl Render for ConversationView {
                     .on_mouse_move(cx.listener(Self::select_drag))
                     .on_mouse_up(MouseButton::Left, cx.listener(Self::select_release))
                     .on_mouse_up_out(MouseButton::Left, cx.listener(Self::select_release))
+                    .on_scroll_wheel(cx.listener(|view, _, _, cx| view.hide_selection_bar(cx)))
                     .child(body)
                     .children(self.copy_menu(cx))
+                    .children(self.selection_bar(cx))
                     .children(self.image_viewer(window, cx))
                     .children(trail)
                     .children(scroll_jump)
@@ -958,6 +966,7 @@ impl Render for ConversationView {
         div()
             .id("conversation")
             .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::selection_bar_key))
             .on_action(
                 cx.listener(|view, _: &crate::app::menus::EditCopy, _, cx| view.copy_selection(cx)),
             )

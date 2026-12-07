@@ -420,6 +420,15 @@ impl TextArea {
         self.after_edit(cx);
     }
 
+    /// Puts `chip` where the chip at `offset` was (an annotated copy of an
+    /// image in its place).
+    pub fn replace_chip(&mut self, offset: usize, chip: Chip, cx: &mut Context<Self>) {
+        self.buffer.remove_chip_at(offset);
+        self.buffer.move_to(offset);
+        self.buffer.insert_chip(chip);
+        self.after_edit(cx);
+    }
+
     pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
         self.buffer.set_text(text);
         self.reveal_cursor = true;

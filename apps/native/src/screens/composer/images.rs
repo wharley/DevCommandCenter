@@ -1,7 +1,8 @@
 //! The images in the prompt shown as themselves above the field, as the
 //! Monocode's composer does: a 48px thumbnail per image chip, in text order,
-//! with a close button that takes the chip out and a click that opens the
-//! image full size in the conversation. The chip in the text keeps where the
+//! with a close button that takes the chip out, a pencil (on hover) that
+//! opens it to draw on (`annotate`), and a click that opens the image full
+//! size in the conversation. The chip in the text keeps where the
 //! image goes in the prompt.
 
 use std::path::{Path, PathBuf};
@@ -15,6 +16,7 @@ use crate::ui::text_area::Chip;
 
 const THUMB: f32 = 48.0;
 const CLOSE: f32 = 18.0;
+const PENCIL: f32 = 20.0;
 
 /// Where a chip's image is on disk: stored relative to the workspace when it
 /// lies inside it, as `prompt::relative_to_workspace` keeps it.
@@ -25,8 +27,9 @@ fn on_disk(stored: &str, workspace: Option<&str>) -> PathBuf {
     }
 }
 
-/// Each image chip in the prompt: its offset in the text and its file.
-fn images(composer: &Composer, cx: &gpui::App) -> Vec<(usize, PathBuf)> {
+/// Each image chip in the prompt: its offset in the text, the path as the
+/// chip keeps it, and its file.
+fn images(composer: &Composer, cx: &gpui::App) -> Vec<(usize, String, PathBuf)> {
     let workspace = composer.session.workspace_path.as_deref();
     composer
         .input
@@ -34,7 +37,10 @@ fn images(composer: &Composer, cx: &gpui::App) -> Vec<(usize, PathBuf)> {
         .chips()
         .into_iter()
         .filter_map(|(offset, chip)| match chip {
-            Chip::Image(path) => Some((offset, on_disk(&path, workspace))),
+            Chip::Image(path) => {
+                let file = on_disk(&path, workspace);
+                Some((offset, path, file))
+            }
             _ => None,
         })
         .collect()
@@ -56,11 +62,14 @@ pub(super) fn image_strip(composer: &Composer, cx: &mut Context<Composer>) -> Op
             .gap(px(8.0))
             .pt(px(4.0))
             .pb(px(8.0))
-            .children(images.into_iter().map(|(offset, path)| {
+            .children(images.into_iter().map(|(offset, stored, path)| {
                 let open = path.to_string_lossy().to_string();
+                let file = path.clone();
+                let group = SharedString::from(format!("composer-image-group-{offset}"));
                 div()
                     .id(SharedString::from(format!("composer-image-{offset}")))
                     .debug_selector(move || format!("composer-image-{offset}"))
+                    .group(group.clone())
                     .relative()
                     .flex_shrink_0()
                     .size(px(THUMB))
@@ -93,6 +102,34 @@ pub(super) fn image_strip(composer: &Composer, cx: &mut Context<Composer>) -> Op
                                             .into_any_element()
                                     }),
                             ),
+                    )
+                    .child(
+                        div()
+                            .id(SharedString::from(format!(
+                                "composer-image-annotate-{offset}"
+                            )))
+                            .debug_selector(move || format!("composer-image-annotate-{offset}"))
+                            .absolute()
+                            .left(px(3.0))
+                            .bottom(px(3.0))
+                            .size(px(PENCIL))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(6.0))
+                            .bg(close_bg)
+                            .text_color(close_fg)
+                            .cursor_pointer()
+                            .opacity(0.0)
+                            .group_hover(group, |style| style.opacity(1.0))
+                            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                                cx.stop_propagation()
+                            })
+                            .on_click(cx.listener(move |composer, _, window, cx| {
+                                cx.stop_propagation();
+                                composer.open_annotator(stored.clone(), file.clone(), window, cx);
+                            }))
+                            .child(Icon::new("pencil").size(11.0).stroke(2.4)),
                     )
                     .child(
                         div()

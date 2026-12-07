@@ -71,3 +71,57 @@ pub fn selection_popup(at: Point<Pixels>, items: Vec<SelectionItem>, cx: &App) -
     .with_priority(2)
     .into_any_element()
 }
+
+/// The actions offered right where a selection was made (T3's selection
+/// toolbar): the same entries as the menu, side by side in a small bar.
+pub fn selection_bar(
+    id: &'static str,
+    at: Point<Pixels>,
+    items: Vec<SelectionItem>,
+    cx: &App,
+) -> AnyElement {
+    let colors = cx.theme().colors.clone();
+    let radius = cx.theme().radius;
+    let (hover, foreground) = (colors.accent, colors.accent_foreground);
+    let items = items.into_iter().map(|(id, icon, label, on_click)| {
+        div()
+            .id(id)
+            .debug_selector(move || id.into())
+            .flex()
+            .items_center()
+            .gap(px(5.0))
+            .rounded(radius.md)
+            .px(px(9.0))
+            .py(px(4.0))
+            .text_size(px(12.0))
+            .font_weight(gpui::FontWeight::MEDIUM)
+            .cursor_pointer()
+            .hover(move |style| style.bg(hover).text_color(foreground))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(on_click)
+            .child(Icon::new(icon).size(13.0))
+            .child(label)
+    });
+    let bar = div()
+        .id(id)
+        .debug_selector(move || id.into())
+        .flex()
+        .gap(px(2.0))
+        .p(px(3.0))
+        .rounded(radius.lg)
+        .border_1()
+        .border_color(colors.border)
+        .bg(colors.popover)
+        .text_color(colors.popover_foreground)
+        .shadow_md()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .children(items);
+    deferred(
+        anchored()
+            .position(at)
+            .snap_to_window_with_margin(px(8.0))
+            .child(bar),
+    )
+    .with_priority(2)
+    .into_any_element()
+}

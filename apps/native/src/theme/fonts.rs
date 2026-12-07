@@ -19,6 +19,9 @@ const FILES: [&[u8]; 8] = [
     include_bytes!("../../assets/fonts/GeistMono-Bold.ttf"),
 ];
 
+/// Geist Bold, for what is drawn into an image (an annotated screenshot).
+pub const SANS_BOLD: &[u8] = FILES[3];
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fonts {
     pub sans: SharedString,

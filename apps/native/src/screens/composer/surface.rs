@@ -306,6 +306,12 @@ pub(super) fn render(
                         })
                         .children(popups::mention_popup(composer, cx))
                         .children(composer.appshots.as_ref().map(|(dialog, _)| dialog.clone()))
+                        .children(
+                            composer
+                                .annotator
+                                .as_ref()
+                                .map(|(editor, _)| editor.clone()),
+                        )
                         .flex()
                         .flex_col()
                         .rounded(px(18.0))
@@ -320,7 +326,7 @@ pub(super) fn render(
                         .children(strips::goal_strip(composer, cx))
                         .children(queue::queue_tray(composer, cx))
                         .children(super::issue_strip::issue_strip(composer, cx))
-                        .children(super::side_question::quote_strip(composer, cx))
+                        .children(super::reply::quote_strip(composer, cx))
                         .children(images::image_strip(composer, cx))
                         .child(
                             div()

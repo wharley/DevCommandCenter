@@ -30,7 +30,7 @@ fn records(kinds: Vec<Value>) -> Vec<SessionEventRecord> {
         .collect()
 }
 
-fn history(live: bool) -> Conversation {
+pub(super) fn history(live: bool) -> Conversation {
     let mut kinds = vec![
         json!({ "type": "turn_started", "turnId": "t1", "prompt": "Veja @/Users/me/tela.png e @src/app.rs" }),
         json!({ "type": "turn_reasoning_started", "turnId": "t1", "reasoningId": "r1", "label": null }),
@@ -72,7 +72,7 @@ fn history(live: bool) -> Conversation {
     }
 }
 
-fn open_view(
+pub(super) fn open_view(
     cx: &mut TestAppContext,
 ) -> (gpui::Entity<ConversationView>, &mut gpui::VisualTestContext) {
     cx.update(|cx| {

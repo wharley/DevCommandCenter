@@ -6,13 +6,14 @@
 
 mod account_usage;
 mod accounts;
+mod annotate;
 mod annotation;
 mod appshots;
 mod attachments;
 mod cli_models;
 mod context_rail;
-mod deps_chip;
 mod controls;
+mod deps_chip;
 mod drafts;
 mod first_send;
 mod handoff;
@@ -25,6 +26,7 @@ mod picker;
 mod popups;
 pub(crate) mod prompt;
 mod queue;
+pub(crate) mod reply;
 mod settings;
 mod side_question;
 mod slash;
@@ -115,7 +117,7 @@ pub(crate) struct Sent {
     key: Option<String>,
     text: String,
     /// The side answer that went quoted with it.
-    quote: Option<String>,
+    quote: Option<reply::Quote>,
 }
 
 /// Something the conversation should do after the composer acted.
@@ -195,8 +197,14 @@ pub struct Composer {
     pub(crate) queue_busy: Option<queue::QueueAction>,
     /// The Appshots window picker, while open.
     pub(crate) appshots: Option<(Entity<appshots::AppshotsDialog>, Subscription)>,
-    /// An answer brought from "À parte", quoted ahead of the next message.
-    pub(crate) quote: Option<String>,
+    /// An image of the field being drawn on, while open.
+    pub(crate) annotator: Option<(Entity<annotate::ImageAnnotator>, Subscription)>,
+    /// Each drawn copy in the field, by its path: what it was drawn from, so
+    /// the pencil on it opens the original with the marks still editable.
+    annotated: std::collections::HashMap<String, annotate::Annotated>,
+    /// An answer brought from "À parte", or a passage replied to, quoted
+    /// ahead of the next message.
+    pub(crate) quote: Option<reply::Quote>,
     /// A task started from an issue, before its first message.
     pub(crate) issue_strip: issue_strip::IssueStrip,
     _input_events: Subscription,
@@ -261,6 +269,8 @@ impl Composer {
             objective: objective::ObjectiveState::new(window, cx),
             queue_busy: None,
             appshots: None,
+            annotator: None,
+            annotated: Default::default(),
             quote: None,
             issue_strip: Default::default(),
             _input_events: input_events,

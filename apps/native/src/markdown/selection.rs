@@ -138,6 +138,31 @@ impl Selection {
         })
     }
 
+    /// The message the selection is in (the id it was drawn with).
+    pub fn scope(&self) -> Option<SharedString> {
+        let state = self.0.borrow();
+        (state.anchor != state.head)
+            .then(|| state.scope.clone())
+            .flatten()
+    }
+
+    /// Just under the line where the selection ends, for what is offered
+    /// over it (T3 puts its toolbar under the selection's last line).
+    pub fn end_point(&self) -> Option<Point<Pixels>> {
+        let state = self.0.borrow();
+        let scope = state.scope.as_ref()?;
+        if state.anchor == state.head {
+            return None;
+        }
+        let (index, byte) = state.anchor.max(state.head);
+        let fragment = state
+            .fragments
+            .iter()
+            .find(|fragment| &fragment.scope == scope && fragment.index == index)?;
+        let at = fragment.layout.position_for_index(byte)?;
+        Some(point(at.x, at.y + fragment.layout.line_height()))
+    }
+
     /// The selected text, piece by piece on their own lines.
     pub fn text(&self) -> Option<String> {
         let state = self.0.borrow();
@@ -158,6 +183,25 @@ impl Selection {
             .collect();
         // The room before an address holds its icon, not text.
         (!text.is_empty()).then(|| text.join("\n").replace(super::site_links::SPACER, ""))
+    }
+
+    /// Selects all of message `scope`'s prose drawn last frame (tests).
+    #[cfg(test)]
+    pub fn select_all_in(&self, scope: &str) -> bool {
+        let mut state = self.0.borrow_mut();
+        let last = state
+            .fragments
+            .iter()
+            .filter(|fragment| fragment.scope.as_ref() == scope)
+            .max_by_key(|fragment| fragment.index)
+            .map(|fragment| (fragment.index, fragment.text.len()));
+        let Some(head) = last else {
+            return false;
+        };
+        state.scope = Some(SharedString::from(scope.to_string()));
+        state.anchor = (0, 0);
+        state.head = head;
+        true
     }
 
     fn register(&self, fragment: Fragment) {
