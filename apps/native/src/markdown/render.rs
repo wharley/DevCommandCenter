@@ -333,9 +333,11 @@ fn code_block(
         .flatten()
         .filter(|_| cx.has_global::<super::CommandRunner>())
         .map(|command| run_action(command, path, cx));
+    let preview = super::html_preview::action(language, code, style, path, cx);
     let copy = div()
         .flex()
         .items_center()
+        .children(preview)
         .children(run)
         .child(copy)
         .into_any_element();

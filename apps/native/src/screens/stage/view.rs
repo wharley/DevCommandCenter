@@ -301,6 +301,7 @@ impl Render for Stage {
             ),
             (None, false) if self.session.is_some() => (1, SharedString::from("session")),
             (None, false) if self.diagram.is_some() => (1, SharedString::from("diagram")),
+            (None, false) if self.html_block.is_some() => (1, SharedString::from("html-block")),
             (None, false) => (1, SharedString::from("diff")),
         };
         self.strip.reveal(active, key);
@@ -310,14 +311,18 @@ impl Render for Stage {
             diff_tab(self, cx),
             super::session::session_tab(self, cx),
             super::diagram::diagram_tab(self, cx),
+            super::html_block::html_block_tab(self, cx),
         ]
         .into_iter()
         .flatten()
         .chain((0..file_count).filter_map(|at| file_tab(self, at, cx)))
         .collect();
-        let actions = match self.files.is_some() {
-            true => Some(file_actions(self, cx)),
-            false => super::diagram::diagram_actions(self, cx),
+        // A diagram's or a page's switch only means something on its own tab.
+        let actions = match (self.files.is_some(), self.chat_active) {
+            (true, _) => Some(file_actions(self, cx)),
+            (false, true) => None,
+            (false, false) => super::diagram::diagram_actions(self, cx)
+                .or_else(|| super::html_block::html_block_actions(self, cx)),
         };
         let html = if self.diff.is_some() {
             super::html_tab::diff_preview(self, cx)
@@ -366,7 +371,8 @@ impl Render for Stage {
             })
             .or_else(|| file_body(self, cx))
             .or_else(|| super::session::session_body(self))
-            .or_else(|| super::diagram::diagram_body(self, cx));
+            .or_else(|| super::diagram::diagram_body(self, cx))
+            .or_else(|| super::html_block::html_block_body(self, cx));
         div()
             .id("stage")
             .debug_selector(|| "stage".into())

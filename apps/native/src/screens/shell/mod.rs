@@ -324,6 +324,13 @@ impl Shell {
                 let _ = diagrams.update(cx, |stage, cx| stage.open_diagram(source, window, cx));
             },
         )));
+        // "Visualizar" on a reply's HTML block.
+        let pages = stage.downgrade();
+        cx.set_global(crate::markdown::html_preview::HtmlOpener(std::rc::Rc::new(
+            move |source, window, cx| {
+                let _ = pages.update(cx, |stage, cx| stage.open_html_block(source, window, cx));
+            },
+        )));
         // The column follows the open task's checkout.
         let conversation_root = cx.observe(&conversation, |this, conversation, cx| {
             let view = conversation.read(cx);

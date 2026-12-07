@@ -176,30 +176,50 @@ fn respond(root: &Path, path: &str) -> wry::http::Response<Cow<'static, [u8]>> {
         .unwrap_or_else(|_| wry::http::Response::new(Cow::Borrowed(&[][..])))
 }
 
-/// The page as a child of `window`, on `relative` under `root`. Followed
-/// links come back on `outside`; loading on `events`.
+/// What the preview page shows: a file of the project's folder, or a
+/// reply's HTML block held in memory, cut off from the network
+/// (`block_page`).
+#[derive(Clone)]
+pub enum PreviewSource {
+    Folder { root: PathBuf, relative: String },
+    Block(std::sync::Arc<str>),
+}
+
+/// The page as a child of `window`, showing `source`. Followed links come
+/// back on `outside` (and, for a block, each refused web address, marked
+/// `block_page::BLOCKED`); loading on `events`.
 pub fn open(
     window: &gpui::Window,
-    root: PathBuf,
-    relative: &str,
+    source: &PreviewSource,
     outside: UnboundedSender<String>,
     events: UnboundedSender<PageEvent>,
 ) -> Result<WryPage, String> {
     let links = outside.clone();
     let windows = outside;
     let loads = events.clone();
-    let builder = wry::WebViewBuilder::new()
-        .with_custom_protocol(SCHEME.to_string(), move |_, request| {
-            respond(&root, request.uri().path())
-        })
-        .with_url(preview_url(relative))
+    let builder = match source.clone() {
+        PreviewSource::Folder { root, relative } => wry::WebViewBuilder::new()
+            .with_custom_protocol(SCHEME.to_string(), move |_, request| {
+                respond(&root, request.uri().path())
+            })
+            .with_url(preview_url(&relative))
+            .with_navigation_handler(|url| navigation_allowed(&url)),
+        PreviewSource::Block(html) => wry::WebViewBuilder::new()
+            .with_custom_protocol(SCHEME.to_string(), move |_, request| {
+                super::block_page::respond(&html, request.uri().path())
+            })
+            .with_url(preview_url("index.html"))
+            .with_navigation_handler(|url| super::block_page::navigation_allowed(&url, BASE))
+            .with_initialization_script(super::block_page::REPORT_BLOCKED),
+    };
+    let builder = builder
         .with_visible(false)
         .with_incognito(true)
-        .with_navigation_handler(|url| navigation_allowed(&url))
         .with_initialization_script(LINKS_OUTSIDE)
         .with_ipc_handler(move |request| {
-            if goes_outside(request.body()) {
-                let _ = links.unbounded_send(request.body().clone());
+            let body = request.body();
+            if body.starts_with(super::block_page::BLOCKED) || goes_outside(body) {
+                let _ = links.unbounded_send(body.clone());
             }
         })
         .with_new_window_req_handler(move |url, _| {

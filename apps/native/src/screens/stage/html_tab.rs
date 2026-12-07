@@ -40,6 +40,12 @@ impl Stage {
     /// Each frame: the page shows only while its tab's page is in view.
     pub(super) fn sync_html(&self, cx: &mut Context<Self>) {
         let in_view = !self.chat_active && self.diff.is_none() && self.session.is_none();
+        if let Some(block) = &self.html_block {
+            let wanted = in_view && block.showing;
+            block
+                .view
+                .update(cx, |view, cx| view.set_wanted(wanted, cx));
+        }
         let Some(tabs) = &self.files else {
             return;
         };
@@ -55,6 +61,9 @@ impl Stage {
     pub fn hide_html(&self, cx: &mut Context<Self>) {
         if let Some(html) = self.active_html() {
             html.view.update(cx, |view, cx| view.set_wanted(false, cx));
+        }
+        if let Some(block) = &self.html_block {
+            block.view.update(cx, |view, cx| view.set_wanted(false, cx));
         }
     }
 

@@ -11,7 +11,7 @@ use gpui::{Modifiers, TestAppContext, VisualTestContext};
 use super::html_view::PreviewPages;
 use super::tests::{open, request};
 use crate::screens::browser::page::{FakePage, Page};
-use crate::screens::browser::preview_page::preview_url;
+use crate::screens::browser::preview_page::{PreviewSource, preview_url};
 
 fn click(cx: &mut VisualTestContext, selector: &'static str) {
     let bounds = cx
@@ -36,9 +36,11 @@ fn an_html_file_opens_on_its_page_and_switches_to_its_code(cx: &mut TestAppConte
     let pages: Rc<RefCell<Vec<Rc<FakePage>>>> = Rc::default();
     let made = pages.clone();
     cx.update(|_, cx| {
-        cx.set_global(PreviewPages(Rc::new(move |_, _, relative, _, _| {
+        cx.set_global(PreviewPages(Rc::new(move |_, source, _, _| {
             let page = Rc::new(FakePage::default());
-            page.load_url(&preview_url(relative));
+            if let PreviewSource::Folder { relative, .. } = source {
+                page.load_url(&preview_url(relative));
+            }
             made.borrow_mut().push(page.clone());
             Ok(page as Rc<dyn Page>)
         })))

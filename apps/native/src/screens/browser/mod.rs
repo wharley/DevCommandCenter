@@ -5,6 +5,7 @@
 pub mod address;
 pub mod approval;
 mod audit;
+pub mod block_page;
 mod bridge;
 mod context;
 mod control;

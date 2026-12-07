@@ -9,6 +9,7 @@
 mod diagram;
 mod dialogs;
 mod files;
+mod html_block;
 mod html_tab;
 mod html_view;
 mod image;
@@ -20,10 +21,13 @@ mod review;
 mod review_view;
 mod save;
 mod session;
+mod source_lines;
 mod view;
 
 #[cfg(test)]
 mod diagram_tests;
+#[cfg(test)]
+mod html_block_tests;
 #[cfg(test)]
 mod html_tests;
 #[cfg(test)]
@@ -143,6 +147,8 @@ pub struct Stage {
     pub(crate) session: Option<session::StageSession>,
     /// Or a reply's diagram ("Abrir no palco").
     pub(crate) diagram: Option<diagram::StageDiagram>,
+    /// Or a reply's HTML block as a page ("Visualizar").
+    pub(crate) html_block: Option<html_block::StageHtmlBlock>,
     /// The Chat tab is in front (the stage shows only its strip).
     pub(crate) chat_active: bool,
     /// The agent finished while the content was in front.
@@ -179,6 +185,7 @@ impl Stage {
             files: None,
             session: None,
             diagram: None,
+            html_block: None,
             chat_active: false,
             chat_unread: false,
             agent_working: false,
@@ -200,6 +207,7 @@ impl Stage {
             || self.files.is_some()
             || self.session.is_some()
             || self.diagram.is_some()
+            || self.html_block.is_some()
     }
 
     pub fn chat_active(&self) -> bool {
@@ -237,6 +245,7 @@ impl Stage {
         self.files = None;
         self.session = None;
         self.diagram = None;
+        self.html_block = None;
         self.chat_active = false;
         let dark = cx.theme_dark();
         let review = request
@@ -390,7 +399,9 @@ impl Stage {
 
     /// The tab's X (`onCloseSurface`).
     pub fn close(&mut self, cx: &mut Context<Self>) {
-        let session = self.session.take().is_some() | self.diagram.take().is_some();
+        let session = self.session.take().is_some()
+            | self.diagram.take().is_some()
+            | self.html_block.take().is_some();
         let to_changes = match (self.diff.take(), self.files.take()) {
             (Some(diff), _) => diff.request.from_changes,
             (None, Some(_)) => false,
@@ -409,6 +420,7 @@ impl Stage {
             | self.files.take().is_some()
             | self.session.take().is_some()
             | self.diagram.take().is_some()
+            | self.html_block.take().is_some()
         {
             self.chat_active = false;
             self.chat_unread = false;

@@ -3,6 +3,7 @@
 
 pub mod files;
 mod html;
+pub mod html_preview;
 mod image;
 pub mod mentions;
 pub mod mermaid;

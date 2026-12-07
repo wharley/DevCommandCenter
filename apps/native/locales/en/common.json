@@ -6904,5 +6904,15 @@
     "failedAt": "Couldn't draw it (line {{line}}): {{detail}}",
     "tooLarge": "Too large to draw here; it stays as code.",
     "title": "Diagram"
+  },
+  "htmlBlock": {
+    "title": "Preview",
+    "open": "Open the page on the stage, isolated and offline",
+    "later": "Opens when the reply ends",
+    "isolated": "Isolated · offline",
+    "isolatedTip": "Nothing from the internet loads: only the block's own styles, scripts and embedded images. A clicked link opens in the browser.",
+    "blocked_one": "The page asked for 1 item from the internet. The preview stays offline, so it was left out.",
+    "blocked_other": "The page asked for {{count}} items from the internet. The preview stays offline, so they were left out.",
+    "hide": "Hide"
   }
 }

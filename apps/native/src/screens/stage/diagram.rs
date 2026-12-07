@@ -39,6 +39,7 @@ impl Stage {
         self.diff = None;
         self.files = None;
         self.session = None;
+        self.html_block = None;
         self.chat_active = false;
         let palette = Palette::of(cx);
         let picture = draw(source.clone(), palette.clone(), cx);
@@ -228,7 +229,6 @@ pub(super) fn diagram_body(stage: &Stage, cx: &mut Context<Stage>) -> Option<Any
 /// The source, numbered; when it did not draw, the reason on top.
 fn code(source: &str, failure: Option<&Failure>, cx: &Context<Stage>) -> AnyElement {
     let colors = cx.theme().colors.clone();
-    let mono = cx.theme().fonts.mono.clone();
     let reason = failure.map(|failure| {
         let text: SharedString = match failure {
             Failure::TooLarge => cx.t("mermaid.tooLarge"),
@@ -255,45 +255,17 @@ fn code(source: &str, failure: Option<&Failure>, cx: &Context<Stage>) -> AnyElem
         Some(Failure::Syntax { line, .. }) => *line,
         _ => None,
     };
-    let rows = source.split('\n').enumerate().map(|(index, line)| {
-        let marked = bad == Some(index + 1);
-        div()
-            .flex()
-            .when(marked, |row| row.bg(colors.destructive.opacity(0.1)))
-            .child(
-                div()
-                    .w(px(40.0))
-                    .pr(px(12.0))
-                    .flex_shrink_0()
-                    .text_right()
-                    .text_color(colors.muted_foreground.opacity(0.6))
-                    .child(SharedString::from((index + 1).to_string())),
-            )
-            .child(
-                div()
-                    .whitespace_nowrap()
-                    .child(SharedString::from(line.to_string())),
-            )
-    });
     div()
         .flex()
         .flex_col()
         .size_full()
         .min_h_0()
         .children(reason)
-        .child(
-            div()
-                .id("stage-diagram-code")
-                .debug_selector(|| "stage-diagram-code".into())
-                .flex_1()
-                .min_h_0()
-                .overflow_scroll()
-                .py(px(12.0))
-                .font_family(mono)
-                .text_size(px(12.5))
-                .line_height(gpui::relative(1.6))
-                .text_color(colors.foreground)
-                .children(rows),
-        )
+        .child(super::source_lines::source_lines(
+            "stage-diagram-code",
+            source,
+            bad,
+            cx,
+        ))
         .into_any_element()
 }

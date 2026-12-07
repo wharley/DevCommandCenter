@@ -16,8 +16,9 @@ use gpui::{
     IntoElement, LayoutId, Pixels, Render, Style, Task, Window, div, prelude::*, px,
 };
 
+use crate::screens::browser::block_page::BLOCKED;
 use crate::screens::browser::page::{Page, PageEvent};
-use crate::screens::browser::preview_page;
+use crate::screens::browser::preview_page::{self, PreviewSource};
 use crate::theme::ActiveTheme;
 
 /// How often the file's change time is read again.
@@ -27,8 +28,7 @@ const WATCH: Duration = Duration::from_secs(1);
 pub type PreviewFactory = Rc<
     dyn Fn(
         &Window,
-        PathBuf,
-        &str,
+        &PreviewSource,
         UnboundedSender<String>,
         UnboundedSender<PageEvent>,
     ) -> Result<Rc<dyn Page>, String>,
@@ -42,8 +42,8 @@ impl Global for PreviewPages {}
 fn factory(cx: &App) -> PreviewFactory {
     match cx.try_global::<PreviewPages>() {
         Some(pages) => pages.0.clone(),
-        None => Rc::new(|window, root, relative, outside, events| {
-            preview_page::open(window, root, relative, outside, events)
+        None => Rc::new(|window, source, outside, events| {
+            preview_page::open(window, source, outside, events)
                 .map(|page| Rc::new(page) as Rc<dyn Page>)
         }),
     }
@@ -56,8 +56,11 @@ fn modified(path: &std::path::Path) -> Option<SystemTime> {
 }
 
 pub struct HtmlView {
-    root: PathBuf,
-    relative: String,
+    source: PreviewSource,
+    /// Web addresses a block page asked for and did not get (`block_page`).
+    pub(crate) blocked: usize,
+    /// "Ocultar" on the notice of them.
+    blocked_hidden: bool,
     pub(crate) page: Option<Rc<dyn Page>>,
     pub(crate) error: Option<String>,
     pub(crate) loading: bool,
@@ -67,15 +70,11 @@ pub struct HtmlView {
     wanted: bool,
     _events: Option<Task<()>>,
     _outside: Option<Task<()>>,
-    _watch: Task<()>,
+    _watch: Option<Task<()>>,
 }
 
 impl HtmlView {
     pub fn new(root: PathBuf, relative: String, cx: &mut Context<Self>) -> Self {
-        // A page left on the occlusion list would keep asking for frames.
-        let owner = cx.entity_id();
-        cx.on_release(move |_, cx| crate::ui::occlusion::page_closed(owner, cx))
-            .detach();
         let file = root.join(&relative);
         let watch = cx.spawn(async move |this, cx| {
             let mut last = modified(&file);
@@ -92,9 +91,23 @@ impl HtmlView {
                 }
             }
         });
+        Self::showing(PreviewSource::Folder { root, relative }, Some(watch), cx)
+    }
+
+    /// A reply's HTML block, held in memory and cut off from the network.
+    pub fn block(html: std::sync::Arc<str>, cx: &mut Context<Self>) -> Self {
+        Self::showing(PreviewSource::Block(html), None, cx)
+    }
+
+    fn showing(source: PreviewSource, watch: Option<Task<()>>, cx: &mut Context<Self>) -> Self {
+        // A page left on the occlusion list would keep asking for frames.
+        let owner = cx.entity_id();
+        cx.on_release(move |_, cx| crate::ui::occlusion::page_closed(owner, cx))
+            .detach();
         Self {
-            root,
-            relative,
+            source,
+            blocked: 0,
+            blocked_hidden: false,
             page: None,
             error: None,
             loading: true,
@@ -109,6 +122,8 @@ impl HtmlView {
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         if let Some(page) = &self.page {
             self.loading = true;
+            self.blocked = 0;
+            self.blocked_hidden = false;
             page.reload();
             cx.notify();
         }
@@ -149,7 +164,7 @@ impl HtmlView {
         }
         let (outside, mut links) = unbounded::<String>();
         let (events, mut loads) = unbounded::<PageEvent>();
-        let made = factory(cx)(window, self.root.clone(), &self.relative, outside, events);
+        let made = factory(cx)(window, &self.source, outside, events);
         match made {
             Ok(page) => {
                 self.page = Some(page);
@@ -170,7 +185,15 @@ impl HtmlView {
                 }));
                 self._outside = Some(cx.spawn(async move |this, cx| {
                     while let Some(url) = links.next().await {
-                        if this.update(cx, |_, cx| cx.open_url(&url)).is_err() {
+                        let alive = this.update(cx, |view, cx| {
+                            if url.starts_with(BLOCKED) {
+                                view.blocked += 1;
+                                cx.notify();
+                            } else {
+                                cx.open_url(&url);
+                            }
+                        });
+                        if alive.is_err() {
                             return;
                         }
                     }
@@ -264,11 +287,14 @@ impl Render for HtmlView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_page(window, cx);
         let colors = cx.theme().colors.clone();
-        div()
+        let notice = (self.blocked > 0 && !self.blocked_hidden)
+            .then(|| super::html_block::blocked_notice(self.blocked, cx));
+        let page = div()
             .debug_selector(|| "html-view".into())
             .relative()
             .flex()
-            .size_full()
+            .flex_1()
+            .w_full()
             .min_h_0()
             .bg(gpui::white())
             .map(|area| match &self.error {
@@ -282,6 +308,21 @@ impl Render for HtmlView {
                     .text_color(colors.destructive)
                     .child(error.clone()),
                 None => area.child(Viewport { view: cx.entity() }),
-            })
+            });
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .min_h_0()
+            .children(notice)
+            .child(page)
+    }
+}
+
+impl HtmlView {
+    /// "Ocultar" on the notice of refused addresses.
+    pub(crate) fn hide_blocked(&mut self, cx: &mut Context<Self>) {
+        self.blocked_hidden = true;
+        cx.notify();
     }
 }
