@@ -89,6 +89,7 @@ fn open<'a>(
                 ConversationEvent::OpenInEditor(editor) => editor,
                 ConversationEvent::ReviewDelegation { .. } => "delegation",
                 ConversationEvent::OpenAgentRoom { .. } => "agent-room",
+                ConversationEvent::OpenIssue(_) => "issue",
             });
         })
         .detach();

@@ -92,6 +92,9 @@ pub struct Tooltip {
     enabled: bool,
     /// The trigger takes the free width of a flex row (`min-w-0 flex-1`).
     fill: bool,
+    /// The trigger keeps its own width but gives way in a flex row
+    /// (`min-w-0`): what follows stays right after it.
+    shrink: bool,
 }
 
 impl Tooltip {
@@ -111,6 +114,7 @@ impl Tooltip {
             surface: Surface::Label,
             enabled: true,
             fill: false,
+            shrink: false,
         }
     }
 
@@ -162,6 +166,12 @@ impl Tooltip {
     /// Off while something else owns the spot (a rename in progress).
     pub fn fill(mut self) -> Self {
         self.fill = true;
+        self
+    }
+
+    /// A title with a chip right after it: it truncates, the chip stays.
+    pub fn shrink(mut self) -> Self {
+        self.shrink = true;
         self
     }
 
@@ -312,6 +322,7 @@ impl RenderOnce for Tooltip {
             .id(self.id)
             .relative()
             .when(self.fill, |wrapper| wrapper.flex_1().min_w_0())
+            .when(self.shrink, |wrapper| wrapper.min_w_0().overflow_hidden())
             .on_hover(move |hovered, _, cx| {
                 let hovered = *hovered;
                 hover_state.update(cx, |state, cx| {

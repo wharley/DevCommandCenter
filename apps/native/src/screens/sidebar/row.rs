@@ -63,6 +63,14 @@ pub fn render(
         cx,
     );
     let chips = git.meta.as_ref().map(|meta| meta_chips::render(meta, cx));
+    // A task from an issue says so until it has a pull request.
+    let issue = sidebar
+        .state
+        .data
+        .issue_numbers
+        .get(task_id)
+        .copied()
+        .filter(|_| git.meta.as_ref().is_none_or(|meta| meta.pr_number.is_none()));
     let member_count = task.member_workspace_ids.len();
     let pinned = task.pinned_at.is_some();
     let terminals = sidebar.active_terminals(task_id);
@@ -173,6 +181,15 @@ pub fn render(
                             .flex_shrink(1.0)
                             .truncate()
                             .child(SharedString::from(name)),
+                    )
+                    .child(div().flex_shrink_0().opacity(0.4).child("·"))
+                })
+                .when_some(issue, |line, number| {
+                    line.child(
+                        div()
+                            .flex_shrink_0()
+                            .debug_selector(|| "task-row-issue".into())
+                            .child(SharedString::from(format!("Issue #{number}"))),
                     )
                     .child(div().flex_shrink_0().opacity(0.4).child("·"))
                 })

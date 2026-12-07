@@ -99,6 +99,8 @@ pub enum ConversationEvent {
         agent_id: String,
         room: Option<String>,
     },
+    /// The task's issue chip: "Ver no hub".
+    OpenIssue(String),
 }
 
 impl gpui::EventEmitter<ConversationEvent> for ConversationView {}

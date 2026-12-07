@@ -1074,7 +1074,7 @@ pub fn reviewed_pull_requests_json(host: &str, login: Option<&str>) -> Result<Va
     )
 }
 
-fn run_hub_gh_json(
+pub(crate) fn run_hub_gh_json(
     root: &str,
     host: &str,
     login: Option<&str>,

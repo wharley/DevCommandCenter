@@ -105,6 +105,7 @@ mod provider_accounts;
 mod provider_usage;
 mod providers;
 mod pull_request_hub;
+mod issue_hub;
 mod remote_devices;
 mod review_fix;
 mod review_received;
@@ -1360,7 +1361,8 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .merge(remote_devices::routes())
         .merge(machine_tasks::routes())
         .merge(machines::routes())
-        .merge(pull_request_hub::routes());
+        .merge(pull_request_hub::routes())
+        .merge(issue_hub::routes());
     let protected_routes = if backend.terminals {
         protected_routes.merge(terminal_routes)
     } else {

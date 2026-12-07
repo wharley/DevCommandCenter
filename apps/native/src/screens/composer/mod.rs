@@ -16,6 +16,7 @@ mod drafts;
 mod first_send;
 mod handoff;
 mod images;
+mod issue_strip;
 mod local_branch;
 pub(crate) mod mentions;
 mod objective;
@@ -195,6 +196,8 @@ pub struct Composer {
     pub(crate) appshots: Option<(Entity<appshots::AppshotsDialog>, Subscription)>,
     /// An answer brought from "À parte", quoted ahead of the next message.
     pub(crate) quote: Option<String>,
+    /// A task started from an issue, before its first message.
+    pub(crate) issue_strip: issue_strip::IssueStrip,
     _input_events: Subscription,
     _input_changes: Subscription,
 }
@@ -258,6 +261,7 @@ impl Composer {
             queue_busy: None,
             appshots: None,
             quote: None,
+            issue_strip: Default::default(),
             _input_events: input_events,
             _input_changes: input_changes,
         }
@@ -300,6 +304,7 @@ impl Composer {
             self.mention = None;
         }
         self.sync_objective(switched, cx);
+        self.sync_issue(cx);
         let disabled = !self.session.usable();
         let placeholder = cx.t(self.placeholder_key(self.plan_mode()));
         self.input.update(cx, |input, cx| {

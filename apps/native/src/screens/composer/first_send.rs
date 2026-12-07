@@ -30,9 +30,15 @@ impl Composer {
             .then(|| derive_task_title(&prompt, &cx.t("sidebar.newWorkspace")));
         let thread_title = title.clone().or_else(|| start.name.clone());
         // The session starts on the pick: the turn needs no provider of its own.
+        // A task from an issue: the agent reads the issue with this turn.
+        let tool_instructions = dcc_core::domain::turn_instructions::merge_tool_instructions(
+            options.tool_instructions.as_deref(),
+            self.issue_going().map(|issue| issue.context.as_str()),
+        );
         let options = TurnOptions {
             provider_id: None,
             model: None,
+            tool_instructions,
             ..options
         };
         let endpoint = self.endpoint.clone();

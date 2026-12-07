@@ -2840,9 +2840,10 @@ fn push_current_branch_inner(
         .as_ref()
         .is_some_and(|workspace| workspace.worktree_path.is_some())
     {
-        let preferred_branch = workspace
-            .as_ref()
-            .and_then(|workspace| preferred_workspace_branch_name(workspace.name.as_deref()));
+        let preferred_branch = workspace.as_ref().and_then(|workspace| {
+            super::issue_hub::issue_branch(db_path, &workspace.id.0)
+                .or_else(|| preferred_workspace_branch_name(workspace.name.as_deref()))
+        });
         ensure_pushable_branch(root, protected_branch, preferred_branch.as_deref())?
     } else {
         // Local-direct execution uses the current checkout, including its

@@ -12,6 +12,7 @@ mod calling;
 pub(crate) mod delivery;
 mod editor;
 mod history;
+mod issue_chip;
 mod lineage;
 mod view;
 
@@ -58,6 +59,8 @@ pub struct HeaderState {
     pub lineage_open: bool,
     /// The delegation being cancelled from it.
     pub cancelling: Option<String>,
+    /// The task's issue card is open.
+    pub issue_open: bool,
     /// The open conversation's ai-memory: export, sources, curation.
     pub ai_memory: ai_memory::AiMemory,
     /// The agent each session runs as, from the sidebar's agents.

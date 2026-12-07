@@ -267,6 +267,8 @@ pub(crate) fn header(view: &ConversationView, cx: &mut Context<ConversationView>
         data.and_then(|data| data.session_id.as_deref()),
         18.0,
     );
+    let issue = view.issue_chip(cx);
+    let has_issue = issue.is_some();
     div()
         .debug_selector(|| "conversation-header".into())
         .flex_shrink_0()
@@ -309,9 +311,11 @@ pub(crate) fn header(view: &ConversationView, cx: &mut Context<ConversationView>
                                 full_title,
                             )
                             // `min-w-0 flex-1`: the title gives way to the buttons
-                            // (truncated, down to nothing) instead of under them.
-                            .fill(),
-                        ),
+                            // (truncated, down to nothing) instead of under them;
+                            // with the issue's chip, the chip stays right after it.
+                            .map(|title| if has_issue { title.shrink() } else { title.fill() }),
+                        )
+                        .children(issue),
                 )
                 .child(
                     div()

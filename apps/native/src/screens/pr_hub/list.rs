@@ -418,22 +418,11 @@ impl PrHub {
                             .flex()
                             .items_center()
                             .justify_between()
-                            .child(
-                                div()
-                                    .child(
-                                        div()
-                                            .text_size(px(17.0))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .child(cx.t("pullRequests.title")),
-                                    )
-                                    .child(
-                                        div()
-                                            .mt(px(2.0))
-                                            .text_size(px(11.0))
-                                            .text_color(colors.muted_foreground)
-                                            .child(cx.t("pullRequests.subtitle")),
-                                    ),
-                            )
+                            .child(crate::screens::issue_hub::hub_switch(
+                                false,
+                                cx,
+                                |hub, issues, window, cx| hub.show_issues(issues, window, cx),
+                            ))
                             .child(Tooltip::text(
                                 "pr-refresh-tip",
                                 Button::new("pr-refresh")

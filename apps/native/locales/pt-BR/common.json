@@ -1022,7 +1022,7 @@
     },
     "title": "Projetos",
     "agents": "Agentes",
-    "pullRequests": "Pull Requests",
+    "pullRequests": "Pull requests e issues",
     "running": "Em execução",
     "runningTasks_one": "{{count}} tarefa em execução",
     "runningTasks_other": "{{count}} tarefas em execução",
@@ -6766,5 +6766,84 @@
     "pill_other": "À parte · {{count}}",
     "toggle": "Perguntar à parte",
     "askAbout": "Perguntar à parte sobre isto"
+  },
+  "issues": {
+    "switch": {
+      "pullRequests": "Pull requests",
+      "issues": "Issues"
+    },
+    "search": "Buscar issue ou colar o link",
+    "filters": {
+      "forMe": "Para mim",
+      "mine": "Abertas por mim",
+      "all": "Todas"
+    },
+    "groups": {
+      "forMe": "Atribuídas a você",
+      "elsewhere": "Sem projeto no DCC"
+    },
+    "you": "você",
+    "hasTask": "Já tem tarefa",
+    "open": "Aberta",
+    "openOnGitHub": "Abrir no GitHub",
+    "selectPrompt": "Escolha uma issue para ver os detalhes.",
+    "openedBy": "{{author}} abriu {{age}}",
+    "assignedToYou": "atribuída a você",
+    "comments_one": "{{count}} comentário",
+    "comments_other": "{{count}} comentários",
+    "loadingDetail": "Lendo a issue…",
+    "noDescription": "Sem descrição.",
+    "lastComments": "Últimos comentários",
+    "lastCommentsOf_one": "Último {{count}} de {{total}} comentários",
+    "lastCommentsOf_other": "Últimos {{count}} de {{total}} comentários",
+    "protectedWorktree": "Worktree protegido",
+    "branch": "branch",
+    "startNote": "A tarefa abre com a issue no campo. Nada é enviado antes de você.",
+    "start": "Começar tarefa",
+    "starting": "Criando a tarefa…",
+    "taskExists": "Já existe uma tarefa para esta issue: {{name}}",
+    "openTask": "Abrir tarefa",
+    "startAnother": "Começar outra",
+    "retry": "Tentar de novo",
+    "loadError": "Não deu para ler as issues agora.",
+    "stale": "Não deu para atualizar agora. Mostrando o que veio às {{time}}.",
+    "partialWarning_one": "{{count}} projeto não respondeu; os outros estão aqui",
+    "partialWarning_other": "{{count}} projetos não responderam; os outros estão aqui",
+    "seeAll_one": "Ver todas as abertas · {{count}}",
+    "seeAll_other": "Ver todas as abertas · {{count}}",
+    "empty": {
+      "forMe": {
+        "title": "Nenhuma issue atribuída a você",
+        "hint": "Nos repositórios dos seus projetos não há issue aberta com você como responsável."
+      },
+      "mine": {
+        "title": "Nenhuma issue aberta por você",
+        "hint": "As issues que você abrir nos repositórios dos seus projetos aparecem aqui."
+      },
+      "all": {
+        "title": "Nenhuma issue aberta",
+        "hint": "Os repositórios GitHub dos seus projetos não têm issue aberta agora."
+      },
+      "search": {
+        "title": "Nada com essa busca",
+        "hint": "Procure pelo título, pelo número (#142) ou cole o link da issue."
+      }
+    },
+    "loggedOut": {
+      "title": "Entre no GitHub para ver as issues",
+      "hint": "O DCC lê as issues pelo GitHub CLI, o mesmo login dos PRs. No terminal:",
+      "retry": "Já entrei, atualizar"
+    },
+    "elsewhere": {
+      "label": "Repositório fora do DCC",
+      "hint": "{{repository}} ainda não é um projeto seu no DCC. Abra a pasta dele para começar a tarefa lá.",
+      "openProject": "Abrir projeto…"
+    },
+    "draft": "Resolva a issue #{{number}}.",
+    "goesAlong_one": "Vai junto: descrição, rótulos e os últimos {{count}} comentários",
+    "goesAlong_other": "Vai junto: descrição, rótulos e os últimos {{count}} comentários",
+    "closed": "Fechada",
+    "seeInHub": "Ver no hub",
+    "noComments": "sem comentários"
   }
 }

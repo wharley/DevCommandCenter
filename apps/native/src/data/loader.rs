@@ -67,6 +67,8 @@ pub struct SidebarData {
     pub agent_proposals: Vec<dcc_core::domain::agent_proposal::AgentProposal>,
     /// Changes an agent proposed to what exists, not answered yet.
     pub agent_changes: Vec<dcc_core::domain::agent_change::AgentChange>,
+    /// The issue each task started from, by task id ("Issue #142").
+    pub issue_numbers: HashMap<String, u32>,
 }
 
 /// One row per project, by name (`listRepositories` folded by
@@ -192,6 +194,7 @@ pub fn load(db_path: &Path, untitled: &str) -> anyhow::Result<SidebarData> {
     let review_requests = sessions.waiting_pr_review_requests().unwrap_or_default();
     let agent_proposals = sessions.waiting_agent_proposals().unwrap_or_default();
     let agent_changes = sessions.waiting_agent_changes().unwrap_or_default();
+    let issue_numbers = super::issue_hub::issue_numbers(&sessions);
 
     let linked_folders = workspaces
         .list_repository_linked_folders()?
@@ -222,5 +225,6 @@ pub fn load(db_path: &Path, untitled: &str) -> anyhow::Result<SidebarData> {
         task_agents,
         opened_tasks,
         task_reports,
+        issue_numbers,
     })
 }

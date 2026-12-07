@@ -581,6 +581,13 @@ impl Shell {
             crate::screens::conversation::ConversationEvent::OpenAgentRoom { agent_id, room } => {
                 self.open_agent_room(agent_id.clone(), room.clone(), window, cx)
             }
+            crate::screens::conversation::ConversationEvent::OpenIssue(url) => {
+                self.open_pull_requests(window, cx);
+                if let Some((hub, ..)) = &self.pr_hub {
+                    let url = url.clone();
+                    hub.update(cx, |hub, cx| hub.open_issue(url, window, cx));
+                }
+            }
             crate::screens::conversation::ConversationEvent::ToggleDevice => {
                 #[cfg(target_os = "macos")]
                 self.toggle_device(window, cx);
@@ -800,6 +807,21 @@ impl Shell {
         self.focus_on_open = Some(task_id.clone());
         self.sidebar
             .update(cx, |sidebar, cx| sidebar.open_when_listed(task_id, cx));
+    }
+
+    /// "Abrir projeto…" from an issue outside the projects: the dialog,
+    /// straight to the folder picker.
+    pub(super) fn open_project_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show(Surface::Conversation, cx);
+        self.open_project_dialog(
+            OpenRequest {
+                worktree: true,
+                pick_folder: true,
+                ..OpenRequest::default()
+            },
+            window,
+            cx,
+        );
     }
 
     fn open_project_dialog(

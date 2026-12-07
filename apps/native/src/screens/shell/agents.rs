@@ -144,6 +144,7 @@ impl Shell {
                         }
                         // The new task opens once the list has it, its composer in focus.
                         PrHubEvent::Created(task_id) => shell.open_created(task_id.clone(), cx),
+                        PrHubEvent::OpenProject => shell.open_project_folder(window, cx),
                     });
                 self.pr_hub = Some((hub, events, sources));
             }

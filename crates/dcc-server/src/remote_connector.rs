@@ -1312,6 +1312,7 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
         && !route.starts_with("/api/v1/mcp/")
         && !route.starts_with("/api/v1/agents/")
         && !route.starts_with("/api/v1/pull-request-hub/")
+        && !route.starts_with("/api/v1/issue-hub/")
         && !matches!(
             route,
             "/api/v1/forge/cli-status"

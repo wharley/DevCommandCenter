@@ -75,6 +75,7 @@ fn the_hub_lists_filters_and_reads_a_pull_request(cx: &mut TestAppContext) {
                 PrHubEvent::OpenTask(id) => format!("task {id}"),
                 PrHubEvent::Created(id) => format!("created {id}"),
                 PrHubEvent::OpenAgentRoom { agent_id, .. } => format!("room {agent_id}"),
+                PrHubEvent::OpenProject => "open project".into(),
             })
         })
         .detach();

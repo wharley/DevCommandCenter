@@ -22,6 +22,7 @@ pub mod new_task;
 pub mod notes;
 pub mod onboarding;
 pub mod open_project;
+pub mod issue_hub;
 pub mod pr_hub;
 pub mod quick_composer;
 pub mod quick_open;

@@ -1022,7 +1022,7 @@
     },
     "title": "Projects",
     "agents": "Agents",
-    "pullRequests": "Pull Requests",
+    "pullRequests": "Pull requests and issues",
     "running": "Running",
     "runningTasks_one": "{{count}} running task",
     "runningTasks_other": "{{count}} running tasks",
@@ -6766,5 +6766,84 @@
     "pill_other": "On the side · {{count}}",
     "toggle": "Ask on the side",
     "askAbout": "Ask on the side about this"
+  },
+  "issues": {
+    "switch": {
+      "pullRequests": "Pull requests",
+      "issues": "Issues"
+    },
+    "search": "Search an issue or paste its link",
+    "filters": {
+      "forMe": "For me",
+      "mine": "Opened by me",
+      "all": "All"
+    },
+    "groups": {
+      "forMe": "Assigned to you",
+      "elsewhere": "No project in DCC"
+    },
+    "you": "you",
+    "hasTask": "Has a task",
+    "open": "Open",
+    "openOnGitHub": "Open on GitHub",
+    "selectPrompt": "Pick an issue to see its details.",
+    "openedBy": "{{author}} opened {{age}}",
+    "assignedToYou": "assigned to you",
+    "comments_one": "{{count}} comment",
+    "comments_other": "{{count}} comments",
+    "loadingDetail": "Reading the issue…",
+    "noDescription": "No description.",
+    "lastComments": "Last comments",
+    "lastCommentsOf_one": "Last {{count}} of {{total}} comments",
+    "lastCommentsOf_other": "Last {{count}} of {{total}} comments",
+    "protectedWorktree": "Protected worktree",
+    "branch": "branch",
+    "startNote": "The task opens with the issue in the composer. Nothing is sent before you.",
+    "start": "Start task",
+    "starting": "Creating the task…",
+    "taskExists": "This issue already has a task: {{name}}",
+    "openTask": "Open task",
+    "startAnother": "Start another",
+    "retry": "Try again",
+    "loadError": "Could not read the issues now.",
+    "stale": "Could not refresh now. Showing what came at {{time}}.",
+    "partialWarning_one": "{{count}} project did not answer; the others are here",
+    "partialWarning_other": "{{count}} projects did not answer; the others are here",
+    "seeAll_one": "See all open · {{count}}",
+    "seeAll_other": "See all open · {{count}}",
+    "empty": {
+      "forMe": {
+        "title": "No issue assigned to you",
+        "hint": "Your projects' repositories have no open issue with you as assignee."
+      },
+      "mine": {
+        "title": "No issue opened by you",
+        "hint": "The issues you open in your projects' repositories show up here."
+      },
+      "all": {
+        "title": "No open issue",
+        "hint": "Your projects' GitHub repositories have no open issue now."
+      },
+      "search": {
+        "title": "Nothing for this search",
+        "hint": "Search by title, by number (#142) or paste the issue's link."
+      }
+    },
+    "loggedOut": {
+      "title": "Sign in to GitHub to see the issues",
+      "hint": "DCC reads issues through the GitHub CLI, the same login as pull requests. In a terminal:",
+      "retry": "I signed in, refresh"
+    },
+    "elsewhere": {
+      "label": "Repository outside DCC",
+      "hint": "{{repository}} is not one of your DCC projects yet. Open its folder to start the task there.",
+      "openProject": "Open project…"
+    },
+    "draft": "Resolve issue #{{number}}.",
+    "goesAlong_one": "Goes along: description, labels and the last {{count}} comments",
+    "goesAlong_other": "Goes along: description, labels and the last {{count}} comments",
+    "closed": "Closed",
+    "seeInHub": "See in hub",
+    "noComments": "no comments"
   }
 }

@@ -87,6 +87,8 @@ pub struct Conversation {
     /// The session's last 12 events since this run first read it (the
     /// desktop's live `activityEvents`), for the Session tab.
     pub activity: Arc<Vec<SessionEventRecord>>,
+    /// The issue the task started from (the header's `#142`).
+    pub issue: Option<super::issue_hub::TaskIssue>,
 }
 
 /// `SessionSnapshot`, what "Runtime da sessão" reads.
@@ -327,6 +329,11 @@ pub fn load(
         return Ok(conversation);
     }
     let sessions = SqliteSessionRepo::open_read_only(db_path)?;
+    conversation.issue = sessions
+        .task_issue(task_id)
+        .ok()
+        .flatten()
+        .map(super::issue_hub::TaskIssue::from);
     let mut workspace = WorkspaceId(task_id.to_string());
     let mut summaries = sessions.list_workspace_sessions(&workspace)?;
     // A child's conversation can live in its own worktree's workspace.

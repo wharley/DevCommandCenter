@@ -16,7 +16,7 @@ use crate::{
         WorkspaceChangeRequestCreateInput, WorkspaceGitPushInput,
     },
     commands::workspace_support::{
-        ensure_pushable_branch, find_workspace_by_root, preferred_workspace_branch_name,
+        ensure_pushable_branch, find_workspace_by_root,
         preflight_workspace_root, resolve_branch_diff_base, resolve_current_branch_name,
         resolve_current_commit_sha, resolve_workspace_target_branch, workspace_branch_hints,
     },
@@ -985,7 +985,8 @@ pub async fn workspace_change_request_create_with_state(
         .filter(|value| !value.is_empty())
         .map(ToString::to_string)
         .or(workspace_change_request_title(&state, root).await?);
-    let preferred_branch = preferred_workspace_branch_name(title.as_deref());
+    let preferred_branch =
+        super::issue_hub::preferred_branch_at(&state.db_path, root, title.as_deref()).await;
     let head_branch = if let Some(source) = source.as_ref() {
         source.head_branch.clone()
     } else {
@@ -1021,12 +1022,29 @@ pub async fn workspace_change_request_create_with_state(
         .await
         .map_err(|error| format!("git push failed: {error}"))?;
 
+    // A task started from an issue closes it: its description ends with
+    // "Closes #N" (what `--fill` would write when the person wrote nothing).
+    let body = match super::issue_hub::workspace_id_at(&state.db_path, root).await {
+        Some(workspace_id) => {
+            let diff_base = resolve_branch_diff_base(root, protected_branch.as_deref())
+                .unwrap_or_else(|| base_branch.clone());
+            super::issue_hub::issue_pull_request_body(
+                &state.db_path,
+                &workspace_id,
+                root,
+                &diff_base,
+                input.body.as_deref(),
+            )
+        }
+        None => None,
+    }
+    .or(input.body.clone());
     forge_provider::create_workspace_change_request(
         root,
         &base_branch,
         &head_branch,
         title.as_deref(),
-        input.body.as_deref(),
+        body.as_deref(),
         input.draft,
         login.as_deref(),
     )
@@ -1046,7 +1064,8 @@ pub async fn workspace_change_request_context_with_state(
     let source = imported_workspace_source(&state, root).await?;
     let protected_branch = resolve_workspace_target_branch(&state, root).await;
     let title = workspace_change_request_title(&state, root).await?;
-    let preferred_branch = preferred_workspace_branch_name(title.as_deref());
+    let preferred_branch =
+        super::issue_hub::preferred_branch_at(&state.db_path, root, title.as_deref()).await;
     let head_branch = if let Some(source) = source.as_ref() {
         source.head_branch.clone()
     } else {

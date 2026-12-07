@@ -30,8 +30,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AppContext, BorrowAppContext, Context, Entity, EventEmitter, IntoElement, Render, Subscription,
-    Window,
+    AppContext, BorrowAppContext, Context, Entity, EventEmitter, Focusable, IntoElement, Render,
+    Subscription, Window,
 };
 
 use crate::data::desktop_api::{ApiError, DesktopApi};
@@ -60,6 +60,8 @@ pub enum PrHubEvent {
         agent_id: String,
         room: Option<String>,
     },
+    /// "Abrir projeto…" on an issue outside the projects.
+    OpenProject,
 }
 
 pub struct PrHub {
@@ -117,6 +119,9 @@ pub struct PrHub {
     pub(crate) toggled_sections: std::collections::HashSet<crate::data::pr_sections::Section>,
     /// The hub's width, measured as it paints.
     pub(crate) width: Rc<Cell<f32>>,
+    /// The "Issues" side of the switch, made when first shown.
+    pub(crate) issues: Option<(Entity<crate::screens::issue_hub::IssueHub>, Subscription)>,
+    pub(crate) showing_issues: bool,
     _inputs: Vec<Subscription>,
 }
 
@@ -195,6 +200,8 @@ impl PrHub {
             reorder: true,
             toggled_sections: Default::default(),
             width: Rc::new(Cell::new(1200.0)),
+            issues: None,
+            showing_issues: false,
             _inputs: inputs,
         };
         hub.refresh(cx);
@@ -293,6 +300,48 @@ impl PrHub {
     pub fn reopen(&mut self, cx: &mut Context<Self>) {
         self.reorder = true;
         self.refresh(cx);
+        if self.showing_issues
+            && let Some((issues, _)) = &self.issues
+        {
+            issues.update(cx, |issues, cx| issues.refresh(cx));
+        }
+    }
+
+    /// The task's issue chip ("Ver no hub"): the Issues side on it.
+    pub fn open_issue(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_issues(true, window, cx);
+        if let Some((issues, _)) = &self.issues {
+            issues.update(cx, |issues, cx| issues.request(url, cx));
+        }
+    }
+
+    /// The switch: the issues (read again each time they are shown) or
+    /// the pull requests.
+    pub(crate) fn show_issues(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::screens::issue_hub::{IssueHub, IssueHubEvent};
+        self.showing_issues = on;
+        if on {
+            if self.issues.is_none() {
+                let issues = cx.new(|cx| IssueHub::new(window, cx));
+                let events = cx.subscribe_in(&issues, window, |hub, _, event, window, cx| {
+                    match event {
+                        IssueHubEvent::ShowPullRequests => hub.show_issues(false, window, cx),
+                        IssueHubEvent::Created(task) => cx.emit(PrHubEvent::Created(task.clone())),
+                        IssueHubEvent::OpenTask(task) => {
+                            cx.emit(PrHubEvent::OpenTask(task.clone()))
+                        }
+                        IssueHubEvent::OpenProject => cx.emit(PrHubEvent::OpenProject),
+                    }
+                });
+                self.issues = Some((issues, events));
+            }
+            if let Some((issues, _)) = &self.issues {
+                issues.update(cx, |issues, cx| issues.refresh(cx));
+                let focus = issues.focus_handle(cx);
+                window.focus(&focus, cx);
+            }
+        }
+        cx.notify();
     }
 
     /// `listQuery.refetch()`
@@ -499,6 +548,11 @@ impl PrHub {
 
 impl Render for PrHub {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.showing_issues
+            && let Some((issues, _)) = &self.issues
+        {
+            return issues.clone().into_any_element();
+        }
         self.sync_origin(cx);
         self.render_hub(window, cx)
     }

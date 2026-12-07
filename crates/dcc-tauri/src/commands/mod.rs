@@ -12,6 +12,7 @@ pub mod agent_conversation;
 pub mod delivery_draft;
 mod forge_avatar;
 pub mod forge_commands;
+pub mod issue_hub;
 pub mod mcp_commands;
 pub mod permission_always;
 pub mod pr_hub_checkin;
