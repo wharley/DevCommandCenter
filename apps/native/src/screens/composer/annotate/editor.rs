@@ -20,6 +20,7 @@ use super::flatten;
 use super::marks::{self, At, MIN_DRAG, Mark, Sizes, Tool};
 use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
+use crate::theme::color::css_hex;
 use crate::ui::text_input::{TextInput, TextInputEvent};
 use crate::ui::{Button, ButtonSize, ButtonVariant, Dialog, Icon};
 
@@ -79,18 +80,6 @@ impl Focusable for ImageAnnotator {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
     }
-}
-
-/// `#rrggbb` for an SVG fill.
-pub(super) fn hex(color: Hsla) -> String {
-    let rgba = gpui::Rgba::from(color);
-    let channel = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
-    format!(
-        "#{:02x}{:02x}{:02x}",
-        channel(rgba.r),
-        channel(rgba.g),
-        channel(rgba.b)
-    )
 }
 
 impl ImageAnnotator {
@@ -341,7 +330,7 @@ impl ImageAnnotator {
             .collect();
         let (path, marks) = (self.path.clone(), self.marks.clone());
         let sizes = Sizes::at(self.unit);
-        let color = hex(cx.theme().colors.accent_calm);
+        let color = css_hex(cx.theme().colors.accent_calm);
         self.saving = true;
         self.failed = false;
         cx.notify();
@@ -510,7 +499,7 @@ impl Render for ImageAnnotator {
         let max_height = (f32::from(viewport.height) * 0.9 - 150.0 - notes_height).max(160.0);
         let shown = crate::screens::conversation::image::fit(self.natural, max_width, max_height);
         self.unit = self.natural.0 / shown.0;
-        let layer = self.layer(shown, &hex(accent));
+        let layer = self.layer(shown, &css_hex(accent));
         let frame = self.frame.clone();
         let drag = self.drag.map(|(from, to)| {
             let scale = 1.0 / self.unit;

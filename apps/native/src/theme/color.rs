@@ -27,6 +27,18 @@ pub fn hex(rgb: u32) -> Hsla {
     gpui::rgb(rgb).into()
 }
 
+/// `#rrggbb`, for what is drawn as SVG (alpha dropped).
+pub fn css_hex(color: Hsla) -> String {
+    let rgba = Rgba::from(color);
+    let channel = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+    format!(
+        "#{:02x}{:02x}{:02x}",
+        channel(rgba.r),
+        channel(rgba.g),
+        channel(rgba.b)
+    )
+}
+
 /// CSS `rgb(r, g, b)` with 0–255 channels.
 pub fn rgb_triplet(r: u8, g: u8, b: u8) -> Hsla {
     hex((u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b))

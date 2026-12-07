@@ -6,6 +6,7 @@
 //! "Mudanças" (`WorkspaceEditorSurface`, side by side for a modified file),
 //! or files in tabs (`FileTabsSurface`).
 
+mod diagram;
 mod dialogs;
 mod files;
 mod html_tab;
@@ -21,6 +22,8 @@ mod save;
 mod session;
 mod view;
 
+#[cfg(test)]
+mod diagram_tests;
 #[cfg(test)]
 mod html_tests;
 #[cfg(test)]
@@ -138,6 +141,8 @@ pub struct Stage {
     pub(crate) files: Option<files::FileTabs>,
     /// Or the "Sessão" tab (`SessionStageSurface`).
     pub(crate) session: Option<session::StageSession>,
+    /// Or a reply's diagram ("Abrir no palco").
+    pub(crate) diagram: Option<diagram::StageDiagram>,
     /// The Chat tab is in front (the stage shows only its strip).
     pub(crate) chat_active: bool,
     /// The agent finished while the content was in front.
@@ -173,6 +178,7 @@ impl Stage {
             diff: None,
             files: None,
             session: None,
+            diagram: None,
             chat_active: false,
             chat_unread: false,
             agent_working: false,
@@ -190,7 +196,10 @@ impl Stage {
 
     /// Something is on the stage.
     pub fn has_content(&self) -> bool {
-        self.diff.is_some() || self.files.is_some() || self.session.is_some()
+        self.diff.is_some()
+            || self.files.is_some()
+            || self.session.is_some()
+            || self.diagram.is_some()
     }
 
     pub fn chat_active(&self) -> bool {
@@ -227,6 +236,7 @@ impl Stage {
     ) {
         self.files = None;
         self.session = None;
+        self.diagram = None;
         self.chat_active = false;
         let dark = cx.theme_dark();
         let review = request
@@ -380,7 +390,7 @@ impl Stage {
 
     /// The tab's X (`onCloseSurface`).
     pub fn close(&mut self, cx: &mut Context<Self>) {
-        let session = self.session.take().is_some();
+        let session = self.session.take().is_some() | self.diagram.take().is_some();
         let to_changes = match (self.diff.take(), self.files.take()) {
             (Some(diff), _) => diff.request.from_changes,
             (None, Some(_)) => false,
@@ -395,7 +405,10 @@ impl Stage {
 
     /// Another task: the stage starts empty.
     pub fn clear(&mut self, cx: &mut Context<Self>) {
-        if self.diff.take().is_some() | self.files.take().is_some() | self.session.take().is_some()
+        if self.diff.take().is_some()
+            | self.files.take().is_some()
+            | self.session.take().is_some()
+            | self.diagram.take().is_some()
         {
             self.chat_active = false;
             self.chat_unread = false;

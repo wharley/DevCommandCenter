@@ -5,6 +5,7 @@ pub mod files;
 mod html;
 mod image;
 pub mod mentions;
+pub mod mermaid;
 mod parse;
 mod render;
 pub mod selection;

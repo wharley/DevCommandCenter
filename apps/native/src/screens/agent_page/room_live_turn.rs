@@ -269,7 +269,8 @@ impl TeamRoom {
                     MarkdownStyle {
                         size: 13.0,
                         ..MarkdownStyle::reply()
-                    },
+                    }
+                    .streaming(true),
                     &format!("room-live-md-{index}"),
                     window,
                     cx,

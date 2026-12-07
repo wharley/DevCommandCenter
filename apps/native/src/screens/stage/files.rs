@@ -86,6 +86,7 @@ impl Stage {
     ) {
         self.diff = None;
         self.session = None;
+        self.diagram = None;
         self.chat_active = false;
         let tabs = self.files.get_or_insert_with(|| FileTabs {
             root: root.clone(),

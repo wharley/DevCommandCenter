@@ -317,6 +317,13 @@ impl Shell {
                 });
             },
         )));
+        // "Abrir no palco" on a reply's diagram.
+        let diagrams = stage.downgrade();
+        cx.set_global(crate::markdown::mermaid::DiagramOpener(std::rc::Rc::new(
+            move |source, window, cx| {
+                let _ = diagrams.update(cx, |stage, cx| stage.open_diagram(source, window, cx));
+            },
+        )));
         // The column follows the open task's checkout.
         let conversation_root = cx.observe(&conversation, |this, conversation, cx| {
             let view = conversation.read(cx);

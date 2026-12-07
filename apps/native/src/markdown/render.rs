@@ -15,7 +15,7 @@ use crate::theme::ActiveTheme;
 /// `0.75rem` between blocks.
 const BLOCK_GAP: f32 = 12.0;
 /// `group/code`: a code block's own actions show while it is hovered.
-const CODE_GROUP: &str = "markdown-code-block";
+pub(super) const CODE_GROUP: &str = "markdown-code-block";
 /// How long the copied check stays.
 const COPIED_FOR: std::time::Duration = std::time::Duration::from_millis(2000);
 
@@ -30,6 +30,8 @@ pub struct MarkdownStyle {
     /// A one-line shell block offers "Executar" (the task's conversation,
     /// where the shell's `CommandRunner` runs it in the task's terminal).
     pub run_commands: bool,
+    /// The message is still coming: a diagram stays code until it ends.
+    pub streaming: bool,
 }
 
 impl MarkdownStyle {
@@ -39,12 +41,19 @@ impl MarkdownStyle {
         self
     }
 
+    /// The message is still streaming (`streaming`).
+    pub fn streaming(mut self, streaming: bool) -> Self {
+        self.streaming = streaming;
+        self
+    }
+
     pub fn reply() -> Self {
         Self {
             size: 16.0,
             collapsed_lines: None,
             paragraph_line: 1.82,
             run_commands: false,
+            streaming: false,
         }
     }
 
@@ -55,6 +64,7 @@ impl MarkdownStyle {
             collapsed_lines: Some(16),
             paragraph_line: 1.82,
             run_commands: false,
+            streaming: false,
         }
     }
 
@@ -64,6 +74,7 @@ impl MarkdownStyle {
             collapsed_lines: Some(16),
             paragraph_line: 1.82,
             run_commands: false,
+            streaming: false,
         }
     }
 
@@ -74,6 +85,7 @@ impl MarkdownStyle {
             collapsed_lines: Some(16),
             paragraph_line: 1.55,
             run_commands: false,
+            streaming: false,
         }
     }
 }
@@ -479,7 +491,7 @@ fn run_action(command: String, path: &str, cx: &mut App) -> AnyElement {
 
 /// `CodeBlockCopyButton`: copies the whole block (also what a fold hides)
 /// and shows a check for a moment.
-fn copy_action(code: &str, path: &str, window: &mut Window, cx: &mut App) -> AnyElement {
+pub(super) fn copy_action(code: &str, path: &str, window: &mut Window, cx: &mut App) -> AnyElement {
     let colors = cx.theme().colors.clone();
     let copied =
         window.use_keyed_state(SharedString::from(format!("{path}-copied")), cx, |_, _| {
@@ -617,6 +629,13 @@ fn block_element(
                 .into_any_element()
         }
         Block::List { start, items } => list(*start, items, style, path, window, cx),
+        Block::Code { language, code }
+            if language
+                .as_deref()
+                .is_some_and(|language| language.eq_ignore_ascii_case("mermaid")) =>
+        {
+            super::mermaid::mermaid_block(code, style, path, window, cx)
+        }
         Block::Code { language, code } => {
             code_block(language.as_deref(), code, style, path, window, cx)
         }

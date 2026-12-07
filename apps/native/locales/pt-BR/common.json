@@ -6893,5 +6893,16 @@
     "textPlaceholder": "Texto da marca",
     "hint": "Os números vão para o pedido como lista. A imagem é salva como uma cópia nova; a original fica intacta.",
     "notesHeading": "Na imagem:"
+  },
+  "mermaid": {
+    "diagram": "Diagrama",
+    "code": "Código",
+    "open": "Abrir no palco",
+    "copy": "Copiar código",
+    "later": "Desenha quando a resposta terminar",
+    "failed": "Não deu para desenhar: {{detail}}",
+    "failedAt": "Não deu para desenhar (linha {{line}}): {{detail}}",
+    "tooLarge": "Grande demais para desenhar aqui; fica como código.",
+    "title": "Diagrama"
   }
 }

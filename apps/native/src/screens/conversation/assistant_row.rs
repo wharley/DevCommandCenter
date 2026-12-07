@@ -496,7 +496,9 @@ pub(super) fn assistant_row(
                 .text_color(colors.foreground)
                 .child(render_markdown(
                     &blocks,
-                    MarkdownStyle::reply().runnable(),
+                    MarkdownStyle::reply()
+                        .runnable()
+                        .streaming(message.streaming),
                     &message.id,
                     window,
                     cx,

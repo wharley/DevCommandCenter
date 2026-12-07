@@ -6893,5 +6893,16 @@
     "textPlaceholder": "Label text",
     "hint": "Numbers go into the request as a list. The image is saved as a new copy; the original stays untouched.",
     "notesHeading": "In the image:"
+  },
+  "mermaid": {
+    "diagram": "Diagram",
+    "code": "Code",
+    "open": "Open on the stage",
+    "copy": "Copy code",
+    "later": "Draws when the reply ends",
+    "failed": "Couldn't draw it: {{detail}}",
+    "failedAt": "Couldn't draw it (line {{line}}): {{detail}}",
+    "tooLarge": "Too large to draw here; it stays as code.",
+    "title": "Diagram"
   }
 }
