@@ -8,6 +8,9 @@ mod agent;
 #[cfg(test)]
 mod agent_tests;
 mod footer;
+mod guide;
+#[cfg(test)]
+mod guide_tests;
 mod kept;
 mod panel;
 mod range;
@@ -86,6 +89,17 @@ pub(crate) struct CodeReview {
     pub viewed: std::collections::BTreeMap<String, String>,
     /// The seen files are left out of the list.
     pub hide_viewed: bool,
+    /// The reviewer's reading guide, for a large pull request.
+    pub guide: Option<crate::data::pr_review_guide::ReviewGuide>,
+    /// "Lista": the files in the forge's order even with a guide.
+    pub guide_list: bool,
+    /// The code (files and patch) while it has the keyboard: J and K step
+    /// through the guide.
+    pub focus: gpui::FocusHandle,
+    /// The patch's scroll, to bring a guide's point into view.
+    pub patch_scroll: gpui::ScrollHandle,
+    /// The line (its draft key) to bring into view at the next paint.
+    pub reveal: std::cell::RefCell<Option<String>>,
 }
 
 impl CodeReview {
@@ -174,6 +188,11 @@ impl CodeReview {
             preview: false,
             viewed: Default::default(),
             hide_viewed: false,
+            guide: None,
+            guide_list: false,
+            focus: cx.focus_handle(),
+            patch_scroll: gpui::ScrollHandle::new(),
+            reveal: Default::default(),
         };
         (review, subscriptions)
     }
@@ -203,6 +222,9 @@ impl PrHub {
         review.editing = None;
         review.event = ReviewEvent::Comment;
         review.verdict = None;
+        review.guide = None;
+        review.guide_list = false;
+        review.reveal.replace(None);
         review.preview = false;
         review.submitting = false;
         review.submitted = false;
@@ -292,6 +314,24 @@ impl PrHub {
     }
 
     pub(crate) fn choose_file(&mut self, path: String, cx: &mut Context<Self>) {
+        // A guide's point in the file comes into view; else its top.
+        let point = self
+            .review
+            .guide
+            .as_ref()
+            .filter(|_| !self.review.guide_list)
+            .and_then(|guide| {
+                guide
+                    .stops
+                    .iter()
+                    .flat_map(|stop| stop.points.iter())
+                    .find(|point| point.path == path)
+            })
+            .map(|point| point.key());
+        self.review.reveal.replace(point);
+        if self.review.path.as_deref() != Some(path.as_str()) {
+            self.review.patch_scroll.set_offset(gpui::Point::default());
+        }
         self.review.path = Some(path);
         self.review.scroll_x = 0.0;
         cx.notify();

@@ -95,6 +95,7 @@ pub mod pr_review_suggestion;
 pub mod pr_review_drafts;
 pub mod pr_review_range;
 pub mod pr_review_follow_up;
+pub mod pr_review_guide;
 pub mod pr_review_jobs;
 pub mod pr_review_verdict;
 pub mod pr_review_pick;

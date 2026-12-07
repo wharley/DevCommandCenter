@@ -16,7 +16,7 @@ use crate::screens::pr_hub::code::Tab;
 use crate::screens::pr_hub::tests::item;
 use crate::theme::{Theme, ThemePreference};
 
-fn reviewer() -> AgentRecord {
+pub(super) fn reviewer() -> AgentRecord {
     AgentRecord {
         projects: Vec::new(),
         monthly_token_limit: None,
@@ -45,7 +45,7 @@ fn reviewer() -> AgentRecord {
     }
 }
 
-fn provider(id: &str, read_only: bool) -> ProviderDescriptor {
+pub(super) fn provider(id: &str, read_only: bool) -> ProviderDescriptor {
     serde_json::from_value(json!({
         "id": id, "label": id.to_uppercase(), "description": "",
         "models": [{ "id": "gpt", "label": "GPT", "description": "", "recommended": true,

@@ -1743,6 +1743,38 @@
       "needsAction": "Need you",
       "awaitingReview": "Awaiting review",
       "drafts": "Drafts"
+    },
+    "guide": {
+      "progress": "Guide · {{read}} of {{total}} read",
+      "guide": "Guide",
+      "list": "List",
+      "files_one": "{{count}} file",
+      "files_other": "{{count}} files",
+      "lookClosely": "Look closely",
+      "attention": {
+        "tradeoff": "A tradeoff to check",
+        "contract": "A contract to check",
+        "product": "A product decision",
+        "risk": "A risk to check",
+        "accessibility": "Accessibility to check",
+        "other": "Look closely"
+      },
+      "stale": "The PR changed after the guide. Stops may not match; review again to redo it.",
+      "rest": "Outside the guide",
+      "byReviewer": "Guide by the Revisor. List goes back to the forge's order.",
+      "stopOf": "Stop {{stop}} of {{total}}",
+      "lookHere": "Look here",
+      "stopRead": "Stop read.",
+      "markToClose_one": "Mark the file as viewed to close the stop.",
+      "markToClose_other": "Mark the {{count}} files as viewed to close the stop.",
+      "next": "Next: {{title}}",
+      "nextTip": "Next stop (J)",
+      "summaryTitle_one": "Reading guide · {{count}} stop",
+      "summaryTitle_other": "Reading guide · {{count}} stops",
+      "startWith": "Start with: {{title}}",
+      "looks_one": "{{count}} point to look at closely",
+      "looks_other": "{{count}} points to look at closely",
+      "readInCode": "Read in Code"
     }
   },
   "workspaceDialog": {

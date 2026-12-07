@@ -66,6 +66,11 @@ pub struct Kept {
     pub event: String,
     /// The files marked as seen: path → the patch's mark when it was.
     pub viewed: BTreeMap<String, String>,
+    /// The reviewer's last verdict (`approve`, `request_changes`,
+    /// `undecided`), empty when it gave none.
+    pub verdict: String,
+    /// The reviewer's reading guide, for a large pull request.
+    pub guide: Option<super::pr_review_guide::ReviewGuide>,
     /// Bumped at each write: the lowest goes when there are too many.
     written: u64,
 }
@@ -87,6 +92,10 @@ impl Kept {
             .unwrap_or_default()
     }
 
+    pub fn review_verdict(&self) -> Option<super::pr_review_verdict::Verdict> {
+        super::pr_review_verdict::Verdict::parse(&self.verdict)
+    }
+
     pub fn review_drafts(&self) -> Vec<DraftComment> {
         self.drafts.iter().filter_map(KeptDraft::draft).collect()
     }
@@ -96,6 +105,8 @@ impl Kept {
         self.drafts.is_empty()
             && self.body.trim().is_empty()
             && self.viewed.is_empty()
+            && self.verdict.is_empty()
+            && self.guide.is_none()
             && self.review_event() == ReviewEvent::Comment
     }
 }

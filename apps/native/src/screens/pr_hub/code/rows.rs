@@ -77,10 +77,12 @@ impl PrHub {
         width: f32,
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
+    ) -> (Vec<AnyElement>, Option<usize>) {
         let colors = cx.theme().colors.clone();
         let dark = dark(cx);
+        let wanted = self.review.reveal.borrow().clone();
         let mut out = Vec::with_capacity(rows.len());
+        let mut reveal = None;
         for (index, row) in rows.iter().enumerate() {
             match row.kind {
                 RowKind::Hunk => {
@@ -126,11 +128,23 @@ impl PrHub {
                 }
                 _ => {}
             }
-            out.push(self.code_line(file, row, index, cx));
-            let Some((line, side)) = row.review else {
+            let key = row
+                .review
+                .map(|(line, side)| draft_key(&file.path, line, side));
+            let point = key
+                .as_ref()
+                .and_then(|key| self.guided()?.point_at(key))
+                .cloned();
+            if wanted.is_some() && key == wanted {
+                reveal = Some(out.len());
+            }
+            out.push(self.code_line(file, row, index, point.is_some(), cx));
+            if let Some(point) = point {
+                out.push(self.guide_point(&point, cx));
+            }
+            let (Some((line, side)), Some(key)) = (row.review, key) else {
                 continue;
             };
-            let key = draft_key(&file.path, line, side);
             // An outdated thread's line is where it was: it shows apart.
             for comment in detail.inline_comments.iter().filter(|comment| {
                 comment.path == file.path
@@ -148,7 +162,7 @@ impl PrHub {
                 out.push(self.line_editor(&file.path, row, width, cx));
             }
         }
-        out
+        (out, reveal)
     }
 
     /// `grid-cols-[28px_42px_42px_1fr]`: the +, the old and new numbers, the code.
@@ -157,6 +171,7 @@ impl PrHub {
         file: &File,
         row: &PatchRow,
         index: usize,
+        marked: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let colors = cx.theme().colors.clone();
@@ -201,6 +216,14 @@ impl PrHub {
             })
             .when(row.kind == RowKind::Deletion, |line| {
                 line.bg(red.opacity(0.08))
+            })
+            // A guide's point: the amber the stop's attention wears.
+            .when(marked, |line| {
+                let amber = tw::AMBER_500.hsla();
+                line.debug_selector(move || format!("pr-guide-marked-{index}"))
+                    .bg(amber.opacity(0.12))
+                    .border_l_2()
+                    .border_color(amber)
             })
             .child(
                 div()

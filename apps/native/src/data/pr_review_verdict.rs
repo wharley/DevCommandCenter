@@ -37,6 +37,15 @@ impl Verdict {
         }
     }
 
+    /// The JSON's own word for it, as kept on disk.
+    pub fn tag(self) -> &'static str {
+        match self {
+            Self::Approve => "approve",
+            Self::RequestChanges => "request_changes",
+            Self::Undecided => "undecided",
+        }
+    }
+
     pub fn key(self) -> &'static str {
         match self {
             Self::Approve => "pullRequests.verdict.approve",

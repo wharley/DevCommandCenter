@@ -1743,6 +1743,38 @@
       "needsAction": "Precisam de você",
       "awaitingReview": "Aguardando revisão",
       "drafts": "Rascunhos"
+    },
+    "guide": {
+      "progress": "Roteiro · {{read}} de {{total}} lidas",
+      "guide": "Roteiro",
+      "list": "Lista",
+      "files_one": "{{count}} arquivo",
+      "files_other": "{{count}} arquivos",
+      "lookClosely": "Olhe com atenção",
+      "attention": {
+        "tradeoff": "Uma troca a conferir",
+        "contract": "Um contrato a conferir",
+        "product": "Uma decisão de produto",
+        "risk": "Um risco a conferir",
+        "accessibility": "Acessibilidade a conferir",
+        "other": "Olhe com atenção"
+      },
+      "stale": "O PR mudou depois do roteiro. As paradas podem não bater; revise de novo para refazer.",
+      "rest": "Fora do roteiro",
+      "byReviewer": "Roteiro do Revisor. Lista volta para a ordem do forge.",
+      "stopOf": "Parada {{stop}} de {{total}}",
+      "lookHere": "Olhe aqui",
+      "stopRead": "Parada lida.",
+      "markToClose_one": "Marque o arquivo como visto para fechar a parada.",
+      "markToClose_other": "Marque os {{count}} arquivos como vistos para fechar a parada.",
+      "next": "Próxima: {{title}}",
+      "nextTip": "Próxima parada (J)",
+      "summaryTitle_one": "Roteiro de leitura · {{count}} parada",
+      "summaryTitle_other": "Roteiro de leitura · {{count}} paradas",
+      "startWith": "Comece por: {{title}}",
+      "looks_one": "{{count}} ponto para olhar com atenção",
+      "looks_other": "{{count}} pontos para olhar com atenção",
+      "readInCode": "Ler no Código"
     }
   },
   "workspaceDialog": {

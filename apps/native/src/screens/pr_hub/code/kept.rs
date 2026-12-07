@@ -4,7 +4,7 @@
 //! another pull request takes the screen, and comes back when this one
 //! does. A review the forge took leaves nothing behind.
 
-use gpui::Context;
+use gpui::{App, Context};
 
 use super::PrHub;
 use crate::data::pr_review_drafts::{self, Kept};
@@ -15,10 +15,21 @@ impl PrHub {
         let Some(id) = self.review.for_id.clone() else {
             return;
         };
+        pr_review_drafts::save(&id, self.kept(cx));
+    }
+
+    /// What is kept of the pull request on screen.
+    pub(super) fn kept(&self, cx: &App) -> Kept {
         let body = self.review.body.read(cx).text().to_string();
         let mut kept = Kept::new(&self.review.drafts, &body, self.review.event);
         kept.viewed = self.review.viewed.clone();
-        pr_review_drafts::save(&id, kept);
+        kept.verdict = self
+            .review
+            .verdict
+            .map(|verdict| verdict.tag().to_string())
+            .unwrap_or_default();
+        kept.guide = self.review.guide.clone();
+        kept
     }
 
     /// Brings back what was kept of the pull request now on screen.
@@ -38,6 +49,8 @@ impl PrHub {
         self.review.drafts = kept.review_drafts();
         self.review.event = kept.review_event();
         self.review.viewed = kept.viewed.clone();
+        self.review.verdict = kept.review_verdict();
+        self.review.guide = kept.guide.clone();
         self.review.body_seen = kept.body.clone();
         let body = self.review.body.clone();
         body.update(cx, |area, cx| area.set_text(&kept.body, cx));

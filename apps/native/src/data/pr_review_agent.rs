@@ -154,8 +154,17 @@ pub fn review_prompt(item: &Item, detail: &Detail, instruction: &str) -> String 
     } else {
         format!("\n\n{}", rules.trim_end())
     };
+    // A large pull request also gets its reading guide, in the same answer.
+    let (guide_rules, guide_shape) = if super::pr_review_guide::wanted(detail) {
+        (
+            format!("\n\n{}", super::pr_review_guide::GUIDE_RULES),
+            super::pr_review_guide::GUIDE_SHAPE,
+        )
+    } else {
+        (String::new(), "")
+    };
     format!(
-        "{}\n\nReview this pull request for correctness, regressions, security, data loss, concurrency, and missing tests. Focus only on actionable findings introduced by the diff. {}{follow_up}{rules}\n\n{VERDICT_RULES}\n\nReturn JSON only with this exact shape:\n{{\"verdict\":\"approve|request_changes|undecided\",\"summary\":\"editable review summary\",\"comments\":[{{\"path\":\"exact changed file path\",\"line\":123,\"side\":\"right\",\"body\":\"concise actionable finding\"}}]}}\nA comment that covers several lines adds \"startLine\" (its first line; \"line\" is its last).\n\n{SUGGESTION_RULES}\n\nUse only lines visible in the supplied patches. If there are no findings, return an empty comments array. Do not publish or modify anything.",
+        "{}\n\nReview this pull request for correctness, regressions, security, data loss, concurrency, and missing tests. Focus only on actionable findings introduced by the diff. {}{follow_up}{rules}\n\n{VERDICT_RULES}{guide_rules}\n\nReturn JSON only with this exact shape:\n{{\"verdict\":\"approve|request_changes|undecided\",\"summary\":\"editable review summary\",\"comments\":[{{\"path\":\"exact changed file path\",\"line\":123,\"side\":\"right\",\"body\":\"concise actionable finding\"}}]{guide_shape}}}\nA comment that covers several lines adds \"startLine\" (its first line; \"line\" is its last).\n\n{SUGGESTION_RULES}\n\nUse only lines visible in the supplied patches. If there are no findings, return an empty comments array. Do not publish or modify anything.",
         pull_request_context(item, detail),
         instruction_text(instruction),
     )
@@ -258,6 +267,8 @@ pub struct AgentReview {
     pub comments: Vec<DraftComment>,
     /// Approve, ask for changes, or not decided yet; none from an older answer.
     pub verdict: Option<super::pr_review_verdict::Verdict>,
+    /// The reading guide of a large pull request.
+    pub guide: Option<super::pr_review_guide::ReviewGuide>,
 }
 
 /// `parseAgentReview`: only comments on lines the patches show stay.
@@ -321,6 +332,7 @@ pub fn parse_review(response: &str, detail: &Detail) -> Result<AgentReview, Stri
         })
         .unwrap_or_default();
     Ok(AgentReview {
+        guide: super::pr_review_guide::parse_guide(&parsed, detail, &reviewable),
         verdict: parsed
             .get("verdict")
             .and_then(Value::as_str)
@@ -518,5 +530,35 @@ mod tests {
         let prompt = review_prompt(&Item::default(), &detail, "");
         assert!(prompt.contains("```suggestion"));
         assert!(prompt.contains("startLine"));
+    }
+
+    #[test]
+    fn only_a_large_pull_request_asks_for_a_reading_guide() {
+        let many = |count: usize| Detail {
+            files: (0..count)
+                .map(|n| File {
+                    path: format!("src/f{n}.rs"),
+                    patch: Some("@@ -1,2 +1,2 @@\n keep\n-old\n+new".into()),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let small = review_prompt(&Item::default(), &many(3), "");
+        assert!(!small.contains("\"guide\""));
+        let large = many(crate::data::pr_review_guide::GUIDE_MIN_FILES);
+        let prompt = review_prompt(&Item::default(), &large, "");
+        assert!(prompt.contains("\"guide\":[{"));
+        assert!(prompt.contains("reading tour"));
+        let review = parse_review(
+            r#"{"verdict":"approve","summary":"ok","comments":[],
+                "guide":[{"title":"Tudo","files":["src/f0.rs","src/f1.rs"],
+                          "points":[{"path":"src/f1.rs","line":2,"side":"right","note":"Por quê"}]}]}"#,
+            &large,
+        )
+        .unwrap();
+        let guide = review.guide.unwrap();
+        assert_eq!(guide.stops[0].files, ["src/f0.rs", "src/f1.rs"]);
+        assert_eq!(guide.stops[0].points.len(), 1);
     }
 }

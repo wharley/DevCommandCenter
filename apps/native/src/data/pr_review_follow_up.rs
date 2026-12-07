@@ -241,9 +241,8 @@ mod tests {
             start_line: None,
         };
         let mut review = AgentReview {
-            verdict: None,
-            summary: String::new(),
             comments: vec![draft(3), draft(5), draft(8), draft(9)],
+            ..AgentReview::default()
         };
         drop_repeats(&mut review, &detail(), "wharley");
         let lines: Vec<u32> = review.comments.iter().map(|c| c.line).collect();
@@ -253,9 +252,8 @@ mod tests {
         let mut moved = detail();
         moved.inline_comments[0].outdated = true;
         let mut review = AgentReview {
-            verdict: None,
-            summary: String::new(),
             comments: vec![draft(3), draft(8)],
+            ..AgentReview::default()
         };
         drop_repeats(&mut review, &moved, "wharley");
         let lines: Vec<u32> = review.comments.iter().map(|c| c.line).collect();

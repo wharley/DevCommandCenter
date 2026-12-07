@@ -166,13 +166,27 @@ impl PrHub {
                 {
                     self.review.event = verdict.event();
                 }
-                if let Some(file) = detail.files.iter().find(|file| {
-                    review
-                        .comments
-                        .iter()
-                        .any(|comment| comment.path == file.path)
-                }) {
-                    self.review.path = Some(file.path.clone());
+                // A guide opens on its first stop; else the first file it
+                // commented on.
+                self.review.guide = review.guide.take();
+                self.review.guide_list = false;
+                let first_stop = self
+                    .review
+                    .guide
+                    .as_ref()
+                    .and_then(|guide| guide.entry(0, &detail));
+                let commented = detail
+                    .files
+                    .iter()
+                    .find(|file| {
+                        review
+                            .comments
+                            .iter()
+                            .any(|comment| comment.path == file.path)
+                    })
+                    .map(|file| file.path.clone());
+                if let Some(path) = first_stop.or(commented) {
+                    self.choose_file(path, cx);
                 }
                 if self.review.body.read(cx).text().is_empty() && !review.summary.is_empty() {
                     let body = self.review.body.clone();

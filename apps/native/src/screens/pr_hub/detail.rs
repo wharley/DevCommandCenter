@@ -314,6 +314,7 @@ impl PrHub {
             .gap(px(10.0))
             .child(reviewers)
             .child(ask)
+            .children(self.summary_guide(cx))
             .into_any_element();
         let checks = self.checks_card(self.merge_detail(&item), cx);
         let description: AnyElement = match detail

@@ -21,6 +21,7 @@ mod news_tests;
 mod request_review;
 mod reviewer;
 mod sections;
+mod summary_guide;
 mod summary_review;
 #[cfg(test)]
 mod tests;
