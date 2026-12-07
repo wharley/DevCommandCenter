@@ -36,6 +36,7 @@ mod reviewer_access;
 mod last_turn_events;
 mod session_stall;
 mod usage_marks;
+mod side_questions;
 mod agent_rooms;
 mod task_origin;
 use agent_memory::AGENT_MEMORY_TABLE_SQL;
@@ -46,6 +47,8 @@ use agent_routines::AGENT_ROUTINE_TABLE_SQL;
 use agent_sources::AGENT_SOURCE_TABLE_SQL;
 use agent_replies::AGENT_REPLY_TABLE_SQL;
 use usage_marks::USAGE_MARK_TABLE_SQL;
+use side_questions::SIDE_QUESTION_TABLE_SQL;
+pub use side_questions::SideQuestion;
 use agent_rooms::AGENT_ROOM_TABLE_SQL;
 use pr_review_requests::PR_REVIEW_REQUEST_TABLE_SQL;
 pub use workspace_ports::{port_block_is_free, PORT_BLOCK_SIZE, PORT_BLOCK_START};
@@ -2682,7 +2685,7 @@ impl SqliteSessionRepo {
             .lock()
             .map_err(|error| dcc_core::CoreError::Repository(error.to_string()))?;
         conn.execute_batch(&format!(
-            "PRAGMA foreign_keys = ON;\n{WORKSPACE_TABLE_SQL}\n{SESSION_TABLE_SQL}\n{BROWSER_LOCATION_TABLE_SQL}\n{PROVIDER_AVAILABILITY_TABLE_SQL}\n{SESSION_OBJECTIVE_TABLE_SQL}\n{PROVIDER_NATIVE_SESSION_TABLE_SQL}\n{PROVIDER_NATIVE_REWIND_TABLE_SQL}\n{RESIDENT_AGENT_TABLE_SQL}\n{AGENT_MEMORY_TABLE_SQL}\n{AGENT_ROUTINE_TABLE_SQL}\n{AGENT_SOURCE_TABLE_SQL}\n{AGENT_REPLY_TABLE_SQL}\n{PR_REVIEW_REQUEST_TABLE_SQL}\n{AGENT_PROPOSAL_TABLE_SQL}\n{AGENT_CHANGE_TABLE_SQL}\n{AGENT_REACTION_TABLE_SQL}\n{USAGE_TABLE_SQL}\n{USAGE_MARK_TABLE_SQL}\n{AGENT_ROOM_TABLE_SQL}\n{TURN_CHANGE_SET_TABLE_SQL}\n{GUARDED_UNDO_TABLE_SQL}\n{DELEGATION_TABLE_SQL}\n{DELEGATION_WORKTREE_OPERATION_TABLE_SQL}\n{DELEGATION_APPLY_TRANSACTION_TABLE_SQL}\n{SCHEMA_MARKER_TABLE_SQL}\n{DELTA_COMPACTION_TABLE_SQL}"
+            "PRAGMA foreign_keys = ON;\n{WORKSPACE_TABLE_SQL}\n{SESSION_TABLE_SQL}\n{BROWSER_LOCATION_TABLE_SQL}\n{PROVIDER_AVAILABILITY_TABLE_SQL}\n{SESSION_OBJECTIVE_TABLE_SQL}\n{PROVIDER_NATIVE_SESSION_TABLE_SQL}\n{PROVIDER_NATIVE_REWIND_TABLE_SQL}\n{RESIDENT_AGENT_TABLE_SQL}\n{AGENT_MEMORY_TABLE_SQL}\n{AGENT_ROUTINE_TABLE_SQL}\n{AGENT_SOURCE_TABLE_SQL}\n{AGENT_REPLY_TABLE_SQL}\n{PR_REVIEW_REQUEST_TABLE_SQL}\n{AGENT_PROPOSAL_TABLE_SQL}\n{AGENT_CHANGE_TABLE_SQL}\n{AGENT_REACTION_TABLE_SQL}\n{USAGE_TABLE_SQL}\n{USAGE_MARK_TABLE_SQL}\n{SIDE_QUESTION_TABLE_SQL}\n{AGENT_ROOM_TABLE_SQL}\n{TURN_CHANGE_SET_TABLE_SQL}\n{GUARDED_UNDO_TABLE_SQL}\n{DELEGATION_TABLE_SQL}\n{DELEGATION_WORKTREE_OPERATION_TABLE_SQL}\n{DELEGATION_APPLY_TRANSACTION_TABLE_SQL}\n{SCHEMA_MARKER_TABLE_SQL}\n{DELTA_COMPACTION_TABLE_SQL}"
         ))
         .map_err(|error| dcc_core::CoreError::Repository(error.to_string()))?;
         Self::drop_redundant_event_sequence_index(&conn)?;
@@ -6239,6 +6242,7 @@ impl SqliteSessionRepo {
 				  FROM dcc_sessions s
 				  JOIN dcc_threads t ON t.session_id = s.id
 				 WHERE s.workspace_id = ?1
+				   AND s.id NOT IN (SELECT session_id FROM dcc_side_questions)
 				 ORDER BY
 				   CASE WHEN t.archived_at IS NULL THEN 0 ELSE 1 END ASC,
 				   s.created_at DESC,
@@ -6331,6 +6335,7 @@ impl SqliteSessionRepo {
               FROM dcc_session_search
               LEFT JOIN dcc_workspaces w ON w.id = dcc_session_search.workspace_id
              WHERE dcc_session_search MATCH ?1
+               AND dcc_session_search.session_id NOT IN (SELECT session_id FROM dcc_side_questions)
              ORDER BY bm25(dcc_session_search, 12.0, 1.0), dcc_session_search.updated_at DESC
              LIMIT ?2
             "#
@@ -6352,6 +6357,7 @@ impl SqliteSessionRepo {
                 substr(dcc_session_search.search_text, 1, 240) AS snippet
               FROM dcc_session_search
               LEFT JOIN dcc_workspaces w ON w.id = dcc_session_search.workspace_id
+             WHERE dcc_session_search.session_id NOT IN (SELECT session_id FROM dcc_side_questions)
              ORDER BY dcc_session_search.updated_at DESC
              LIMIT ?1
             "#

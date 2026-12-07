@@ -49,6 +49,7 @@ impl Composer {
         if prompt.is_empty() || self.busy.is_some() || !self.session.running {
             return;
         }
+        let prompt = self.with_quote(prompt, cx);
         if kind == FollowUp::Steer && !self.can_steer() {
             return;
         }

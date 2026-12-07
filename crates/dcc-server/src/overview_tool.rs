@@ -349,6 +349,7 @@ mod tests {
         let conn = Connection::open(&db).unwrap();
         conn.execute_batch(
             "CREATE TABLE dcc_sessions (id TEXT, workspace_id TEXT);
+            CREATE TABLE dcc_side_questions (session_id TEXT);
             CREATE TABLE dcc_threads (session_id TEXT, title TEXT, archived_at TEXT);
             CREATE TABLE dcc_workspaces (id TEXT, project_id TEXT, name TEXT, root_path TEXT, state TEXT);
             CREATE TABLE dcc_repositories (project_id TEXT, display_name TEXT, name TEXT, root_path TEXT, remote_url TEXT);

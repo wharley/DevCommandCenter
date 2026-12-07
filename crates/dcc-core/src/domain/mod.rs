@@ -66,6 +66,7 @@ pub mod room_list;
 pub mod recent_work;
 pub mod room_presence;
 pub mod session;
+pub mod side_question;
 pub mod task_report;
 pub mod task_same_work;
 pub mod task_title;

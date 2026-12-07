@@ -18,6 +18,7 @@ mod agent_replies;
 mod agent_tools_refresh;
 mod claude_turn_usage;
 mod pr_review_requests;
+mod side_questions;
 pub use agent_changes::ProposedChange;
 pub use agent_grant_proposals::ProposedGrants;
 pub use agent_proposals::ProposedAgent;
@@ -204,7 +205,7 @@ const EPHEMERAL_READ_ONLY_INSTRUCTIONS: &str = "Read-only run. Do not edit files
 /// Where the provider's own sandbox guarantees read-only, nothing asks: a
 /// network or write ask is denied in place and the agent goes on with what
 /// it has. Plan mode, the fallback, can ask, and an ask ends the run.
-fn ephemeral_turn_mode(
+pub(crate) fn ephemeral_turn_mode(
     capabilities: &dcc_core::domain::Capabilities,
 ) -> (Option<bool>, Option<ProviderApprovalPolicy>) {
     if capabilities
@@ -9053,6 +9054,7 @@ mod tests {
             working_directory_override: None,
             title: None,
             forked_from: None,
+            session_id: None,
         };
         assert!(state
             .validate_start_thread_scope(&initial_unknown)
@@ -9493,6 +9495,7 @@ mod tests {
             working_directory_override: None,
             title: Some("fork".to_string()),
             forked_from: origin,
+            session_id: None,
         };
         assert!(run_start_thread(
             &state,
@@ -9906,6 +9909,7 @@ mod tests {
             working_directory_override: None,
             title: None,
             forked_from: None,
+            session_id: None,
         };
         assert!(state.validate_start_thread_scope(&thread).await.is_err());
     }
@@ -10175,6 +10179,7 @@ mod tests {
                 working_directory_override: None,
                 title: None,
                 forked_from: None,
+                session_id: None,
             })
             .await
             .is_err());

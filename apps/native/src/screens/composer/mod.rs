@@ -24,6 +24,7 @@ mod popups;
 pub(crate) mod prompt;
 mod queue;
 mod settings;
+mod side_question;
 mod slash;
 pub(crate) use settings::load_settings;
 #[cfg(test)]
@@ -111,6 +112,8 @@ impl ComposerSession {
 pub(crate) struct Sent {
     key: Option<String>,
     text: String,
+    /// The side answer that went quoted with it.
+    quote: Option<String>,
 }
 
 /// Something the conversation should do after the composer acted.
@@ -129,6 +132,8 @@ pub enum ComposerEvent {
     /// The quick composer's send: the host creates the task, starts the
     /// conversation and sends this.
     QuickSubmit(Box<QuickTurn>),
+    /// `/btw …`: a question for the side panel ("À parte").
+    SideQuestion(String),
 }
 
 /// What the quick composer's host launches.
@@ -188,6 +193,8 @@ pub struct Composer {
     pub(crate) queue_busy: Option<queue::QueueAction>,
     /// The Appshots window picker, while open.
     pub(crate) appshots: Option<(Entity<appshots::AppshotsDialog>, Subscription)>,
+    /// An answer brought from "À parte", quoted ahead of the next message.
+    pub(crate) quote: Option<String>,
     _input_events: Subscription,
     _input_changes: Subscription,
 }
@@ -250,6 +257,7 @@ impl Composer {
             objective: objective::ObjectiveState::new(window, cx),
             queue_busy: None,
             appshots: None,
+            quote: None,
             _input_events: input_events,
             _input_changes: input_changes,
         }
@@ -390,14 +398,14 @@ impl Composer {
 
     /// Enter or the send button; Enter while the agent works queues.
     pub(crate) fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.can_send(cx) {
+        if !self.can_send(cx) || self.send_side_question(cx) {
             return;
         }
         if self.session.running {
             self.follow_up(queue::FollowUp::Queue, cx);
             return;
         }
-        let prompt = self.prompt(cx);
+        let prompt = self.with_quote(self.prompt(cx), cx);
         self.submit(prompt, None, true, window, cx);
     }
 
@@ -586,6 +594,7 @@ impl Composer {
         let sent = Sent {
             key: self.session.draft_key(),
             text: self.prompt(cx),
+            quote: self.quote.take(),
         };
         self.clear_field(cx);
         sent
@@ -599,6 +608,9 @@ impl Composer {
             return;
         };
         if self.session.draft_key().as_ref() == Some(&key) {
+            if self.quote.is_none() {
+                self.quote = sent.quote;
+            }
             if self.prompt(cx).trim().is_empty() {
                 let parts = prompt::parts_of(&sent.text);
                 self.input

@@ -1731,6 +1731,7 @@ impl DaemonService {
                      JOIN dcc_workspaces w ON w.id = s.workspace_id
                      LEFT JOIN dcc_threads t ON t.session_id = s.id
                      WHERE w.state != 'archived'
+                     AND s.id NOT IN (SELECT session_id FROM dcc_side_questions)
                      ORDER BY s.updated_at DESC
                      LIMIT ?1",
                 )

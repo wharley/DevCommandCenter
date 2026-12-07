@@ -63,7 +63,8 @@ fn read_tasks(conn: &mut Connection) -> Result<Vec<Task>, rusqlite::Error> {
 }
 
 /// Every task that needs the person or runs, and the `recent` latest others.
-/// The agents' own conversations (their homes) are not tasks.
+/// The agents' own conversations (their homes) and side questions
+/// ("À parte") are not tasks.
 pub(crate) fn read_tasks_with(
     conn: &mut Connection,
     recent_limit: usize,
@@ -77,7 +78,8 @@ pub(crate) fn read_tasks_with(
          JOIN dcc_workspaces w ON w.id = s.workspace_id
          LEFT JOIN dcc_repositories r ON r.project_id = w.project_id
          WHERE t.archived_at IS NULL AND w.state NOT IN ('archived','completed')
-         AND w.project_id NOT LIKE 'dcc-agent-%'",
+         AND w.project_id NOT LIKE 'dcc-agent-%'
+         AND s.id NOT IN (SELECT session_id FROM dcc_side_questions)",
     )?;
     let candidates = sessions
         .query_map([], |row| {
@@ -314,6 +316,7 @@ mod tests {
     fn database() -> Connection {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch("CREATE TABLE dcc_sessions (id TEXT, workspace_id TEXT);
+            CREATE TABLE dcc_side_questions (session_id TEXT);
             CREATE TABLE dcc_threads (session_id TEXT, title TEXT, archived_at TEXT);
             CREATE TABLE dcc_workspaces (id TEXT, project_id TEXT, name TEXT, root_path TEXT, state TEXT);
             CREATE TABLE dcc_repositories (project_id TEXT, display_name TEXT, name TEXT);

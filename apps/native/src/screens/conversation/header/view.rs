@@ -321,6 +321,7 @@ pub(crate) fn header(view: &ConversationView, cx: &mut Context<ConversationView>
                         .justify_end()
                         .gap(px(4.0))
                         .child(view.resume_button(cx))
+                        .children(view.side_pill(cx))
                         .children(code_tools(view, home, cx))
                         .child(view.find_buttons(cx))
                         .child(view.history_menu(cx)),

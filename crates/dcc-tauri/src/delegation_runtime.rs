@@ -1261,6 +1261,7 @@ pub async fn run_delegation(
                 &parent_title,
             )),
             forked_from: None,
+            session_id: None,
         };
         state
             .validate_start_thread_scope(&start_input)

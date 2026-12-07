@@ -36,6 +36,10 @@ pub struct StartThreadInput {
     /// Fork-by-message origin, validated against durable history.
     #[serde(default)]
     pub forked_from: Option<ForkOrigin>,
+    /// The session's id, chosen beforehand: a side question is marked as
+    /// one before it exists, so no list ever shows it. New when `None`.
+    #[serde(default)]
+    pub session_id: Option<SessionId>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Type)]
@@ -124,7 +128,10 @@ where
         ));
     }
 
-    let session_id = SessionId(Uuid::new_v4().to_string());
+    let session_id = input
+        .session_id
+        .clone()
+        .unwrap_or_else(|| SessionId(Uuid::new_v4().to_string()));
     let thread_id = ThreadId(Uuid::new_v4().to_string());
     let now = now_iso();
     let title = input
@@ -365,6 +372,7 @@ mod tests {
                 working_directory_override: None,
                 title: Some("Launch session".to_string()),
                 forked_from: None,
+                session_id: None,
             },
         ))
         .expect("start_thread should succeed");
@@ -424,6 +432,7 @@ mod tests {
                 working_directory_override: None,
                 title: None,
                 forked_from: None,
+                session_id: None,
             },
         ));
         assert!(matches!(result, Err(crate::CoreError::InvalidInput(_))));

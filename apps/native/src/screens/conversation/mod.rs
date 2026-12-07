@@ -16,6 +16,7 @@ mod origin;
 
 pub use find_bar::OpenThreadFind;
 pub(crate) use find_bar::bind_keys;
+pub use side_panel::ToggleSideQuestions;
 pub(crate) mod header;
 #[cfg(test)]
 mod header_tests;
@@ -31,6 +32,7 @@ mod review_strip;
 mod rewind;
 mod scroll_jump;
 mod selection;
+pub(crate) mod side_panel;
 mod system_rows;
 #[cfg(test)]
 mod tests;
@@ -113,6 +115,9 @@ pub struct ConversationView {
     /// Text for the composer once the conversation can take it (a note's task).
     prefill: Option<String>,
     _composer_events: gpui::Subscription,
+    /// "À parte": questions on the side about this conversation.
+    pub(crate) side: Entity<side_panel::SidePanel>,
+    _side_events: gpui::Subscription,
     task_id: Option<String>,
     wanted_session: Option<String>,
     data: Option<Rc<Conversation>>,
@@ -181,9 +186,10 @@ impl ConversationView {
         );
         let composer = cx.new(|cx| Composer::new(window, cx));
         let composer_events =
-            cx.subscribe(
+            cx.subscribe_in(
                 &composer,
-                |view, _, event: &ComposerEvent, cx| match event {
+                window,
+                |view, _, event: &ComposerEvent, window, cx| match event {
                     ComposerEvent::Refresh => view.refresh_now(cx),
                     ComposerEvent::OpenSession(session) => view.open_session(session.clone(), cx),
                     ComposerEvent::OpenTerminal => cx.emit(ConversationEvent::OpenTerminal),
@@ -196,8 +202,28 @@ impl ConversationView {
                     }
                     // Only the quick composer sends this way.
                     ComposerEvent::QuickSubmit(_) => {}
+                    ComposerEvent::SideQuestion(prompt) => {
+                        let prompt = prompt.clone();
+                        view.side.update(cx, |side, cx| {
+                            side.ask_about(None, Some(prompt), window, cx)
+                        });
+                    }
                 },
             );
+        let side = cx.new(|cx| side_panel::SidePanel::new(window, cx));
+        let side_events = cx.subscribe_in(
+            &side,
+            window,
+            |view, _, event: &side_panel::SidePanelEvent, window, cx| match event {
+                side_panel::SidePanelEvent::Bring(answer) => {
+                    let answer = answer.clone();
+                    view.composer.update(cx, |composer, cx| {
+                        composer.set_quote(Some(answer), window, cx)
+                    });
+                }
+                side_panel::SidePanelEvent::Changed => cx.notify(),
+            },
+        );
         // A short thread starts under the header and grows down; a long one
         // keeps to its end while the person reads there (`use-stick-to-bottom`).
         let list = ListState::new(0, ListAlignment::Top, px(800.0));
@@ -213,6 +239,8 @@ impl ConversationView {
             machine: None,
             prefill: None,
             _composer_events: composer_events,
+            side,
+            _side_events: side_events,
             task_id: None,
             wanted_session: None,
             data: None,
@@ -295,6 +323,7 @@ impl ConversationView {
             self.run_limits.clear();
             self.markdown.borrow_mut().clear();
             self.paced.borrow_mut().clear();
+            self.side.update(cx, |side, cx| side.set_parent(None, cx));
         }
         self.task_id = Some(task_id.to_string());
         self.wanted_session = session_id;
@@ -500,6 +529,10 @@ impl ConversationView {
             composer.set_session(session, cx)
         });
         let shown = next.session_id.clone();
+        // A task on another machine keeps its conversations there.
+        let side_parent = shown.clone().filter(|_| self.machine.is_none());
+        self.side
+            .update(cx, |side, cx| side.set_parent(side_parent, cx));
         let busy = next.sessions.iter().any(|row| row.running);
         let project = next.project_id.clone();
         self.call_agents.update(cx, |buttons, cx| {
@@ -883,24 +916,12 @@ impl Render for ConversationView {
             .size_full()
             .into_any_element()
         };
-        div()
-            .id("conversation")
-            .track_focus(&self.focus)
-            .on_action(
-                cx.listener(|view, _: &crate::app::menus::EditCopy, _, cx| view.copy_selection(cx)),
-            )
-            .relative()
+        let thread = div()
             .flex()
             .flex_col()
             .flex_1()
             .min_h_0()
             .min_w_0()
-            .size_full()
-            .when(self.task_id.is_some(), |area| {
-                area.child(header::header(self, cx))
-            })
-            .children(self.origin_strip(cx))
-            .children(self.find_bar(cx))
             .child(
                 div()
                     .relative()
@@ -931,6 +952,26 @@ impl Render for ConversationView {
             .when(self.task_id.is_some(), |area| {
                 area.child(self.composer.clone())
             })
+            .into_any_element();
+        div()
+            .id("conversation")
+            .track_focus(&self.focus)
+            .on_action(
+                cx.listener(|view, _: &crate::app::menus::EditCopy, _, cx| view.copy_selection(cx)),
+            )
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .size_full()
+            .when(self.task_id.is_some(), |area| {
+                area.child(header::header(self, cx))
+            })
+            .children(self.origin_strip(cx))
+            .children(self.find_bar(cx))
+            .child(self.with_side_panel(thread, self.viewport_width, cx))
             .children(self.close_session_dialog(cx))
             .children(self.rewind_dialog(cx))
     }

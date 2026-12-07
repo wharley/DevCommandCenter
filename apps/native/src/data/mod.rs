@@ -43,6 +43,7 @@ pub mod connector_marks;
 pub mod connector_sign_in;
 pub mod connectors;
 pub mod conversation;
+pub mod side_questions;
 pub mod daily_recap;
 pub mod decision_provider;
 pub mod delegation_lineage;

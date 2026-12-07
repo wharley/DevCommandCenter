@@ -388,7 +388,9 @@ impl BlockerNews {
 fn latest_session(db_path: &FsPath, workspace_id: &str) -> Option<String> {
     let conn = rusqlite::Connection::open(db_path).ok()?;
     conn.query_row(
-        "SELECT id FROM dcc_sessions WHERE workspace_id = ?1 ORDER BY created_at DESC LIMIT 1",
+        "SELECT id FROM dcc_sessions WHERE workspace_id = ?1
+         AND id NOT IN (SELECT session_id FROM dcc_side_questions)
+         ORDER BY created_at DESC LIMIT 1",
         rusqlite::params![workspace_id],
         |row| row.get::<_, String>(0),
     )

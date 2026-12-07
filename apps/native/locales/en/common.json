@@ -2710,7 +2710,8 @@
       "goal": "Set a goal the agent keeps working toward until it is done",
       "compact": "Compact the provider context and re-anchor the mission spec",
       "spec": "Draft or update this task's mission spec",
-      "clear": "Clear the current composer draft"
+      "clear": "Clear the current composer draft",
+      "btw": "Ask on the side: the agent only reads and the conversation stays as is"
     },
     "picker": {
       "tablist": "Providers",
@@ -4143,6 +4144,7 @@
     "badge": "Shortcuts",
     "title": "Keyboard shortcuts",
     "commandPalette": "Open command palette",
+    "sideQuestion": "Ask on the side",
     "commandPaletteLegacy": "Open command palette (legacy)",
     "focusComposer": "Focus composer",
     "toggleTerminal": "Toggle terminal",
@@ -6738,5 +6740,31 @@
   "floatingTerminal": {
     "open": "Standalone terminal",
     "hide": "Hide (commands keep running)"
+  },
+  "sideQuestion": {
+    "title": "On the side",
+    "subtitle": "read-only · outside the conversation",
+    "close": "Close (Esc)",
+    "new": "New side question",
+    "untitled": "Question",
+    "placeholder": "Ask on the side…",
+    "askFailed": "Couldn't ask on the side",
+    "closeFailed": "Couldn't close the question",
+    "opening": "Reading the conversation…",
+    "loading": "Loading…",
+    "readUntil": "Read the conversation up to {{time}} · same account and model",
+    "bring": "Bring into the conversation",
+    "copy": "Copy",
+    "stop": "Stop this question",
+    "failed": "Couldn't ask",
+    "retry": "Try again",
+    "hint": "Enter to send · Esc to close",
+    "hintMore": "Enter to ask more · Esc to close",
+    "emptyTitle": "Ask without touching the conversation",
+    "emptyBody": "The agent reads the task so far and answers without editing files. The task keeps running.",
+    "pill_one": "On the side · {{count}}",
+    "pill_other": "On the side · {{count}}",
+    "toggle": "Ask on the side",
+    "askAbout": "Ask on the side about this"
   }
 }

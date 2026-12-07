@@ -76,6 +76,7 @@ mod browser_bridge;
 mod browser_opens;
 mod computer_bridge;
 mod conversation_rewind;
+mod side_questions;
 mod decision_provider;
 mod delegation_review;
 mod delivery;
@@ -856,6 +857,18 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
             "/api/v1/sessions/:session_id/rewind",
             post(conversation_rewind::execute),
         )
+        .route(
+            "/api/v1/sessions/:session_id/side-questions",
+            post(side_questions::start),
+        )
+        .route(
+            "/api/v1/side-questions/:session_id/turns",
+            post(side_questions::ask),
+        )
+        .route(
+            "/api/v1/side-questions/:session_id/close",
+            post(side_questions::close),
+        )
         .route("/api/v1/usage/history", get(usage_history::history))
         .route(
             "/api/v1/usage-limit/settings",
@@ -1601,6 +1614,7 @@ fn live_sessions(conn: &rusqlite::Connection, limit: i64) -> Result<Value, Strin
              JOIN dcc_workspaces w ON w.id = s.workspace_id
              LEFT JOIN dcc_threads t ON t.session_id = s.id
              WHERE w.state != 'archived'
+             AND s.id NOT IN (SELECT session_id FROM dcc_side_questions)
              ORDER BY s.updated_at DESC
              LIMIT ?1",
         )
@@ -2163,6 +2177,9 @@ async fn root_handler(State(config): State<Arc<RwLock<HttpConfig>>>) -> Json<Val
             "GET /api/v1/usage/history",
             "POST /api/v1/sessions/:session_id/rewind/prepare",
             "POST /api/v1/sessions/:session_id/rewind",
+            "POST /api/v1/sessions/:session_id/side-questions",
+            "POST /api/v1/side-questions/:session_id/turns",
+            "POST /api/v1/side-questions/:session_id/close",
             "POST /api/v1/provider-accounts/reset",
             "POST /api/v1/antigravity/status",
             "POST /api/v1/antigravity/install",

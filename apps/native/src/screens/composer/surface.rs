@@ -319,6 +319,7 @@ pub(super) fn render(
                         .children(strips::usage_limit_strip(composer, cx))
                         .children(strips::goal_strip(composer, cx))
                         .children(queue::queue_tray(composer, cx))
+                        .children(super::side_question::quote_strip(composer, cx))
                         .children(images::image_strip(composer, cx))
                         .child(
                             div()

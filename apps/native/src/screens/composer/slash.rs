@@ -16,16 +16,25 @@ pub enum Command {
     Clear,
     Compact,
     Goal,
+    /// A question on the side ("À parte"): DCC sends it to the panel, not
+    /// to the conversation.
+    Btw,
 }
 
 impl Command {
-    pub const ALL: [Command; 3] = [Command::Clear, Command::Compact, Command::Goal];
+    pub const ALL: [Command; 4] = [
+        Command::Clear,
+        Command::Compact,
+        Command::Goal,
+        Command::Btw,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Command::Clear => "clear",
             Command::Compact => "compact",
             Command::Goal => "goal",
+            Command::Btw => "btw",
         }
     }
 
@@ -35,6 +44,7 @@ impl Command {
             Command::Clear => "composer.slashCommands.clear",
             Command::Compact => "native.slashCompact",
             Command::Goal => "composer.slashCommands.goal",
+            Command::Btw => "composer.slashCommands.btw",
         }
     }
 
@@ -43,18 +53,24 @@ impl Command {
             Command::Clear => "eraser",
             Command::Compact => "minimize-2",
             Command::Goal => "target",
+            Command::Btw => "message-circle",
         }
     }
 
-    /// `runsWhenTyped`: the provider runs it sent as text, so it is
-    /// highlighted at the start of the field.
+    /// `runsWhenTyped`: the provider (or DCC, for `/btw`) runs it sent as
+    /// text, so it is highlighted at the start of the field.
     pub fn runs_when_typed(self) -> bool {
-        matches!(self, Command::Compact | Command::Goal)
+        matches!(self, Command::Compact | Command::Goal | Command::Btw)
     }
 
     /// `availableSlashCommands`; `/compact` also needs a conversation that
     /// is not mid-turn, since it goes as a turn of its own.
-    fn offered(self, provider: Option<&ProviderDescriptor>, idle_session: bool) -> bool {
+    fn offered(
+        self,
+        provider: Option<&ProviderDescriptor>,
+        idle_session: bool,
+        side_questions: bool,
+    ) -> bool {
         let capabilities = provider.map(|provider| &provider.capabilities);
         match self {
             Command::Clear => true,
@@ -62,15 +78,31 @@ impl Command {
                 idle_session && capabilities.is_some_and(|caps| caps.supports_compaction_command)
             }
             Command::Goal => capabilities.is_some_and(|caps| caps.supports_native_goal),
+            Command::Btw => side_questions,
         }
     }
 }
 
-pub fn available(provider: Option<&ProviderDescriptor>, idle_session: bool) -> Vec<Command> {
+/// `side_questions`: the field belongs to a conversation `/btw` can ask
+/// about (not a task about to start one).
+pub fn available(
+    provider: Option<&ProviderDescriptor>,
+    idle_session: bool,
+    side_questions: bool,
+) -> Vec<Command> {
     Command::ALL
         .into_iter()
-        .filter(|command| command.offered(provider, idle_session))
+        .filter(|command| command.offered(provider, idle_session, side_questions))
         .collect()
+}
+
+/// `/btw …` typed at the start: the question for the side panel.
+pub fn side_question(prompt: &str) -> Option<&str> {
+    let rest = prompt.trim_start().strip_prefix("/btw")?;
+    if !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    Some(rest.trim())
 }
 
 /// `filterCommands`: names starting with the query first, then containing it.
@@ -133,7 +165,17 @@ mod tests {
         assert_eq!(filter(&all, ""), all.to_vec());
         assert_eq!(filter(&all, "c"), vec![Command::Clear, Command::Compact]);
         assert_eq!(filter(&all, "oa"), vec![Command::Goal]);
+        assert_eq!(filter(&all, "b"), vec![Command::Btw]);
         assert!(filter(&all, "spec").is_empty());
+    }
+
+    #[test]
+    fn btw_takes_what_follows_it() {
+        assert_eq!(side_question("/btw por que no fim?"), Some("por que no fim?"));
+        assert_eq!(side_question("  /btw\n  e isso? "), Some("e isso?"));
+        assert_eq!(side_question("/btw"), Some(""));
+        assert_eq!(side_question("/btwx oi"), None);
+        assert_eq!(side_question("veja /btw oi"), None);
     }
 
     #[test]

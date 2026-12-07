@@ -2710,7 +2710,8 @@
       "goal": "Definir um objetivo que o agente persegue até ficar pronto",
       "compact": "Compactar o contexto do provider e reancorar a spec da missão",
       "spec": "Criar ou atualizar a mission spec desta tarefa",
-      "clear": "Limpar o rascunho atual do composer"
+      "clear": "Limpar o rascunho atual do composer",
+      "btw": "Perguntar à parte: o agente só lê e a conversa não muda"
     },
     "picker": {
       "tablist": "Provedores",
@@ -4143,6 +4144,7 @@
     "badge": "Atalhos",
     "title": "Atalhos de teclado",
     "commandPalette": "Abrir paleta de comandos",
+    "sideQuestion": "Perguntar à parte",
     "commandPaletteLegacy": "Abrir paleta de comandos (legado)",
     "focusComposer": "Focar no composer",
     "toggleTerminal": "Alternar terminal",
@@ -6738,5 +6740,31 @@
   "floatingTerminal": {
     "open": "Terminal fora de tarefas",
     "hide": "Ocultar (os comandos continuam rodando)"
+  },
+  "sideQuestion": {
+    "title": "À parte",
+    "subtitle": "só leitura · fora da conversa",
+    "close": "Fechar (Esc)",
+    "new": "Nova pergunta à parte",
+    "untitled": "Pergunta",
+    "placeholder": "Pergunte à parte…",
+    "askFailed": "Não deu para perguntar à parte",
+    "closeFailed": "Não deu para fechar a pergunta",
+    "opening": "Lendo a conversa…",
+    "loading": "Carregando…",
+    "readUntil": "Leu a conversa até {{time}} · mesma conta e modelo",
+    "bring": "Trazer para a conversa",
+    "copy": "Copiar",
+    "stop": "Parar esta pergunta",
+    "failed": "Não deu para perguntar",
+    "retry": "Tentar de novo",
+    "hint": "Enter envia · Esc fecha",
+    "hintMore": "Enter pergunta mais · Esc fecha",
+    "emptyTitle": "Pergunte sem mexer na conversa",
+    "emptyBody": "O agente lê a tarefa até aqui e responde sem editar arquivos. A tarefa continua rodando.",
+    "pill_one": "À parte · {{count}}",
+    "pill_other": "À parte · {{count}}",
+    "toggle": "Perguntar à parte",
+    "askAbout": "Perguntar à parte sobre isto"
   }
 }

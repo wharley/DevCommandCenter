@@ -457,6 +457,9 @@ impl PushNotifier {
             }
             let info = sessions.get(&attention.session_id);
             let delegated = info.is_some_and(|info| info.delegated);
+            if info.is_some_and(|info| info.side_question) {
+                continue;
+            }
             // A delegated task's result goes back to the agent that asked
             // for it, not to the person; its requests still need them.
             if delegated
@@ -693,6 +696,8 @@ impl PushNotifier {
 struct SessionInfo {
     project: Option<String>,
     delegated: bool,
+    /// A side question ("À parte"): its answer shows in the panel.
+    side_question: bool,
     /// The resident agent whose own conversation this is.
     agent: Option<String>,
 }
@@ -730,6 +735,7 @@ fn lookup(
             SessionInfo {
                 project: project_name(&conn, session),
                 delegated: is_delegated(&conn, session),
+                side_question: is_side_question(&conn, session),
                 agent: conversation_agent(&conn, session),
             },
         );
@@ -794,6 +800,15 @@ fn project_name(conn: &Connection, session_id: &str) -> Option<String> {
     .ok()
     .flatten()
     .flatten()
+}
+
+fn is_side_question(conn: &Connection, session_id: &str) -> bool {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM dcc_side_questions WHERE session_id = ?1)",
+        params![session_id],
+        |row| row.get(0),
+    )
+    .unwrap_or(false)
 }
 
 fn is_delegated(conn: &Connection, session_id: &str) -> bool {

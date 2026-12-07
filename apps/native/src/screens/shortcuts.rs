@@ -32,6 +32,7 @@ pub fn rows() -> Vec<(&'static str, Vec<&'static str>)> {
             vec![command, "Shift", "G"],
         ),
         ("shortcutsSheet.inspectorFiles", vec![command, "Shift", "E"]),
+        ("shortcutsSheet.sideQuestion", vec![command, "Shift", "B"]),
         ("shortcutsSheet.sendPrompt", vec![command, "Enter"]),
         (
             "shortcutsSheet.steerSession",

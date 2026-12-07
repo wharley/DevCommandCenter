@@ -55,7 +55,3 @@ pub(crate) fn copy(id: SharedString, content: String, cx: &App) -> AnyElement {
         cx,
     )
 }
-
-pub(super) fn copy_action(id: SharedString, content: String, cx: &App) -> AnyElement {
-    actions([copy(id, content, cx)])
-}

@@ -2958,6 +2958,7 @@ mod tests {
                 working_directory_override: None,
                 title: Some("Nova tarefa".to_string()),
                 forked_from: None,
+                session_id: None,
             },
         )
         .await
@@ -3070,6 +3071,7 @@ mod tests {
                 working_directory_override: None,
                 title: Some("Nova tarefa".to_string()),
                 forked_from: None,
+                session_id: None,
             },
         )
         .await

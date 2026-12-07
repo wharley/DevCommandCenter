@@ -380,7 +380,7 @@ impl TeamRoom {
 
 /// "Lendo src/main.rs", "Rodou cargo test": the verb the task conversation
 /// uses, live or done, and what it acted on.
-fn step_text(step: &LiveStep, cx: &gpui::App) -> SharedString {
+pub(crate) fn step_text(step: &LiveStep, cx: &gpui::App) -> SharedString {
     let tense = if step.state == StepState::Running {
         "live"
     } else {

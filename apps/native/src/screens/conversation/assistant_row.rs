@@ -13,7 +13,7 @@ use super::activity::{TurnActivity, turn_activity};
 use super::cards::{
     ApprovalView, approval_card, native_subagent_card, user_input_card, waits_on_person,
 };
-use super::hover_actions::{MESSAGE_GROUP, copy_action};
+use super::hover_actions::{self, MESSAGE_GROUP};
 use super::{ConversationView, time_ago};
 use crate::agent::{AgentMascot, RobotState};
 use crate::data::conversation::Conversation;
@@ -524,11 +524,43 @@ pub(super) fn assistant_row(
                 .min_w_0()
                 .pb(px(20.0))
                 .children(column)
-                .child(copy_action(
-                    SharedString::from(format!("{}-copy", message.id)),
-                    message.content.clone(),
-                    cx,
-                )),
+                .child(reply_actions(view, message, cx)),
         )
         .into_any_element()
+}
+
+/// Under a reply: "Perguntar à parte sobre isto" (a settled reply, while
+/// the conversation can take side questions) and copy.
+fn reply_actions(
+    view: &ConversationView,
+    message: &TimelineMessage,
+    cx: &mut Context<ConversationView>,
+) -> AnyElement {
+    let mut actions = Vec::new();
+    if !message.streaming
+        && !message.content.trim().is_empty()
+        && view.side.read(cx).available()
+    {
+        let content = message.content.clone();
+        let ask = hover_actions::action(
+            SharedString::from(format!("{}-aside", message.id)),
+            "message-circle",
+            cx.listener(move |view, _, window, cx| {
+                view.ask_aside_about(content.clone(), window, cx)
+            }),
+            cx,
+        );
+        actions.push(super::side_panel::shortcut_tip(
+            SharedString::from(format!("{}-aside-tip", message.id)),
+            ask,
+            "sideQuestion.askAbout",
+            &[super::side_panel::CMD, "Shift", "B"],
+        ));
+    }
+    actions.push(hover_actions::copy(
+        SharedString::from(format!("{}-copy", message.id)),
+        message.content.clone(),
+        cx,
+    ));
+    hover_actions::actions(actions)
 }

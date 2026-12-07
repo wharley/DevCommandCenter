@@ -158,7 +158,7 @@ impl Composer {
         self.highlight_typed_command(cx);
         if !has_selection && let Some((range, query)) = slash::trigger(&before) {
             let idle = self.session.session_id.is_some() && !self.session.running;
-            let commands = slash::filter(&slash::available(self.provider(), idle), &query);
+            let commands = slash::filter(&slash::available(self.provider(), idle, self.side_questions_offered()), &query);
             let options = commands.into_iter().map(MenuItem::Command).collect();
             return self.open_menu(range, options, cx);
         }
@@ -293,7 +293,7 @@ impl Composer {
 
     /// Paints a leading command the provider runs (`/goal …`) as recognized.
     fn highlight_typed_command(&mut self, cx: &mut Context<Self>) {
-        let names: Vec<&'static str> = slash::available(self.provider(), true)
+        let names: Vec<&'static str> = slash::available(self.provider(), true, self.side_questions_offered())
             .into_iter()
             .filter(|command| command.runs_when_typed())
             .map(slash::Command::name)

@@ -973,6 +973,17 @@ impl Render for Shell {
             .on_action(
                 cx.listener(|this, _: &palette::FocusComposer, _, cx| this.focus_composer(cx)),
             )
+            // ⌘⇧B: "À parte" beside the task's conversation.
+            .on_action(cx.listener(
+                |this, _: &crate::screens::conversation::ToggleSideQuestions, window, cx| {
+                    if this.conversation.read(cx).workspace_path().is_none() {
+                        return;
+                    }
+                    this.show(Surface::Conversation, cx);
+                    this.conversation
+                        .update(cx, |conversation, cx| conversation.toggle_side_panel(window, cx))
+                },
+            ))
             .on_action(
                 cx.listener(|this, _: &quick_open::OpenQuickOpen, window, cx| {
                     this.open_quick_open(window, cx)

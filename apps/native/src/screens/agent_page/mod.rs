@@ -113,6 +113,7 @@ mod room_live_poll;
 mod room_live_tests;
 mod room_live_text;
 mod room_live_turn;
+pub(crate) use room_live_turn::step_text;
 mod room_markdown;
 mod room_mentions;
 mod room_adjust;

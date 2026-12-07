@@ -1,7 +1,8 @@
 //! Selecting the thread's text (`markdown::selection`): a press on prose
 //! starts a selection and takes the keyboard so ⌘C copies it; dragging
 //! extends it, a double click takes a word and a triple the block. A right
-//! click on it offers "Copiar". Anywhere else, a press drops it.
+//! click on it offers "Copiar" and "Perguntar à parte". Anywhere else, a
+//! press drops it.
 
 use gpui::{
     AnyElement, ClipboardItem, Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
@@ -9,6 +10,7 @@ use gpui::{
 };
 
 use super::ConversationView;
+use crate::i18n::Translate;
 
 impl ConversationView {
     pub(super) fn select_press(
@@ -73,13 +75,35 @@ impl ConversationView {
         }
     }
 
+    /// "Copiar", and "Perguntar à parte" while the conversation can take
+    /// side questions (the selection goes as the question's quote).
     pub(super) fn copy_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let at: Point<Pixels> = self.copy_menu?;
-        Some(crate::ui::copy_popup(
+        let mut items: Vec<crate::ui::SelectionItem> = vec![(
             "conversation-copy-selection",
-            at,
-            cx.listener(|view, _, _, cx| view.copy_selection(cx)),
-            cx,
-        ))
+            "copy",
+            cx.t("native.copySelection"),
+            Box::new(cx.listener(|view, _, _, cx| view.copy_selection(cx))),
+        )];
+        if self.side.read(cx).available() {
+            items.push((
+                "conversation-ask-aside",
+                "message-circle",
+                cx.t("sideQuestion.toggle"),
+                Box::new(cx.listener(|view, _, window, cx| view.ask_aside_selection(window, cx))),
+            ));
+        }
+        Some(crate::ui::selection_popup(at, items, cx))
+    }
+
+    /// "Perguntar à parte" on a selection: a side question about it.
+    fn ask_aside_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.selection.text();
+        if self.copy_menu.take().is_some() {
+            cx.notify();
+        }
+        if let Some(text) = text.filter(|text| !text.trim().is_empty()) {
+            self.ask_aside_about(text, window, cx);
+        }
     }
 }
