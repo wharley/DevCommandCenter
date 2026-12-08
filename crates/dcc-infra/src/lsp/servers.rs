@@ -110,7 +110,7 @@ pub fn dcc_lsp_dir() -> Option<PathBuf> {
     home().map(|home| home.join(".dcc").join("lsp"))
 }
 
-fn home() -> Option<PathBuf> {
+pub(crate) fn home() -> Option<PathBuf> {
     std::env::var_os("HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from)

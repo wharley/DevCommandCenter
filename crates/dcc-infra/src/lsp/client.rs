@@ -61,6 +61,7 @@ impl Connection {
         let mut child = Command::new(&command.program)
             .args(&command.args)
             .current_dir(root)
+            .env("PATH", super::install::child_path())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use dcc_infra::lsp::{
-    Connection, Diagnostic, Encoding, Language, ServerEvent, find_server, path_to_uri, uri_to_path,
+    Connection, Diagnostic, Encoding, Language, ServerEvent, path_to_uri, uri_to_path,
 };
 use futures::StreamExt;
 use gpui::{App, AppContext, Context, Entity, Global, Task};
@@ -45,7 +45,7 @@ fn real_launcher() -> Launcher {
 #[cfg(not(test))]
 fn real_launcher() -> Launcher {
     Arc::new(|language, root, on_event| {
-        let Some(command) = find_server(language, root) else {
+        let Some(command) = dcc_infra::lsp::find_server(language, root) else {
             return Ok(None);
         };
         let connection = Connection::spawn(&command, root, on_event)
@@ -69,6 +69,8 @@ pub enum ServerState {
     Crashed,
     /// Four already run with files open.
     Limit,
+    /// "Parar" in Settings; opening a file of it again starts it.
+    Stopped,
 }
 
 struct Doc {
@@ -138,6 +140,9 @@ pub struct LspHub {
     idle_after: Duration,
     /// "Agora não" on a missing server, for the session.
     dismissed: HashSet<Language>,
+    /// "Ativar TypeScript/Python" running or failed.
+    installs: HashMap<Language, admin::Install>,
+    installer: admin::Installer,
 }
 
 struct HubGlobal(Entity<LspHub>);
@@ -171,6 +176,8 @@ impl LspHub {
             launcher,
             idle_after,
             dismissed: HashSet::new(),
+            installs: HashMap::new(),
+            installer: admin::real_installer(),
         }
     }
 
@@ -198,7 +205,12 @@ impl LspHub {
             connection.did_open(&uri(root, path), Language::document_id(path), 1, text);
         }
         // Not found before: maybe installed since.
-        if fresh || matches!(server.state, ServerState::Missing | ServerState::Limit) {
+        if fresh
+            || matches!(
+                server.state,
+                ServerState::Missing | ServerState::Limit | ServerState::Stopped
+            )
+        {
             self.start(&key, cx);
         }
     }
@@ -543,6 +555,10 @@ fn relative(root: &str, uri: &str) -> Option<String> {
         })?;
     Some(inside.to_string_lossy().replace('\\', "/"))
 }
+
+#[path = "lsp_admin.rs"]
+mod admin;
+pub use admin::{Install, Installer, ServerInfo};
 
 #[cfg(test)]
 #[path = "lsp_tests.rs"]

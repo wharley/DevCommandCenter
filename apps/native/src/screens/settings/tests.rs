@@ -466,3 +466,44 @@ fn git_opens_the_project_automation_over_settings(cx: &mut TestAppContext) {
     // Settings stays open.
     assert!(events.borrow().is_empty(), "{:?}", events.borrow());
 }
+
+#[gpui::test]
+fn languages_lists_each_server_and_stops_a_running_one(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let hub = cx.update(|cx| {
+        crate::data::lsp::install_hub(
+            std::sync::Arc::new(|_, _, on_event| {
+                let (connection, _) = dcc_infra::lsp::fake::connect(on_event);
+                Ok(Some((connection, "fake-ls".to_string())))
+            }),
+            std::time::Duration::from_secs(180),
+            cx,
+        )
+    });
+    hub.update(cx, |hub, cx| hub.open("/w", "a.go", "package main\n", cx));
+    for _ in 0..200 {
+        cx.run_until_parked();
+        let ready = hub.read_with(cx, |hub, _| {
+            hub.state("/w", dcc_infra::lsp::Language::Go).map(|s| s.0)
+                == Some(crate::data::lsp::ServerState::Ready)
+        });
+        if ready {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let (_settings, cx, _) = open(Some(SectionId::Languages), cx);
+    for key in ["typescript", "rust", "python", "go"] {
+        let selector: &'static str = Box::leak(format!("settings-language-{key}").into_boxed_str());
+        assert!(cx.debug_bounds(selector).is_some(), "{key}");
+    }
+    assert!(cx.debug_bounds("settings-language-running-go").is_some());
+    click(cx, "settings-language-stop-go");
+    assert!(cx.debug_bounds("settings-language-running-go").is_none());
+    assert_eq!(
+        hub.read_with(cx, |hub, _| hub
+            .state("/w", dcc_infra::lsp::Language::Go)
+            .map(|s| s.0)),
+        Some(crate::data::lsp::ServerState::Stopped)
+    );
+}

@@ -27,6 +27,7 @@ impl Render for Settings {
             SectionId::AiMemory => self.memory_section(cx),
             SectionId::Account => self.account_section(cx),
             SectionId::Git => self.git_section(cx),
+            SectionId::Languages => self.languages_section(cx),
             SectionId::Integrations => self.connectors_section(cx),
             SectionId::ComputerUse => self.computer_section(cx),
             SectionId::Connections => self.connections_section(cx),

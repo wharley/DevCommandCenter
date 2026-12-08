@@ -13,6 +13,7 @@ mod decision;
 mod experimental;
 mod general;
 mod git;
+mod languages;
 mod memory;
 mod nav;
 mod preview;
@@ -88,6 +89,7 @@ pub enum SectionId {
     Connections,
     Shortcuts,
     Git,
+    Languages,
     Experimental,
     Account,
 }
@@ -106,6 +108,7 @@ impl SectionId {
             SectionId::Connections => "connections",
             SectionId::Shortcuts => "shortcuts",
             SectionId::Git => "git",
+            SectionId::Languages => "languages",
             SectionId::Experimental => "experimental",
             SectionId::Account => "account",
         }
@@ -114,7 +117,7 @@ impl SectionId {
     pub fn group(self) -> Group {
         match self {
             SectionId::General | SectionId::Appearance | SectionId::Shortcuts => Group::Workspace,
-            SectionId::Git | SectionId::Experimental => Group::Advanced,
+            SectionId::Git | SectionId::Languages | SectionId::Experimental => Group::Advanced,
             _ => Group::Services,
         }
     }
@@ -131,6 +134,7 @@ impl SectionId {
             SectionId::Connections => "server",
             SectionId::Shortcuts => "keyboard",
             SectionId::Git => "git-branch",
+            SectionId::Languages => "braces",
             SectionId::Experimental => "package",
             SectionId::Account => "circle-user-round",
         }
@@ -138,7 +142,7 @@ impl SectionId {
 }
 
 /// The sections, in the desktop's array order (all of them now).
-pub const AVAILABLE: [SectionId; 12] = [
+pub const AVAILABLE: [SectionId; 13] = [
     SectionId::General,
     SectionId::Appearance,
     SectionId::Model,
@@ -149,6 +153,7 @@ pub const AVAILABLE: [SectionId; 12] = [
     SectionId::Connections,
     SectionId::Shortcuts,
     SectionId::Git,
+    SectionId::Languages,
     SectionId::Experimental,
     SectionId::Account,
 ];
@@ -176,6 +181,7 @@ pub struct Settings {
     connectors: connectors::Connectors,
     computer: computer::Computer,
     connections: connections::Connections,
+    languages: languages::Languages,
     /// "Automação do projeto" over Settings.
     automation: Option<(
         Entity<crate::screens::automation::ProjectAutomation>,
@@ -250,6 +256,7 @@ impl Settings {
             connectors: connectors::Connectors::new(window, cx),
             computer: computer::Computer::default(),
             connections: connections::Connections::new(window, cx),
+            languages: languages::Languages::default(),
             automation: None,
             _search_events: events,
         };
@@ -326,6 +333,9 @@ impl Settings {
         }
         if section == SectionId::Connections {
             self.ensure_connections(cx);
+        }
+        if section == SectionId::Languages {
+            self.ensure_languages(cx);
         }
         // A new section starts at its top.
         self.scroll

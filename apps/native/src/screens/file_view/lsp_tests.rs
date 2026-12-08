@@ -34,7 +34,7 @@ fn errors(hub: &Entity<LspHub>, cx: &mut VisualTestContext) -> Option<usize> {
 fn the_servers_errors_mark_the_lines_and_follow_the_typing(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let launcher: Launcher = Arc::new(|_, _, on_event| {
-        let (connection, _) = dcc_infra::lsp::fake::connect(move |event| on_event(event));
+        let (connection, _) = dcc_infra::lsp::fake::connect(on_event);
         Ok(Some((connection, "fake-ls".to_string())))
     });
     let hub = cx.update(|cx| {
@@ -134,4 +134,59 @@ fn a_missing_rust_server_shows_its_command_and_can_be_dismissed(cx: &mut TestApp
     cx.run_until_parked();
     assert!(cx.debug_bounds("lsp-strip").is_none());
     assert!(hub.read_with(cx, |hub, _| hub.is_dismissed(Language::Rust)));
+}
+
+#[gpui::test]
+fn activate_in_the_strip_installs_and_starts_typescript(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let installed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let ready = installed.clone();
+    let launcher: Launcher = Arc::new(move |_, _, on_event| {
+        if !ready.load(std::sync::atomic::Ordering::SeqCst) {
+            return Ok(None);
+        }
+        let (connection, _) = dcc_infra::lsp::fake::connect(on_event);
+        Ok(Some((connection, "vtsls".to_string())))
+    });
+    let done = installed.clone();
+    let hub = cx.update(|cx| {
+        cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
+        crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
+        super::bind_keys(cx);
+        let hub = install_hub(launcher, Duration::from_secs(180), cx);
+        hub.update(cx, |hub, _| {
+            hub.set_installer(Arc::new(move |_| {
+                done.store(true, std::sync::atomic::Ordering::SeqCst);
+                Ok("0.2.9".into())
+            }))
+        });
+        hub
+    });
+    let (_view, cx) = cx.add_window_view(|_, cx| {
+        FileView::new(
+            "a.ts".into(),
+            "let x = 1;\n".into(),
+            DEFAULT_INDENTATION,
+            false,
+            cx,
+        )
+        .with_lsp("/w".into(), cx)
+    });
+    cx.simulate_resize(size(px(900.0), px(400.0)));
+    wait(cx, |cx| {
+        hub.read_with(cx, |hub, _| {
+            hub.state("/w", Language::TypeScript).map(|s| s.0)
+        }) == Some(ServerState::Missing)
+    });
+    cx.run_until_parked();
+    let activate = cx.debug_bounds("lsp-activate").expect("Ativar TypeScript");
+    cx.simulate_click(activate.center(), gpui::Modifiers::none());
+    wait(cx, |cx| {
+        hub.read_with(cx, |hub, _| {
+            hub.state("/w", Language::TypeScript).map(|s| s.0)
+        }) == Some(ServerState::Ready)
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("lsp-activate").is_none());
+    assert!(cx.debug_bounds("lsp-counts").is_some());
 }

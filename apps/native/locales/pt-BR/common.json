@@ -3221,6 +3221,7 @@
         "account": "github gitlab login autenticação coderabbit contas",
         "connections": "celular tablet remoto pareamento dispositivos",
         "git": "automação tarefas scripts merge push repositório workspace",
+        "languages": "lsp linguagens servidor typescript rust python go erros definição completar rust-analyzer vtsls pyright gopls",
         "experimental": "métricas diagnóstico ux preview"
       }
     },
@@ -3272,6 +3273,10 @@
       "git": {
         "label": "Git",
         "description": "Automação e comportamento Git do workspace atual."
+      },
+      "languages": {
+        "label": "Linguagens",
+        "description": "Servidores de linguagem do editor: erros, definição e completar."
       },
       "experimental": {
         "label": "Experimental",
@@ -4131,6 +4136,29 @@
       "automationHint": "Configure setup, lint, testes, correções manuais e checks antes de merge ou push para o workspace selecionado.",
       "sharingHint": "O .dcc.toml é versionado com o projeto. Depois de commitado e integrado à branch base, novos workspaces herdam esta configuração automaticamente.",
       "noWorkspace": "Selecione um workspace para configurar."
+    },
+    "languages": {
+      "hint": "Cada servidor liga quando um arquivo da linguagem abre no editor e desliga 3 min depois de fechar. No máximo 4 ao mesmo tempo (2 de Rust).",
+      "names": {
+        "typescript": "TypeScript e JavaScript",
+        "rust": "Rust",
+        "python": "Python",
+        "go": "Go"
+      },
+      "looking": "Procurando…",
+      "notInstalled": "Não instalado",
+      "notFoundHint": "Não encontrado — {{hint}}",
+      "running_one": "Rodando em {{count}} worktree · {{memory}}",
+      "running_other": "Rodando em {{count}} worktrees · {{memory}}",
+      "runningPlain_one": "Rodando em {{count}} worktree",
+      "runningPlain_other": "Rodando em {{count}} worktrees",
+      "stopped": "Parado",
+      "stop": "Parar",
+      "activate": "Ativar",
+      "update": "Atualizar",
+      "installing": "Instalando…",
+      "copyCommand": "Copiar comando",
+      "failed": "A instalação falhou: {{error}}"
     },
     "experimental": {
       "title": "Experimental",
@@ -7085,7 +7113,15 @@
       "limit": "Já há 4 servidores de linguagem ligados. Feche arquivos de outra tarefa para ligar este.",
       "position": "Ln {{line}}, Col {{column}}",
       "logTitle": "Log do {{server}}",
-      "logEmpty": "O servidor não escreveu nada."
+      "logEmpty": "O servidor não escreveu nada.",
+      "installing": "Instalando {{package}}…",
+      "activateHint": "Erros e definição para {{language}}",
+      "activate": "Ativar {{language}}",
+      "retryActivate": "Tentar de novo",
+      "installFailed": "A instalação falhou.",
+      "activateSize": "~30 MB em ~/.dcc/lsp",
+      "stopped": "Servidor de {{language}} parado",
+      "start": "Ligar"
     }
   }
 }

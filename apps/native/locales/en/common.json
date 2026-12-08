@@ -3221,6 +3221,7 @@
         "account": "github gitlab login authentication coderabbit accounts",
         "connections": "phone tablet remote pairing devices",
         "git": "automation tasks scripts merge push repository workspace",
+        "languages": "lsp languages server typescript rust python go errors definition completion rust-analyzer vtsls pyright gopls",
         "experimental": "metrics diagnostics ux preview"
       }
     },
@@ -3272,6 +3273,10 @@
       "git": {
         "label": "Git",
         "description": "Automation and Git behavior for the current workspace."
+      },
+      "languages": {
+        "label": "Languages",
+        "description": "The editor's language servers: errors, go to definition and completion."
       },
       "experimental": {
         "label": "Experimental",
@@ -4131,6 +4136,29 @@
       "automationHint": "Configure setup, lint, tests, manual fixes, and checks before merge or push for the selected workspace.",
       "sharingHint": "The .dcc.toml file is versioned with the project. Once committed and integrated into the base branch, new workspaces inherit it automatically.",
       "noWorkspace": "Select a workspace to configure."
+    },
+    "languages": {
+      "hint": "Each server starts when a file of its language opens in the editor and stops 3 min after it closes. At most 4 at once (2 for Rust).",
+      "names": {
+        "typescript": "TypeScript and JavaScript",
+        "rust": "Rust",
+        "python": "Python",
+        "go": "Go"
+      },
+      "looking": "Looking…",
+      "notInstalled": "Not installed",
+      "notFoundHint": "Not found — {{hint}}",
+      "running_one": "Running in {{count}} worktree · {{memory}}",
+      "running_other": "Running in {{count}} worktrees · {{memory}}",
+      "runningPlain_one": "Running in {{count}} worktree",
+      "runningPlain_other": "Running in {{count}} worktrees",
+      "stopped": "Stopped",
+      "stop": "Stop",
+      "activate": "Enable",
+      "update": "Update",
+      "installing": "Installing…",
+      "copyCommand": "Copy command",
+      "failed": "The install failed: {{error}}"
     },
     "experimental": {
       "title": "Experimental",
@@ -7085,7 +7113,15 @@
       "limit": "4 language servers are already running. Close files of another task to start this one.",
       "position": "Ln {{line}}, Col {{column}}",
       "logTitle": "{{server}} log",
-      "logEmpty": "The server wrote nothing."
+      "logEmpty": "The server wrote nothing.",
+      "installing": "Installing {{package}}…",
+      "activateHint": "Errors and go-to-definition for {{language}}",
+      "activate": "Enable {{language}}",
+      "retryActivate": "Try again",
+      "installFailed": "The install failed.",
+      "activateSize": "~30 MB in ~/.dcc/lsp",
+      "stopped": "{{language}} server stopped",
+      "start": "Start"
     }
   }
 }

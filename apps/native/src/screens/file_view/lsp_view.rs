@@ -13,7 +13,7 @@ use gpui::{
 
 use super::lsp::{NextProblem, PreviousProblem};
 use super::{FileView, LINE};
-use crate::data::lsp::ServerState;
+use crate::data::lsp::{Install, ServerState};
 use crate::i18n::{Args, Translate};
 use crate::theme::{ActiveTheme, StateTone};
 use crate::ui::{Button, ButtonSize as Size, ButtonVariant as Variant};
@@ -305,34 +305,88 @@ impl FileView {
                 right = right.child(name.clone());
             }
             ServerState::Missing => {
-                left = left.child(cx.t_with(
-                    "fileView.lsp.missing",
-                    &Args::default().with("language", label),
-                ));
-                if let Some(hint) = language.install_hint() {
-                    left = left.child(
-                        div()
-                            .font_family(mono.clone())
-                            .text_color(colors.foreground)
-                            .child(hint),
-                    );
-                    right = right.child(
-                        small("lsp-copy-hint", cx.t("fileView.lsp.copy"), false).on_click(
-                            move |_, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(hint.to_string()))
-                            },
-                        ),
-                    );
+                let install = hub.install_state(language).cloned();
+                match (dcc_infra::lsp::npm_package(language), install) {
+                    (Some(package), Some(Install::Running)) => {
+                        left = left
+                            .child(crate::ui::spinner("lsp-installing", 11.0))
+                            .child(cx.t_with(
+                                "fileView.lsp.installing",
+                                &Args::default().with("package", package),
+                            ));
+                    }
+                    // TypeScript and Python: one click installs it.
+                    (Some(_), failed) => {
+                        left = left.child(cx.t_with(
+                            "fileView.lsp.activateHint",
+                            &Args::default().with("language", label),
+                        ));
+                        let failed = matches!(failed, Some(Install::Failed(_)));
+                        if failed {
+                            left = left.child(
+                                div()
+                                    .text_color(severity_color(Severity::Error, cx))
+                                    .child(cx.t("fileView.lsp.installFailed")),
+                            );
+                        }
+                        right = right.child(cx.t("fileView.lsp.activateSize")).child(
+                            small(
+                                "lsp-activate",
+                                cx.t_with(
+                                    if failed {
+                                        "fileView.lsp.retryActivate"
+                                    } else {
+                                        "fileView.lsp.activate"
+                                    },
+                                    &Args::default().with("language", label),
+                                ),
+                                true,
+                            )
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| {
+                                    if let Some(layer) = view.lsp.as_ref() {
+                                        layer.hub.update(cx, |hub, cx| hub.install(language, cx));
+                                    }
+                                },
+                            )),
+                        );
+                    }
+                    (None, _) => {
+                        left = left.child(cx.t_with(
+                            "fileView.lsp.missing",
+                            &Args::default().with("language", label),
+                        ));
+                        if let Some(hint) = language.install_hint() {
+                            left = left.child(
+                                div()
+                                    .font_family(mono.clone())
+                                    .text_color(colors.foreground)
+                                    .child(hint),
+                            );
+                            right = right.child(
+                                small("lsp-copy-hint", cx.t("fileView.lsp.copy"), false).on_click(
+                                    move |_, _, cx| {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            hint.to_string(),
+                                        ))
+                                    },
+                                ),
+                            );
+                        }
+                    }
                 }
-                right = right.child(
-                    small("lsp-dismiss", cx.t("fileView.lsp.notNow"), false)
-                        .variant(Variant::Ghost)
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            if let Some(layer) = view.lsp.as_ref() {
-                                layer.hub.update(cx, |hub, cx| hub.dismiss(language, cx));
-                            }
-                        })),
-                );
+                let installing = hub.install_state(language) == Some(&Install::Running);
+                right = right.when(!installing, |right| {
+                    right.child(
+                        small("lsp-dismiss", cx.t("fileView.lsp.notNow"), false)
+                            .variant(Variant::Ghost)
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                if let Some(layer) = view.lsp.as_ref() {
+                                    layer.hub.update(cx, |hub, cx| hub.dismiss(language, cx));
+                                }
+                            })),
+                    )
+                });
             }
             ServerState::Crashed => {
                 left = left.child(
@@ -383,6 +437,24 @@ impl FileView {
                             }),
                         ),
                     );
+            }
+            ServerState::Stopped => {
+                left = left.child(cx.t_with(
+                    "fileView.lsp.stopped",
+                    &Args::default().with("language", label),
+                ));
+                right = right.child(
+                    small("lsp-start", cx.t("fileView.lsp.start"), false).on_click(cx.listener(
+                        move |view, _, _, cx| {
+                            if let Some(layer) = view.lsp.as_ref() {
+                                let root = layer.root.clone();
+                                layer
+                                    .hub
+                                    .update(cx, |hub, cx| hub.restart(&root, language, cx));
+                            }
+                        },
+                    )),
+                );
             }
             ServerState::Limit => {
                 left = left.child(cx.t("fileView.lsp.limit"));
