@@ -128,6 +128,7 @@ mod task_proposals;
 mod terminals;
 mod turn_review;
 mod usage_history;
+mod usage_limit_account;
 mod workspace_preview;
 mod workspace_tree;
 
@@ -878,6 +879,10 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .route(
             "/api/v1/sessions/:session_id/usage-limit/resume",
             post(resume_after_usage_limit_handler),
+        )
+        .route(
+            "/api/v1/sessions/:session_id/usage-limit/resume-on-account",
+            post(usage_limit_account::resume),
         )
         .route(
             "/api/v1/sessions/:session_id/usage-limit/auto-resume",

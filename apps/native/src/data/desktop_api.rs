@@ -1369,6 +1369,23 @@ impl DesktopApi {
         )
         .map(|_| ())
     }
+
+    /// "Continuar com <conta>": the task moves to `account_id` (`None` is
+    /// the system login) and continues where its usage limit stopped it.
+    pub fn resume_after_usage_limit_on_account(
+        &self,
+        session_id: &str,
+        account_id: Option<&str>,
+    ) -> Result<(), ApiError> {
+        self.post(
+            &format!(
+                "/api/v1/sessions/{}/usage-limit/resume-on-account",
+                encode(session_id)
+            ),
+            &json!({ "accountId": account_id }),
+        )
+        .map(|_| ())
+    }
 }
 
 /// What "Criar PR" sends: `changes_token` set means the local changes go too.

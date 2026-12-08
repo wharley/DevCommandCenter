@@ -19,6 +19,7 @@ mod first_send;
 mod handoff;
 mod images;
 mod issue_strip;
+mod limit_accounts;
 mod local_branch;
 pub(crate) mod mentions;
 mod objective;
@@ -188,6 +189,8 @@ pub struct Composer {
     pub(crate) picker: picker::PickerState,
     /// A strip's action (resume, goal, auto-resume) on its way.
     pub(crate) strip_busy: Option<strips::StripAction>,
+    /// The other accounts a task stopped by its usage limit can continue on.
+    pub(crate) limit_accounts: limit_accounts::LimitAccounts,
     /// The execution-mode explainer under the composer.
     pub(crate) mode_open: bool,
     /// A local-direct task's branch, before and after it starts.
@@ -264,6 +267,7 @@ impl Composer {
             history: Default::default(),
             picker: picker::PickerState::new(window, cx),
             strip_busy: None,
+            limit_accounts: Default::default(),
             mode_open: false,
             local_branch: None,
             objective: objective::ObjectiveState::new(window, cx),
@@ -302,6 +306,7 @@ impl Composer {
         if crate::data::account_selection::known().is_none() && !cfg!(test) {
             self.refresh_accounts(cx);
         }
+        self.sync_limit_accounts(cx);
         if switched {
             let draft = self
                 .session

@@ -478,6 +478,59 @@ fn continuar_resumes_a_task_stopped_by_its_limit(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn another_account_takes_over_a_task_stopped_by_its_limit(cx: &mut TestAppContext) {
+    use super::limit_accounts::{Choice, Left};
+    let (port, server) = fake_desktop("{}".into());
+    let (composer, cx) = open(cx);
+    composer.update(cx, |composer, cx| {
+        composer.endpoint = Some(DesktopApi::new(port, "k"));
+        composer.catalog = Some(std::sync::Arc::new(catalog()));
+        composer.catalog_at = Some(std::time::Instant::now());
+        composer.set_session(
+            ComposerSession {
+                usage_limit: Some(limited()),
+                account_id: Some("home".into()),
+                ..session("a")
+            },
+            cx,
+        );
+        composer.limit_accounts.choices = vec![
+            Choice {
+                id: None,
+                label: None,
+                left: Some(Left::Exhausted),
+            },
+            Choice {
+                id: Some("zedy".into()),
+                label: Some("Zedy".into()),
+                left: Some(Left::Percent(38)),
+            },
+        ];
+        cx.notify();
+    });
+    cx.run_until_parked();
+    // The system login is out of limit too: its button is off.
+    let default = cx
+        .debug_bounds("usage-limit-account-default")
+        .expect("the system login's button");
+    cx.simulate_click(default.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    composer.read_with(cx, |composer, _| assert_eq!(composer.strip_busy, None));
+    let zedy = cx
+        .debug_bounds("usage-limit-account-zedy")
+        .expect("Zedy's button");
+    cx.simulate_click(zedy.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    let (request, body) = server.join().unwrap();
+    assert_eq!(
+        request,
+        "POST /api/v1/sessions/a/usage-limit/resume-on-account"
+    );
+    assert!(body.contains(r#""accountId":"zedy""#), "{body}");
+    composer.read_with(cx, |composer, _| assert_eq!(composer.strip_busy, None));
+}
+
+#[gpui::test]
 fn goal_buttons_send_the_providers_command_or_dismiss(cx: &mut TestAppContext) {
     use dcc_core::domain::goal::GoalStatus;
     let (port, server) = fake_desktop("{}".into());

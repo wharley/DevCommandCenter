@@ -21,6 +21,7 @@ use crate::ui::{Button, ButtonVariant, Icon, Toaster, Tooltip, spinner};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StripAction {
     Resume,
+    ResumeOnAccount,
     GoalResume,
     GoalClear,
     GoalDismiss,
@@ -172,8 +173,6 @@ pub(super) fn usage_limit_strip(
     };
     let busy = composer.strip_busy == Some(StripAction::Resume);
     let disabled = composer.session.running || composer.strip_busy.is_some();
-    // Continuing on another account needs the accounts and a desktop route
-    // (`resumeAfterUsageLimitOnAccount`): a later slice.
     Some(
         strip(border, background)
             .child(
@@ -235,6 +234,9 @@ pub(super) fn usage_limit_strip(
                         ),
                     ),
             )
+            .children(super::limit_accounts::other_accounts(
+                composer, disabled, cx,
+            ))
             .into_any_element(),
     )
 }
@@ -478,7 +480,7 @@ pub(super) fn auto_resume_toggle(
 }
 
 impl Composer {
-    fn run_strip(
+    pub(super) fn run_strip(
         &mut self,
         action: StripAction,
         job: impl FnOnce(&DesktopApi) -> Result<(), ApiError> + Send + 'static,
