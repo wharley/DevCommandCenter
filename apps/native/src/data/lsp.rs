@@ -76,6 +76,8 @@ pub enum ServerState {
 struct Doc {
     version: i64,
     text: String,
+    /// The text last known to be on disk (opened, saved or re-read).
+    base: String,
 }
 
 struct Server {
@@ -85,6 +87,8 @@ struct Server {
     encoding: Encoding,
     docs: HashMap<String, Doc>,
     diagnostics: HashMap<String, Arc<Vec<Diagnostic>>>,
+    /// The hub's `stamp` at each file's latest diagnostics.
+    diagnosed: HashMap<String, u64>,
     progress: BTreeMap<String, (String, Option<u32>)>,
     crashes: u8,
     log: String,
@@ -105,6 +109,7 @@ impl Server {
             encoding: Encoding::default(),
             docs: HashMap::new(),
             diagnostics: HashMap::new(),
+            diagnosed: HashMap::new(),
             progress: BTreeMap::new(),
             crashes: 0,
             log: String::new(),
@@ -143,6 +148,10 @@ pub struct LspHub {
     /// "Ativar TypeScript/Python" running or failed.
     installs: HashMap<Language, admin::Install>,
     installer: admin::Installer,
+    /// Counts diagnostics as they come (settling waits on it).
+    stamp: u64,
+    /// Bumped when an open file is re-read from disk, so its clean tab follows.
+    disk_reads: u64,
 }
 
 struct HubGlobal(Entity<LspHub>);
@@ -178,6 +187,8 @@ impl LspHub {
             dismissed: HashSet::new(),
             installs: HashMap::new(),
             installer: admin::real_installer(),
+            stamp: 0,
+            disk_reads: 0,
         }
     }
 
@@ -199,6 +210,7 @@ impl LspHub {
             Doc {
                 version: 1,
                 text: text.to_string(),
+                base: text.to_string(),
             },
         );
         if let Some(connection) = &server.connection {
@@ -237,10 +249,15 @@ impl LspHub {
     }
 
     pub fn saved(&mut self, root: &str, path: &str) {
-        if let Some(connection) = Language::of_path(path)
-            .and_then(|language| self.servers.get(&(root.to_string(), language)))
-            .and_then(|server| server.connection.as_ref())
-        {
+        let Some(server) = Language::of_path(path)
+            .and_then(|language| self.servers.get_mut(&(root.to_string(), language)))
+        else {
+            return;
+        };
+        if let Some(doc) = server.docs.get_mut(path) {
+            doc.base = doc.text.clone();
+        }
+        if let Some(connection) = &server.connection {
             connection.did_save(&uri(root, path));
         }
     }
@@ -504,6 +521,8 @@ impl LspHub {
                 let Some(path) = relative(&key.0, &uri) else {
                     return;
                 };
+                self.stamp += 1;
+                server.diagnosed.insert(path.clone(), self.stamp);
                 server.diagnostics.insert(path, Arc::new(items));
             }
             ServerEvent::Progress {
@@ -558,9 +577,16 @@ fn relative(root: &str, uri: &str) -> Option<String> {
 
 #[path = "lsp_admin.rs"]
 mod admin;
+#[path = "lsp_disk.rs"]
+mod disk;
 pub use admin::{Install, Installer, ServerInfo};
+pub use disk::fresh_problems;
+#[path = "lsp_mcp.rs"]
+pub mod mcp;
 #[path = "lsp_query.rs"]
 mod query;
+#[path = "lsp_turns.rs"]
+pub mod turns;
 pub use query::{Asking, Problem, path_in};
 
 #[cfg(test)]

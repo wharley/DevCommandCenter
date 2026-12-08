@@ -416,6 +416,7 @@ impl Shell {
         browser::trim_cache_daily(cx);
         #[cfg(target_os = "macos")]
         device::serve_agents(window, cx);
+        crate::data::lsp::mcp::serve_agents(cx);
         let (terminal, terminal_events) = terminal::new_dock(&prefs, window, cx);
         let terminal_counts = terminal::follow_terminals(&terminal, cx);
         let (floating_terminal, floating_events) = floating_terminal::new_floating(window, cx);
@@ -628,6 +629,12 @@ impl Shell {
                 } else {
                     self.open_browser(None, window, cx);
                 }
+            }
+            crate::screens::conversation::ConversationEvent::ShowProblems { root, path, line } => {
+                let (root, path, line) = (root.clone(), path.clone(), *line);
+                self.stage.update(cx, |stage, cx| {
+                    stage.show_problems_at(root, path, line, window, cx)
+                });
             }
             crate::screens::conversation::ConversationEvent::OpenBrowserAt(url) => {
                 self.open_browser(Some(url.clone()), window, cx)

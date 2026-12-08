@@ -32,6 +32,9 @@ mod reply_selection;
 mod reply_selection_tests;
 mod requests;
 mod review_strip;
+mod turn_problems;
+#[cfg(test)]
+mod turn_problems_tests;
 mod rewind;
 mod scroll_jump;
 mod selection;
@@ -104,6 +107,13 @@ pub enum ConversationEvent {
     },
     /// The task's issue chip: "Ver no hub".
     OpenIssue(String),
+    /// The turn's recap: "Ver Problemas" in that checkout, its first
+    /// file open if none is.
+    ShowProblems {
+        root: String,
+        path: String,
+        line: u32,
+    },
 }
 
 impl gpui::EventEmitter<ConversationEvent> for ConversationView {}
@@ -179,6 +189,8 @@ pub struct ConversationView {
     rewind: rewind::RewindState,
     /// Task proposals waiting on the person: briefs being edited, answers.
     proposals: proposal_card::ProposalCards,
+    /// What the last turn left broken (`turn_problems`).
+    _turn_checks: gpui::Subscription,
     _clock: Task<()>,
 }
 
@@ -283,6 +295,10 @@ impl ConversationView {
             new_activity: false,
             proposals: Default::default(),
             rewind: Default::default(),
+            _turn_checks: {
+                let checks = crate::data::lsp::turns::turn_checks(cx);
+                cx.observe(&checks, |view, _, cx| view.turn_checks_changed(cx))
+            },
             _clock: Self::clock_loop(cx),
         }
     }
@@ -726,6 +742,7 @@ impl ConversationView {
                 .flex()
                 .flex_col()
                 .children(review_strip::review_strips(self, &data, cx))
+                .children(turn_problems::turn_problems(self, cx))
                 .child(div().h(px(40.0)))
                 .into_any_element();
         };

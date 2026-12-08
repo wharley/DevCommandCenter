@@ -25,6 +25,7 @@ pub mod decision_provider_settings;
 pub mod delta_compaction_worker;
 pub mod desktop_agent_requests;
 pub mod device_tools;
+pub mod diagnostics_tool;
 pub mod embedded_http;
 pub mod headless_host;
 mod hidden_tools;

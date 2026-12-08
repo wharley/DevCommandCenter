@@ -881,6 +881,10 @@ fn rpc_timeout(value: &Value) -> Duration {
     if let Some(timeout) = crate::github_tool::rpc_timeout(value) {
         return timeout;
     }
+    // The editor's servers settle after the disk is re-read.
+    if let Some(timeout) = crate::diagnostics_tool::rpc_timeout(value) {
+        return timeout;
+    }
     let Some(call) = delegation_call else {
         return Duration::from_secs(5);
     };
@@ -1640,6 +1644,9 @@ fn tool_call_is_well_formed(call: &ToolCall) -> bool {
         name if crate::device_tools::is_device_tool(name) => {
             crate::device_tools::call_is_well_formed(name, &call.arguments)
         }
+        name if crate::diagnostics_tool::is_diagnostics_tool(name) => {
+            crate::diagnostics_tool::call_is_well_formed(&call.arguments)
+        }
         _ => false,
     }
 }
@@ -2023,6 +2030,28 @@ async fn dispatch_tool(
             }
             let response =
                 crate::device_tools::dispatch(&binding.session_id, name, call.arguments).await;
+            if response["isError"] == true {
+                ToolDispatch {
+                    response,
+                    outcome: BrowserAuditOutcome::Failed,
+                    grant_state: BrowserAuditGrantState::NotApplicable,
+                }
+            } else {
+                ToolDispatch::executed(response, BrowserAuditGrantState::NotApplicable)
+            }
+        }
+        name if crate::diagnostics_tool::is_diagnostics_tool(name) => {
+            if !bridge.lease_is_current(binding) {
+                return ToolDispatch::computer_error(
+                    "the editor's diagnostics are unavailable for this provider session",
+                );
+            }
+            let response = crate::diagnostics_tool::dispatch(
+                &bridge.sessions,
+                &binding.session_id,
+                call.arguments,
+            )
+            .await;
             if response["isError"] == true {
                 ToolDispatch {
                     response,
@@ -3469,6 +3498,8 @@ fn tools() -> Vec<Value> {
     .chain([crate::open_task_tool::definition()])
     // The iOS Simulator, where the app offers one.
     .chain(crate::device_tools::tools())
+    // The editor's language servers, where the app has an editor.
+    .chain(crate::diagnostics_tool::tools())
     .collect()
 }
 
@@ -4790,6 +4821,20 @@ mod tests {
         )));
         let open = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"dcc_device_open","arguments":{}}});
         assert_eq!(rpc_timeout(&open), Duration::from_secs(120));
+    }
+
+    #[test]
+    fn the_editor_diagnostics_pass_the_gate_and_get_their_own_time() {
+        let call = |arguments: Value| ToolCall {
+            name: "dcc_diagnostics".into(),
+            arguments: Some(arguments),
+            _meta: None,
+        };
+        assert!(tool_call_is_well_formed(&call(json!({}))));
+        assert!(tool_call_is_well_formed(&call(json!({"path": "src/a.ts"}))));
+        assert!(!tool_call_is_well_formed(&call(json!({"line": 3}))));
+        let request = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"dcc_diagnostics","arguments":{}}});
+        assert_eq!(rpc_timeout(&request), Duration::from_secs(20));
     }
 
     #[test]

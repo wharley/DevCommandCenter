@@ -35,7 +35,7 @@ fn row(id: &str, state: &str, running: bool, archived: bool, depth: u8) -> Sessi
     }
 }
 
-fn data() -> Conversation {
+pub(super) fn data() -> Conversation {
     Conversation {
         task_id: "task".into(),
         session_id: Some("a".into()),
@@ -51,10 +51,10 @@ fn data() -> Conversation {
     }
 }
 
-type Events = Rc<RefCell<Vec<&'static str>>>;
+pub(super) type Events = Rc<RefCell<Vec<&'static str>>>;
 
 #[allow(clippy::type_complexity)]
-fn open<'a>(
+pub(super) fn open<'a>(
     cx: &'a mut TestAppContext,
     routes: Vec<(&'static str, u16, String)>,
 ) -> (
@@ -90,6 +90,7 @@ fn open<'a>(
                 ConversationEvent::ReviewDelegation { .. } => "delegation",
                 ConversationEvent::OpenAgentRoom { .. } => "agent-room",
                 ConversationEvent::OpenIssue(_) => "issue",
+                ConversationEvent::ShowProblems { .. } => "problems",
             });
         })
         .detach();
@@ -98,7 +99,7 @@ fn open<'a>(
     (view, cx, events, server)
 }
 
-fn click(cx: &mut VisualTestContext, selector: &'static str) {
+pub(super) fn click(cx: &mut VisualTestContext, selector: &'static str) {
     cx.run_until_parked();
     let bounds = cx
         .debug_bounds(selector)
@@ -180,7 +181,7 @@ fn a_running_conversation_is_asked_about_then_stopped_and_closed(cx: &mut TestAp
     assert_eq!(close["deleteHistory"], false, "it had turns: archived");
 }
 
-fn rows_with(texts: &[&str]) -> Arc<Vec<dcc_core::domain::timeline::TimelineMessage>> {
+pub(super) fn rows_with(texts: &[&str]) -> Arc<Vec<dcc_core::domain::timeline::TimelineMessage>> {
     use dcc_core::domain::session::SessionEventRecord;
     let mut kinds = Vec::new();
     for (index, text) in texts.iter().enumerate() {

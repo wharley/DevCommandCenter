@@ -7160,5 +7160,15 @@
     "fix": "Consertar",
     "noProblems": "Nenhum problema nos arquivos abertos",
     "noProblemsHint": "O servidor só olha os arquivos que você abre no editor."
+  },
+  "turnProblems": {
+    "title_one": "O turno deixou {{count}} erro novo",
+    "title_other": "O turno deixou {{count}} erros novos",
+    "resolved_one": "· {{count}} resolvido",
+    "resolved_other": "· {{count}} resolvidos",
+    "show": "Ver Problemas",
+    "fix": "Pedir para consertar",
+    "more_one": "+{{count}} outro",
+    "more_other": "+{{count}} outros"
   }
 }

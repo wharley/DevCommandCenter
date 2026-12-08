@@ -410,6 +410,8 @@ impl Sidebar {
             cx.emit(SidebarEvent::ReviewRequests(data.review_requests.clone()));
         }
         self.state.data = data;
+        let turns = crate::data::lsp::turns::turns_of(&self.state.data);
+        crate::data::lsp::turns::turn_checks(cx).update(cx, |checks, cx| checks.observe(turns, cx));
         self.state.now_ms = time::now_ms();
         self.sync_items();
         self.refresh_completed_scan(cx);

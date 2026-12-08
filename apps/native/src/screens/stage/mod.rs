@@ -19,7 +19,7 @@ mod image_copy;
 mod image_diff;
 mod navigation;
 mod pdf_view;
-mod problems_view;
+pub(crate) mod problems_view;
 mod references_view;
 mod remote_file;
 mod review;

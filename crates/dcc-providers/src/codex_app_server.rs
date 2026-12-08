@@ -2245,6 +2245,7 @@ fn is_auto_allowed_dcc_browser_tool(
                 | "dcc_task_status"
                 | "dcc_task_wait"
                 | "dcc_task_cancel"
+                | "dcc_diagnostics"
                 | "dcc_device_list"
                 | "dcc_device_open"
                 | "dcc_device_screenshot"

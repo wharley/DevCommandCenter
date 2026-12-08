@@ -122,6 +122,22 @@ impl Stage {
         self.bring_list(ListKind::Problems, cx);
     }
 
+    /// The turn's recap, "Ver Problemas": that checkout's list, its first
+    /// file opened when no tab of the checkout is.
+    pub(crate) fn show_problems_at(
+        &mut self,
+        root: String,
+        path: String,
+        line: u32,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.files.as_ref().is_none_or(|tabs| tabs.root != root) {
+            self.open_file(root, path, Some(line), window, cx);
+        }
+        self.show_problems(cx);
+    }
+
     pub(crate) fn bring_list(&mut self, kind: ListKind, cx: &mut Context<Self>) {
         let Some(tabs) = self.files.as_mut() else {
             return;

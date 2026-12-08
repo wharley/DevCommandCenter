@@ -135,6 +135,8 @@ pub(crate) struct LspLayer {
     pub pointer: super::lsp_hover::Pointer,
     /// The completion menu and its questions.
     pub completing: super::lsp_complete::Completing,
+    /// The hub's re-reads from disk seen so far.
+    disk_reads: u64,
     _observe: Subscription,
     _release: Subscription,
     _sync: Option<Task<()>>,
@@ -152,7 +154,11 @@ impl FileView {
         let hub = crate::data::lsp::hub(cx);
         let path = self.path.clone();
         hub.update(cx, |hub, cx| hub.open(&root, &path, self.buffer.text(), cx));
-        let observe = cx.observe(&hub, |_, _, cx| cx.notify());
+        let disk_reads = hub.read(cx).disk_reads();
+        let observe = cx.observe(&hub, |view, hub, cx| {
+            view.follow_disk(&hub, cx);
+            cx.notify()
+        });
         let release = {
             let (root, hub) = (root.clone(), hub.downgrade());
             cx.on_release(move |view: &mut FileView, cx: &mut App| {
@@ -168,11 +174,33 @@ impl FileView {
             log_open: false,
             pointer: Default::default(),
             completing: Default::default(),
+            disk_reads,
             _observe: observe,
             _release: release,
             _sync: None,
         });
         self
+    }
+
+    /// An agent changed the file on disk and the hub re-read it: a tab with
+    /// no unsaved edit shows the new text.
+    fn follow_disk(&mut self, hub: &Entity<LspHub>, cx: &mut Context<Self>) {
+        let reads = hub.read(cx).disk_reads();
+        let Some(layer) = self.lsp.as_mut().filter(|layer| layer.disk_reads != reads) else {
+            return;
+        };
+        layer.disk_reads = reads;
+        let root = layer.root.clone();
+        if self.is_dirty() {
+            return;
+        }
+        let disk = hub
+            .read(cx)
+            .disk_text(&root, &self.path)
+            .map(str::to_string);
+        if let Some(disk) = disk.filter(|disk| disk != self.buffer.text()) {
+            self.take_disk(disk, cx);
+        }
     }
 
     /// After an edit: the server gets the text once typing pauses.
