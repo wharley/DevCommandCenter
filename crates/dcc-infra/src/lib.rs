@@ -17,6 +17,7 @@ pub mod feedback;
 pub mod fs;
 pub mod forge;
 pub mod git;
+pub mod git_history;
 pub mod workspace_actions;
 pub mod workspace_cleanup;
 pub mod workspace_deletion;

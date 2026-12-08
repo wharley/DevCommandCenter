@@ -5,6 +5,7 @@
 mod changes;
 mod delegation;
 pub(crate) mod delivery;
+pub(crate) mod history;
 mod recap;
 mod remote;
 mod remote_delivery;
@@ -47,10 +48,11 @@ pub enum CodeColumnTab {
     #[default]
     Files,
     Changes,
+    History,
 }
 
 impl CodeColumnTab {
-    /// One width for both tabs, so the column does not jump between them.
+    /// One width for every tab, so the column does not jump between them.
     pub fn width(self) -> f32 {
         380.0
     }
@@ -86,6 +88,13 @@ pub enum CodeColumnEvent {
     /// completed: said before it leaves the rows, for the agent the work
     /// started with to be told (`shell::shipped`).
     TaskMerged(crate::screens::sidebar::merged::MergedTask),
+    /// A commit from "Histórico", on the stage.
+    OpenCommit {
+        root: String,
+        sha: String,
+    },
+    /// Another task, from its branch's chip.
+    OpenTask(String),
 }
 
 /// The checkout's files: tracked and new, then the ignored ones (dimmed).
@@ -122,6 +131,9 @@ pub struct CodeColumn {
     /// checkout that opening its task brings (`delivery::requested`).
     pub(crate) requested: Option<delivery::RequestedStep>,
     pub(crate) review: review::Review,
+    pub(crate) history: history::History,
+    /// The task list, for the branches that are other tasks.
+    pub(crate) sidebar: Option<gpui::WeakEntity<crate::screens::sidebar::Sidebar>>,
     /// The open conversation and its delegations waiting for review, and
     /// the one under review.
     pub(crate) session_id: Option<String>,
@@ -190,6 +202,8 @@ impl CodeColumn {
             delivery: delivery::Delivery::default(),
             requested: None,
             review: review::Review::default(),
+            history: history::History::new(),
+            sidebar: None,
             session_id: None,
             reviewables: Vec::new(),
             delegation_review: None,
@@ -264,12 +278,16 @@ impl CodeColumn {
         self.changes.reset();
         self.delivery.reset();
         self.review.reset();
+        self.history = history::History::new();
         self.by_path.clear();
         self.changed_folders.clear();
         self.file_set = None;
         self.focused = None;
         self.sync_rows();
         self.load_files(cx);
+        if self.tab == CodeColumnTab::History {
+            self.load_history(cx);
+        }
         self._status = Some(self.status_loop(cx));
         cx.notify();
     }
@@ -284,6 +302,9 @@ impl CodeColumn {
             self.read_review(false, cx);
             if tab == CodeColumnTab::Changes {
                 self.read_last_turn(cx);
+            }
+            if tab == CodeColumnTab::History {
+                self.load_history(cx);
             }
             cx.notify();
         }
@@ -477,6 +498,7 @@ impl CodeColumn {
                             column.read_branch(cx);
                             column.read_pull_request(false, cx);
                             column.read_review(false, cx);
+                            column.follow_history(cx);
                         }
                         Err(error) => {
                             column.status_error = Some(error);

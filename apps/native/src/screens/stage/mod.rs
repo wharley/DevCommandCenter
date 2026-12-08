@@ -6,6 +6,7 @@
 //! "Mudanças" (`WorkspaceEditorSurface`, side by side for a modified file),
 //! or files in tabs (`FileTabsSurface`).
 
+mod commit;
 mod diagram;
 mod dialogs;
 mod files;
@@ -137,6 +138,10 @@ pub enum StageEvent {
     },
     /// "Abrir filha" in the Session tab.
     OpenSession(String),
+    /// What the commit on the stage asks of the window.
+    Commit(crate::screens::commit_view::CommitViewEvent),
+    /// What an open file's blame asks of the window.
+    Blame(crate::screens::file_view::BlameEvent),
 }
 
 pub struct Stage {
@@ -149,6 +154,8 @@ pub struct Stage {
     pub(crate) diagram: Option<diagram::StageDiagram>,
     /// Or a reply's HTML block as a page ("Visualizar").
     pub(crate) html_block: Option<html_block::StageHtmlBlock>,
+    /// Or a commit from "Histórico".
+    pub(crate) commit: Option<commit::StageCommit>,
     /// The Chat tab is in front (the stage shows only its strip).
     pub(crate) chat_active: bool,
     /// The agent finished while the content was in front.
@@ -186,6 +193,7 @@ impl Stage {
             session: None,
             diagram: None,
             html_block: None,
+            commit: None,
             chat_active: false,
             chat_unread: false,
             agent_working: false,
@@ -208,6 +216,7 @@ impl Stage {
             || self.session.is_some()
             || self.diagram.is_some()
             || self.html_block.is_some()
+            || self.commit.is_some()
     }
 
     pub fn chat_active(&self) -> bool {
@@ -246,6 +255,7 @@ impl Stage {
         self.session = None;
         self.diagram = None;
         self.html_block = None;
+        self.commit = None;
         self.chat_active = false;
         let dark = cx.theme_dark();
         let review = request
@@ -401,7 +411,8 @@ impl Stage {
     pub fn close(&mut self, cx: &mut Context<Self>) {
         let session = self.session.take().is_some()
             | self.diagram.take().is_some()
-            | self.html_block.take().is_some();
+            | self.html_block.take().is_some()
+            | self.commit.take().is_some();
         let to_changes = match (self.diff.take(), self.files.take()) {
             (Some(diff), _) => diff.request.from_changes,
             (None, Some(_)) => false,
@@ -421,6 +432,7 @@ impl Stage {
             | self.session.take().is_some()
             | self.diagram.take().is_some()
             | self.html_block.take().is_some()
+            | self.commit.take().is_some()
         {
             self.chat_active = false;
             self.chat_unread = false;

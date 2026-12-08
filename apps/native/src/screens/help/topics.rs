@@ -9,13 +9,14 @@ use crate::i18n::I18n;
 use crate::ui::command_key;
 
 /// `HELP_TOPIC_IDS`, in order.
-pub const TOPICS: [&str; 34] = [
+pub const TOPICS: [&str; 35] = [
     "workspaces",
     "composer",
     "plan",
     "goal",
     "inspector",
     "review",
+    "gitHistory",
     "prComments",
     "agents",
     "agentRooms",
@@ -57,6 +58,7 @@ pub fn icon(topic: &str) -> &'static str {
         "plan" => "list-checks",
         "inspector" => "panel-right",
         "review" => "file-diff",
+        "gitHistory" => "git-commit-horizontal",
         "prComments" => "messages-square",
         "agents" => "badge-check",
         "agentRooms" => "hash",
@@ -97,6 +99,7 @@ pub fn shortcut(topic: &str) -> Option<Vec<&'static str>> {
         "composer" => vec![command, "Shift", "L"],
         "inspector" => vec![command, "Shift", "G"],
         "review" => vec![command, "Shift", "E"],
+        "gitHistory" => vec![command, "Shift", "H"],
         "terminal" => vec![command, "J"],
         "search" => vec![command, "P"],
         "editor" => vec![command, "O"],

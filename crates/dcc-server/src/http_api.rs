@@ -86,6 +86,7 @@ mod files;
 mod forge;
 mod git_changes;
 mod git_conflicts;
+mod git_history;
 mod keep_awake;
 mod local_branches;
 mod machine_tasks;
@@ -1019,6 +1020,18 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .route("/api/v1/git/unstage-file", post(git_changes::unstage_file))
         .route("/api/v1/git/discard-file", post(git_changes::discard_file))
         .route("/api/v1/git/stage-all", post(git_changes::stage_all))
+        .route("/api/v1/git/history/log", post(git_history::log))
+        .route("/api/v1/git/history/commit", post(git_history::commit))
+        .route(
+            "/api/v1/git/history/commit-file",
+            post(git_history::commit_file),
+        )
+        .route("/api/v1/git/history/blame", post(git_history::blame))
+        .route("/api/v1/git/history/action", post(git_history::action))
+        .route("/api/v1/git/history/abort", post(git_history::abort))
+        .route("/api/v1/git/history/finish", post(git_history::finish))
+        .route("/api/v1/git/history/branch", post(git_history::branch))
+        .route("/api/v1/git/history/start-at", post(git_history::start_at))
         .route("/api/v1/git/fetch-base", post(fetch_base::fetch_base))
         .route(
             "/api/v1/git/conflict-state",

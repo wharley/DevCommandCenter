@@ -40,6 +40,7 @@ impl Stage {
         self.files = None;
         self.session = None;
         self.html_block = None;
+        self.commit = None;
         self.chat_active = false;
         let palette = Palette::of(cx);
         let picture = draw(source.clone(), palette.clone(), cx);

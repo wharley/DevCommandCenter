@@ -6,6 +6,7 @@ pub mod automation;
 pub mod browser;
 pub mod code_column;
 pub mod command_palette;
+pub mod commit_view;
 pub mod composer;
 pub mod computer_use;
 #[cfg(target_os = "macos")]

@@ -8,6 +8,10 @@
 //! shows that line.
 
 pub mod bands;
+mod blame;
+#[cfg(test)]
+mod blame_tests;
+mod blame_view;
 mod buffer;
 mod commands;
 mod comments;
@@ -23,12 +27,14 @@ mod view;
 #[cfg(test)]
 mod tests;
 
+pub use blame::BlameEvent;
 pub use buffer::EditBuffer;
 /// Registers the editor's keys and its search panel's; call once at startup.
 pub fn bind_keys(cx: &mut gpui::App) {
     keys::bind_keys(cx);
     commands::bind_keys(cx);
     find::bind_keys(cx);
+    blame::bind_keys(cx);
 }
 
 use std::cell::Cell;
@@ -55,6 +61,8 @@ pub enum FileViewEvent {
     Edited,
     /// Code picked for the agent.
     Annotate(crate::screens::annotation::AnnotationRequest),
+    /// What the blame asks of the window.
+    Blame(BlameEvent),
 }
 
 /// Where the text sits on screen, from the last frame (for the pointer
@@ -102,6 +110,8 @@ pub struct FileView {
     pub(crate) line_labels: Vec<bands::LineLabel>,
     /// Lines drawn above some line that are not in the text.
     pub(crate) ghosts: Vec<bands::GhostLines>,
+    /// Who wrote each line, for a file of the task's checkout.
+    pub(crate) blame: Option<blame::BlameLayer>,
     _colors: Option<Task<()>>,
     _blink: Option<Task<()>>,
 }
@@ -146,6 +156,7 @@ impl FileView {
             line_actions: None,
             line_labels: Vec::new(),
             ghosts: Vec::new(),
+            blame: None,
             _colors: None,
             _blink: None,
         };
@@ -282,6 +293,7 @@ impl FileView {
         if self.search.is_some() {
             self.refresh_matches(false, cx);
         }
+        self.blame_edited(cx);
         self.moved(cx);
         cx.emit(FileViewEvent::Edited);
     }

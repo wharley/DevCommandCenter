@@ -88,6 +88,7 @@ impl Stage {
         self.session = None;
         self.diagram = None;
         self.html_block = None;
+        self.commit = None;
         self.chat_active = false;
         let tabs = self.files.get_or_insert_with(|| FileTabs {
             root: root.clone(),
@@ -253,9 +254,14 @@ impl Stage {
                     Ok((text, indentation)) => {
                         let line = file.focus_line.take();
                         let name = file.path.clone();
+                        let blame_root = (!read_only).then(|| page_root.clone());
                         let view = cx.new(|cx| {
                             let mut view =
                                 FileView::new(name, text, indentation, dark, cx).annotatable();
+                            // Who wrote each line, for a file of this machine.
+                            if let Some(root) = blame_root {
+                                view = view.with_blame(root, cx);
+                            }
                             view.focus(line, cx);
                             view.read_only = read_only;
                             view
@@ -267,6 +273,10 @@ impl Stage {
                             move |stage, _, event: &FileViewEvent, cx| {
                                 if let FileViewEvent::Annotate(request) = event {
                                     cx.emit(super::StageEvent::Annotate(request.clone()));
+                                    return;
+                                }
+                                if let FileViewEvent::Blame(event) = event {
+                                    cx.emit(super::StageEvent::Blame(event.clone()));
                                     return;
                                 }
                                 if let Some(file) = stage.files.as_mut().and_then(|tabs| {

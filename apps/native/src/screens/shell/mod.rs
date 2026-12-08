@@ -20,6 +20,7 @@ mod editor;
 mod feedback;
 mod floating_terminal;
 mod help;
+mod history;
 pub mod layout;
 mod menu_bar;
 mod merge;
@@ -90,6 +91,8 @@ gpui::actions!(
         ToggleCodeFiles,
         /// ⌘⇧G: the same for "Mudanças".
         ToggleCodeChanges,
+        /// ⌘⇧H: the same for "Histórico".
+        ToggleCodeHistory,
         /// ⌘J: the terminal dock (`isToggleTerminalShortcut`).
         ToggleTerminal,
         /// ⌘⌥T: the floating terminal, which belongs to no task.
@@ -104,6 +107,7 @@ pub fn bind_keys(cx: &mut gpui::App) {
     cx.bind_keys([
         gpui::KeyBinding::new("cmd-shift-e", ToggleCodeFiles, None),
         gpui::KeyBinding::new("cmd-shift-g", ToggleCodeChanges, None),
+        gpui::KeyBinding::new("cmd-shift-h", ToggleCodeHistory, None),
         gpui::KeyBinding::new("cmd-j", ToggleTerminal, None),
         gpui::KeyBinding::new("cmd-alt-t", ToggleFloatingTerminal, None),
         gpui::KeyBinding::new("cmd-shift-n", CaptureNote, None),
@@ -294,7 +298,11 @@ impl Shell {
         let new_task_events = cx.subscribe_in(&new_task, window, Self::on_new_task_event);
         let conversation_events =
             cx.subscribe_in(&conversation, window, Self::on_conversation_event);
-        let code_column = cx.new(|cx| CodeColumn::new(prefs.code_column_tab, cx));
+        let code_column = cx.new(|cx| {
+            let mut column = CodeColumn::new(prefs.code_column_tab, cx);
+            column.sidebar = Some(sidebar.downgrade());
+            column
+        });
         let code_column_events = cx.subscribe_in(&code_column, window, Self::on_code_column_event);
         let delivery = delivery::link(&code_column, &conversation, window, cx);
         let stage = cx.new(Stage::new);
@@ -550,6 +558,8 @@ impl Shell {
                     conversation.open_session(session, cx)
                 });
             }
+            StageEvent::Commit(event) => self.on_commit_event(event, window, cx),
+            StageEvent::Blame(event) => self.on_blame_event(event, window, cx),
             StageEvent::Closed { to_changes } => {
                 self.code_column.update(cx, |column, cx| {
                     column.set_open_diff(None, cx);
@@ -708,6 +718,17 @@ impl Shell {
             CodeColumnEvent::Close => self.set_code_column(false, None, cx),
             CodeColumnEvent::ReviewChanges => self.review_changes(cx),
             CodeColumnEvent::TabChanged(tab) => self.set_code_column(true, Some(*tab), cx),
+            CodeColumnEvent::OpenCommit { root, sha } => {
+                let (root, sha) = (root.clone(), sha.clone());
+                self.stage
+                    .update(cx, |stage, cx| stage.open_commit(root, sha, window, cx));
+            }
+            CodeColumnEvent::OpenTask(task_id) => {
+                let task_id = task_id.clone();
+                self.conversation
+                    .update(cx, |conversation, cx| conversation.open(&task_id, None, cx));
+                self.show(Surface::Conversation, cx);
+            }
         }
     }
 
@@ -1044,6 +1065,9 @@ impl Render for Shell {
             }))
             .on_action(cx.listener(|this, _: &ToggleCodeChanges, _, cx| {
                 this.toggle_code_column(CodeColumnTab::Changes, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToggleCodeHistory, _, cx| {
+                this.toggle_code_column(CodeColumnTab::History, cx)
             }))
             .capture_any_mouse_up(cx.listener(|this, event: &MouseUpEvent, _, cx| {
                 this.finish_sidebar_resize(event.position.x, cx);

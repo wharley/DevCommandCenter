@@ -302,6 +302,7 @@ impl Render for Stage {
             (None, false) if self.session.is_some() => (1, SharedString::from("session")),
             (None, false) if self.diagram.is_some() => (1, SharedString::from("diagram")),
             (None, false) if self.html_block.is_some() => (1, SharedString::from("html-block")),
+            (None, false) if self.commit.is_some() => (1, SharedString::from("commit")),
             (None, false) => (1, SharedString::from("diff")),
         };
         self.strip.reveal(active, key);
@@ -312,6 +313,7 @@ impl Render for Stage {
             super::session::session_tab(self, cx),
             super::diagram::diagram_tab(self, cx),
             super::html_block::html_block_tab(self, cx),
+            super::commit::commit_tab(self, cx),
         ]
         .into_iter()
         .flatten()
@@ -372,7 +374,8 @@ impl Render for Stage {
             .or_else(|| file_body(self, cx))
             .or_else(|| super::session::session_body(self))
             .or_else(|| super::diagram::diagram_body(self, cx))
-            .or_else(|| super::html_block::html_block_body(self, cx));
+            .or_else(|| super::html_block::html_block_body(self, cx))
+            .or_else(|| super::commit::commit_body(self));
         div()
             .id("stage")
             .debug_selector(|| "stage".into())

@@ -62,6 +62,7 @@ pub fn run() {
         crate::screens::conversation::side_panel::bind_keys(cx);
         crate::screens::issue_hub::bind_keys(cx);
         crate::screens::stage::bind_keys(cx);
+        crate::screens::commit_view::bind_keys(cx);
         crate::screens::file_view::bind_keys(cx);
         crate::screens::annotation::bind_keys(cx);
         crate::ui::Toaster::init(cx);

@@ -33,6 +33,7 @@ impl Stage {
         self.files = None;
         self.session = None;
         self.diagram = None;
+        self.commit = None;
         self.chat_active = false;
         let html: Arc<str> = Arc::from(source.as_str());
         self.html_block = Some(StageHtmlBlock {

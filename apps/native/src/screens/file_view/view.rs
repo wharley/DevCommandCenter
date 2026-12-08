@@ -59,6 +59,8 @@ struct RowStyle {
     caret: Hsla,
     cell: f32,
     number_width: f32,
+    /// The blame gutter's width before the numbers (0 when off).
+    lead: f32,
     caret_visible: bool,
 }
 
@@ -123,7 +125,15 @@ fn row(view: &FileView, index: usize, style: &RowStyle, cx: &mut Context<FileVie
         .is_some_and(|lines| lines.contains(&index));
     let (picked_line, picked_number, picked_fg) =
         selected_colors(palette, palette.background, palette.background);
-    let plus = view.line_plus(index, GROUP, style.number_width, cell, cx);
+    let plus = view.line_plus(index, GROUP, style.number_width + style.lead, cell, cx);
+    let gutter = view.blame_gutter(index, cx);
+    // The caret line's blame, a few cells past its end.
+    let inline = caret_line
+        .then(|| {
+            let end = display.chars().count() as f32;
+            view.blame_inline(index, left + (end + 4.0) * cell, cx)
+        })
+        .flatten();
     let band = super::bands::band_at(&view.bands, index);
     let label = view
         .line_labels
@@ -147,6 +157,7 @@ fn row(view: &FileView, index: usize, style: &RowStyle, cx: &mut Context<FileVie
         .flex()
         .h(px(LINE))
         .w_full()
+        .children(gutter)
         .child(
             div()
                 .flex()
@@ -237,6 +248,7 @@ fn row(view: &FileView, index: usize, style: &RowStyle, cx: &mut Context<FileVie
                         .text_color(palette.foreground)
                         .child(styled),
                 })
+                .children(inline)
                 .children(caret.map(|column| {
                     div()
                         .debug_selector(|| "file-caret".into())
@@ -339,9 +351,15 @@ impl Render for FileView {
             .unwrap_or(7.8);
         let digits = self.buffer.line_count().max(1).to_string().len().max(3) as f32;
         let number_width = (digits + 3.0) * cell;
+        let lead = if self.blame.as_ref().is_some_and(|layer| layer.gutter) {
+            super::blame_view::GUTTER
+        } else {
+            0.0
+        };
         let geometry = self.geometry.get();
         if self.reveal && geometry.bounds.size.height > px(0.0) {
-            let text_width = f32::from(geometry.bounds.size.width) - number_width - 2.0 - cell;
+            let text_width =
+                f32::from(geometry.bounds.size.width) - lead - number_width - 2.0 - cell;
             self.reveal_caret(
                 f32::from(geometry.bounds.size.height) - TOP,
                 text_width,
@@ -376,6 +394,7 @@ impl Render for FileView {
             caret: color(colors.cursor),
             cell,
             number_width,
+            lead,
             caret_visible,
         });
         let entity = cx.entity();
@@ -384,7 +403,7 @@ impl Render for FileView {
         })
         .size_full();
         let record = self.geometry.clone();
-        let text_left = number_width + 2.0 + cell;
+        let text_left = lead + number_width + 2.0 + cell;
         let input = (focused, self.focus.clone(), cx.entity());
         let editor = div()
             .id("file-view")
@@ -494,7 +513,8 @@ impl Render for FileView {
             .child(rows);
         // The search panel floats over the text, outside its keys.
         let panel = super::find_view::panel(self, cx);
-        let pill = self.selection_pill(number_width, cx);
+        let pill = self.selection_pill(lead + number_width, cx);
+        let card = self.blame_card(text_left, cx);
         div()
             .relative()
             .size_full()
@@ -503,6 +523,7 @@ impl Render for FileView {
                 cx,
             ))
             .children(pill)
+            .children(card)
             .children(panel)
     }
 }

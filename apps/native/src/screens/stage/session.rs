@@ -47,6 +47,7 @@ impl Stage {
                 self.files = None;
                 self.diagram = None;
                 self.html_block = None;
+                self.commit = None;
                 self.session = Some(StageSession {
                     panel,
                     _events: events,

@@ -191,6 +191,9 @@ impl Shell {
                 self.set_code_column(true, Some(CodeColumnTab::Changes), cx)
             }
             WorkbenchCommand::Files => self.set_code_column(true, Some(CodeColumnTab::Files), cx),
+            WorkbenchCommand::History => {
+                self.set_code_column(true, Some(CodeColumnTab::History), cx)
+            }
             WorkbenchCommand::Activity => self.open_session_tab(
                 Some(crate::screens::session_panel::SessionTab::Activity),
                 window,

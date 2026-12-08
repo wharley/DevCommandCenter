@@ -204,7 +204,7 @@ fn the_sidebar_opens_clone_and_open_branch(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn cmd_shift_e_and_g_open_and_close_the_code_column(cx: &mut TestAppContext) {
+fn cmd_shift_e_g_and_h_open_and_close_the_code_column(cx: &mut TestAppContext) {
     let (shell, cx, dir) = open_shell(cx, Prefs::default());
     cx.update(|_, cx| crate::screens::shell::bind_keys(cx));
     // Keys reach the views painted in the last frame.
@@ -226,6 +226,14 @@ fn cmd_shift_e_and_g_open_and_close_the_code_column(cx: &mut TestAppContext) {
         assert_eq!(shell.code_column.read(cx).tab, CodeColumnTab::Changes);
     });
     cx.simulate_keystrokes("cmd-shift-g");
+    shell.read_with(cx, |shell, _| assert!(!shell.prefs.code_column_open));
+    // ⌘⇧H: the same for "Histórico".
+    cx.simulate_keystrokes("cmd-shift-h");
+    shell.read_with(cx, |shell, cx| {
+        assert_eq!(shell.prefs.code_column_tab, CodeColumnTab::History);
+        assert_eq!(shell.code_column.read(cx).tab, CodeColumnTab::History);
+    });
+    cx.simulate_keystrokes("cmd-shift-h");
     shell.read_with(cx, |shell, _| assert!(!shell.prefs.code_column_open));
     // The sidebar's button toggles it too.
     let sidebar = shell.read_with(cx, |shell, _| shell.sidebar.clone());

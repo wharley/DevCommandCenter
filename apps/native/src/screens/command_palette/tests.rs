@@ -121,8 +121,9 @@ fn with_a_task_it_lists_commands_tasks_sessions_and_files(cx: &mut TestAppContex
     };
     let (palette, cx, ran) = open(context, cx);
     let found = labels(&palette, cx);
-    // 10 workbench commands + 10 global, 2 tasks, 1 conversation, 1 file.
-    assert_eq!(found.len(), 24, "{found:?}");
+    // 11 workbench commands + 10 global, 2 tasks, 1 conversation, 1 file.
+    assert_eq!(found.len(), 25, "{found:?}");
+    assert!(found.contains(&"Abrir Histórico".to_string()));
     assert!(found.contains(&"Abrir detalhes do workspace".to_string()));
     assert!(found.contains(&"Abrir atividade da sessão".to_string()));
     assert!(found.contains(&"Retry no checkout".to_string()));

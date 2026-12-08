@@ -256,6 +256,7 @@ impl FileView {
     }
 
     pub(crate) fn register_actions(div: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
+        let div = Self::register_blame_actions(div, cx);
         Self::register_line_commands(div, cx)
             .key_context(CONTEXT)
             .on_action(cx.listener(|view, _: &Left, _, cx| view.step(false, false, cx)))

@@ -4,6 +4,7 @@ pub mod conflict_agent;
 pub mod delegation_commands;
 mod deletion_runtime;
 pub mod feedback;
+pub mod git_history_actions;
 mod local_branch_follow;
 pub mod local_branches;
 /// Moved to `dcc_infra::forge`; kept at this path for existing callers.

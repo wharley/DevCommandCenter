@@ -32,6 +32,22 @@ pub fn rows() -> Vec<(&'static str, Vec<&'static str>)> {
             vec![command, "Shift", "G"],
         ),
         ("shortcutsSheet.inspectorFiles", vec![command, "Shift", "E"]),
+        (
+            "shortcutsSheet.inspectorHistory",
+            vec![command, "Shift", "H"],
+        ),
+        (
+            "shortcutsSheet.blameGutter",
+            vec![command, crate::ui::option_key(), "B"],
+        ),
+        (
+            "shortcutsSheet.blameAsk",
+            vec![command, crate::ui::option_key(), "A"],
+        ),
+        (
+            "shortcutsSheet.fileHistory",
+            vec![command, crate::ui::option_key(), "H"],
+        ),
         ("shortcutsSheet.sideQuestion", vec![command, "Shift", "B"]),
         ("shortcutsSheet.sendPrompt", vec![command, "Enter"]),
         (

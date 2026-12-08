@@ -271,6 +271,19 @@ impl NewTaskView {
         include_linked_folders: bool,
         cx: &mut Context<Self>,
     ) {
+        self.create_at(project, worktree, include_linked_folders, None, cx)
+    }
+
+    /// `create`, with the new worktree moved to `start_at` (a commit from
+    /// "Histórico") before the task opens.
+    pub fn create_at(
+        &mut self,
+        project: &Project,
+        worktree: bool,
+        include_linked_folders: bool,
+        start_at: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         if self.busy() {
             return;
         }
@@ -295,11 +308,15 @@ impl NewTaskView {
                     let api = endpoint
                         .or_else(DesktopApi::load)
                         .ok_or(ApiError::DesktopClosed)?;
-                    match place {
+                    let created = match place {
                         // On the machine, mirrored here.
                         Some(machine) => api.create_machine_task(&machine, &request),
                         None => api.create_task(&request),
+                    }?;
+                    if let Some(sha) = start_at {
+                        api.git_start_at(&created.workspace_id, &sha)?;
                     }
+                    Ok(created)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {

@@ -1,9 +1,9 @@
 //! The column's chrome: `bg-sidebar`, a right edge, the 40px header with the
-//! "Arquivos" / "Mudanças" tabs (the change count in amber) and closing.
+//! "Arquivos" / "Mudanças" / "Histórico" tabs (the change count in amber) and closing.
 
 use gpui::{Context, FontWeight, Render, SharedString, Window, div, prelude::*, px};
 
-use super::{CodeColumn, CodeColumnEvent, CodeColumnTab, changes, tree};
+use super::{CodeColumn, CodeColumnEvent, CodeColumnTab, changes, history, tree};
 use crate::i18n::Translate;
 use crate::theme::ActiveTheme;
 use crate::theme::tailwind as tw;
@@ -98,6 +98,14 @@ impl Render for CodeColumn {
                         cx.t("codeColumn.changes"),
                         changes,
                         cx,
+                    ))
+                    .child(tab(
+                        self,
+                        "code-column-history",
+                        CodeColumnTab::History,
+                        cx.t("codeColumn.history.tab"),
+                        0,
+                        cx,
                     )),
             )
             .child(
@@ -150,6 +158,7 @@ impl Render for CodeColumn {
             // Its changes are read on the machine.
             CodeColumnTab::Changes if self.on_machine => super::remote::remote_changes(self, cx),
             CodeColumnTab::Changes => changes::changes(self, window, cx),
+            CodeColumnTab::History => history::history(self, window, cx),
         };
         div()
             .id("code-column")

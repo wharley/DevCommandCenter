@@ -26,6 +26,8 @@ pub enum WorkbenchCommand {
     NewTerminal,
     Changes,
     Files,
+    /// "Abrir Histórico": the code column's commits.
+    History,
     /// "Abrir atividade da sessão": the Session tab on its activity.
     Activity,
     /// "Abrir detalhes do workspace": the Session tab on its details.
@@ -167,6 +169,12 @@ fn actions(selected: bool, cx: &App) -> Vec<Action> {
                 "inspectorFiles",
                 Some(keys(&[command, "Shift", "E"])),
                 WorkbenchCommand::Files,
+            ),
+            workbench(
+                "inspectorHistory",
+                "inspectorHistory",
+                Some(keys(&[command, "Shift", "H"])),
+                WorkbenchCommand::History,
             ),
             workbench(
                 "inspectorActivity",

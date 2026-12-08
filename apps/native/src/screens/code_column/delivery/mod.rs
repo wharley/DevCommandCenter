@@ -213,6 +213,7 @@ impl CodeColumn {
                 let task_changed = column.delivery.task.as_ref().map(|task| &task.id)
                     != task.as_ref().map(|task| &task.id);
                 column.delivery.task = task;
+                column.history_task_read(cx);
                 column.delivery.policy = policy;
                 if let Some(pr) = pr {
                     column.delivery.pr = Some(pr);
