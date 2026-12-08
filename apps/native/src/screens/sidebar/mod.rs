@@ -6,6 +6,7 @@ mod actions;
 mod agent_badge;
 mod agent_tasks;
 mod agents;
+mod browser_badge;
 pub use agent_tasks::{AgentAtWork, RunningTask};
 pub use agents::AgentPageData;
 mod arrival;
@@ -160,6 +161,8 @@ pub struct Sidebar {
     skill_count: usize,
     /// Every shell the desktop holds (the row's count of running programs).
     terminals: std::rc::Rc<Vec<crate::data::terminal_api::TerminalActivity>>,
+    /// The tasks whose agent is in their Browser now (the row's globe pill).
+    browser_agents: std::collections::BTreeSet<String>,
     /// Where the task's shells are ended (the desktop's API; a fake in tests).
     terminal_api: Option<crate::data::desktop_api::DesktopApi>,
     task_flash: Option<arrival::Flash<String>>,
@@ -246,6 +249,7 @@ impl Sidebar {
             selected_session_id: None,
             skill_count: 0,
             terminals: Default::default(),
+            browser_agents: Default::default(),
             terminal_api: None,
             task_flash: None,
             section_flash: None,

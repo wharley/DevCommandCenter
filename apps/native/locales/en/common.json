@@ -1010,6 +1010,7 @@
       "review": "review",
       "open": "open"
     },
+    "agentInBrowser": "The agent is using this task's Browser",
     "activeTerminals_one": "{{count}} active process in this task",
     "activeTerminals_other": "{{count}} active processes in this task",
     "terminalLifecycle": {

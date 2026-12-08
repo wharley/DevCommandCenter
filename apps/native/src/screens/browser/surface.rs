@@ -49,6 +49,8 @@ pub enum BrowserEvent {
     SendEvidence(String),
     /// The desktop knows this Browser: its lifecycle token.
     Ready(u64),
+    /// Its agent ran an operation on the page (the task's row shows it).
+    AgentAtWork,
 }
 
 /// Each Browser opened is a lifecycle of its own (the map ids say which).

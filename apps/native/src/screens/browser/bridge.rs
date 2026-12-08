@@ -158,6 +158,7 @@ impl BrowserSurface {
         // Behind another task, the page works off screen meanwhile.
         let off_screen = !self.shown;
         self.agent_at_work(cx);
+        cx.emit(BrowserEvent::AgentAtWork);
         match op.kind {
             BridgeOpKind::Eval { script } => {
                 let (reply, answer) = futures::channel::oneshot::channel();
@@ -206,7 +207,11 @@ impl BrowserSurface {
                     .ok_or_else(|| "browser keyboard input could not be delivered".to_string());
                 if off_screen && delivered {
                     let op_id = op.op_id;
-                    self.after_key_out_of_view(page, move |surface| surface.answer(op_id, result), cx);
+                    self.after_key_out_of_view(
+                        page,
+                        move |surface| surface.answer(op_id, result),
+                        cx,
+                    );
                 } else {
                     self.answer(op.op_id, result);
                 }

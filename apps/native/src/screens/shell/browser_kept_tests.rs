@@ -8,7 +8,7 @@ use crate::screens::browser::BrowserSurface;
 use crate::screens::browser::page::{FakePage, Page};
 
 /// The task on screen, and its Browser opened.
-fn open_task_browser(shell: &Entity<Shell>, task: &str, cx: &mut VisualTestContext) {
+pub(super) fn open_task_browser(shell: &Entity<Shell>, task: &str, cx: &mut VisualTestContext) {
     show_task(shell, task, cx);
     shell.update_in(cx, |shell, window, cx| {
         if !shell.browser_open() {
@@ -19,7 +19,7 @@ fn open_task_browser(shell: &Entity<Shell>, task: &str, cx: &mut VisualTestConte
 }
 
 /// The task's conversation on screen (the shell follows it).
-fn show_task(shell: &Entity<Shell>, task: &str, cx: &mut VisualTestContext) {
+pub(super) fn show_task(shell: &Entity<Shell>, task: &str, cx: &mut VisualTestContext) {
     let conversation = shell.read_with(cx, |shell, _| shell.conversation.clone());
     conversation.update(cx, |view, cx| {
         view.show_loaded(
@@ -46,7 +46,7 @@ fn kept(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Vec<String> {
     shell.read_with(cx, |shell, _| shell.kept_browser_tasks())
 }
 
-fn fake_pages(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
+pub(super) fn fake_pages(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
     shell.update(cx, |shell, _| {
         shell.browser.pages = std::rc::Rc::new(|_, _, _| {
             Ok(std::rc::Rc::new(FakePage::default()) as std::rc::Rc<dyn Page>)

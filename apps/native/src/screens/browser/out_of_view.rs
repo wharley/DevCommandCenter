@@ -24,8 +24,9 @@ const AWAY: f32 = -20_000.0;
 /// The size a page that never showed works at.
 const DEFAULT_SIZE: (f32, f32) = (1280.0, 800.0);
 
-/// How long a page stays out of view after its agent's last operation.
-pub(super) const LEASE: Duration = Duration::from_secs(10);
+/// How long a page stays out of view after its agent's last operation
+/// (and the task's row says its agent is in the Browser).
+pub const LEASE: Duration = Duration::from_secs(10);
 /// The longest a key waits for WebKit to have handled it.
 const KEY_HANDLED_WAIT: Duration = Duration::from_secs(2);
 /// When the keyboard is handed back again, after an operation.

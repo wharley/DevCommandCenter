@@ -70,10 +70,15 @@ pub fn render(
         .issue_numbers
         .get(task_id)
         .copied()
-        .filter(|_| git.meta.as_ref().is_none_or(|meta| meta.pr_number.is_none()));
+        .filter(|_| {
+            git.meta
+                .as_ref()
+                .is_none_or(|meta| meta.pr_number.is_none())
+        });
     let member_count = task.member_workspace_ids.len();
     let pinned = task.pinned_at.is_some();
     let terminals = sidebar.active_terminals(task_id);
+    let in_browser = sidebar.agent_in_browser(task_id);
 
     let pending = sidebar.pending.contains_key(task_id);
     let actions = row_actions::render(sidebar, task, cx);
@@ -151,8 +156,21 @@ pub fn render(
                     .color(muted.opacity(0.65)),
             )
         })
-        .when(terminals > 0, |line| {
-            line.child(terminal_badge(task_id, terminals, cx))
+        .when(in_browser || terminals > 0, |line| {
+            line.child(
+                div()
+                    .ml_auto()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap(px(4.0))
+                    .when(in_browser, |pills| {
+                        pills.child(super::browser_badge::render(task_id, cx))
+                    })
+                    .when(terminals > 0, |pills| {
+                        pills.child(terminal_badge(task_id, terminals, cx))
+                    }),
+            )
         });
 
     let detail_line = div()
@@ -404,42 +422,19 @@ pub fn initials(label: &str) -> String {
 
 /// The sky pill of programs running in the task's terminals.
 fn terminal_badge(task_id: &str, count: usize, cx: &App) -> gpui::AnyElement {
-    let dark = cx.theme().appearance == crate::theme::Appearance::Dark;
     let text = crate::i18n::Translate::t_with(
         cx,
         "sidebar.activeTerminals",
         &crate::i18n::Args::count(count as i64),
     );
-    let badge = div()
-        .debug_selector(|| "sidebar-active-terminals".into())
-        .ml_auto()
-        .flex()
-        .h(px(16.0))
-        .flex_shrink_0()
-        .items_center()
-        .gap(px(4.0))
-        .rounded_full()
-        .bg(crate::theme::tailwind::SKY_500.alpha(0.12))
-        .px(px(6.0))
-        .text_size(px(9.5))
-        .font_weight(gpui::FontWeight::SEMIBOLD)
-        .font_features(tabular_nums())
-        .text_color(
-            if dark {
-                crate::theme::tailwind::SKY_300
-            } else {
-                crate::theme::tailwind::SKY_700
-            }
-            .hsla(),
-        )
-        .child(Icon::new("square-terminal").size(10.0))
-        .child(count.to_string());
-    Tooltip::new(
+    super::browser_badge::pill(
         SharedString::from(format!("sidebar-terminals-{task_id}")),
-        badge,
-        move |_, _| div().child(text.clone()).into_any_element(),
+        "sidebar-active-terminals",
+        "square-terminal",
+        Some(count),
+        text,
+        cx,
     )
-    .into_any_element()
 }
 
 #[cfg(test)]

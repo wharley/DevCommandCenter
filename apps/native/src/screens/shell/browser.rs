@@ -38,6 +38,8 @@ pub(super) struct BrowserState {
     pub waiting: Vec<crate::data::browser_opens::OpenRequest>,
     /// Other tasks' Browsers, hidden.
     pub kept: super::browser_kept::KeptBrowsers,
+    /// The tasks whose agent is in their Browser now.
+    pub agents: super::browser_agents::BrowserAgents,
 }
 
 impl BrowserState {
@@ -49,6 +51,7 @@ impl BrowserState {
             pages: wry_pages(),
             waiting: Vec::new(),
             kept: Default::default(),
+            agents: Default::default(),
         }
     }
 }
@@ -86,18 +89,22 @@ impl Shell {
         let pages = self.browser.pages.clone();
         let db_path = crate::data::loader::database_path();
         let surface = cx.new(|cx| BrowserSurface::new(request, pages, db_path, window, cx));
-        let events = cx.subscribe_in(
-            &surface,
-            window,
-            |shell, surface, event, window, cx| match event {
-                BrowserEvent::Closed => shell.browser_surface_closed(surface, cx),
-                BrowserEvent::SendToAgent(text) => shell.browser_to_agent(text.clone(), window, cx),
-                BrowserEvent::SendEvidence(text) => {
-                    shell.browser_evidence_to_agent(text.clone(), window, cx)
-                }
-                BrowserEvent::Ready(token) => shell.browser_ready(surface, *token, cx),
-            },
-        );
+        let events =
+            cx.subscribe_in(
+                &surface,
+                window,
+                |shell, surface, event, window, cx| match event {
+                    BrowserEvent::Closed => shell.browser_surface_closed(surface, cx),
+                    BrowserEvent::SendToAgent(text) => {
+                        shell.browser_to_agent(text.clone(), window, cx)
+                    }
+                    BrowserEvent::SendEvidence(text) => {
+                        shell.browser_evidence_to_agent(text.clone(), window, cx)
+                    }
+                    BrowserEvent::Ready(token) => shell.browser_ready(surface, *token, cx),
+                    BrowserEvent::AgentAtWork => shell.browser_agent_worked(surface, cx),
+                },
+            );
         self.browser.open = Some(OpenBrowser {
             surface,
             _events: events,
