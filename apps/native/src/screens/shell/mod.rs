@@ -7,6 +7,7 @@ mod annotation;
 mod appshot;
 mod bootstrap;
 mod browser;
+mod browser_kept;
 mod browser_opens;
 mod cached;
 mod check_in;
@@ -51,6 +52,8 @@ mod sources;
 #[cfg(test)]
 mod stage_cover_tests;
 mod terminal;
+#[cfg(test)]
+mod browser_kept_tests;
 #[cfg(test)]
 mod tests;
 mod usage;
@@ -414,6 +417,7 @@ impl Shell {
             cx,
         );
         browser::trim_cache_daily(cx);
+        browser_kept::close_idle_regularly(cx);
         #[cfg(target_os = "macos")]
         device::serve_agents(window, cx);
         crate::data::lsp::mcp::serve_agents(cx);

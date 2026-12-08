@@ -49,6 +49,9 @@ pub enum BridgeOpKind {
 #[serde(rename_all = "camelCase")]
 pub struct BridgeOp {
     pub op_id: u64,
+    /// The lifecycle token of the page it is for (each task has its own).
+    #[serde(default)]
+    pub token: u64,
     #[serde(flatten)]
     pub kind: BridgeOpKind,
 }
@@ -293,9 +296,10 @@ mod tests {
     #[test]
     fn the_streams_operations_read_like_the_desktop_sends_them() {
         assert_eq!(
-            BridgeOps::op("browser-op", r#"{"opId":7,"kind":"eval","script":"1"}"#),
+            BridgeOps::op("browser-op", r#"{"opId":7,"token":4,"kind":"eval","script":"1"}"#),
             Some(BridgeOp {
                 op_id: 7,
+                token: 4,
                 kind: BridgeOpKind::Eval { script: "1".into() },
             })
         );
@@ -303,6 +307,7 @@ mod tests {
             BridgeOps::op("browser-op", r#"{"opId":8,"kind":"reload"}"#),
             Some(BridgeOp {
                 op_id: 8,
+                token: 0,
                 kind: BridgeOpKind::Reload,
             })
         );
@@ -313,6 +318,7 @@ mod tests {
             ),
             Some(BridgeOp {
                 op_id: 9,
+                token: 0,
                 kind: BridgeOpKind::Click { x: 0.25, y: 0.5 },
             })
         );
@@ -320,6 +326,7 @@ mod tests {
             BridgeOps::op("browser-op", r#"{"opId":10,"kind":"snapshot"}"#),
             Some(BridgeOp {
                 op_id: 10,
+                token: 0,
                 kind: BridgeOpKind::Snapshot,
             })
         );

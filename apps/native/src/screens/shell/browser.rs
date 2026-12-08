@@ -1,7 +1,7 @@
 //! The Browser in the task's workbench (`session-workbench.tsx`): beside
 //! the conversation behind a 6px splitter when both fit, over it when they
-//! don't; opening it hides the terminal dock, and it closes with its task.
-//! Its width is kept per task.
+//! don't; opening it hides the terminal dock. Another task keeps it hidden
+//! (`browser_kept`). Its width is kept per task.
 
 use gpui::{
     AnyElement, AppContext, Context, CursorStyle, EmptyView, Entity, KeyDownEvent, MouseButton,
@@ -36,6 +36,8 @@ pub(super) struct BrowserState {
     pub pages: PageFactory,
     /// Allowed opens waiting for their conversation to show.
     pub waiting: Vec<crate::data::browser_opens::OpenRequest>,
+    /// Other tasks' Browsers, hidden.
+    pub kept: super::browser_kept::KeptBrowsers,
 }
 
 impl BrowserState {
@@ -46,6 +48,7 @@ impl BrowserState {
             width: crate::screens::browser::layout::DEFAULT_WIDTH,
             pages: wry_pages(),
             waiting: Vec::new(),
+            kept: Default::default(),
         }
     }
 }
@@ -86,13 +89,13 @@ impl Shell {
         let events = cx.subscribe_in(
             &surface,
             window,
-            |shell, _, event, window, cx| match event {
-                BrowserEvent::Closed => shell.close_browser(cx),
+            |shell, surface, event, window, cx| match event {
+                BrowserEvent::Closed => shell.browser_surface_closed(surface, cx),
                 BrowserEvent::SendToAgent(text) => shell.browser_to_agent(text.clone(), window, cx),
                 BrowserEvent::SendEvidence(text) => {
                     shell.browser_evidence_to_agent(text.clone(), window, cx)
                 }
-                BrowserEvent::Ready(token) => shell.browser_ready(*token, cx),
+                BrowserEvent::Ready(token) => shell.browser_ready(surface, *token, cx),
             },
         );
         self.browser.open = Some(OpenBrowser {
@@ -101,6 +104,7 @@ impl Shell {
             drag: None,
             approval: None,
         });
+        self.trim_kept_browsers(cx);
         self.sync_header(cx);
         cx.notify();
     }
@@ -142,22 +146,6 @@ impl Shell {
         if self.browser.open.take().is_some() {
             self.conversation
                 .update(cx, |conversation, cx| conversation.focus_composer_soon(cx));
-            self.sync_header(cx);
-            cx.notify();
-        }
-    }
-
-    /// Another task: its Browser does not follow.
-    pub(super) fn browser_task_changed(&mut self, task_id: Option<&str>, cx: &mut Context<Self>) {
-        let open_for = self
-            .browser
-            .open
-            .as_ref()
-            .map(|open| open.surface.read(cx).request.workspace_id.clone());
-        if open_for.is_some() && open_for.as_deref() != task_id {
-            if let Some(open) = self.browser.open.take() {
-                open.surface.update(cx, |surface, cx| surface.close(cx));
-            }
             self.sync_header(cx);
             cx.notify();
         }

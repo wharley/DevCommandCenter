@@ -16,6 +16,7 @@ use tokio::time::{timeout, Duration};
 use url::Url;
 
 use crate::http_api as dcc_http;
+pub use crate::browser_pages::BrowserState;
 pub use dcc_core::domain::browser_context::*;
 use dcc_core::domain::session::SessionId;
 use dcc_tauri::state::SessionCommandState;
@@ -44,7 +45,7 @@ const MAX_BROWSER_EVIDENCE_LINE: u32 = 1_000_000;
 const MAX_BROWSER_EVIDENCE_RESOURCE_DURATION_MS: u32 = 60_000;
 const BROWSER_EVIDENCE_TTL: Duration = Duration::from_secs(60);
 const BROWSER_EVIDENCE_TIMEOUT: Duration = Duration::from_secs(2);
-const MAX_BROWSER_AUDIT_ENTRIES: usize = 256;
+pub(crate) const MAX_BROWSER_AUDIT_ENTRIES: usize = 256;
 const MAX_BROWSER_AUDIT_SCOPE_CHARS: usize = 128;
 const MAX_BROWSER_AUDIT_PROVIDER_CHARS: usize = 128;
 const MAX_BROWSER_AUDIT_LEASE_FINGERPRINT_CHARS: usize = 64;
@@ -346,10 +347,11 @@ pub struct BrowserControlStatus {
     pub remaining_ms: u64,
 }
 
-/// Runtime state for the one browser child WebView. Context is keyed by the
-/// active workspace and optional session, while the native view is reused.
+/// Runtime state for one task's Browser page (see [`BrowserState`], which
+/// keeps one per scope). Context is keyed by its workspace and optional
+/// session.
 #[derive(Clone)]
-pub struct BrowserState {
+pub struct BrowserPage {
     /// The native app's Browser is the surface: page operations go to it
     /// through the bridge.
     remote: Arc<Mutex<bool>>,
@@ -378,10 +380,25 @@ pub struct BrowserState {
     /// short, bounded native callback wait so a new command cannot change its
     /// scope mid-extraction.
     operation_lock: Arc<AsyncMutex<()>>,
+    /// Lifecycle tokens, unique across every page of the process.
+    tokens: Arc<std::sync::atomic::AtomicU64>,
 }
 
-impl Default for BrowserState {
+impl Default for BrowserPage {
     fn default() -> Self {
+        Self::sharing(
+            Arc::new(Mutex::new(VecDeque::with_capacity(MAX_BROWSER_AUDIT_ENTRIES))),
+            Arc::new(std::sync::atomic::AtomicU64::new(0)),
+        )
+    }
+}
+
+impl BrowserPage {
+    /// A page whose audit ring and lifecycle tokens are the process's.
+    pub(crate) fn sharing(
+        browser_audit: Arc<Mutex<VecDeque<BrowserAuditRecord>>>,
+        tokens: Arc<std::sync::atomic::AtomicU64>,
+    ) -> Self {
         Self {
             remote: Arc::new(Mutex::new(false)),
             contexts: Arc::new(Mutex::new(HashMap::new())),
@@ -394,11 +411,52 @@ impl Default for BrowserState {
             occluded: Arc::new(Mutex::new(false)),
             control_grant: Arc::new(Mutex::new(None)),
             evidence_captures: Arc::new(Mutex::new(HashMap::new())),
-            browser_audit: Arc::new(Mutex::new(VecDeque::with_capacity(
-                MAX_BROWSER_AUDIT_ENTRIES,
-            ))),
+            browser_audit,
             operation_lock: Arc::new(AsyncMutex::new(())),
+            tokens,
         }
+    }
+
+    /// Whether both are the same task's page.
+    #[cfg(test)]
+    pub(crate) fn same_page(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.operation_lock, &other.operation_lock)
+    }
+
+    /// This page's lifecycle token, if it is open.
+    pub(crate) fn open_token(&self) -> Option<u64> {
+        let open = self.lifecycle_open.lock().map(|open| *open).unwrap_or(false);
+        (open && remote_attached(self))
+            .then(|| self.lifecycle_token.lock().ok().map(|token| *token))
+            .flatten()
+    }
+
+    /// Whether the user sees this page now.
+    #[cfg(test)]
+    pub(crate) fn is_visible(&self) -> bool {
+        self.visible.lock().map(|visible| *visible).unwrap_or(false)
+    }
+
+    /// A page opened by the native app, without the session checks.
+    #[cfg(test)]
+    pub(crate) fn pretend_open(&self, workspace_id: &str, session_id: Option<&str>) -> u64 {
+        let token = self.next_token();
+        *self.active_scope.lock().unwrap() = Some(scope_key(workspace_id, session_id));
+        *self.lifecycle_token.lock().unwrap() = token;
+        *self.lifecycle_open.lock().unwrap() = true;
+        *self.remote.lock().unwrap() = true;
+        *self.visible.lock().unwrap() = true;
+        token
+    }
+
+    /// The next lifecycle token of the process.
+    fn next_token(&self) -> u64 {
+        use std::sync::atomic::Ordering;
+        let mut token = self.tokens.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
+        if token == 0 {
+            token = self.tokens.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
+        }
+        token
     }
 }
 
@@ -451,7 +509,7 @@ fn browser_audit_timestamp_ms() -> u64 {
 /// deliberately best-effort: it must never turn a valid Browser operation
 /// into an operation failure or expose a lock/error payload to the caller.
 pub fn append_browser_audit(
-    state: &BrowserState,
+    state: &BrowserPage,
     origin: BrowserAuditOrigin,
     provider_id: Option<&str>,
     lease_fingerprint: Option<&str>,
@@ -521,7 +579,7 @@ pub fn append_browser_audit(
 /// Tauri viewer adds the active scope/lifecycle checks before calling this;
 /// MCP never receives a query surface for runtime audit records.
 pub fn read_browser_audit(
-    state: &BrowserState,
+    state: &BrowserPage,
     workspace_id: &str,
     session_id: Option<&str>,
     limit: usize,
@@ -553,7 +611,7 @@ pub fn read_browser_audit(
 }
 
 pub fn browser_audit_grant_state(
-    state: &BrowserState,
+    state: &BrowserPage,
     workspace_id: &str,
     session_id: Option<&str>,
     lifecycle_token: Option<u64>,
@@ -582,7 +640,7 @@ pub fn browser_audit_grant_state(
 /// controlled helper still validates scope, lifecycle, visibility, and grant
 /// under its operation lock before it can read or act.
 pub fn browser_audit_active_grant_state(
-    state: &BrowserState,
+    state: &BrowserPage,
     workspace_id: &str,
     session_id: Option<&str>,
 ) -> BrowserAuditGrantState {
@@ -640,7 +698,7 @@ fn browser_audit_tool_for_action(action: &BrowserControlAction) -> BrowserAuditT
 }
 
 fn issue_semantic_map(
-    state: &BrowserState,
+    state: &BrowserPage,
     workspace_id: &str,
     session_id: Option<&str>,
     lifecycle_token: u64,
@@ -698,7 +756,7 @@ fn issue_semantic_map(
 }
 
 fn current_page_load_revision(
-    state: &BrowserState,
+    state: &BrowserPage,
     workspace_id: &str,
     session_id: Option<&str>,
     url: &str,
@@ -716,7 +774,7 @@ fn current_page_load_revision(
     Ok(context.page_load_revision)
 }
 
-fn clear_browser_control_grant(state: &BrowserState) {
+fn clear_browser_control_grant(state: &BrowserPage) {
     if let Ok(mut grant) = state.control_grant.lock() {
         *grant = None;
     }
@@ -765,7 +823,7 @@ fn control_grant_status(
 }
 
 fn arm_browser_control_grant(
-    state: &BrowserState,
+    state: &BrowserPage,
     workspace_id: &str,
     session_id: Option<&str>,
     lifecycle_token: u64,
@@ -783,7 +841,7 @@ fn arm_browser_control_grant(
 }
 
 fn arm_browser_control_grant_for_duration(
-    state: &BrowserState,
+    state: &BrowserPage,
     workspace_id: &str,
     session_id: Option<&str>,
     lifecycle_token: u64,
@@ -814,7 +872,7 @@ fn arm_browser_control_grant_for_duration(
 /// grant: the active scope, open lifecycle and visible native surface are all
 /// checked from backend state immediately before the grant is installed.
 pub fn arm_browser_control_for_approved_open(
-    state: &BrowserState,
+    state: &BrowserPage,
     workspace_id: &str,
     session_id: Option<&str>,
     lifecycle_token: u64,
@@ -856,7 +914,7 @@ pub fn arm_browser_control_for_approved_open(
 /// or was created by this exact projection lease. A lease-bound grant never
 /// becomes usable by a replacement projection for the same session.
 pub fn browser_approved_lease_matches(
-    state: &BrowserState,
+    state: &BrowserPage,
     workspace_id: &str,
     session_id: Option<&str>,
     lifecycle_token: u64,
@@ -880,7 +938,7 @@ pub fn browser_approved_lease_matches(
     })
 }
 
-pub fn revoke_browser_approved_lease(state: &BrowserState, lease_id: &str) {
+pub fn revoke_browser_approved_lease(state: &BrowserPage, lease_id: &str) {
     if let Ok(mut grant) = state.control_grant.lock() {
         if grant
             .as_ref()
@@ -896,7 +954,7 @@ pub fn revoke_browser_approved_lease(state: &BrowserState, lease_id: &str) {
 /// a revoke, scope change, lifecycle replacement or expired grant that occurs
 /// during the native asynchronous snapshot causes the bytes to be discarded.
 pub async fn capture_browser_viewport_for_lease(
-    state: &BrowserState,
+    state: &BrowserPage,
     workspace_id: &str,
     session_id: &str,
     lifecycle_token: u64,
@@ -947,9 +1005,7 @@ pub async fn capture_browser_viewport_for_lease(
     if !context_ready_for_scope(state, workspace_id, Some(session_id), initial_url)? {
         return Err("browser page is still loading".to_string());
     }
-    let bytes = match page_driver(state)? {
-        PageDriver::Remote => remote_capture().await?,
-    };
+    let bytes = remote_capture(state).await?;
     authorize()?;
     let after = current_snapshot(state)?;
     if !browser_surface_matches_visibility_policy(
@@ -967,7 +1023,7 @@ pub async fn capture_browser_viewport_for_lease(
 }
 
 fn require_browser_control_grant(
-    state: &BrowserState,
+    state: &BrowserPage,
     workspace_id: &str,
     session_id: Option<&str>,
     lifecycle_token: u64,
@@ -994,7 +1050,7 @@ fn require_browser_control_grant(
 }
 
 fn browser_control_grant_expiry(
-    state: &BrowserState,
+    state: &BrowserPage,
     workspace_id: &str,
     session_id: Option<&str>,
     lifecycle_token: u64,
@@ -1039,7 +1095,7 @@ fn validate_browser_evidence_capture_id(capture_id: &str) -> Result<(), String> 
 }
 
 fn invalidate_browser_evidence_for_scope(
-    state: &BrowserState,
+    state: &BrowserPage,
     workspace_id: &str,
     session_id: Option<&str>,
 ) {
@@ -1047,7 +1103,7 @@ fn invalidate_browser_evidence_for_scope(
     invalidate_browser_evidence_for_scope_key(state, &scope);
 }
 
-fn invalidate_browser_evidence_for_scope_key(state: &BrowserState, scope: &str) {
+fn invalidate_browser_evidence_for_scope_key(state: &BrowserPage, scope: &str) {
     let removed = state.evidence_captures.lock().ok().map(|mut captures| {
         let capture_ids = captures
             .iter()
@@ -1065,7 +1121,7 @@ fn invalidate_browser_evidence_for_scope_key(state: &BrowserState, scope: &str) 
     }
 }
 
-fn clear_browser_evidence_captures(state: &BrowserState) {
+fn clear_browser_evidence_captures(state: &BrowserPage) {
     let removed = state.evidence_captures.lock().ok().map(|mut captures| {
         captures
             .drain()
@@ -1092,7 +1148,7 @@ fn take_browser_evidence_capture_with_token(
 }
 
 fn remove_browser_evidence_capture_with_token(
-    state: &BrowserState,
+    state: &BrowserPage,
     capture_id: &str,
     capture_token: &str,
 ) -> Option<BrowserEvidenceCaptureRecord> {
@@ -1108,7 +1164,7 @@ fn remove_browser_evidence_capture_with_token(
 /// The record must already have been removed from backend state before this is
 /// called. The fixed page-side drain is best effort: it never returns buffered
 /// evidence and it fails closed if the child WebView navigated or closed.
-fn schedule_browser_evidence_cleanup(state: &BrowserState, record: BrowserEvidenceCaptureRecord) {
+fn schedule_browser_evidence_cleanup(state: &BrowserPage, record: BrowserEvidenceCaptureRecord) {
     let state = state.clone();
     crate::runtime::spawn(async move {
         let _operation = state.operation_lock.lock().await;
@@ -1125,7 +1181,7 @@ fn schedule_browser_evidence_cleanup(state: &BrowserState, record: BrowserEviden
     });
 }
 
-fn expire_browser_evidence_capture(state: &BrowserState, capture_id: &str, capture_token: &str) {
+fn expire_browser_evidence_capture(state: &BrowserPage, capture_id: &str, capture_token: &str) {
     if let Some(record) =
         remove_browser_evidence_capture_with_token(state, capture_id, capture_token)
     {
@@ -1659,7 +1715,7 @@ fn parse_browser_evidence_callback(raw: &str) -> Result<BrowserEvidenceCallback,
 }
 
 async fn eval_browser_action_with_callback(
-    state: &BrowserState,
+    state: &BrowserPage,
     script: String,
 ) -> Result<(), String> {
     let raw = eval_browser_action_response(state, script).await?;
@@ -1667,7 +1723,7 @@ async fn eval_browser_action_with_callback(
 }
 
 async fn eval_browser_action_response(
-    state: &BrowserState,
+    state: &BrowserPage,
     script: String,
 ) -> Result<String, String> {
     let raw = eval_page(state, script, BROWSER_CONTEXT_TIMEOUT)
@@ -1809,7 +1865,7 @@ fn normalize_browser_fill_text(text: &str) -> Result<String, String> {
 }
 
 fn consume_browser_action_target(
-    state: &BrowserState,
+    state: &BrowserPage,
     anchor: &BrowserActionAnchor,
     reference: &str,
 ) -> Result<(BrowserSemanticTargetRecord, f64), String> {
@@ -1852,7 +1908,7 @@ fn consume_browser_action_target(
 }
 
 fn browser_action_target(
-    state: &BrowserState,
+    state: &BrowserPage,
     anchor: &BrowserActionAnchor,
     reference: &str,
 ) -> Result<(BrowserSemanticTargetRecord, f64), String> {
@@ -1882,7 +1938,7 @@ fn browser_action_target(
 }
 
 fn require_action_page_revision(
-    state: &BrowserState,
+    state: &BrowserPage,
     anchor: &BrowserActionAnchor,
 ) -> Result<(), String> {
     let scope = scope_key(&anchor.workspace_id, anchor.session_id.as_deref());
@@ -1907,7 +1963,7 @@ fn require_action_page_revision(
 /// first makes both a successful action and a native side-effect failure require
 /// a new explicit context extraction.
 fn consume_browser_action_anchor(
-    state: &BrowserState,
+    state: &BrowserPage,
     anchor: &BrowserActionAnchor,
 ) -> Result<(), String> {
     require_current_lifecycle(
@@ -1936,7 +1992,7 @@ fn consume_browser_action_anchor(
 }
 
 fn consume_browser_evidence_anchor(
-    state: &BrowserState,
+    state: &BrowserPage,
     anchor: &BrowserActionAnchor,
     visibility_policy: BrowserVisibilityPolicy,
 ) -> Result<f64, String> {
@@ -1974,7 +2030,7 @@ fn consume_browser_evidence_anchor(
 }
 
 async fn eval_browser_evidence_with_callback(
-    state: &BrowserState,
+    state: &BrowserPage,
     script: String,
 ) -> Result<String, String> {
     eval_page(state, script, BROWSER_EVIDENCE_TIMEOUT)
@@ -2265,7 +2321,7 @@ fn browser_context_is_loading(context: &BrowserContext) -> bool {
         .is_none_or(|url| !context_is_ready_for_url(context, url))
 }
 
-fn current_snapshot(state: &BrowserState) -> Result<BrowserSnapshot, String> {
+fn current_snapshot(state: &BrowserPage) -> Result<BrowserSnapshot, String> {
     let workspace_id = state
         .active_workspace
         .lock()
@@ -2320,7 +2376,7 @@ fn current_snapshot(state: &BrowserState) -> Result<BrowserSnapshot, String> {
 /// intentionally not a general page query: callers get only the existing
 /// native lifecycle snapshot after the active scope has matched exactly.
 pub async fn browser_status_for_scope(
-    state: &BrowserState,
+    state: &BrowserPage,
     workspace_id: &str,
     session_id: Option<&str>,
 ) -> Result<BrowserSnapshot, String> {
@@ -2332,7 +2388,7 @@ pub async fn browser_status_for_scope(
 /// Main-frame tracking may advance `expected_url` through redirects, while
 /// `approved_open_url` preserves the user-approved lifecycle origin.
 pub fn browser_open_lifecycle_matches_request(
-    state: &BrowserState,
+    state: &BrowserPage,
     workspace_id: &str,
     session_id: Option<&str>,
     lifecycle_token: u64,
@@ -2370,7 +2426,7 @@ enum BrowserVisibilityPolicy {
 /// menu still belongs to the open Browser surface. MCP/agent operations keep
 /// using `RequireVisible` and cannot rely on this compositing exception.
 fn browser_surface_matches_visibility_policy(
-    state: &BrowserState,
+    state: &BrowserPage,
     visible: bool,
     policy: BrowserVisibilityPolicy,
 ) -> Result<bool, String> {
@@ -2394,7 +2450,7 @@ fn browser_surface_matches_visibility_policy(
     Ok(temporarily_occluded)
 }
 
-fn persist_current_context(state: &BrowserState) {
+fn persist_current_context(state: &BrowserPage) {
     let Ok(workspace) = state.active_workspace.lock() else {
         return;
     };
@@ -2444,7 +2500,7 @@ async fn validate_scope(
 }
 
 fn set_active_scope(
-    state: &BrowserState,
+    state: &BrowserPage,
     workspace_id: &str,
     session_id: Option<&str>,
 ) -> Result<(), String> {
@@ -2466,7 +2522,7 @@ fn set_active_scope(
 }
 
 fn require_active_scope(
-    state: &BrowserState,
+    state: &BrowserPage,
     workspace_id: &str,
     session_id: Option<&str>,
 ) -> Result<(), String> {
@@ -2519,7 +2575,7 @@ fn invalidate_semantic_map(context: &mut BrowserContext) {
 }
 
 fn invalidate_semantic_map_for_scope(
-    state: &BrowserState,
+    state: &BrowserPage,
     workspace_id: &str,
     session_id: Option<&str>,
 ) {
@@ -2569,12 +2625,13 @@ fn occlusion_request_is_current(
     lifecycle_open && current_token == requested_token
 }
 
+#[cfg(test)]
 fn advance_lifecycle_token(token: &mut u64) {
     *token = token.wrapping_add(1).max(1);
 }
 
 fn require_current_lifecycle(
-    state: &BrowserState,
+    state: &BrowserPage,
     workspace_id: &str,
     session_id: Option<&str>,
     requested_token: u64,
@@ -2596,7 +2653,7 @@ fn require_current_lifecycle(
 }
 
 fn context_ready_for_scope(
-    state: &BrowserState,
+    state: &BrowserPage,
     workspace_id: &str,
     session_id: Option<&str>,
     url: &str,
@@ -2614,7 +2671,7 @@ fn context_ready_for_scope(
 /// gesture. The grant is intentionally scoped and short lived; no bearer token
 /// is returned, persisted, or logged.
 pub async fn browser_arm_control(
-    state: &BrowserState,
+    state: &BrowserPage,
     sessions: &SessionCommandState,
     workspace_id: String,
     session_id: Option<String>,
@@ -2671,7 +2728,7 @@ pub async fn browser_arm_control(
 /// Occlusion does not revoke the grant, and visibility is intentionally not
 /// required for this read-only status query.
 pub async fn browser_control_status(
-    state: &BrowserState,
+    state: &BrowserPage,
     sessions: &SessionCommandState,
     workspace_id: String,
     session_id: Option<String>,
@@ -2702,7 +2759,7 @@ pub async fn browser_control_status(
 /// Browser lifecycle. This is a trusted Tauri diagnostic surface only; it does
 /// not expose the MCP projection or any page payload.
 pub async fn browser_read_audit(
-    state: &BrowserState,
+    state: &BrowserPage,
     sessions: &SessionCommandState,
     workspace_id: String,
     session_id: Option<String>,
@@ -2731,7 +2788,7 @@ pub async fn browser_read_audit(
 
 /// Removes the temporary Browser-control capability without exposing a token.
 pub async fn browser_disarm_control(
-    state: &BrowserState,
+    state: &BrowserPage,
     sessions: &SessionCommandState,
     requests: &crate::browser_agent_requests::BrowserAgentRequestBroker,
     workspace_id: String,
@@ -2787,7 +2844,7 @@ pub async fn browser_disarm_control(
 /// Executes only a small allowlist of page-level actions. This is an internal
 /// action engine, not an MCP bridge and not element automation.
 pub async fn browser_execute_action(
-    state: &BrowserState,
+    state: &BrowserPage,
     sessions: &SessionCommandState,
     anchor: BrowserActionAnchor,
     action: BrowserControlAction,
@@ -2820,7 +2877,7 @@ pub async fn browser_execute_action(
 /// Shared by the Tauri command and the app-owned MCP listener. It owns the
 /// operation lock exactly once, before validation and map consumption.
 pub async fn execute_browser_control_action(
-    state: &BrowserState,
+    state: &BrowserPage,
     sessions: &SessionCommandState,
     anchor: BrowserActionAnchor,
     action: BrowserControlAction,
@@ -3087,7 +3144,7 @@ pub async fn execute_browser_control_action(
 /// starts, and the returned id is the only renderer-visible way to drain this
 /// capture. The page token remains backend-only.
 pub async fn browser_start_evidence_capture(
-    state: &BrowserState,
+    state: &BrowserPage,
     sessions: &SessionCommandState,
     anchor: BrowserActionAnchor,
 ) -> Result<BrowserEvidenceCaptureHandle, String> {
@@ -3124,7 +3181,7 @@ pub async fn browser_start_evidence_capture(
 /// Shared by the Tauri command and app-owned MCP projection. It consumes a
 /// fresh semantic anchor before installing the temporary evidence wrappers.
 pub async fn start_browser_evidence_capture(
-    state: &BrowserState,
+    state: &BrowserPage,
     sessions: &SessionCommandState,
     anchor: BrowserActionAnchor,
 ) -> Result<BrowserEvidenceCaptureHandle, String> {
@@ -3138,7 +3195,7 @@ pub async fn start_browser_evidence_capture(
 }
 
 async fn start_browser_evidence_capture_with_visibility_policy(
-    state: &BrowserState,
+    state: &BrowserPage,
     sessions: &SessionCommandState,
     anchor: BrowserActionAnchor,
     visibility_policy: BrowserVisibilityPolicy,
@@ -3277,7 +3334,7 @@ async fn start_browser_evidence_capture_with_visibility_policy(
 /// before the native callback, so timeout, page changes, or malformed remote
 /// data cannot be retried with the same capability.
 pub async fn browser_read_evidence_capture(
-    state: &BrowserState,
+    state: &BrowserPage,
     sessions: &SessionCommandState,
     workspace_id: String,
     session_id: Option<String>,
@@ -3307,7 +3364,7 @@ pub async fn browser_read_evidence_capture(
 /// Shared one-shot evidence drain. The binding owns workspace/session; callers
 /// deliberately cannot provide a lifecycle token for this operation.
 pub async fn read_browser_evidence_capture(
-    state: &BrowserState,
+    state: &BrowserPage,
     sessions: &SessionCommandState,
     workspace_id: String,
     session_id: Option<String>,
@@ -3408,7 +3465,7 @@ pub async fn read_browser_evidence_capture(
 /// and schedules a short fixed-script drain to restore page wrappers without
 /// returning their buffered events.
 pub fn discard_browser_evidence_capture(
-    state: &BrowserState,
+    state: &BrowserPage,
     workspace_id: &str,
     session_id: Option<&str>,
     capture_id: &str,
@@ -3433,7 +3490,7 @@ pub fn discard_browser_evidence_capture(
 }
 
 pub async fn browser_extract_context(
-    state: &BrowserState,
+    state: &BrowserPage,
     sessions: &SessionCommandState,
     workspace_id: String,
     session_id: Option<String>,
@@ -3464,7 +3521,7 @@ pub async fn browser_extract_context(
 }
 
 pub async fn extract_browser_context_for_scope(
-    state: &BrowserState,
+    state: &BrowserPage,
     sessions: &SessionCommandState,
     workspace_id: String,
     session_id: Option<String>,
@@ -3486,7 +3543,7 @@ pub async fn extract_browser_context_for_scope(
 /// to supply a lifecycle token: it is taken from the active native snapshot
 /// while holding the same operation lock used for extraction.
 pub async fn extract_browser_control_context(
-    state: &BrowserState,
+    state: &BrowserPage,
     sessions: &SessionCommandState,
     workspace_id: String,
     session_id: Option<String>,
@@ -3552,7 +3609,7 @@ pub async fn extract_browser_control_context(
 }
 
 async fn extract_browser_context_locked(
-    state: &BrowserState,
+    state: &BrowserPage,
     sessions: &SessionCommandState,
     workspace_id: String,
     session_id: Option<String>,
@@ -3662,7 +3719,7 @@ async fn extract_browser_context_locked(
     })
 }
 
-pub fn shutdown(state: &BrowserState) {
+pub fn shutdown(state: &BrowserPage) {
     clear_browser_evidence_captures(state);
 }
 
@@ -3671,7 +3728,8 @@ pub fn shutdown(state: &BrowserState) {
 /// Page operations go to the native app's Browser through the bridge; the
 /// scope, lifecycle, grant, maps, evidence and audit around them stay here.
 pub enum PageDriver {
-    Remote,
+    /// The page whose lifecycle token this is.
+    Remote(u64),
 }
 
 pub enum PageEvalError {
@@ -3682,38 +3740,41 @@ pub enum PageEvalError {
     Cancelled,
 }
 
-fn remote_attached(state: &BrowserState) -> bool {
+fn remote_attached(state: &BrowserPage) -> bool {
     state.remote.lock().map(|remote| *remote).unwrap_or(false)
 }
 
-pub fn page_driver(state: &BrowserState) -> Result<PageDriver, String> {
-    if remote_attached(state) {
-        return Ok(PageDriver::Remote);
+pub fn page_driver(state: &BrowserPage) -> Result<PageDriver, String> {
+    match state.open_token() {
+        Some(token) => Ok(PageDriver::Remote(token)),
+        None => Err("browser is not open".to_string()),
     }
-    Err("browser is not open".to_string())
 }
 
 impl PageDriver {
     fn navigate(&self, url: &Url) -> Result<(), String> {
         match self {
-            Self::Remote => {
-                dcc_http::native_browser_bridge().fire(dcc_http::BridgeOpKind::Navigate {
+            Self::Remote(token) => dcc_http::native_browser_bridge().fire(
+                *token,
+                dcc_http::BridgeOpKind::Navigate {
                     url: url.to_string(),
-                })
-            }
+                },
+            ),
         }
     }
 
     fn reload(&self) -> Result<(), String> {
         match self {
-            Self::Remote => dcc_http::native_browser_bridge().fire(dcc_http::BridgeOpKind::Reload),
+            Self::Remote(token) => {
+                dcc_http::native_browser_bridge().fire(*token, dcc_http::BridgeOpKind::Reload)
+            }
         }
     }
 
     fn eval_detached(&self, script: String) -> Result<(), String> {
         match self {
-            Self::Remote => dcc_http::native_browser_bridge()
-                .fire(dcc_http::BridgeOpKind::EvalDetached { script }),
+            Self::Remote(token) => dcc_http::native_browser_bridge()
+                .fire(*token, dcc_http::BridgeOpKind::EvalDetached { script }),
         }
     }
 }
@@ -3721,11 +3782,12 @@ impl PageDriver {
 /// An input or a capture in the native app's Browser, its answer within
 /// `wait`; anything but a delivered answer is `failure`.
 async fn remote_input(
+    token: u64,
     kind: dcc_http::BridgeOpKind,
     wait: Duration,
     failure: &str,
 ) -> Result<Option<String>, String> {
-    let receiver = dcc_http::native_browser_bridge().request(kind)?;
+    let receiver = dcc_http::native_browser_bridge().request(token, kind)?;
     match timeout(wait, receiver).await {
         Ok(Ok(reply)) if reply.ok => Ok(reply.raw),
         _ => Err(failure.to_string()),
@@ -3733,12 +3795,13 @@ async fn remote_input(
 }
 
 /// `browser_input::click`: a real click at the fractions of the viewport.
-async fn deliver_click(state: &BrowserState, x: f64, y: f64) -> Result<(), String> {
+async fn deliver_click(state: &BrowserPage, x: f64, y: f64) -> Result<(), String> {
     if !x.is_finite() || !y.is_finite() || !(0.0..1.0).contains(&x) || !(0.0..1.0).contains(&y) {
         return Err("browser click point is invalid".into());
     }
     match page_driver(state)? {
-        PageDriver::Remote => remote_input(
+        PageDriver::Remote(token) => remote_input(
+            token,
             dcc_http::BridgeOpKind::Click { x, y },
             Duration::from_secs(3),
             "browser click could not be delivered",
@@ -3749,13 +3812,14 @@ async fn deliver_click(state: &BrowserState, x: f64, y: f64) -> Result<(), Strin
 }
 
 /// `browser_input::press`: one allowed key to the focused page.
-async fn deliver_press(state: &BrowserState, key: &str) -> Result<(), String> {
+async fn deliver_press(state: &BrowserPage, key: &str) -> Result<(), String> {
     match page_driver(state)? {
-        PageDriver::Remote => {
+        PageDriver::Remote(token) => {
             if !crate::browser_input::valid_key(key) {
                 return Err("browser key is invalid".into());
             }
             remote_input(
+                token,
                 dcc_http::BridgeOpKind::Press {
                     key: key.to_string(),
                 },
@@ -3769,9 +3833,11 @@ async fn deliver_press(state: &BrowserState, key: &str) -> Result<(), String> {
 }
 
 /// The native Browser's viewport as PNG (`browser_capture::capture`'s bounds).
-async fn remote_capture() -> Result<Vec<u8>, String> {
+async fn remote_capture(state: &BrowserPage) -> Result<Vec<u8>, String> {
     use base64::Engine;
+    let PageDriver::Remote(token) = page_driver(state)?;
     let encoded = remote_input(
+        token,
         dcc_http::BridgeOpKind::Snapshot,
         Duration::from_secs(8),
         "Browser snapshot could not be captured",
@@ -3789,14 +3855,14 @@ async fn remote_capture() -> Result<Vec<u8>, String> {
 
 /// A script in the page, its JSON answer within `wait`.
 async fn eval_page(
-    state: &BrowserState,
+    state: &BrowserPage,
     script: String,
     wait: Duration,
 ) -> Result<String, PageEvalError> {
     match page_driver(state).map_err(PageEvalError::NotOpen)? {
-        PageDriver::Remote => {
+        PageDriver::Remote(token) => {
             let receiver = dcc_http::native_browser_bridge()
-                .request(dcc_http::BridgeOpKind::Eval { script })
+                .request(token, dcc_http::BridgeOpKind::Eval { script })
                 .map_err(PageEvalError::NotOpen)?;
             let reply = timeout(wait, receiver)
                 .await
@@ -3813,7 +3879,7 @@ async fn eval_page(
     }
 }
 
-fn remote_token_is_current(state: &BrowserState, lifecycle_token: u64) -> Result<String, String> {
+fn remote_token_is_current(state: &BrowserPage, lifecycle_token: u64) -> Result<String, String> {
     let current = *state
         .lifecycle_token
         .lock()
@@ -3838,7 +3904,7 @@ fn remote_token_is_current(state: &BrowserState, lifecycle_token: u64) -> Result
 /// own view, if any, goes), a new lifecycle starts — no grant, map or
 /// evidence carried over — and the URL is the one asked for.
 pub async fn remote_browser_open(
-    state: &BrowserState,
+    state: &BrowserPage,
     sessions: &SessionCommandState,
     workspace_id: &str,
     session_id: Option<&str>,
@@ -3849,11 +3915,12 @@ pub async fn remote_browser_open(
     let url = validate_browser_url(url)?.to_string();
     set_active_scope(state, workspace_id, session_id)?;
     let token = {
+        let next = state.next_token();
         let mut token = state
             .lifecycle_token
             .lock()
             .map_err(|_| "browser state lock poisoned".to_string())?;
-        advance_lifecycle_token(&mut token);
+        *token = next;
         *token
     };
     invalidate_semantic_map_for_scope(state, workspace_id, session_id);
@@ -3889,7 +3956,7 @@ pub async fn remote_browser_open(
 
 /// What the native Browser's page did, in the desktop's page context.
 pub async fn remote_browser_report(
-    state: &BrowserState,
+    state: &BrowserPage,
     lifecycle_token: u64,
     report: dcc_http::PageReport,
 ) -> Result<(), String> {
@@ -3960,7 +4027,7 @@ pub async fn remote_browser_report(
 /// `browser_hide`'s bookkeeping: the native Browser closed (or its app
 /// went away): no grant, no evidence, a new lifecycle, no surface.
 pub async fn remote_browser_close(
-    state: &BrowserState,
+    state: &BrowserPage,
     lifecycle_token: Option<u64>,
 ) -> Result<(), String> {
     let _operation = state.operation_lock.lock().await;
@@ -3997,11 +4064,11 @@ pub async fn remote_browser_close(
         .occluded
         .lock()
         .map_err(|_| "browser state lock poisoned".to_string())? = false;
-    let mut token = state
+    let next = state.next_token();
+    *state
         .lifecycle_token
         .lock()
-        .map_err(|_| "browser state lock poisoned".to_string())?;
-    advance_lifecycle_token(&mut token);
+        .map_err(|_| "browser state lock poisoned".to_string())? = next;
     Ok(())
 }
 
@@ -4010,7 +4077,7 @@ mod tests {
     #[tokio::test]
     async fn the_native_browser_runs_the_scripts_and_reports_its_page() {
         use super::*;
-        let state = BrowserState::default();
+        let state = BrowserPage::default();
         let scope = scope_key("w-native", Some("s-native"));
         *state.active_scope.lock().unwrap() = Some(scope.clone());
         *state.lifecycle_token.lock().unwrap() = 41;
@@ -4112,7 +4179,7 @@ mod tests {
             }
         });
         deliver_click(&state, 0.25, 0.5).await.unwrap();
-        assert_eq!(remote_capture().await.unwrap(), b"png");
+        assert_eq!(remote_capture(&state).await.unwrap(), b"png");
         answering.await.unwrap();
         assert!(
             deliver_click(&state, 1.5, 0.5).await.is_err(),
@@ -4135,13 +4202,13 @@ mod tests {
     async fn a_navigate_that_only_moves_the_fragment_leaves_the_page_ready() {
         use super::*;
         use dcc_http::PageReport;
-        let state = BrowserState::default();
+        let state = BrowserPage::default();
         let scope = scope_key("w-native", Some("s-native"));
         *state.active_scope.lock().unwrap() = Some(scope.clone());
         *state.lifecycle_token.lock().unwrap() = 41;
         *state.lifecycle_open.lock().unwrap() = true;
         *state.remote.lock().unwrap() = true;
-        async fn report(state: &BrowserState, report: PageReport) {
+        async fn report(state: &BrowserPage, report: PageReport) {
             remote_browser_report(state, 41, report).await.unwrap();
         }
         let navigate = |url: &str| {
@@ -4240,7 +4307,7 @@ mod tests {
         BrowserControlGrant, BrowserControlStatus, BrowserEvidenceCaptureRecord,
         BrowserEvidenceEventRaw, BrowserSemanticItemExtraction, BrowserSemanticMap,
         BrowserSemanticMapExtraction, BrowserSemanticMapRecord, BrowserSemanticTargetRecord,
-        BrowserState, BrowserVisibilityPolicy, MAX_BROWSER_AUDIT_ENTRIES,
+        BrowserPage, BrowserVisibilityPolicy, MAX_BROWSER_AUDIT_ENTRIES,
         MAX_BROWSER_AUDIT_LEASE_FINGERPRINT_CHARS, MAX_BROWSER_AUDIT_PROVIDER_CHARS,
         MAX_BROWSER_AUDIT_SCOPE_CHARS, MAX_BROWSER_EVIDENCE_CHARS, MAX_BROWSER_EVIDENCE_EVENTS,
         MAX_BROWSER_EVIDENCE_RESOURCE_DURATION_MS, MAX_BROWSER_SEMANTIC_ITEMS,
@@ -4449,7 +4516,7 @@ mod tests {
     #[test]
     fn unknown_reference_is_rejected_without_target_lookup_or_side_effect() {
         let (anchor, context) = action_anchor_and_context();
-        let state = BrowserState::default();
+        let state = BrowserPage::default();
         let scope = super::scope_key(&anchor.workspace_id, anchor.session_id.as_deref());
         state.contexts.lock().unwrap().insert(scope, context);
         assert_eq!(
@@ -4495,7 +4562,7 @@ mod tests {
 
     #[test]
     fn failed_localhost_snapshot_and_persist_do_not_require_a_native_url() {
-        let state = BrowserState::default();
+        let state = BrowserPage::default();
         *state.active_workspace.lock().unwrap() = Some("workspace".to_string());
         *state.active_session.lock().unwrap() = Some("session".to_string());
         *state.visible.lock().unwrap() = false;
@@ -4560,7 +4627,7 @@ mod tests {
             grant.expires_at,
         ));
 
-        let state = BrowserState::default();
+        let state = BrowserPage::default();
         arm_browser_control_grant(&state, "workspace", Some("session"), 8, now).unwrap();
         assert!(control_grant_is_current(
             state.control_grant.lock().unwrap().as_ref(),
@@ -4576,7 +4643,7 @@ mod tests {
 
     #[test]
     fn explicit_ui_actions_accept_only_visible_or_temporarily_occluded_open_surfaces() {
-        let state = BrowserState::default();
+        let state = BrowserPage::default();
         assert!(!browser_surface_matches_visibility_policy(
             &state,
             false,
@@ -4626,7 +4693,7 @@ mod tests {
     #[test]
     fn evidence_anchor_consumption_keeps_mcp_strict_but_allows_its_ui_menu() {
         let (anchor, context) = action_anchor_and_context();
-        let state = BrowserState::default();
+        let state = BrowserPage::default();
         *state.active_scope.lock().unwrap() = Some("workspace\u{1f}|session".to_string());
         *state.active_workspace.lock().unwrap() = Some("workspace".to_string());
         *state.active_session.lock().unwrap() = Some("session".to_string());
@@ -4718,7 +4785,7 @@ mod tests {
 
     #[test]
     fn grant_is_rechecked_after_one_shot_consumption_boundary() {
-        let state = BrowserState::default();
+        let state = BrowserPage::default();
         let now = Instant::now();
         *state.control_grant.lock().unwrap() = Some(BrowserControlGrant {
             scope: "workspace\u{1f}|session".to_string(),
@@ -5462,7 +5529,7 @@ mod tests {
 
     #[test]
     fn navigation_and_page_load_scope_invalidation_removes_evidence() {
-        let state = BrowserState::default();
+        let state = BrowserPage::default();
         state.evidence_captures.lock().unwrap().insert(
             "c-test".to_string(),
             BrowserEvidenceCaptureRecord {
@@ -5504,7 +5571,7 @@ mod tests {
 
     #[test]
     fn evidence_expiry_is_token_matched_and_one_shot() {
-        let state = BrowserState::default();
+        let state = BrowserPage::default();
         state.evidence_captures.lock().unwrap().insert(
             "c-test".to_string(),
             BrowserEvidenceCaptureRecord {
@@ -5606,7 +5673,7 @@ mod tests {
 
     #[test]
     fn discard_evidence_capture_removes_backend_record_before_best_effort_cleanup() {
-        let state = BrowserState::default();
+        let state = BrowserPage::default();
         state.evidence_captures.lock().unwrap().insert(
             "c-0123456789abcdef0123456789abcdef".to_string(),
             BrowserEvidenceCaptureRecord {
@@ -5630,7 +5697,7 @@ mod tests {
 
     #[test]
     fn browser_audit_is_closed_bounded_ordered_and_scope_filtered() {
-        let state = BrowserState::default();
+        let state = BrowserPage::default();
         for index in 0..(MAX_BROWSER_AUDIT_ENTRIES + 4) {
             append_browser_audit(
                 &state,
@@ -5685,7 +5752,7 @@ mod tests {
 
     #[test]
     fn browser_audit_viewer_guard_rejects_stale_scope_and_closed_lifecycle() {
-        let state = BrowserState::default();
+        let state = BrowserPage::default();
 
         assert!(
             require_current_lifecycle(&state, "workspace", Some("session"), 7, "stale",).is_err()
@@ -5722,7 +5789,7 @@ mod tests {
 
     #[test]
     fn browser_audit_rejects_unsafe_provenance_and_bounds_provider_identity() {
-        let state = BrowserState::default();
+        let state = BrowserPage::default();
         let long = "x".repeat(MAX_BROWSER_AUDIT_SCOPE_CHARS + 1);
         append_browser_audit(
             &state,
@@ -5871,7 +5938,7 @@ mod tests {
 
     #[test]
     fn browser_audit_append_is_best_effort_when_its_lock_is_poisoned() {
-        let state = BrowserState::default();
+        let state = BrowserPage::default();
         let audit = state.browser_audit.clone();
         let poisoned = std::thread::spawn(move || {
             let _guard = audit.lock().unwrap();

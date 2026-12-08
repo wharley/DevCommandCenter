@@ -334,7 +334,7 @@ impl BrowserMcpBridge {
         };
         for (binding, capture_id) in cleanup {
             discard_browser_evidence_capture(
-                &self.browser,
+                &self.browser.page(&binding.workspace_id, Some(&binding.session_id)),
                 &binding.workspace_id,
                 Some(&binding.session_id),
                 &capture_id,
@@ -673,7 +673,7 @@ impl EphemeralMcpProjection for BrowserMcpBridge {
             self.emit_computer_preview_cleared(&binding.session_id);
             for capture_id in capture_ids {
                 discard_browser_evidence_capture(
-                    &self.browser,
+                    &self.browser.page(&binding.workspace_id, Some(&binding.session_id)),
                     &binding.workspace_id,
                     Some(&binding.session_id),
                     &capture_id,
@@ -1755,7 +1755,7 @@ fn append_mcp_tool_audit(
     };
     let fingerprint = lease_fingerprint(&binding.lease_id);
     append_browser_audit(
-        browser,
+        &browser.page(&binding.workspace_id, Some(&binding.session_id)),
         BrowserAuditOrigin::Mcp,
         Some(&binding.provider_id),
         Some(&fingerprint),
@@ -2076,7 +2076,7 @@ async fn dispatch_tool(
             // the provider whether opening is required without leaking a
             // page map, credentials, or another session's Browser state.
             match crate::browser_commands::browser_status_for_scope(
-                &bridge.browser,
+                &bridge.browser.page(&binding.workspace_id, Some(&binding.session_id)),
                 &binding.workspace_id,
                 Some(&binding.session_id),
             )
@@ -2086,7 +2086,7 @@ async fn dispatch_tool(
                     let status = json!({
                         "open": true,
                         "controlGranted": browser_approved_lease_matches(
-                            &bridge.browser,
+                            &bridge.browser.page(&binding.workspace_id, Some(&binding.session_id)),
                             &binding.workspace_id,
                             Some(&binding.session_id),
                             snapshot.lifecycle_token,
@@ -2162,13 +2162,13 @@ async fn dispatch_tool(
                 }
                 let lifecycle_token = Some(args.anchor.lifecycle_token);
                 let grant_state = browser_audit_grant_state(
-                    &bridge.browser,
+                    &bridge.browser.page(&binding.workspace_id, Some(&binding.session_id)),
                     &binding.workspace_id,
                     Some(&binding.session_id),
                     lifecycle_token,
                 );
                 match capture_browser_viewport_for_lease(
-                    &bridge.browser,
+                    &bridge.browser.page(&binding.workspace_id, Some(&binding.session_id)),
                     &binding.workspace_id,
                     &binding.session_id,
                     args.anchor.lifecycle_token,
@@ -2458,7 +2458,7 @@ async fn dispatch_tool(
             }) =>
         {
             let grant_state = browser_audit_active_grant_state(
-                &bridge.browser,
+                &bridge.browser.page(&binding.workspace_id, Some(&binding.session_id)),
                 &binding.workspace_id,
                 Some(&binding.session_id),
             );
@@ -2473,7 +2473,7 @@ async fn dispatch_tool(
                 return ToolDispatch::rejected();
             }
             match extract_browser_control_context(
-                &bridge.browser,
+                &bridge.browser.page(&binding.workspace_id, Some(&binding.session_id)),
                 &bridge.sessions,
                 binding.workspace_id.clone(),
                 Some(binding.session_id.clone()),
@@ -2617,7 +2617,7 @@ async fn dispatch_tool(
             Some(args) if anchor_belongs_to_binding(&args.anchor, binding) => {
                 let lifecycle_token = Some(args.anchor.lifecycle_token);
                 let grant_state = browser_audit_grant_state(
-                    &bridge.browser,
+                    &bridge.browser.page(&binding.workspace_id, Some(&binding.session_id)),
                     &binding.workspace_id,
                     Some(&binding.session_id),
                     lifecycle_token,
@@ -2632,7 +2632,7 @@ async fn dispatch_tool(
                     return ToolDispatch::rejected();
                 }
                 if !browser_approved_lease_matches(
-                    &bridge.browser,
+                    &bridge.browser.page(&binding.workspace_id, Some(&binding.session_id)),
                     &binding.workspace_id,
                     Some(&binding.session_id),
                     args.anchor.lifecycle_token,
@@ -2643,7 +2643,7 @@ async fn dispatch_tool(
                         grant_state,
                     );
                 }
-                match start_browser_evidence_capture(&bridge.browser, &bridge.sessions, args.anchor)
+                match start_browser_evidence_capture(&bridge.browser.page(&binding.workspace_id, Some(&binding.session_id)), &bridge.sessions, args.anchor)
                     .await
                 {
                     Ok(handle) if bridge.bind_evidence_capture(binding, &handle.capture_id) => {
@@ -2654,7 +2654,7 @@ async fn dispatch_tool(
                     }
                     Ok(handle) => {
                         discard_browser_evidence_capture(
-                            &bridge.browser,
+                            &bridge.browser.page(&binding.workspace_id, Some(&binding.session_id)),
                             &binding.workspace_id,
                             Some(&binding.session_id),
                             &handle.capture_id,
@@ -2682,7 +2682,7 @@ async fn dispatch_tool(
                 // remaining narrow race is documented as an admitted P2.
                 if !bridge.lease_is_current(binding) {
                     discard_browser_evidence_capture(
-                        &bridge.browser,
+                        &bridge.browser.page(&binding.workspace_id, Some(&binding.session_id)),
                         &binding.workspace_id,
                         Some(&binding.session_id),
                         &args.capture_id,
@@ -2693,12 +2693,12 @@ async fn dispatch_tool(
                     );
                 }
                 let grant_state = browser_audit_active_grant_state(
-                    &bridge.browser,
+                    &bridge.browser.page(&binding.workspace_id, Some(&binding.session_id)),
                     &binding.workspace_id,
                     Some(&binding.session_id),
                 );
                 match read_browser_evidence_capture(
-                    &bridge.browser,
+                    &bridge.browser.page(&binding.workspace_id, Some(&binding.session_id)),
                     &bridge.sessions,
                     binding.workspace_id.clone(),
                     Some(binding.session_id.clone()),
@@ -2742,7 +2742,7 @@ async fn action_result(
 ) -> ToolDispatch {
     let lifecycle_token = Some(anchor.lifecycle_token);
     let grant_state = browser_audit_grant_state(
-        &bridge.browser,
+        &bridge.browser.page(&binding.workspace_id, Some(&binding.session_id)),
         &binding.workspace_id,
         Some(&binding.session_id),
         lifecycle_token,
@@ -2758,7 +2758,7 @@ async fn action_result(
         return ToolDispatch::rejected();
     }
     if !browser_approved_lease_matches(
-        &bridge.browser,
+        &bridge.browser.page(&binding.workspace_id, Some(&binding.session_id)),
         &binding.workspace_id,
         Some(&binding.session_id),
         anchor.lifecycle_token,
@@ -2769,7 +2769,7 @@ async fn action_result(
             grant_state,
         );
     }
-    match execute_browser_control_action(&bridge.browser, &bridge.sessions, anchor, action).await {
+    match execute_browser_control_action(&bridge.browser.page(&binding.workspace_id, Some(&binding.session_id)), &bridge.sessions, anchor, action).await {
         Ok(result) => ToolDispatch::executed(
             json!({"content":[{"type":"text","text": structured_text_content("Browser action executed. Extract fresh context before another action.", &result)}], "structuredContent": result}),
             grant_state,
@@ -3977,7 +3977,7 @@ mod tests {
         .await;
         assert_eq!(oversized.status(), StatusCode::PAYLOAD_TOO_LARGE);
         assert!(
-            read_browser_audit(&bridge.browser, "workspace", Some("session"), 10)
+            read_browser_audit(&bridge.browser.page("workspace", Some("session")), "workspace", Some("session"), 10)
                 .expect("audit read")
                 .is_empty()
         );
@@ -4146,7 +4146,7 @@ mod tests {
                 .iter()
                 .all(|tool| { tool["inputSchema"]["additionalProperties"] == Value::Bool(false) }));
             assert!(
-                read_browser_audit(&bridge.browser, "workspace", Some("session"), 10)
+                read_browser_audit(&bridge.browser.page("workspace", Some("session")), "workspace", Some("session"), 10)
                     .expect("audit read")
                     .is_empty()
             );
@@ -4310,7 +4310,7 @@ mod tests {
         assert_eq!(unknown.status(), StatusCode::OK);
         assert_eq!(response_json(unknown).await["error"]["code"], -32602);
 
-        let audit = read_browser_audit(&bridge.browser, "workspace", Some("session"), 10)
+        let audit = read_browser_audit(&bridge.browser.page("workspace", Some("session")), "workspace", Some("session"), 10)
             .expect("audit read");
         assert!(audit.is_empty());
         assert!(!serde_json::to_string(&audit)
@@ -4343,7 +4343,7 @@ mod tests {
             .expect("bounded shutdown response");
         assert!(body.is_empty());
 
-        let audit = read_browser_audit(&bridge.browser, "workspace", Some("session"), 10)
+        let audit = read_browser_audit(&bridge.browser.page("workspace", Some("session")), "workspace", Some("session"), 10)
             .expect("audit read");
         assert_eq!(audit.len(), 1);
         assert_eq!(audit[0].origin, BrowserAuditOrigin::Mcp);
@@ -5357,7 +5357,7 @@ mod tests {
         for (tool, dispatched) in &dispatched {
             append_mcp_tool_audit(&state, &binding, tool, dispatched);
         }
-        let records = read_browser_audit(&state, "workspace", Some("session"), 10).unwrap();
+        let records = read_browser_audit(&state.page("workspace", Some("session")), "workspace", Some("session"), 10).unwrap();
         assert_eq!(records.len(), dispatched.len());
         assert_eq!(records[0].outcome, BrowserAuditOutcome::Failed);
         assert_eq!(records[1].outcome, BrowserAuditOutcome::Failed);

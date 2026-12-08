@@ -147,6 +147,10 @@ impl BrowserSurface {
 
     /// An agent's page operation, on this Browser's page.
     pub(super) fn run_op(&mut self, op: BridgeOp, cx: &mut Context<Self>) {
+        // Every task's Browser hears every operation: only its page's own.
+        if self.bridge.as_ref().and_then(|bridge| bridge.token) != Some(op.token) {
+            return;
+        }
         let Some(page) = self.page.clone() else {
             self.answer(op.op_id, Err("browser is not open".into()));
             return;

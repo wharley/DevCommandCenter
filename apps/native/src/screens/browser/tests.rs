@@ -413,7 +413,14 @@ fn the_desktops_agents_drive_this_browser_and_hear_its_page(cx: &mut TestAppCont
     let run = |cx: &mut VisualTestContext, kind: BridgeOpKind, op_id: u64| {
         cx.update(|_, cx| {
             surface.update(cx, |surface, cx| {
-                surface.run_op(BridgeOp { op_id, kind }, cx)
+                surface.run_op(
+                    BridgeOp {
+                        op_id,
+                        token: 41,
+                        kind,
+                    },
+                    cx,
+                )
             })
         });
         cx.run_until_parked();
@@ -433,6 +440,28 @@ fn the_desktops_agents_drive_this_browser_and_hear_its_page(cx: &mut TestAppCont
         })
         .collect();
     assert_eq!(replies, [(7, Ok("\"Docs\"".to_string()))]);
+    // Another task's page operation is not this page's to run or answer.
+    cx.update(|_, cx| {
+        surface.update(cx, |surface, cx| {
+            surface.run_op(
+                BridgeOp {
+                    op_id: 70,
+                    token: 99,
+                    kind: BridgeOpKind::Eval {
+                        script: "document.title".into(),
+                    },
+                },
+                cx,
+            )
+        })
+    });
+    cx.run_until_parked();
+    assert!(
+        outbox
+            .try_iter()
+            .all(|message| !matches!(message, Outgoing::Reply(70, _))),
+        "another page's operation goes unanswered here"
+    );
     run(
         cx,
         BridgeOpKind::Navigate {

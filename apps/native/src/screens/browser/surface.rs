@@ -74,7 +74,7 @@ pub struct BrowserSurface {
     make_page: PageFactory,
     events: Option<UnboundedSender<PageEvent>>,
     /// Whether the page shows now (it hides under overlays and drags).
-    pub(super) shown: bool,
+    pub(crate) shown: bool,
     /// The splitter is being dragged: the page stays out of the way.
     pub(super) force_hidden: bool,
     /// The page's context is being read for the agent.

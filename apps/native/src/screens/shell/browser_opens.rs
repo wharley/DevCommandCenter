@@ -120,13 +120,18 @@ impl Shell {
     }
 
     /// The desktop knows the Browser: an open it was for is confirmed.
-    pub(super) fn browser_ready(&mut self, token: u64, cx: &mut Context<Self>) {
-        let Some(request) = self
-            .browser
-            .open
-            .as_mut()
-            .and_then(|open| open.approval.take())
-        else {
+    pub(super) fn browser_ready(
+        &mut self,
+        surface: &Entity<crate::screens::browser::BrowserSurface>,
+        token: u64,
+        cx: &mut Context<Self>,
+    ) {
+        // Its task may be behind another one already.
+        let open = match self.browser.open.as_mut() {
+            Some(open) if open.surface == *surface => Some(open),
+            _ => self.browser.kept.find(surface),
+        };
+        let Some(request) = open.and_then(|open| open.approval.take()) else {
             return;
         };
         self.browser_approvals

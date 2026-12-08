@@ -23,7 +23,7 @@ impl crate::http_api::DesktopBrowser for HostBrowser {
     ) -> crate::http_api::BrowserFuture<u64> {
         let this = self.clone();
         Box::pin(async move {
-            let state = this.browser.clone();
+            let state = this.browser.page(&workspace_id, session_id.as_deref());
             let sessions = this.sessions.clone();
             crate::browser_commands::remote_browser_open(
                 &state,
@@ -43,7 +43,10 @@ impl crate::http_api::DesktopBrowser for HostBrowser {
     ) -> crate::http_api::BrowserFuture<()> {
         let this = self.clone();
         Box::pin(async move {
-            let state = this.browser.clone();
+            let state = this
+                .browser
+                .page_by_token(lifecycle_token)
+                .ok_or_else(|| "browser lifecycle is stale".to_string())?;
             crate::browser_commands::remote_browser_report(&state, lifecycle_token, report).await
         })
     }
@@ -51,7 +54,10 @@ impl crate::http_api::DesktopBrowser for HostBrowser {
     fn close(&self, lifecycle_token: u64) -> crate::http_api::BrowserFuture<()> {
         let this = self.clone();
         Box::pin(async move {
-            let state = this.browser.clone();
+            let state = this
+                .browser
+                .page_by_token(lifecycle_token)
+                .ok_or_else(|| "browser lifecycle is stale".to_string())?;
             crate::browser_commands::remote_browser_close(&state, Some(lifecycle_token)).await
         })
     }
@@ -59,8 +65,11 @@ impl crate::http_api::DesktopBrowser for HostBrowser {
     fn disconnected(&self) -> crate::http_api::BrowserFuture<()> {
         let this = self.clone();
         Box::pin(async move {
-            let state = this.browser.clone();
-            crate::browser_commands::remote_browser_close(&state, None).await
+            // The native app went away: every task's page with it.
+            for state in this.browser.all() {
+                crate::browser_commands::remote_browser_close(&state, None).await?;
+            }
+            Ok(())
         })
     }
 
@@ -73,10 +82,11 @@ impl crate::http_api::DesktopBrowser for HostBrowser {
     ) -> crate::http_api::BrowserFuture<Value> {
         let this = self.clone();
         Box::pin(async move {
+            let page = this.browser.page(&workspace_id, session_id.as_deref());
             let status = match armed {
                 Some(true) => {
                     crate::browser_commands::browser_arm_control(
-                        &this.browser,
+                        &page,
                         &this.sessions,
                         workspace_id,
                         session_id,
@@ -86,7 +96,7 @@ impl crate::http_api::DesktopBrowser for HostBrowser {
                 }
                 Some(false) => {
                     crate::browser_commands::browser_disarm_control(
-                        &this.browser,
+                        &page,
                         &this.sessions,
                         &this.broker,
                         workspace_id,
@@ -97,7 +107,7 @@ impl crate::http_api::DesktopBrowser for HostBrowser {
                 }
                 None => {
                     crate::browser_commands::browser_control_status(
-                        &this.browser,
+                        &page,
                         &this.sessions,
                         workspace_id,
                         session_id,
@@ -118,9 +128,10 @@ impl crate::http_api::DesktopBrowser for HostBrowser {
     ) -> crate::http_api::BrowserFuture<Value> {
         let this = self.clone();
         Box::pin(async move {
+            let page = this.browser.page(&workspace_id, session_id.as_deref());
             // What the WebView's menu does: read the page, anchor on it.
             let context = crate::browser_commands::browser_extract_context(
-                &this.browser,
+                &page,
                 &this.sessions,
                 workspace_id,
                 session_id,
@@ -128,7 +139,7 @@ impl crate::http_api::DesktopBrowser for HostBrowser {
             )
             .await?;
             let handle = crate::browser_commands::browser_start_evidence_capture(
-                &this.browser,
+                &page,
                 &this.sessions,
                 crate::browser_commands::BrowserActionAnchor {
                     workspace_id: context.workspace_id.clone(),
@@ -161,8 +172,9 @@ impl crate::http_api::DesktopBrowser for HostBrowser {
     ) -> crate::http_api::BrowserFuture<Value> {
         let this = self.clone();
         Box::pin(async move {
+            let page = this.browser.page(&workspace_id, session_id.as_deref());
             let evidence = crate::browser_commands::browser_read_evidence_capture(
-                &this.browser,
+                &page,
                 &this.sessions,
                 workspace_id,
                 session_id,
@@ -182,8 +194,9 @@ impl crate::http_api::DesktopBrowser for HostBrowser {
     ) -> crate::http_api::BrowserFuture<Value> {
         let this = self.clone();
         Box::pin(async move {
+            let page = this.browser.page(&workspace_id, session_id.as_deref());
             let records = crate::browser_commands::browser_read_audit(
-                &this.browser,
+                &page,
                 &this.sessions,
                 workspace_id,
                 session_id,

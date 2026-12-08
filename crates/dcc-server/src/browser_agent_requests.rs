@@ -307,7 +307,7 @@ impl BrowserAgentRequestBroker {
             },
             BrowserAgentRequestDecision::Allow => match input.lifecycle_token {
                 Some(token) => match browser_open_lifecycle_matches_request(
-                    browser,
+                    &browser.page(&request.scope.workspace_id, Some(&request.scope.session_id)),
                     &request.scope.workspace_id,
                     Some(&request.scope.session_id),
                     token,
@@ -315,7 +315,7 @@ impl BrowserAgentRequestBroker {
                 )
                 .and_then(|_| {
                     arm_browser_control_for_approved_open(
-                        browser,
+                        &browser.page(&request.scope.workspace_id, Some(&request.scope.session_id)),
                         &request.scope.workspace_id,
                         Some(&request.scope.session_id),
                         token,
@@ -339,7 +339,10 @@ impl BrowserAgentRequestBroker {
                         }
                     }
                     Ok(_) => {
-                        revoke_browser_approved_lease(browser, &request.scope.lease_id);
+                        revoke_browser_approved_lease(
+                            &browser.page(&request.scope.workspace_id, Some(&request.scope.session_id)),
+                            &request.scope.lease_id,
+                        );
                         cancelled()
                     }
                     Err(error) => failed(&error),
@@ -413,7 +416,9 @@ impl BrowserAgentRequestBroker {
                 }
             }
         }
-        revoke_browser_approved_lease(browser, lease_id);
+        for page in browser.all() {
+            revoke_browser_approved_lease(&page, lease_id);
+        }
         let ids = self
             .pending
             .lock()
@@ -444,7 +449,9 @@ impl BrowserAgentRequestBroker {
             })
             .unwrap_or_default();
         for request in requests {
-            revoke_browser_approved_lease(browser, &request.scope.lease_id);
+            for page in browser.all() {
+                revoke_browser_approved_lease(&page, &request.scope.lease_id);
+            }
             let _ = request.completion.send(cancelled());
         }
         if let Ok(mut revoked) = self.revoked_leases.lock() {

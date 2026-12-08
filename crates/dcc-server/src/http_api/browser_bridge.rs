@@ -49,6 +49,8 @@ pub enum BridgeOpKind {
 #[serde(rename_all = "camelCase")]
 pub struct BridgeOp {
     pub op_id: u64,
+    /// The lifecycle token of the page it is for: only that page runs it.
+    pub token: u64,
     #[serde(flatten)]
     pub kind: BridgeOpKind,
 }
@@ -113,19 +115,23 @@ impl NativeBrowserBridge {
         self.ops.receiver_count() > 0
     }
 
-    fn send(&self, kind: BridgeOpKind) -> Result<u64, String> {
+    fn send(&self, token: u64, kind: BridgeOpKind) -> Result<u64, String> {
         if !self.connected() {
             return Err("browser is not open".to_string());
         }
         let op_id = self.next.fetch_add(1, Ordering::Relaxed);
         self.ops
-            .send(BridgeOp { op_id, kind })
+            .send(BridgeOp { op_id, token, kind })
             .map_err(|_| "browser is not open".to_string())?;
         Ok(op_id)
     }
 
     /// An operation whose answer is awaited (the caller bounds the wait).
-    pub fn request(&self, kind: BridgeOpKind) -> Result<oneshot::Receiver<BridgeReply>, String> {
+    pub fn request(
+        &self,
+        token: u64,
+        kind: BridgeOpKind,
+    ) -> Result<oneshot::Receiver<BridgeReply>, String> {
         let (sender, receiver) = oneshot::channel();
         let mut pending = self
             .pending
@@ -133,14 +139,14 @@ impl NativeBrowserBridge {
             .map_err(|_| "browser bridge lock poisoned".to_string())?;
         // Answers that never came (timed out, page gone) leave no trace.
         pending.retain(|_, waiting| !waiting.is_closed());
-        let op_id = self.send(kind)?;
+        let op_id = self.send(token, kind)?;
         pending.insert(op_id, sender);
         Ok(receiver)
     }
 
     /// An operation nothing waits for.
-    pub fn fire(&self, kind: BridgeOpKind) -> Result<(), String> {
-        self.send(kind).map(|_| ())
+    pub fn fire(&self, token: u64, kind: BridgeOpKind) -> Result<(), String> {
+        self.send(token, kind).map(|_| ())
     }
 
     /// Whether someone still waited for this answer.
@@ -453,19 +459,21 @@ mod tests {
     fn operations_and_reports_read_like_the_native_app_expects() {
         let op = BridgeOp {
             op_id: 7,
+            token: 3,
             kind: BridgeOpKind::Eval { script: "1".into() },
         };
         assert_eq!(
             serde_json::to_value(&op).unwrap(),
-            json!({ "opId": 7, "kind": "eval", "script": "1" })
+            json!({ "opId": 7, "token": 3, "kind": "eval", "script": "1" })
         );
         let reload = BridgeOp {
             op_id: 8,
+            token: 3,
             kind: BridgeOpKind::Reload,
         };
         assert_eq!(
             serde_json::to_value(&reload).unwrap(),
-            json!({ "opId": 8, "kind": "reload" })
+            json!({ "opId": 8, "token": 3, "kind": "reload" })
         );
         let report: PageReport =
             serde_json::from_value(json!({ "kind": "loaded", "url": "https://ex.com/" })).unwrap();
@@ -485,12 +493,12 @@ mod tests {
             next: AtomicU64::new(1),
         };
         assert_eq!(
-            bridge.request(BridgeOpKind::Reload).unwrap_err(),
+            bridge.request(1, BridgeOpKind::Reload).unwrap_err(),
             "browser is not open"
         );
         let mut listener = bridge.subscribe();
         let answer = bridge
-            .request(BridgeOpKind::Eval { script: "2".into() })
+            .request(1, BridgeOpKind::Eval { script: "2".into() })
             .unwrap();
         let op = listener.recv().await.unwrap();
         assert!(bridge.reply(

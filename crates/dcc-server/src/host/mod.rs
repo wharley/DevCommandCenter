@@ -334,7 +334,9 @@ impl Host {
         if let Some(bridge) = &self.mcp_bridge {
             bridge.shutdown();
         }
-        crate::browser_commands::shutdown(&self.browser);
+        for page in self.browser.all() {
+            crate::browser_commands::shutdown(&page);
+        }
         self.ai_memory.shutdown();
     }
 }
