@@ -70,6 +70,7 @@ impl Element for Viewport {
             let visible = !covered && !surface.force_hidden;
             if visible && let Some(page) = &surface.page {
                 page.set_bounds(bounds);
+                surface.last_bounds = Some(bounds);
             }
             surface.show_page(visible);
         });

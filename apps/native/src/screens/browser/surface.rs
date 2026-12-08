@@ -75,6 +75,11 @@ pub struct BrowserSurface {
     events: Option<UnboundedSender<PageEvent>>,
     /// Whether the page shows now (it hides under overlays and drags).
     pub(crate) shown: bool,
+    /// Where it last showed, the size it keeps off screen.
+    pub(super) last_bounds: Option<gpui::Bounds<gpui::Pixels>>,
+    /// Off screen but drawn, while its agent acts (`out_of_view`).
+    pub(super) out_of_view: bool,
+    pub(super) _out_of_view: Option<Task<()>>,
     /// The splitter is being dragged: the page stays out of the way.
     pub(super) force_hidden: bool,
     /// The page's context is being read for the agent.
@@ -140,6 +145,9 @@ impl BrowserSurface {
             make_page,
             events: None,
             shown: false,
+            last_bounds: None,
+            out_of_view: false,
+            _out_of_view: None,
             force_hidden: false,
             sending: false,
             page_loads: 0,
@@ -394,6 +402,11 @@ impl BrowserSurface {
             return;
         }
         self.shown = visible;
+        if visible {
+            // Back on screen: its own bounds are already set.
+            self.out_of_view = false;
+            self._out_of_view = None;
+        }
         if let Some(page) = &self.page {
             page.set_visible(visible);
         }

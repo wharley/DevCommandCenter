@@ -369,7 +369,12 @@ impl Page for FakePage {
         self.calls.borrow_mut().push("reload".into());
     }
 
-    fn set_bounds(&self, _: Bounds<Pixels>) {}
+    fn set_bounds(&self, bounds: Bounds<Pixels>) {
+        // Only off screen: on screen it moves on every frame.
+        if bounds.origin.x < gpui::px(0.) {
+            self.calls.borrow_mut().push("off screen".into());
+        }
+    }
 
     fn set_visible(&self, visible: bool) {
         self.calls.borrow_mut().push(format!("visible {visible}"));
@@ -379,7 +384,9 @@ impl Page for FakePage {
         self.url.borrow().clone()
     }
 
-    fn blur(&self) {}
+    fn blur(&self) {
+        self.calls.borrow_mut().push("blur".into());
+    }
 
     fn click(&self, x: f64, y: f64) -> bool {
         self.calls.borrow_mut().push(format!("click {x} {y}"));

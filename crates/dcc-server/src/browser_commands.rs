@@ -993,7 +993,7 @@ pub async fn capture_browser_viewport_for_lease(
     if !browser_surface_matches_visibility_policy(
         state,
         before.visible,
-        BrowserVisibilityPolicy::RequireVisible,
+        BrowserVisibilityPolicy::AllowTemporaryUiOcclusion,
     )? {
         return Err("browser is not visible".to_string());
     }
@@ -1011,7 +1011,7 @@ pub async fn capture_browser_viewport_for_lease(
     if !browser_surface_matches_visibility_policy(
         state,
         after.visible,
-        BrowserVisibilityPolicy::RequireVisible,
+        BrowserVisibilityPolicy::AllowTemporaryUiOcclusion,
     )? || after.url != before.url
         || !context_ready_for_scope(state, workspace_id, Some(session_id), initial_url)?
         || current_page_load_revision(state, workspace_id, Some(session_id), initial_url)?
@@ -1878,7 +1878,9 @@ fn consume_browser_action_target(
         "browser action anchor is stale",
     )?;
     let snapshot = current_snapshot(state)?;
-    if !snapshot.visible || snapshot.url.as_deref() != Some(anchor.url.as_str()) {
+    if !browser_page_is_operable(state, snapshot.visible)?
+        || snapshot.url.as_deref() != Some(anchor.url.as_str())
+    {
         return Err("browser action anchor is stale".to_string());
     }
     let scope = scope_key(&anchor.workspace_id, anchor.session_id.as_deref());
@@ -1974,7 +1976,9 @@ fn consume_browser_action_anchor(
         "browser action anchor is stale",
     )?;
     let snapshot = current_snapshot(state)?;
-    if !snapshot.visible || snapshot.url.as_deref() != Some(anchor.url.as_str()) {
+    if !browser_page_is_operable(state, snapshot.visible)?
+        || snapshot.url.as_deref() != Some(anchor.url.as_str())
+    {
         return Err("browser action anchor is stale".to_string());
     }
     let scope = scope_key(&anchor.workspace_id, anchor.session_id.as_deref());
@@ -2422,9 +2426,11 @@ enum BrowserVisibilityPolicy {
 }
 
 /// The renderer hides the whole native child WebView while a DCC portal (such
-/// as the Browser agent menu) overlaps it. An explicit UI action from that
-/// menu still belongs to the open Browser surface. MCP/agent operations keep
-/// using `RequireVisible` and cannot rely on this compositing exception.
+/// as the Browser agent menu) overlaps it, and while its task is behind
+/// another one (each task keeps its page). Both report it occluded: an
+/// explicit UI action from that menu, and the task's own agent, still
+/// belong to the open page; the native app works a hidden page out of view
+/// while the agent acts on it.
 fn browser_surface_matches_visibility_policy(
     state: &BrowserPage,
     visible: bool,
@@ -2448,6 +2454,16 @@ fn browser_surface_matches_visibility_policy(
         .lock()
         .map_err(|_| "browser state lock poisoned".to_string())?;
     Ok(temporarily_occluded)
+}
+
+/// The agent acts on its task's open page, shown or hidden behind another
+/// task (`browser_pages`); a closed one is not there.
+pub(crate) fn browser_page_is_operable(state: &BrowserPage, visible: bool) -> Result<bool, String> {
+    browser_surface_matches_visibility_policy(
+        state,
+        visible,
+        BrowserVisibilityPolicy::AllowTemporaryUiOcclusion,
+    )
 }
 
 fn persist_current_context(state: &BrowserPage) {
@@ -3189,7 +3205,7 @@ pub async fn start_browser_evidence_capture(
         state,
         sessions,
         anchor,
-        BrowserVisibilityPolicy::RequireVisible,
+        BrowserVisibilityPolicy::AllowTemporaryUiOcclusion,
     )
     .await
 }
@@ -3405,7 +3421,9 @@ pub async fn read_browser_evidence_capture(
             captures.remove(&capture_id);
             return Err("browser evidence capture is stale".to_string());
         }
-        if !snapshot.visible || snapshot.url.as_deref() != Some(record.url.as_str()) {
+        if !browser_page_is_operable(state, snapshot.visible)?
+            || snapshot.url.as_deref() != Some(record.url.as_str())
+        {
             captures.remove(&capture_id);
             return Err("browser evidence capture is stale".to_string());
         }
@@ -3551,7 +3569,7 @@ pub async fn extract_browser_control_context(
     let _operation = state.operation_lock.lock().await;
     validate_scope(sessions, &workspace_id, session_id.as_deref()).await?;
     let snapshot = current_snapshot(state)?;
-    if !snapshot.visible {
+    if !browser_page_is_operable(state, snapshot.visible)? {
         return Err("browser is not visible".to_string());
     }
     let lifecycle_token = snapshot.lifecycle_token;
@@ -3578,7 +3596,7 @@ pub async fn extract_browser_control_context(
         workspace_id.clone(),
         session_id.clone(),
         lifecycle_token,
-        BrowserVisibilityPolicy::RequireVisible,
+        BrowserVisibilityPolicy::AllowTemporaryUiOcclusion,
     )
     .await?;
     if let Err(error) = require_browser_control_grant(

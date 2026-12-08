@@ -91,7 +91,8 @@ mod tests {
     #[tokio::test]
     async fn two_tasks_keep_their_own_page_token_and_visibility() {
         use crate::browser_commands::{
-            page_driver, remote_browser_close, remote_browser_report, PageDriver,
+            browser_page_is_operable, page_driver, remote_browser_close, remote_browser_report,
+            PageDriver,
         };
         use crate::http_api::PageReport;
         let state = BrowserState::default();
@@ -111,6 +112,8 @@ mod tests {
             .unwrap();
         assert!(!b.is_visible());
         assert!(a.is_visible());
+        // Its agent still works on it, out of view.
+        assert!(browser_page_is_operable(&b, b.is_visible()).unwrap());
         // One page's token is stale on the other.
         assert!(remote_browser_report(&a, token_b, PageReport::Visibility { visible: false })
             .await
@@ -118,6 +121,7 @@ mod tests {
         // Closing A leaves B open.
         remote_browser_close(&a, Some(token_a)).await.unwrap();
         assert!(state.page_by_token(token_a).is_none());
+        assert!(!browser_page_is_operable(&a, a.is_visible()).unwrap(), "closed");
         assert!(state.page_by_token(token_b).is_some());
         assert_eq!(state.open_count(), 1);
     }

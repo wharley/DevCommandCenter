@@ -14,6 +14,7 @@ pub mod data_store;
 mod download;
 mod evidence;
 mod input;
+mod out_of_view;
 pub mod layout;
 #[cfg(target_os = "linux")]
 // Tests never start GTK: its loop is only used outside them.
@@ -33,5 +34,7 @@ mod tests;
 mod tests_approval;
 #[cfg(test)]
 mod tests_evidence;
+#[cfg(test)]
+mod tests_out_of_view;
 
 pub use surface::{BrowserEvent, BrowserRequest, BrowserSurface};

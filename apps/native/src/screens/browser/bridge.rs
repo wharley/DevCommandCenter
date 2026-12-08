@@ -155,6 +155,9 @@ impl BrowserSurface {
             self.answer(op.op_id, Err("browser is not open".into()));
             return;
         };
+        // Behind another task, the page works off screen meanwhile.
+        let off_screen = !self.shown;
+        self.agent_at_work(cx);
         match op.kind {
             BridgeOpKind::Eval { script } => {
                 let (reply, answer) = futures::channel::oneshot::channel();
@@ -192,15 +195,21 @@ impl BrowserSurface {
                         .then(|| "true".to_string())
                         .ok_or_else(|| "browser click could not be delivered".to_string()),
                 );
+                if off_screen {
+                    self.hand_keyboard_back(cx);
+                }
             }
             BridgeOpKind::Press { key } => {
                 let delivered = page.press(&key);
-                self.answer(
-                    op.op_id,
-                    delivered
-                        .then(|| "true".to_string())
-                        .ok_or_else(|| "browser keyboard input could not be delivered".to_string()),
-                );
+                let result = delivered
+                    .then(|| "true".to_string())
+                    .ok_or_else(|| "browser keyboard input could not be delivered".to_string());
+                if off_screen && delivered {
+                    let op_id = op.op_id;
+                    self.after_key_out_of_view(page, move |surface| surface.answer(op_id, result), cx);
+                } else {
+                    self.answer(op.op_id, result);
+                }
             }
             BridgeOpKind::Snapshot => {
                 let (reply, image) = futures::channel::oneshot::channel();
