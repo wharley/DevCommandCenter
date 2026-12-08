@@ -75,6 +75,7 @@ fn row(view: &FileView, index: usize, style: &RowStyle, cx: &mut Context<FileVie
         .map(|spans| mapped(spans, &map))
         .unwrap_or_default();
     let runs = styled_runs(display.len(), &spans, &[], palette.added_word);
+    let runs = super::lsp_view::squiggled(runs, display.len(), &view.squiggles(index, &map, cx));
     let styled = StyledText::new(SharedString::from(display.clone())).with_highlights(runs);
     let hover = palette.hover;
     let start = view.buffer.line_start(index);
@@ -128,12 +129,16 @@ fn row(view: &FileView, index: usize, style: &RowStyle, cx: &mut Context<FileVie
     let plus = view.line_plus(index, GROUP, style.number_width + style.lead, cell, cx);
     let gutter = view.blame_gutter(index, cx);
     // The caret line's blame, a few cells past its end.
+    // Its problem, when it has one, in place of the blame.
     let inline = caret_line
         .then(|| {
             let end = display.chars().count() as f32;
-            view.blame_inline(index, left + (end + 4.0) * cell, cx)
+            let x = left + (end + 4.0) * cell;
+            view.problem_inline(index, x, cx)
+                .or_else(|| view.blame_inline(index, x, cx))
         })
         .flatten();
+    let dot = view.problem_dot(index, cell * 0.6, cx);
     let band = super::bands::band_at(&view.bands, index);
     let label = view
         .line_labels
@@ -160,6 +165,7 @@ fn row(view: &FileView, index: usize, style: &RowStyle, cx: &mut Context<FileVie
         .children(gutter)
         .child(
             div()
+                .relative()
                 .flex()
                 .flex_shrink_0()
                 .justify_end()
@@ -174,6 +180,7 @@ fn row(view: &FileView, index: usize, style: &RowStyle, cx: &mut Context<FileVie
                         .text_color(picked_fg)
                         .group_hover(GROUP, move |row| row.bg(picked_number))
                 })
+                .children(dot)
                 .child((index + 1).to_string()),
         )
         .child(
@@ -340,6 +347,7 @@ fn row(view: &FileView, index: usize, style: &RowStyle, cx: &mut Context<FileVie
 
 impl Render for FileView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.refresh_marks(cx);
         let palette = DiffPalette::new(self.dark);
         let colors = editor_colors(self.dark);
         let mono = font(FONT);
@@ -515,16 +523,27 @@ impl Render for FileView {
         let panel = super::find_view::panel(self, cx);
         let pill = self.selection_pill(lead + number_width, cx);
         let card = self.blame_card(text_left, cx);
+        let rail = self.problem_rail(cx);
+        let strip = self.lsp_strip(cx);
         div()
-            .relative()
+            .flex()
+            .flex_col()
             .size_full()
-            .child(FileView::register_actions(
-                div().size_full().child(editor),
-                cx,
-            ))
-            .children(pill)
-            .children(card)
-            .children(panel)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(FileView::register_actions(
+                        div().size_full().child(editor),
+                        cx,
+                    ))
+                    .children(rail)
+                    .children(pill)
+                    .children(card)
+                    .children(panel),
+            )
+            .children(strip)
     }
 }
 

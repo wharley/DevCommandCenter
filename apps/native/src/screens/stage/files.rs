@@ -260,7 +260,9 @@ impl Stage {
                                 FileView::new(name, text, indentation, dark, cx).annotatable();
                             // Who wrote each line, for a file of this machine.
                             if let Some(root) = blame_root {
-                                view = view.with_blame(root, cx);
+                                view = view.with_blame(root.clone(), cx);
+                                // Its language's server, once a file of it opens.
+                                view = view.with_lsp(root, cx);
                             }
                             view.focus(line, cx);
                             view.read_only = read_only;

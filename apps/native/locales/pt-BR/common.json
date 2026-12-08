@@ -7068,6 +7068,24 @@
       "openCommit": "Abrir commit",
       "before": "Blame antes deste commit",
       "newer": "Mais recente"
+    },
+    "lsp": {
+      "starting": "Iniciando o servidor de {{language}}…",
+      "clean": "Sem erros",
+      "errors_one": "{{count}} erro",
+      "errors_other": "{{count}} erros",
+      "warnings_one": "{{count}} aviso",
+      "warnings_other": "{{count}} avisos",
+      "missing": "Sem servidor de {{language}} nesta máquina",
+      "copy": "Copiar",
+      "notNow": "Agora não",
+      "crashed": "{{server}} parou",
+      "showLog": "Ver log",
+      "restart": "Reiniciar",
+      "limit": "Já há 4 servidores de linguagem ligados. Feche arquivos de outra tarefa para ligar este.",
+      "position": "Ln {{line}}, Col {{column}}",
+      "logTitle": "Log do {{server}}",
+      "logEmpty": "O servidor não escreveu nada."
     }
   }
 }

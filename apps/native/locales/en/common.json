@@ -7068,6 +7068,24 @@
       "openCommit": "Open commit",
       "before": "Blame before this commit",
       "newer": "Newer"
+    },
+    "lsp": {
+      "starting": "Starting the {{language}} server…",
+      "clean": "No problems",
+      "errors_one": "{{count}} error",
+      "errors_other": "{{count}} errors",
+      "warnings_one": "{{count}} warning",
+      "warnings_other": "{{count}} warnings",
+      "missing": "No {{language}} server on this machine",
+      "copy": "Copy",
+      "notNow": "Not now",
+      "crashed": "{{server}} stopped",
+      "showLog": "Show log",
+      "restart": "Restart",
+      "limit": "4 language servers are already running. Close files of another task to start this one.",
+      "position": "Ln {{line}}, Col {{column}}",
+      "logTitle": "{{server}} log",
+      "logEmpty": "The server wrote nothing."
     }
   }
 }

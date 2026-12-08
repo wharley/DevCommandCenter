@@ -20,6 +20,10 @@ mod find_view;
 mod handler;
 mod keys;
 mod lines;
+mod lsp;
+#[cfg(test)]
+mod lsp_tests;
+mod lsp_view;
 mod pick;
 mod search;
 mod view;
@@ -35,6 +39,7 @@ pub fn bind_keys(cx: &mut gpui::App) {
     commands::bind_keys(cx);
     find::bind_keys(cx);
     blame::bind_keys(cx);
+    lsp::bind_keys(cx);
 }
 
 use std::cell::Cell;
@@ -112,6 +117,8 @@ pub struct FileView {
     pub(crate) ghosts: Vec<bands::GhostLines>,
     /// Who wrote each line, for a file of the task's checkout.
     pub(crate) blame: Option<blame::BlameLayer>,
+    /// The language server's word on the file, for one of the task's checkout.
+    pub(crate) lsp: Option<lsp::LspLayer>,
     _colors: Option<Task<()>>,
     _blink: Option<Task<()>>,
 }
@@ -157,6 +164,7 @@ impl FileView {
             line_labels: Vec::new(),
             ghosts: Vec::new(),
             blame: None,
+            lsp: None,
             _colors: None,
             _blink: None,
         };
@@ -200,6 +208,7 @@ impl FileView {
     /// Saved: what is on disk now.
     pub fn mark_saved(&mut self, text: String, cx: &mut Context<Self>) {
         self.base = text;
+        self.lsp_saved(cx);
         cx.notify();
     }
 
@@ -294,6 +303,7 @@ impl FileView {
             self.refresh_matches(false, cx);
         }
         self.blame_edited(cx);
+        self.lsp_edited(cx);
         self.moved(cx);
         cx.emit(FileViewEvent::Edited);
     }
