@@ -48,6 +48,8 @@ mod shipped;
 mod sidebar_events;
 mod skills;
 mod sources;
+#[cfg(test)]
+mod stage_cover_tests;
 mod terminal;
 #[cfg(test)]
 mod tests;
@@ -957,6 +959,9 @@ impl Shell {
                     .right_0()
                     .flex()
                     .flex_col()
+                    // The conversation stays mounted below: the stage takes
+                    // the mouse so a click here never reaches its text.
+                    .occlude()
                     .map(|layer| {
                         if chat {
                             layer.h(px(36.0)).overflow_hidden()

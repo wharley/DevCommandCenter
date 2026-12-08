@@ -7,7 +7,7 @@ use crate::prefs::Prefs;
 use crate::screens::code_column::CodeColumnTab;
 use crate::theme::{Theme, ThemePreference};
 
-fn open_shell(
+pub(super) fn open_shell(
     cx: &mut TestAppContext,
     prefs: Prefs,
 ) -> (

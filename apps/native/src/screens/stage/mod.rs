@@ -94,6 +94,8 @@ pub struct DiffRequest {
 
 pub use image::format_bytes;
 pub use review::ReviewRequest;
+#[cfg(test)]
+pub(crate) use files::FileLoad;
 
 pub(crate) enum DiffLoad {
     Loading(#[allow(dead_code)] Task<()>),

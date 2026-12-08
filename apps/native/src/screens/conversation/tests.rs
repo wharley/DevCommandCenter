@@ -30,7 +30,7 @@ fn records(kinds: Vec<Value>) -> Vec<SessionEventRecord> {
         .collect()
 }
 
-pub(super) fn history(live: bool) -> Conversation {
+pub(crate) fn history(live: bool) -> Conversation {
     let mut kinds = vec![
         json!({ "type": "turn_started", "turnId": "t1", "prompt": "Veja @/Users/me/tela.png e @src/app.rs" }),
         json!({ "type": "turn_reasoning_started", "turnId": "t1", "reasoningId": "r1", "label": null }),

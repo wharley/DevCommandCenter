@@ -38,7 +38,7 @@ mod selection;
 pub(crate) mod side_panel;
 mod system_rows;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod tool_row;
 mod trail;
 mod user_row;

@@ -29,6 +29,12 @@ impl ConversationView {
         }
     }
 
+    /// Something of the thread is selected, or its bar is up.
+    #[cfg(test)]
+    pub(crate) fn has_selection(&self) -> bool {
+        !self.selection.is_empty() || self.selection_bar.is_some()
+    }
+
     pub(super) fn select_drag(
         &mut self,
         event: &MouseMoveEvent,
