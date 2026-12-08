@@ -1909,6 +1909,16 @@ fn consume_browser_action_target(
     Ok((target, document_identity))
 }
 
+/// What an agent's click is aimed at (role and name), without using the
+/// anchor up: a consequential one waits for the person first.
+pub fn browser_click_target(
+    state: &BrowserPage,
+    anchor: &BrowserActionAnchor,
+    reference: &str,
+) -> Result<(String, String), String> {
+    browser_action_target(state, anchor, reference).map(|(target, _)| (target.role, target.name))
+}
+
 fn browser_action_target(
     state: &BrowserPage,
     anchor: &BrowserActionAnchor,

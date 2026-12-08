@@ -1,7 +1,8 @@
 //! The agents' Browser opens with a fake desktop: the card for a request,
 //! "Abrir e permitir" answering it and asking the shell to open it, an
 //! approval from a phone opening once, a preapproved request on screen
-//! opening without a card, and the lifecycle confirmed.
+//! opening without a card, and the lifecycle confirmed; a consequential
+//! click asks on the same card, never answers itself and opens nothing.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -24,6 +25,7 @@ fn request(id: &str, session: &str, preapproved: bool) -> OpenRequest {
         reason: "Conferir a página de planos".into(),
         expires_at_ms: u64::MAX / 2,
         preapproved,
+        ..OpenRequest::default()
     }
 }
 
@@ -112,4 +114,41 @@ fn the_card_answers_and_the_shell_opens_what_was_allowed(cx: &mut TestAppContext
     assert_eq!(allow["sessionId"], "s-1");
     let ack: serde_json::Value = serde_json::from_str(&requests[2].1).unwrap();
     assert_eq!(ack["lifecycleToken"], 41);
+}
+
+#[gpui::test]
+fn a_consequential_click_asks_on_the_card_and_opens_nothing(cx: &mut TestAppContext) {
+    let (port, server) = fake_desktop_routes(vec![(
+        "/api/v1/browser/bridge/clicks/bc-1/allow",
+        200,
+        "{}".into(),
+    )]);
+    let (approvals, cx, opened) = host(cx, port);
+    let click = OpenRequest {
+        kind: "click".into(),
+        label: "Finalizar compra".into(),
+        url: "https://loja.test/carrinho".into(),
+        // Even a task allowed before, on screen, asks for this click.
+        ..request("bc-1", "s-1", true)
+    };
+    cx.update(|_, cx| {
+        approvals.update(cx, |approvals, cx| {
+            approvals.set_visible_session(Some("s-1".into()), cx);
+            approvals.apply(OpensEvent::Waiting(vec![click]), cx)
+        })
+    });
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("browser-approval").is_some(), "the card");
+    let allow = cx
+        .debug_bounds("browser-approval-allow")
+        .expect("Permitir clique");
+    cx.simulate_click(allow.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(opened.borrow().is_empty(), "a click opens no Browser");
+    let requests = server.join().unwrap();
+    assert_eq!(requests.len(), 1);
+    let answer: serde_json::Value = serde_json::from_str(&requests[0].1).unwrap();
+    assert_eq!(answer["sessionId"], "s-1");
 }

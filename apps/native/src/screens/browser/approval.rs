@@ -8,6 +8,9 @@
 //! desktop's panel, the shell opens the task's Browser on it, and this
 //! confirms it with the Browser's lifecycle token. Away from the app, the
 //! Dock icon bounces and a system notification names a new card.
+//! A consequential click the agent wants on its task's page (`kind:
+//! "click"`) takes the same card, worded for the click: the button, the
+//! page, "Permitir clique"; it never answers itself.
 
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -161,7 +164,9 @@ impl BrowserApprovals {
     /// `opensItself`: Full access, or a task already allowed, on screen.
     fn opens_itself(&self) -> bool {
         self.current().is_some_and(|request| {
-            request.preapproved && Some(&request.session_id) == self.visible_session.as_ref()
+            !request.is_click()
+                && request.preapproved
+                && Some(&request.session_id) == self.visible_session.as_ref()
         })
     }
 
@@ -176,7 +181,17 @@ impl BrowserApprovals {
             return;
         }
         if self.announced.insert(request.request_id.clone()) {
-            crate::ui::attention::request_attention(&cx.t("browser.approval.title"), &request.url);
+            if request.is_click() {
+                crate::ui::attention::request_attention(
+                    &cx.t("browser.approval.click.title"),
+                    &request.label,
+                );
+            } else {
+                crate::ui::attention::request_attention(
+                    &cx.t("browser.approval.title"),
+                    &request.url,
+                );
+            }
         }
         if self._tick.is_none() {
             self._tick = Some(cx.spawn(async move |this, cx| {
@@ -211,7 +226,9 @@ impl BrowserApprovals {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    if allow {
+                    if answer.is_click() {
+                        api.browser_click_answer(&answer, allow)
+                    } else if allow {
                         api.browser_open_allow(&answer)
                     } else {
                         api.browser_open_deny(&answer)
@@ -221,7 +238,7 @@ impl BrowserApprovals {
             let _ = this.update(cx, |approvals, cx| {
                 match result {
                     // Gone from the list once the desktop sees it answered.
-                    Ok(()) if allow => {
+                    Ok(()) if allow && !request.is_click() => {
                         approvals.opened.insert(request.request_id.clone());
                         cx.emit(ApprovalEvent::Open(request));
                     }
@@ -303,6 +320,14 @@ impl Render for BrowserApprovals {
         let busy = self.busy.is_some();
         let conversation = (self.title_of)(&request, cx).unwrap_or(request.session_id.clone());
         let muted = colors.muted_foreground;
+        let click = request.is_click();
+        let text = |key: &str, cx: &App| {
+            if click {
+                cx.t(&format!("browser.approval.click.{key}"))
+            } else {
+                cx.t(&format!("browser.approval.{key}"))
+            }
+        };
         let header = div()
             .flex()
             .flex_col()
@@ -316,21 +341,28 @@ impl Render for BrowserApprovals {
                     .line_height(px(16.0))
                     .font_weight(FontWeight::MEDIUM)
                     .child(Icon::new("shield-alert").size(16.0))
-                    .child(cx.t("browser.approval.title")),
+                    .child(text("title", cx)),
             )
-            .child(
+            .child(div().text_color(muted).child(text("description", cx)));
+        let destination = if click {
+            Self::field(
+                cx.t("browser.approval.click.button"),
                 div()
-                    .text_color(muted)
-                    .child(cx.t("browser.approval.description")),
-            );
-        let destination = Self::field(
-            cx.t("browser.approval.destination"),
-            div()
-                .font_weight(FontWeight::MEDIUM)
-                .child(request.url.clone()),
-            true,
-            cx,
-        );
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(format!("“{}”", request.label)),
+                true,
+                cx,
+            )
+        } else {
+            Self::field(
+                cx.t("browser.approval.destination"),
+                div()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(request.url.clone()),
+                true,
+                cx,
+            )
+        };
         let details = div()
             .flex()
             .gap(px(12.0))
@@ -354,12 +386,21 @@ impl Render for BrowserApprovals {
                     .child(div().font_weight(FontWeight::MEDIUM).child(conversation))
                     .child(request.provider_id.clone()),
             );
-        let reason = Self::field(
-            cx.t("browser.approval.reason"),
-            div().child(request.reason.clone()),
-            false,
-            cx,
-        );
+        let reason = if click {
+            Self::field(
+                cx.t("browser.approval.click.page"),
+                div().child(request.url.clone()),
+                false,
+                cx,
+            )
+        } else {
+            Self::field(
+                cx.t("browser.approval.reason"),
+                div().child(request.reason.clone()),
+                false,
+                cx,
+            )
+        };
         let clock = div()
             .flex()
             .items_center()
@@ -381,7 +422,11 @@ impl Render for BrowserApprovals {
         let allow = Button::new("browser-approval-allow")
             .disabled(busy)
             .on_click(cx.listener(|approvals, _, _, cx| approvals.decide(true, cx)))
-            .child(cx.t("browser.approval.allow"));
+            .child(if click {
+                cx.t("browser.approval.click.allow")
+            } else {
+                cx.t("browser.approval.allow")
+            });
         Dialog::new("browser-approval", |_, _| {})
             .max_width(520.0)
             .close_button(false)
@@ -401,7 +446,11 @@ impl Render for BrowserApprovals {
                             .text_size(px(12.0))
                             .line_height(px(16.0))
                             .text_color(muted)
-                            .child(cx.t("browser.approval.taskWide")),
+                            .child(if click {
+                                cx.t("browser.approval.click.once")
+                            } else {
+                                cx.t("browser.approval.taskWide")
+                            }),
                     )
                     .children(self.error.clone().map(|error| {
                         div()

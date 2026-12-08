@@ -12,6 +12,8 @@ pub mod agent_tool_access;
 mod ai_memory_auth;
 pub mod ai_memory_sidecar;
 pub mod browser_agent_requests;
+pub mod browser_click_approvals;
+pub mod browser_click_consent;
 pub mod browser_commands;
 pub mod browser_input;
 pub mod browser_mcp_bridge;

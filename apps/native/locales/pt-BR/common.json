@@ -6441,7 +6441,15 @@
       "deny": "Negar",
       "allow": "Abrir e permitir",
       "taskWide": "Ao permitir, esta tarefa não pergunta de novo até você desligar o controle do agente.",
-      "example": "Exemplo: https://example.com ou http://localhost:5173"
+      "example": "Exemplo: https://example.com ou http://localhost:5173",
+      "click": {
+        "title": "Permitir este clique?",
+        "description": "O agente quer clicar num botão que pode enviar, pagar, publicar ou apagar algo. Confira o botão e a página antes de permitir.",
+        "button": "Botão",
+        "page": "Página",
+        "allow": "Permitir clique",
+        "once": "Vale só para este clique. No resto da página o agente segue como antes."
+      }
     },
     "open": "Abrir navegador",
     "addressPlaceholder": "Pesquisar ou inserir endereço",

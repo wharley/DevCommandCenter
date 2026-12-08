@@ -6441,7 +6441,15 @@
       "deny": "Deny",
       "allow": "Open and allow",
       "taskWide": "Once allowed, this task does not ask again until you turn agent control off.",
-      "example": "Example: https://example.com or http://localhost:5173"
+      "example": "Example: https://example.com or http://localhost:5173",
+      "click": {
+        "title": "Allow this click?",
+        "description": "The agent wants to click something that may send, pay, publish or delete. Check the button and the page before allowing it.",
+        "button": "Button",
+        "page": "Page",
+        "allow": "Allow click",
+        "once": "This covers this click only. Everything else on the page works as before."
+      }
     },
     "open": "Open browser",
     "addressPlaceholder": "Search or enter address",

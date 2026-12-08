@@ -27,6 +27,18 @@ pub struct OpenRequest {
     pub expires_at_ms: u64,
     /// The task needs no prompt; it opens at once while it is on screen.
     pub preapproved: bool,
+    /// `"click"`: a consequential click on the task's page waiting for the
+    /// person (`label` is what the button says, `url` its page); an open
+    /// otherwise.
+    pub kind: String,
+    pub label: String,
+}
+
+impl OpenRequest {
+    /// A consequential click, not an open.
+    pub fn is_click(&self) -> bool {
+        self.kind == "click"
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -114,6 +126,22 @@ impl DesktopApi {
         self.answer_open(request, "deny", None).map(|_| ())
     }
 
+    /// "Permitir clique" or "Negar" on a consequential click.
+    pub fn browser_click_answer(&self, request: &OpenRequest, allow: bool) -> Result<(), ApiError> {
+        self.post(
+            &format!(
+                "/api/v1/browser/bridge/clicks/{}/{}",
+                encode(&request.request_id),
+                if allow { "allow" } else { "deny" }
+            ),
+            &json!({
+                "workspaceId": request.workspace_id,
+                "sessionId": request.session_id,
+            }),
+        )
+        .map(|_| ())
+    }
+
     /// The Browser opened it on this lifecycle: the approval is complete.
     pub fn browser_open_ack(&self, request: &OpenRequest, token: u64) -> Result<(), ApiError> {
         self.answer_open(request, "opened", Some(token)).map(|_| ())
@@ -140,5 +168,14 @@ mod tests {
             Some(OpensEvent::Approved(request)) if request.request_id == "r-2"
         ));
         assert_eq!(OpensStream::event("keep-alive", ""), None);
+        // A consequential click rides the same list.
+        let Some(OpensEvent::Waiting(requests)) = OpensStream::event(
+            "open-requests",
+            r#"[{"requestId":"bc-1","kind":"click","workspaceId":"w-1","sessionId":"s-1","providerId":"codex","url":"https://loja.test/","label":"Pagar","expiresAtMs":9}]"#,
+        ) else {
+            panic!("the list");
+        };
+        assert!(requests[0].is_click());
+        assert_eq!(requests[0].label, "Pagar");
     }
 }

@@ -44,6 +44,8 @@ pub(super) fn routes() -> Router<HttpState> {
         .route("/api/v1/browser/bridge/opens/:id/allow", post(allow))
         .route("/api/v1/browser/bridge/opens/:id/deny", post(deny))
         .route("/api/v1/browser/bridge/opens/:id/opened", post(opened))
+        .route("/api/v1/browser/bridge/clicks/:id/allow", post(click_allow))
+        .route("/api/v1/browser/bridge/clicks/:id/deny", post(click_deny))
 }
 
 fn host(backend: &HttpBackend) -> Result<Arc<dyn DesktopBrowser>, HttpApiError> {
@@ -102,6 +104,44 @@ async fn opened(
     Ok(Json(result))
 }
 
+/// "Permitir clique" on a consequential click (`browser_click_approvals`).
+async fn click_allow(
+    Path(id): Path<String>,
+    Json(input): Json<ScopeInput>,
+) -> Result<Json<Value>, HttpApiError> {
+    crate::browser_click_approvals::browser_click_approvals()
+        .answer(&id, &input.workspace_id, &input.session_id, true)
+        .map_err(HttpApiError::bad_request)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn click_deny(
+    Path(id): Path<String>,
+    Json(input): Json<ScopeInput>,
+) -> Result<Json<Value>, HttpApiError> {
+    crate::browser_click_approvals::browser_click_approvals()
+        .answer(&id, &input.workspace_id, &input.session_id, false)
+        .map_err(HttpApiError::bad_request)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// The opens waiting and, beside them, the consequential clicks
+/// (`kind: "click"`); the card takes the soonest to expire first.
+fn waiting(host: Option<&Arc<dyn DesktopBrowser>>) -> String {
+    let mut requests = match host.map(|host| host.open_requests()) {
+        Some(Value::Array(requests)) => requests,
+        _ => Vec::new(),
+    };
+    requests.extend(
+        crate::browser_click_approvals::browser_click_approvals()
+            .pending()
+            .into_iter()
+            .filter_map(|click| serde_json::to_value(click).ok()),
+    );
+    requests.sort_by_key(|request| request["expiresAtMs"].as_u64().unwrap_or(u64::MAX));
+    Value::Array(requests).to_string()
+}
+
 /// What the stream keeps between frames.
 struct Watch {
     host: Option<Arc<dyn DesktopBrowser>>,
@@ -122,12 +162,7 @@ async fn next_frame(mut watch: Watch) -> Option<(Result<Event, std::convert::Inf
                 Err(broadcast::error::RecvError::Closed) => return None,
             },
             _ = watch.tick.tick() => {
-                let requests = watch
-                    .host
-                    .as_ref()
-                    .map(|host| host.open_requests())
-                    .unwrap_or_else(|| json!([]))
-                    .to_string();
+                let requests = waiting(watch.host.as_ref());
                 if watch.last.as_deref() != Some(requests.as_str()) {
                     watch.last = Some(requests.clone());
                     let event = Event::default().event("open-requests").data(requests);

@@ -842,9 +842,11 @@ fn rpc_timeout(value: &Value) -> Duration {
         .cloned()
         .and_then(|params| serde_json::from_value::<ToolCall>(params).ok())
         .is_some_and(|call| {
+            // A consequential click waits for the person too
+            // (`browser_click_consent`).
             matches!(
                 call.name.as_str(),
-                "dcc_computer_request_control" | "dcc_browser_open"
+                "dcc_computer_request_control" | "dcc_browser_open" | "dcc_browser_click"
             ) && tool_call_is_well_formed(&call)
         });
     let delegation_call = value
@@ -2769,11 +2771,31 @@ async fn action_result(
             grant_state,
         );
     }
+    let mut allowed_click = None;
+    if let BrowserControlAction::Click { reference } = &action {
+        match crate::browser_click_consent::confirm_risky_click(
+            &bridge.browser.page(&binding.workspace_id, Some(&binding.session_id)),
+            &anchor,
+            reference,
+            &binding.provider_id,
+        )
+        .await
+        {
+            Ok(allowed) => allowed_click = allowed,
+            Err(error) => return ToolDispatch::from_error(&error, grant_state),
+        }
+    }
     match execute_browser_control_action(&bridge.browser.page(&binding.workspace_id, Some(&binding.session_id)), &bridge.sessions, anchor, action).await {
-        Ok(result) => ToolDispatch::executed(
-            json!({"content":[{"type":"text","text": structured_text_content("Browser action executed. Extract fresh context before another action.", &result)}], "structuredContent": result}),
-            grant_state,
-        ),
+        Ok(result) => {
+            // An allowed consequential click is good for one click.
+            if let Some(allowed) = allowed_click {
+                allowed.spent();
+            }
+            ToolDispatch::executed(
+                json!({"content":[{"type":"text","text": structured_text_content("Browser action executed. Extract fresh context before another action.", &result)}], "structuredContent": result}),
+                grant_state,
+            )
+        }
         Err(error) => ToolDispatch::from_error(&error, grant_state),
     }
 }
@@ -3085,6 +3107,18 @@ fn tool_error(error: &str) -> Value {
             "browser_unavailable",
             "The DCC Browser has no open page for this session.",
             "Ask the user to open the target in the DCC Browser, then call dcc_browser_context. Do not use curl to infer Browser authentication.",
+        )
+    } else if error.contains("click was declined") {
+        (
+            "browser_click_declined",
+            "The person declined this click.",
+            "Do not retry it. Tell the person what the click would have done and ask how to continue.",
+        )
+    } else if error.contains("click needs the person") {
+        (
+            "browser_click_needs_person",
+            "This click can send, pay, publish or delete, and the person did not approve it.",
+            "Do not retry it. Ask the person to click it themselves in the DCC Browser, or to approve it when you try again.",
         )
     } else if error.contains("not visible") {
         (
@@ -4466,17 +4500,34 @@ mod tests {
 
     #[test]
     fn broker_open_and_computer_control_receive_the_human_decision_timeout() {
-        for name in ["dcc_browser_open", "dcc_computer_request_control"] {
+        for name in [
+            "dcc_browser_open",
+            "dcc_computer_request_control",
+            "dcc_browser_click",
+        ] {
             let request = json!({
                 "jsonrpc": "2.0",
                 "id": "request",
                 "method": "tools/call",
                 "params": {
                     "name": name,
-                    "arguments": if name == "dcc_browser_open" {
-                        json!({"url": "https://example.test", "reason": "Open the site"})
-                    } else {
-                        json!({"reason": "Use the desktop app"})
+                    "arguments": match name {
+                        "dcc_browser_open" => {
+                            json!({"url": "https://example.test", "reason": "Open the site"})
+                        }
+                        "dcc_browser_click" => json!({
+                            "anchor": {
+                                "workspaceId": "workspace",
+                                "sessionId": "session",
+                                "lifecycleToken": 1,
+                                "mapId": "m-1-1",
+                                "generation": 1,
+                                "url": "https://example.test/",
+                                "pageLoadRevision": 1
+                            },
+                            "ref": "e1"
+                        }),
+                        _ => json!({"reason": "Use the desktop app"}),
                     },
                     "_meta": {"progressToken": "human-decision"}
                 }
@@ -4538,6 +4589,16 @@ mod tests {
         assert_eq!(
             tool_error("browser page context timed out")["structuredContent"]["code"],
             "browser_page_busy"
+        );
+        // A consequential click the person refused, or nobody approved.
+        assert_eq!(
+            tool_error("browser click was declined by the person")["structuredContent"]["code"],
+            "browser_click_declined"
+        );
+        assert_eq!(
+            tool_error("browser click needs the person: nobody approved it")["structuredContent"]
+                ["code"],
+            "browser_click_needs_person"
         );
     }
 
