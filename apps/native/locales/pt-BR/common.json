@@ -3007,23 +3007,26 @@
         "ready": "Dependências prontas",
         "readyHint_one": "node_modules clonado do checkout do projeto em {{seconds}} s.",
         "readyHint_other": "node_modules clonado do checkout do projeto em {{seconds}} s · {{count}} pastas.",
+        "readyHintFrom_one": "node_modules clonado de outra worktree do projeto ({{folder}}) em {{seconds}} s: o checkout do projeto está com outro lockfile.",
+        "readyHintFrom_other": "node_modules clonado de outra worktree do projeto ({{folder}}) em {{seconds}} s · {{count}} pastas: o checkout do projeto está com outro lockfile.",
         "readyNoteApfs": "Cópia do APFS: só ocupa disco quando um arquivo muda.",
         "readyNoteReflink": "Cópia por reflink: só ocupa disco quando um arquivo muda.",
         "skipped": "Dependências não copiadas · {{reason}}",
         "reason": {
-          "lockfileChanged": "lockfile mudou",
+          "lockfileChanged": "nenhuma cópia com o mesmo lockfile",
           "otherDisk": "outro disco",
           "tooSlow": "demorou demais",
           "unsafeLinks": "links fora da pasta"
         },
         "why": {
-          "lockfileChanged": "O {{file}} desta branch é diferente do checkout do projeto.",
+          "lockfileChanged": "O {{file}} desta tarefa é diferente no checkout do projeto e nas outras worktrees dele. Uma tarefa da mesma branch já instalada serve de origem para as próximas.",
           "otherDisk": "A worktree está em outro disco; lá a cópia ocuparia espaço de verdade.",
           "tooSlow": "A cópia passou de 30 s e foi deixada de lado.",
           "unsafeLinks": "Um link dentro do node_modules aponta para fora da worktree; copiar deixaria a tarefa mexer no projeto."
         },
         "installLater": "Rode o install quando precisar.",
-        "popoverReady": "Dependências prontas · clonadas em {{seconds}} s"
+        "popoverReady": "Dependências prontas · clonadas em {{seconds}} s",
+        "popoverReadyFrom": "Dependências prontas · clonadas de outra worktree em {{seconds}} s"
       }
     },
     "delegate": {

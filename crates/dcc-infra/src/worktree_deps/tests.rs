@@ -87,6 +87,42 @@ fn a_changed_lockfile_is_said_and_nothing_is_copied() {
 }
 
 #[test]
+fn a_checkout_on_another_branch_lends_its_turn_to_a_worktree_that_matches() {
+    let (dir, source, worktree) = project("node_modules/\n");
+    // The checkout moved to a work branch with another lockfile.
+    git(&source, &["checkout", "-q", "-b", "work"]);
+    write(&source.join("yarn.lock"), "# work lock\n");
+    git(&source, &["commit", "-q", "-am", "work"]);
+    // Nothing else installed: the checkout's reason stands.
+    assert_eq!(
+        plan_any(&source, &worktree),
+        Planned::Skip(SkipReason::LockfileChanged, Some("yarn.lock".into()))
+    );
+    // An earlier task from main, installed: the new one clones from it.
+    let older = dir.path().join("worktrees/older");
+    git(
+        &source,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            older.to_str().unwrap(),
+            "main",
+        ],
+    );
+    write(&older.join("node_modules/left-pad/index.js"), "1");
+    let Planned::Clone(plan) = plan_any(&source, &worktree) else {
+        panic!("expected a clone plan from the other worktree");
+    };
+    assert_eq!(
+        plan.source.canonicalize().unwrap(),
+        older.canonicalize().unwrap()
+    );
+    assert_eq!(plan.folders, vec!["".to_string()]);
+}
+
+#[test]
 fn nothing_when_not_ignored_or_already_there_or_without_lockfile() {
     let (_dir, source, worktree) = project("dist/\n");
     assert_eq!(plan(&source, &worktree), Planned::Nothing);

@@ -47,6 +47,14 @@ fn seconds(millis: u64, locale: Locale) -> String {
     }
 }
 
+/// The worktree's folder, as the sidebar would not name it otherwise.
+fn folder_name(path: &str) -> String {
+    std::path::Path::new(path)
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.to_string())
+}
+
 fn reason_key(reason: &SkipReason) -> &'static str {
     match reason {
         SkipReason::LockfileChanged => "lockfileChanged",
@@ -72,19 +80,27 @@ fn hint(state: &DependencyClone, cx: &App) -> (SharedString, Option<SharedString
     match state {
         DependencyClone::Copying { .. } => (cx.t("composer.executionDock.deps.copyingHint"), None),
         DependencyClone::Ready {
-            folders, millis, ..
+            folders,
+            millis,
+            from,
+            ..
         } => {
             let locale = cx.global::<I18n>().locale();
             let args = Args::count(*folders as i64).with("seconds", seconds(*millis, locale));
+            // From another worktree: which one, by its folder.
+            let (key, args) = match from.as_deref() {
+                Some(from) => (
+                    "composer.executionDock.deps.readyHintFrom",
+                    args.with("folder", folder_name(from)),
+                ),
+                None => ("composer.executionDock.deps.readyHint", args),
+            };
             let note = if cfg!(target_os = "macos") {
                 "composer.executionDock.deps.readyNoteApfs"
             } else {
                 "composer.executionDock.deps.readyNoteReflink"
             };
-            (
-                cx.t_with("composer.executionDock.deps.readyHint", &args),
-                Some(cx.t(note)),
-            )
+            (cx.t_with(key, &args), Some(cx.t(note)))
         }
         DependencyClone::Skipped { reason, file, .. } => {
             let key = format!("composer.executionDock.deps.why.{}", reason_key(reason));
@@ -165,12 +181,17 @@ pub(super) fn popover_line(context: &ExecutionContext, cx: &App) -> Option<AnyEl
             colors.muted_foreground,
             cx.t("composer.executionDock.deps.copying"),
         ),
-        DependencyClone::Ready { millis, .. } => {
+        DependencyClone::Ready { millis, from, .. } => {
             let locale = cx.global::<I18n>().locale();
+            let key = if from.is_some() {
+                "composer.executionDock.deps.popoverReadyFrom"
+            } else {
+                "composer.executionDock.deps.popoverReady"
+            };
             (
                 tw::EMERALD_500.hsla(),
                 cx.t_with(
-                    "composer.executionDock.deps.popoverReady",
+                    key,
                     &Args::default().with("seconds", seconds(*millis, locale)),
                 ),
             )
@@ -222,6 +243,7 @@ mod tests {
         let ready = DependencyClone::Ready {
             folders: 3,
             millis: 2140,
+            from: None,
             at: 1_000,
         };
         let task = context(ready.clone(), true);
@@ -236,6 +258,11 @@ mod tests {
         let copying = context(DependencyClone::Copying { at: 1_000 }, true);
         assert!(on_rail(&copying, 1_030).is_some());
         assert_eq!(state(&copying, 1_000 + COPYING_GIVES_UP + 1), None);
+    }
+
+    #[test]
+    fn another_worktree_is_named_by_its_folder() {
+        assert_eq!(folder_name("/w/.dcc-worktrees/main-536abd"), "main-536abd");
     }
 
     #[test]

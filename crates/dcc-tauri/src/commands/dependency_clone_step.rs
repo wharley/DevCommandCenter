@@ -1,5 +1,6 @@
 //! A3: right after a task's worktree is created, its dependencies come from
-//! the project's checkout in the background (`dcc_infra::worktree_deps`).
+//! the project's checkout, else from another of its worktrees with the same
+//! lockfiles, in the background (`dcc_infra::worktree_deps`).
 //! Creation never waits; the setup report gets one step the composer's rail
 //! reads: copying, ready, or why not. Nothing applies, nothing is written.
 
@@ -25,7 +26,17 @@ pub(crate) fn schedule_dependency_clone(repo: &SqliteWorkspaceRepo, workspace: &
 }
 
 fn run(repo: &SqliteWorkspaceRepo, id: &WorkspaceId, source: &Path, worktree: &Path) {
-    let source_path = source.to_string_lossy().to_string();
+    let planned = worktree_deps::plan_any(source, worktree);
+    // Where the clone comes from: the checkout, or another worktree.
+    let from = match &planned {
+        Planned::Clone(plan) if plan.source != source => Some(plan.source.clone()),
+        _ => None,
+    };
+    let source_path = from
+        .as_deref()
+        .unwrap_or(source)
+        .to_string_lossy()
+        .to_string();
     let record = |state: Option<DependencyClone>| {
         let written = repo.update_setup_report(id, |report| {
             report.steps.retain(|step| step.command != STEP_COMMAND);
@@ -39,7 +50,7 @@ fn run(repo: &SqliteWorkspaceRepo, id: &WorkspaceId, source: &Path, worktree: &P
         }
     };
     let now = || chrono::Utc::now().timestamp();
-    match worktree_deps::plan(source, worktree) {
+    match planned {
         Planned::Nothing => {}
         Planned::Skip(reason, file) => record(Some(DependencyClone::Skipped {
             reason,
@@ -51,12 +62,14 @@ fn run(repo: &SqliteWorkspaceRepo, id: &WorkspaceId, source: &Path, worktree: &P
             let state = match worktree_deps::clone(&plan, worktree_deps::DEADLINE) {
                 Cloned::Ready { folders, millis } => {
                     eprintln!(
-                        "[dcc] dependencies: {folders} node_modules cloned in {millis} ms into {}",
+                        "[dcc] dependencies: {folders} node_modules cloned in {millis} ms from {} into {}",
+                        plan.source.display(),
                         worktree.display()
                     );
                     Some(DependencyClone::Ready {
                         folders,
                         millis,
+                        from: from.as_ref().map(|path| path.to_string_lossy().to_string()),
                         at: now(),
                     })
                 }

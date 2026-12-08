@@ -1,7 +1,8 @@
-//! A3: a new worktree gets the source checkout's `node_modules` as a
-//! copy-on-write clone when the lockfiles match. The clone runs after the
-//! task is created; its progress and outcome live as one step of the task's
-//! setup report, read by the composer's rail ("Dependências prontas").
+//! A3: a new worktree gets the project's `node_modules` (from its checkout,
+//! else from another of its worktrees) as a copy-on-write clone when the
+//! lockfiles match. The clone runs after the task is created; its progress
+//! and outcome live as one step of the task's setup report, read by the
+//! composer's rail ("Dependências prontas").
 
 use serde::{Deserialize, Serialize};
 
@@ -35,6 +36,10 @@ pub enum DependencyClone {
     Ready {
         folders: usize,
         millis: u64,
+        /// Another worktree of the project it came from, when the
+        /// project's checkout could not serve.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
         at: i64,
     },
     Skipped {
@@ -90,7 +95,14 @@ mod tests {
             DependencyClone::Ready {
                 folders: 3,
                 millis: 2140,
+                from: None,
                 at: 12,
+            },
+            DependencyClone::Ready {
+                folders: 1,
+                millis: 900,
+                from: Some("/w/older".into()),
+                at: 13,
             },
             DependencyClone::Skipped {
                 reason: SkipReason::LockfileChanged,

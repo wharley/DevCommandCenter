@@ -1,6 +1,7 @@
 //! A3: a new worktree starts with the source checkout's `node_modules`.
 //!
-//! Only when every lockfile matches byte for byte, and only as a
+//! From the project's checkout, else from another worktree of the project
+//! (`sources`). Only when every lockfile matches byte for byte, and only as a
 //! copy-on-write clone (APFS `clonefile` on macOS, `cp --reflink=always` on
 //! Linux): a clone costs no disk until a file changes. With no clone
 //! support nothing is copied, never a full copy.
@@ -13,8 +14,11 @@
 mod links;
 mod lockfiles;
 mod platform;
+mod sources;
 #[cfg(test)]
 mod tests;
+
+pub use sources::plan_any;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
