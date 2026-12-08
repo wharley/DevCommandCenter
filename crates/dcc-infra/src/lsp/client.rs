@@ -309,7 +309,8 @@ impl Connection {
                     "synchronization": {"didSave": true, "dynamicRegistration": false},
                     "publishDiagnostics": {"versionSupport": true, "relatedInformation": false},
                     "hover": {"contentFormat": ["markdown", "plaintext"]},
-                    "definition": {"linkSupport": true}
+                    "definition": {"linkSupport": true},
+                    "references": {"dynamicRegistration": false}
                 }
             }
         });

@@ -7133,7 +7133,27 @@
         "error": "Erro",
         "warning": "Aviso",
         "info": "Informação"
-      }
+      },
+      "references": "Referências",
+      "noSymbol": "Coloque o cursor sobre um nome.",
+      "noReferences": "Nenhuma referência encontrada."
     }
+  },
+  "codeList": {
+    "referencesTab": "Referências: {{symbol}}",
+    "referencesCount_one": "{{count}} referência em {{files}} arquivo",
+    "referencesCount_other": "{{count}} referências em {{files}} arquivos",
+    "outside_one": "+{{count}} fora do projeto",
+    "outside_other": "+{{count}} fora do projeto",
+    "walk": "anda",
+    "open": "abre",
+    "problemsTab": "Problemas",
+    "problemsTitle": "Problemas",
+    "infos_one": "{{count}} informação",
+    "infos_other": "{{count}} informações",
+    "fixAll": "Consertar todos com o agente",
+    "fix": "Consertar",
+    "noProblems": "Nenhum problema nos arquivos abertos",
+    "noProblemsHint": "O servidor só olha os arquivos que você abre no editor."
   }
 }

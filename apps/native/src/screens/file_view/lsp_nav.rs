@@ -51,6 +51,16 @@ pub enum LspEvent {
     Forward(Place),
     /// "Consertar com o agente": the request for the composer.
     AskAgent(String),
+    /// ⇧F12: the places that name `symbol`, asked from `from`.
+    References {
+        from: Place,
+        symbol: String,
+        found: Vec<super::lsp_refs::Reference>,
+        /// Places outside the checkout, only counted.
+        outside: usize,
+    },
+    /// The strip's counts (⌘⇧M): the checkout's problems.
+    ShowProblems,
 }
 
 impl FileView {

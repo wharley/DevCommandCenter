@@ -1,7 +1,7 @@
 //! The card over the text (B6): a problem's message with "Consertar com o
 //! agente", "Copiar" and "Próximo" (F8), or what a symbol is — its
-//! signature in the file's colors, its documentation, and "Ir para
-//! definição" (F12). Under the line, or above it in the lower half.
+//! signature in the file's colors, its documentation, "Ir para definição"
+//! (F12) and "Referências" (⇧F12). Under the line, or above it in the lower half.
 
 use std::ops::Range;
 
@@ -26,7 +26,7 @@ const WIDTH: f32 = 470.0;
 const AROUND: usize = 2;
 
 /// The quoted names in a message (`'canManag'`, `` `Vec<u8>` ``), in bold.
-fn quoted(message: &str) -> Vec<(Range<usize>, HighlightStyle)> {
+pub(crate) fn quoted(message: &str) -> Vec<(Range<usize>, HighlightStyle)> {
     let bold = HighlightStyle {
         font_weight: Some(FontWeight::SEMIBOLD),
         ..Default::default()
@@ -83,7 +83,7 @@ pub(crate) fn fix_prompt(
     }
 }
 
-fn english(cx: &gpui::App) -> bool {
+pub(crate) fn english(cx: &gpui::App) -> bool {
     matches!(
         cx.global::<crate::i18n::I18n>().locale(),
         crate::i18n::Locale::En
@@ -328,6 +328,28 @@ impl FileView {
                         .map(|card| card.at.start)
                     {
                         view.go_to_definition(at, cx);
+                    }
+                })),
+        )
+        .child(
+            Button::new("lsp-card-references")
+                .variant(Variant::Outline)
+                .size(Size::Xs)
+                .child(cx.t("fileView.lsp.references"))
+                .child(
+                    div()
+                        .text_size(px(10.5))
+                        .text_color(colors.muted_foreground)
+                        .child("⇧F12"),
+                )
+                .on_click(cx.listener(|view, _, _, cx| {
+                    if let Some(at) = view
+                        .lsp
+                        .as_ref()
+                        .and_then(|layer| layer.pointer.card.as_ref())
+                        .map(|card| card.at.start)
+                    {
+                        view.find_references(at, cx);
                     }
                 })),
         );

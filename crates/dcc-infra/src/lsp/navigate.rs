@@ -157,6 +157,14 @@ impl Connection {
             self.request_blocking("textDocument/definition", params(uri, at), ASK_TIMEOUT)?;
         Ok(parse_locations(&answer))
     }
+
+    /// Every place that names the symbol at `at`, its declaration included.
+    pub fn references(&self, uri: &str, at: Position) -> Result<Vec<Location>, String> {
+        let mut asked = params(uri, at);
+        asked["context"] = json!({"includeDeclaration": true});
+        let answer = self.request_blocking("textDocument/references", asked, ASK_TIMEOUT)?;
+        Ok(parse_locations(&answer))
+    }
 }
 
 #[cfg(test)]
@@ -229,5 +237,22 @@ mod tests {
             .lock()
             .unwrap()
             .contains(&"textDocument/definition".to_string()));
+    }
+
+    #[test]
+    fn the_server_answers_references_with_the_declaration() {
+        let (connection, seen) = super::super::fake::connect(|_| {});
+        connection.initialize(std::path::Path::new("/tmp")).unwrap();
+        let at = Position {
+            line: 2,
+            character: 4,
+        };
+        let found = connection.references("file:///tmp/a.ts", at).unwrap();
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[1].range.start.line, 2);
+        assert!(seen
+            .lock()
+            .unwrap()
+            .contains(&"textDocument/references".to_string()));
     }
 }

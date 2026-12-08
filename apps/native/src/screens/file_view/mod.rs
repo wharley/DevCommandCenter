@@ -26,6 +26,7 @@ mod lsp_card;
 mod lsp_card_tests;
 mod lsp_hover;
 mod lsp_nav;
+mod lsp_refs;
 #[cfg(test)]
 mod lsp_tests;
 mod lsp_view;
@@ -39,6 +40,9 @@ mod tests;
 pub use blame::BlameEvent;
 pub use buffer::EditBuffer;
 pub use lsp_nav::{LspEvent, Place};
+pub use lsp_refs::Reference;
+pub(crate) use lsp_card::{english, fix_prompt, quoted};
+pub(crate) use lsp_view::severity_color;
 /// Registers the editor's keys and its search panel's; call once at startup.
 pub fn bind_keys(cx: &mut gpui::App) {
     keys::bind_keys(cx);
@@ -47,6 +51,7 @@ pub fn bind_keys(cx: &mut gpui::App) {
     blame::bind_keys(cx);
     lsp::bind_keys(cx);
     lsp_nav::bind_keys(cx);
+    lsp_refs::bind_keys(cx);
 }
 
 use std::cell::Cell;

@@ -45,10 +45,20 @@ impl Trail {
 
 impl Stage {
     pub(crate) fn on_lsp_event(&mut self, event: LspEvent, cx: &mut Context<Self>) {
-        if let LspEvent::AskAgent(prompt) = event {
-            cx.emit(StageEvent::Blame(BlameEvent::AskAgent(prompt)));
-            return;
-        }
+        let event = match event {
+            LspEvent::AskAgent(prompt) => {
+                cx.emit(StageEvent::Blame(BlameEvent::AskAgent(prompt)));
+                return;
+            }
+            LspEvent::References {
+                from,
+                symbol,
+                found,
+                outside,
+            } => return self.show_references(from, symbol, found, outside, cx),
+            LspEvent::ShowProblems => return self.toggle_problems(cx),
+            event => event,
+        };
         let Some(tabs) = self.files.as_mut() else {
             return;
         };
@@ -59,14 +69,14 @@ impl Stage {
             }
             LspEvent::Back(here) => tabs.trail.back(here),
             LspEvent::Forward(here) => tabs.trail.forward(here),
-            LspEvent::AskAgent(_) => None,
+            _ => None,
         };
         if let Some(to) = to {
             self.go_to_place(to, cx);
         }
     }
 
-    fn go_to_place(&mut self, place: Place, cx: &mut Context<Self>) {
+    pub(super) fn go_to_place(&mut self, place: Place, cx: &mut Context<Self>) {
         let Some(root) = self.files.as_ref().map(|tabs| tabs.root.clone()) else {
             return;
         };

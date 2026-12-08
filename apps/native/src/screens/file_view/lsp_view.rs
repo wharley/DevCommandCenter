@@ -300,7 +300,7 @@ impl FileView {
                         .rounded(px(6.0))
                         .cursor_pointer()
                         .hover(|style| style.bg(colors.muted))
-                        .on_click(cx.listener(|view, _, _, cx| view.go_to_problem(true, cx)))
+                        .on_click(cx.listener(|view, _, _, cx| view.show_problems(cx)))
                         .when(errors > 0, |row| {
                             row.child(count(Severity::Error, errors, "fileView.lsp.errors", cx))
                         })
@@ -558,6 +558,7 @@ impl FileView {
 
     pub(crate) fn register_lsp_actions(div: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
         use super::lsp_nav::{GoBack, GoForward, GoToDefinition};
+        use super::lsp_refs::FindReferences;
         div.on_action(cx.listener(|view, _: &NextProblem, _, cx| view.go_to_problem(true, cx)))
             .on_action(
                 cx.listener(|view, _: &PreviousProblem, _, cx| view.go_to_problem(false, cx)),
@@ -565,6 +566,10 @@ impl FileView {
             .on_action(cx.listener(|view, _: &GoToDefinition, _, cx| {
                 let at = view.buffer.cursor();
                 view.go_to_definition(at, cx)
+            }))
+            .on_action(cx.listener(|view, _: &FindReferences, _, cx| {
+                let at = view.buffer.cursor();
+                view.find_references(at, cx)
             }))
             .on_action(cx.listener(|view, _: &GoBack, _, cx| view.go_back(cx)))
             .on_action(cx.listener(|view, _: &GoForward, _, cx| view.go_forward(cx)))

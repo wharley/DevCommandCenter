@@ -6,6 +6,7 @@
 //! "Mudanças" (`WorkspaceEditorSurface`, side by side for a modified file),
 //! or files in tabs (`FileTabsSurface`).
 
+mod code_lists;
 mod commit;
 mod diagram;
 mod dialogs;
@@ -18,6 +19,8 @@ mod image_copy;
 mod image_diff;
 mod navigation;
 mod pdf_view;
+mod problems_view;
+mod references_view;
 mod remote_file;
 mod review;
 mod review_view;
@@ -26,6 +29,8 @@ mod session;
 mod source_lines;
 mod view;
 
+#[cfg(test)]
+mod code_lists_tests;
 #[cfg(test)]
 mod diagram_tests;
 #[cfg(test)]
@@ -51,6 +56,7 @@ const CONTEXT: &str = "Stage";
 
 pub fn bind_keys(cx: &mut gpui::App) {
     review_view::bind_keys(cx);
+    code_lists::bind_keys(cx);
     cx.bind_keys([
         gpui::KeyBinding::new("escape", ShowChat, Some(CONTEXT)),
         gpui::KeyBinding::new("cmd-s", Save, Some(CONTEXT)),

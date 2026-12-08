@@ -50,6 +50,8 @@ pub(crate) struct FileTabs {
     pub active: usize,
     /// Where "Ir para definição" came from (⌃- / ⌃⇧-).
     pub trail: super::navigation::Trail,
+    /// "Referências" and "Problemas" beside the files.
+    pub lists: super::code_lists::CodeLists,
 }
 
 impl FileTabs {
@@ -113,6 +115,7 @@ impl Stage {
             files: Vec::new(),
             active: 0,
             trail: Default::default(),
+            lists: Default::default(),
         });
         if tabs.root != root {
             *tabs = FileTabs {
@@ -120,6 +123,7 @@ impl Stage {
                 files: Vec::new(),
                 active: 0,
                 trail: Default::default(),
+                lists: Default::default(),
             };
         }
         let at = match tabs.files.iter().position(|file| file.path == path) {
@@ -180,6 +184,7 @@ impl Stage {
             leaving._edited = None;
         }
         tabs.active = at;
+        tabs.lists.front = None;
         self.chat_active = false;
         self.load_active_file(cx);
         cx.notify();

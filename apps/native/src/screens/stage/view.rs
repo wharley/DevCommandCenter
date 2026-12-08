@@ -140,7 +140,7 @@ fn file_tab(stage: &Stage, at: usize, cx: &mut Context<Stage>) -> Option<AnyElem
     let dirty = file.is_dirty(cx);
     let colors = cx.theme().colors.clone();
     let foreground = colors.foreground;
-    let active = tabs.active == at && !stage.chat_active;
+    let active = tabs.active == at && !stage.chat_active && tabs.lists.front.is_none();
     let group = SharedString::from(format!("stage-file-tab-{at}"));
     let selector = format!("stage-file-tab-{at}");
     Some(
@@ -244,6 +244,9 @@ fn file_actions(stage: &Stage, cx: &mut Context<Stage>) -> AnyElement {
 }
 
 fn file_body(stage: &Stage, cx: &mut Context<Stage>) -> Option<AnyElement> {
+    if let Some(list) = super::code_lists::list_body(stage) {
+        return Some(list);
+    }
     let colors = cx.theme().colors.clone();
     let file = stage.files.as_ref()?.active()?;
     Some(match &file.load {
@@ -287,14 +290,17 @@ impl Render for Stage {
                 window.focus(&view.focus_handle(cx), cx);
             }
         }
+        super::code_lists::take_focus(self, window, cx);
         self.follow_theme(cx);
         self.follow_diagram_theme(cx);
         self.follow_files_theme(cx);
         self.sync_html(cx);
         let colors = cx.theme().colors.clone();
         // The tab to keep in view: the Chat, the diff, or the active file.
+        let list = self.list_front();
         let (active, key) = match (&self.files, self.chat_active) {
             (_, true) => (0, SharedString::from("\u{0}chat")),
+            (Some(_), false) if list.is_some() => list.expect("a list in front"),
             (Some(tabs), false) => (
                 tabs.active + 1,
                 tabs.active()
@@ -308,6 +314,7 @@ impl Render for Stage {
         };
         self.strip.reveal(active, key);
         let file_count = self.files.as_ref().map_or(0, |tabs| tabs.files.len());
+        let lists = super::code_lists::list_tabs(self, cx);
         let tabs: Vec<AnyElement> = [
             Some(chat_tab(self, cx)),
             diff_tab(self, cx),
@@ -319,6 +326,7 @@ impl Render for Stage {
         .into_iter()
         .flatten()
         .chain((0..file_count).filter_map(|at| file_tab(self, at, cx)))
+        .chain(lists)
         .collect();
         // A diagram's or a page's switch only means something on its own tab.
         let actions = match (self.files.is_some(), self.chat_active) {
@@ -389,6 +397,9 @@ impl Render for Stage {
                 } else {
                     stage.show_chat(cx)
                 }
+            }))
+            .on_action(cx.listener(|stage, _: &super::code_lists::ShowProblems, _, cx| {
+                stage.toggle_problems(cx)
             }))
             // Behind the Chat tab the files keep quiet.
             .on_action(cx.listener(|stage, _: &Save, _, cx| {

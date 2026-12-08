@@ -7133,7 +7133,27 @@
         "error": "Error",
         "warning": "Warning",
         "info": "Info"
-      }
+      },
+      "references": "References",
+      "noSymbol": "Put the caret on a name.",
+      "noReferences": "No references found."
     }
+  },
+  "codeList": {
+    "referencesTab": "References: {{symbol}}",
+    "referencesCount_one": "{{count}} reference in {{files}} file",
+    "referencesCount_other": "{{count}} references in {{files}} files",
+    "outside_one": "+{{count}} outside the project",
+    "outside_other": "+{{count}} outside the project",
+    "walk": "walk",
+    "open": "open",
+    "problemsTab": "Problems",
+    "problemsTitle": "Problems",
+    "infos_one": "{{count}} info",
+    "infos_other": "{{count}} infos",
+    "fixAll": "Fix all with the agent",
+    "fix": "Fix",
+    "noProblems": "No problems in the open files",
+    "noProblemsHint": "The server only looks at the files you open in the editor."
   }
 }
