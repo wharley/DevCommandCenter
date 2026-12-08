@@ -2,6 +2,7 @@
 //! file, deleting, Enter with the line's indentation, Tab and Shift+Tab,
 //! the clipboard and undo. Escape only drops the selection: inside the
 //! text it never leaves the file (`shouldIgnoreGlobalShortcutTarget`).
+//! While the completion menu is open, ↑↓, Enter, Tab and Escape are its.
 
 use dcc_core::domain::indentation::{indent_unit, line_break_insertion};
 use gpui::{App, ClipboardItem, Context, InteractiveElement, KeyBinding, Window, actions};
@@ -9,6 +10,7 @@ use gpui::{App, ClipboardItem, Context, InteractiveElement, KeyBinding, Window, 
 use super::FileView;
 use super::buffer::{column_of, offset_at_column};
 use super::lines::{indent_lines, tab_over_selection};
+use super::lsp_complete::MenuKey;
 
 actions!(
     code_editor,
@@ -264,8 +266,16 @@ impl FileView {
             .on_action(cx.listener(|view, _: &Right, _, cx| view.step(true, false, cx)))
             .on_action(cx.listener(|view, _: &SelectLeft, _, cx| view.step(false, true, cx)))
             .on_action(cx.listener(|view, _: &SelectRight, _, cx| view.step(true, true, cx)))
-            .on_action(cx.listener(|view, _: &Up, _, cx| view.vertical(-1, false, cx)))
-            .on_action(cx.listener(|view, _: &Down, _, cx| view.vertical(1, false, cx)))
+            .on_action(cx.listener(|view, _: &Up, _, cx| {
+                if !view.menu_key(MenuKey::Up, cx) {
+                    view.vertical(-1, false, cx)
+                }
+            }))
+            .on_action(cx.listener(|view, _: &Down, _, cx| {
+                if !view.menu_key(MenuKey::Down, cx) {
+                    view.vertical(1, false, cx)
+                }
+            }))
             .on_action(cx.listener(|view, _: &SelectUp, _, cx| view.vertical(-1, true, cx)))
             .on_action(cx.listener(|view, _: &SelectDown, _, cx| view.vertical(1, true, cx)))
             .on_action(cx.listener(|view, _: &WordLeft, _, cx| {
@@ -332,8 +342,16 @@ impl FileView {
             .on_action(cx.listener(|view, _: &DeleteToLineStart, _, cx| {
                 view.delete(|view| view.buffer.line_start_of(view.buffer.cursor()), cx)
             }))
-            .on_action(cx.listener(|view, _: &Newline, _, cx| view.newline(cx)))
-            .on_action(cx.listener(|view, _: &Indent, _, cx| view.indent(cx)))
+            .on_action(cx.listener(|view, _: &Newline, _, cx| {
+                if !view.menu_key(MenuKey::Accept, cx) {
+                    view.newline(cx)
+                }
+            }))
+            .on_action(cx.listener(|view, _: &Indent, _, cx| {
+                if !view.menu_key(MenuKey::Accept, cx) {
+                    view.indent(cx)
+                }
+            }))
             .on_action(cx.listener(|view, _: &Outdent, _, cx| view.outdent(cx)))
             .on_action(cx.listener(|view, _: &Copy, _, cx| view.copy(cx)))
             .on_action(cx.listener(|view, _: &Cut, _, cx| {
@@ -368,6 +386,9 @@ impl FileView {
                 }
             }))
             .on_action(cx.listener(|view, _: &Cancel, _: &mut Window, cx| {
+                if view.menu_key(MenuKey::Close, cx) {
+                    return;
+                }
                 let cursor = view.buffer.cursor();
                 view.go(cursor, false, cx)
             }))

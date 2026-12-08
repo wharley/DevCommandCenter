@@ -3,6 +3,7 @@
 //! the app's to decide.
 
 mod client;
+mod complete;
 mod diagnostic;
 #[doc(hidden)]
 pub mod fake;
@@ -13,6 +14,9 @@ mod servers;
 mod transport;
 
 pub use client::{Connection, ServerEvent};
+pub use complete::{
+    parse_completions, plain_snippet, CompletionItem, CompletionKind, Completions, TextEdit, Trigger,
+};
 pub use diagnostic::{Diagnostic, Position, Range, Severity};
 pub use navigate::{parse_hover, parse_locations, Hover, Location, ASK_TIMEOUT};
 pub use install::{child_path, install, installed_version, memory_of, npm_package};

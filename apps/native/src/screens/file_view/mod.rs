@@ -15,6 +15,7 @@ mod blame_view;
 mod buffer;
 mod commands;
 mod comments;
+mod complete_rank;
 mod find;
 mod find_view;
 mod handler;
@@ -24,6 +25,10 @@ mod lsp;
 mod lsp_card;
 #[cfg(test)]
 mod lsp_card_tests;
+mod lsp_complete;
+#[cfg(test)]
+mod lsp_complete_tests;
+mod lsp_complete_view;
 mod lsp_hover;
 mod lsp_nav;
 mod lsp_refs;
@@ -52,6 +57,7 @@ pub fn bind_keys(cx: &mut gpui::App) {
     lsp::bind_keys(cx);
     lsp_nav::bind_keys(cx);
     lsp_refs::bind_keys(cx);
+    lsp_complete::bind_keys(cx);
 }
 
 use std::cell::Cell;
@@ -324,6 +330,7 @@ impl FileView {
 
     /// The caret moved: it shows steadily and stays in view.
     pub(crate) fn moved(&mut self, cx: &mut Context<Self>) {
+        self.completion_follow(cx);
         self.caret_moved = Instant::now();
         self.reveal = true;
         cx.notify();

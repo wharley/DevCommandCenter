@@ -310,7 +310,19 @@ impl Connection {
                     "publishDiagnostics": {"versionSupport": true, "relatedInformation": false},
                     "hover": {"contentFormat": ["markdown", "plaintext"]},
                     "definition": {"linkSupport": true},
-                    "references": {"dynamicRegistration": false}
+                    "references": {"dynamicRegistration": false},
+                    "completion": {
+                        "contextSupport": true,
+                        "completionItem": {
+                            "snippetSupport": false,
+                            "documentationFormat": ["markdown", "plaintext"],
+                            "labelDetailsSupport": true,
+                            "insertReplaceSupport": true,
+                            "preselectSupport": true,
+                            "resolveSupport": {"properties": ["documentation", "detail", "additionalTextEdits"]}
+                        },
+                        "completionList": {"itemDefaults": ["editRange", "insertTextFormat", "data"]}
+                    }
                 }
             }
         });

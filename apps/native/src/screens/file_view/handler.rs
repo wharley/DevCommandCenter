@@ -130,6 +130,7 @@ impl EntityInputHandler for FileView {
         self.buffer.replace(range, new_text);
         self.goal_column = None;
         self.edited(lines, line, cx);
+        self.completion_typed(new_text, cx);
     }
 
     fn replace_and_mark_text_in_range(

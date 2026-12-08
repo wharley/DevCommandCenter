@@ -1,6 +1,7 @@
 //! A server in a thread (for tests here and in the app), over pipes: it
 //! answers the handshake, reports progress, says "x" is wrong wherever
-//! a document has an "x", and answers hover, definition and references.
+//! a document has an "x", and answers hover, definition, references and
+//! completion (with an import added when one item is resolved).
 
 use std::io::{BufReader, PipeReader};
 use std::sync::{Arc, Mutex};
@@ -109,6 +110,32 @@ pub fn start() -> Fake {
                             {"uri": uri, "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 1}}},
                             {"uri": uri, "range": {"start": at, "end": {"line": at["line"], "character": at["character"].as_u64().unwrap_or(0) + 1}}}
                         ]}),
+                    );
+                }
+                // Four names; resolving one says what it is, and
+                // `cancelSubscription` brings its import along.
+                "textDocument/completion" => {
+                    let items: Vec<Value> = [("canManage", 10), ("canManageGateways", 10), ("cancelSubscription", 2), ("canRetry", 6)]
+                        .iter()
+                        .map(|(label, kind)| json!({"label": label, "kind": kind, "data": {"label": label}}))
+                        .collect();
+                    reply(
+                        &mut writer,
+                        json!({"jsonrpc": "2.0", "id": message["id"], "result": {"isIncomplete": false, "items": items}}),
+                    );
+                }
+                "completionItem/resolve" => {
+                    let mut item = message["params"].clone();
+                    let label = item["label"].as_str().unwrap_or_default().to_string();
+                    item["detail"] = json!(format!("(property) {label}: boolean"));
+                    item["documentation"] = json!({"kind": "markdown", "value": "A fake doc."});
+                    if label == "cancelSubscription" {
+                        item["additionalTextEdits"] = json!([{"newText": "import { cancelSubscription } from './api';\n",
+                            "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}}}]);
+                    }
+                    reply(
+                        &mut writer,
+                        json!({"jsonrpc": "2.0", "id": message["id"], "result": item}),
                     );
                 }
                 "shutdown" => {

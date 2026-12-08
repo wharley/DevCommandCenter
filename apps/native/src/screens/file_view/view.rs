@@ -460,6 +460,7 @@ impl Render for FileView {
                 cx.listener(|view, event: &MouseDownEvent, window, cx| {
                     window.focus(&view.focus, cx);
                     view.hide_card(cx);
+                    view.close_completion(cx);
                     // ⌘-clique: the symbol's definition.
                     if event.modifiers.platform
                         && event.click_count == 1
@@ -556,6 +557,7 @@ impl Render for FileView {
         let pill = self.selection_pill(lead + number_width, cx);
         let card = self.blame_card(text_left, cx);
         let lsp_card = self.lsp_card(window, cx);
+        let completion = self.completion_menu(window, cx);
         let rail = self.problem_rail(cx);
         let strip = self.lsp_strip(cx);
         div()
@@ -575,6 +577,7 @@ impl Render for FileView {
                     .children(pill)
                     .children(card)
                     .children(lsp_card)
+                    .children(completion)
                     .children(panel),
             )
             .children(strip)

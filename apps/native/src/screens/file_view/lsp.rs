@@ -133,6 +133,8 @@ pub(crate) struct LspLayer {
     pub log_open: bool,
     /// The pointer's card and ⌘ link.
     pub pointer: super::lsp_hover::Pointer,
+    /// The completion menu and its questions.
+    pub completing: super::lsp_complete::Completing,
     _observe: Subscription,
     _release: Subscription,
     _sync: Option<Task<()>>,
@@ -165,6 +167,7 @@ impl FileView {
             marks: Rc::default(),
             log_open: false,
             pointer: Default::default(),
+            completing: Default::default(),
             _observe: observe,
             _release: release,
             _sync: None,

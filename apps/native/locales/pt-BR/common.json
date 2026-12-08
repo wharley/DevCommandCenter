@@ -7136,7 +7136,12 @@
       },
       "references": "Referências",
       "noSymbol": "Coloque o cursor sobre um nome.",
-      "noReferences": "Nenhuma referência encontrada."
+      "noReferences": "Nenhuma referência encontrada.",
+      "complete": {
+        "accept": "aceita",
+        "close": "fecha",
+        "nothing": "Nada para completar aqui."
+      }
     }
   },
   "codeList": {

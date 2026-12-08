@@ -44,7 +44,7 @@ fn params(uri: &str, at: Position) -> Value {
 }
 
 /// `MarkupContent`, a `MarkedString` or a list of them, as one markdown text.
-fn markdown_of(contents: &Value) -> String {
+pub(super) fn markdown_of(contents: &Value) -> String {
     match contents {
         Value::String(text) => text.clone(),
         Value::Array(items) => items

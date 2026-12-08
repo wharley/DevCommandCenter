@@ -7136,7 +7136,12 @@
       },
       "references": "References",
       "noSymbol": "Put the caret on a name.",
-      "noReferences": "No references found."
+      "noReferences": "No references found.",
+      "complete": {
+        "accept": "accepts",
+        "close": "closes",
+        "nothing": "Nothing to complete here."
+      }
     }
   },
   "codeList": {

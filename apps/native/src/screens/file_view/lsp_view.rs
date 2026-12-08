@@ -224,6 +224,7 @@ impl FileView {
         let mut left = div().flex().items_center().gap(px(10.0)).min_w_0();
         let mut right = div().flex().items_center().gap(px(10.0)).flex_shrink_0();
         let crashed = state == ServerState::Crashed;
+        right = right.children(self.completion_hint(cx));
         match state {
             ServerState::Starting => {
                 left = left
@@ -557,9 +558,11 @@ impl FileView {
     }
 
     pub(crate) fn register_lsp_actions(div: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
+        use super::lsp_complete::ShowCompletions;
         use super::lsp_nav::{GoBack, GoForward, GoToDefinition};
         use super::lsp_refs::FindReferences;
-        div.on_action(cx.listener(|view, _: &NextProblem, _, cx| view.go_to_problem(true, cx)))
+        div.on_action(cx.listener(|view, _: &ShowCompletions, _, cx| view.show_completions(cx)))
+            .on_action(cx.listener(|view, _: &NextProblem, _, cx| view.go_to_problem(true, cx)))
             .on_action(
                 cx.listener(|view, _: &PreviousProblem, _, cx| view.go_to_problem(false, cx)),
             )
