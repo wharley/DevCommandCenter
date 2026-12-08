@@ -559,6 +559,9 @@ fn relative(root: &str, uri: &str) -> Option<String> {
 #[path = "lsp_admin.rs"]
 mod admin;
 pub use admin::{Install, Installer, ServerInfo};
+#[path = "lsp_query.rs"]
+mod query;
+pub use query::{Asking, path_in};
 
 #[cfg(test)]
 #[path = "lsp_tests.rs"]

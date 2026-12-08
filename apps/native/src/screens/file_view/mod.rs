@@ -21,6 +21,11 @@ mod handler;
 mod keys;
 mod lines;
 mod lsp;
+mod lsp_card;
+#[cfg(test)]
+mod lsp_card_tests;
+mod lsp_hover;
+mod lsp_nav;
 #[cfg(test)]
 mod lsp_tests;
 mod lsp_view;
@@ -33,6 +38,7 @@ mod tests;
 
 pub use blame::BlameEvent;
 pub use buffer::EditBuffer;
+pub use lsp_nav::{LspEvent, Place};
 /// Registers the editor's keys and its search panel's; call once at startup.
 pub fn bind_keys(cx: &mut gpui::App) {
     keys::bind_keys(cx);
@@ -40,6 +46,7 @@ pub fn bind_keys(cx: &mut gpui::App) {
     find::bind_keys(cx);
     blame::bind_keys(cx);
     lsp::bind_keys(cx);
+    lsp_nav::bind_keys(cx);
 }
 
 use std::cell::Cell;
@@ -68,6 +75,8 @@ pub enum FileViewEvent {
     Annotate(crate::screens::annotation::AnnotationRequest),
     /// What the blame asks of the window.
     Blame(BlameEvent),
+    /// What the language server's places and fixes ask of the stage.
+    Lsp(LspEvent),
 }
 
 /// Where the text sits on screen, from the last frame (for the pointer

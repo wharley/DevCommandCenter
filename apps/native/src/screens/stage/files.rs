@@ -27,6 +27,8 @@ pub(crate) struct OpenFile {
     /// A preview tab: the next preview replaces it.
     pub preview: bool,
     pub focus_line: Option<u32>,
+    /// The caret's byte on that line (a definition opened here).
+    pub focus_column: Option<(u32, dcc_infra::lsp::Encoding)>,
     pub load: Option<FileLoad>,
     /// "Salvar" running.
     pub saving: bool,
@@ -46,6 +48,8 @@ pub(crate) struct FileTabs {
     pub root: String,
     pub files: Vec<OpenFile>,
     pub active: usize,
+    /// Where "Ir para definição" came from (⌃- / ⌃⇧-).
+    pub trail: super::navigation::Trail,
 }
 
 impl FileTabs {
@@ -84,6 +88,20 @@ impl Stage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.show_file(root, path, line, None, cx);
+        window.focus(&self.focus, cx);
+    }
+
+    /// `open_file` without a window: the caret at `line` (1-based) and
+    /// `column` (a byte of it).
+    pub(crate) fn show_file(
+        &mut self,
+        root: String,
+        path: String,
+        line: Option<u32>,
+        column: Option<(u32, dcc_infra::lsp::Encoding)>,
+        cx: &mut Context<Self>,
+    ) {
         self.diff = None;
         self.session = None;
         self.diagram = None;
@@ -94,18 +112,21 @@ impl Stage {
             root: root.clone(),
             files: Vec::new(),
             active: 0,
+            trail: Default::default(),
         });
         if tabs.root != root {
             *tabs = FileTabs {
                 root,
                 files: Vec::new(),
                 active: 0,
+                trail: Default::default(),
             };
         }
         let at = match tabs.files.iter().position(|file| file.path == path) {
             Some(at) => {
                 if line.is_some() {
                     tabs.files[at].focus_line = line;
+                    tabs.files[at].focus_column = column;
                 }
                 at
             }
@@ -116,6 +137,7 @@ impl Stage {
                     path,
                     preview: true,
                     focus_line: line,
+                    focus_column: column,
                     load: None,
                     saving: false,
                     html: None,
@@ -124,16 +146,23 @@ impl Stage {
                 tabs.files.len() - 1
             }
         };
-        self.activate_file(at, window, cx);
+        self.bring_file(at, cx);
     }
 
     /// A tab to the front; the one leaving lets its file go.
     pub(crate) fn activate_file(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.bring_file(at, cx) {
+            window.focus(&self.focus, cx);
+        }
+    }
+
+    /// `activate_file` without the focus; false when there is no such tab.
+    fn bring_file(&mut self, at: usize, cx: &mut Context<Self>) -> bool {
         let Some(tabs) = self.files.as_mut() else {
-            return;
+            return false;
         };
         if at >= tabs.files.len() {
-            return;
+            return false;
         }
         // A clean tab leaving lets its file go; an unsaved one stays
         // (`shouldKeepFileSurfaceMounted`).
@@ -153,8 +182,8 @@ impl Stage {
         tabs.active = at;
         self.chat_active = false;
         self.load_active_file(cx);
-        window.focus(&self.focus, cx);
         cx.notify();
+        true
     }
 
     fn load_active_file(&mut self, cx: &mut Context<Self>) {
@@ -178,7 +207,13 @@ impl Stage {
         if let Some(load) = &file.load {
             // Already read: a new line to show.
             if let (FileLoad::Text(view), Some(line)) = (load, file.focus_line.take()) {
-                view.update(cx, |view, cx| view.focus(Some(line), cx));
+                let column = file.focus_column.take();
+                view.update(cx, |view, cx| {
+                    view.focus(Some(line), cx);
+                    if let Some((column, encoding)) = column {
+                        view.caret_to_column(column, encoding, cx);
+                    }
+                });
             }
             return;
         }
@@ -253,6 +288,7 @@ impl Stage {
                     ),
                     Ok((text, indentation)) => {
                         let line = file.focus_line.take();
+                        let column = file.focus_column.take();
                         let name = file.path.clone();
                         let blame_root = (!read_only).then(|| page_root.clone());
                         let view = cx.new(|cx| {
@@ -265,6 +301,9 @@ impl Stage {
                                 view = view.with_lsp(root, cx);
                             }
                             view.focus(line, cx);
+                            if let Some((column, encoding)) = column {
+                                view.caret_to_column(column, encoding, cx);
+                            }
                             view.read_only = read_only;
                             view
                         });
@@ -279,6 +318,10 @@ impl Stage {
                                 }
                                 if let FileViewEvent::Blame(event) = event {
                                     cx.emit(super::StageEvent::Blame(event.clone()));
+                                    return;
+                                }
+                                if let FileViewEvent::Lsp(event) = event {
+                                    stage.on_lsp_event(event.clone(), cx);
                                     return;
                                 }
                                 if let Some(file) = stage.files.as_mut().and_then(|tabs| {

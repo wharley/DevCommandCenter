@@ -7121,7 +7121,19 @@
       "installFailed": "The install failed.",
       "activateSize": "~30 MB in ~/.dcc/lsp",
       "stopped": "{{language}} server stopped",
-      "start": "Start"
+      "start": "Start",
+      "fixWithAgent": "Fix with the agent",
+      "next": "Next",
+      "goToDefinition": "Go to definition",
+      "notReady": "The language server is not ready yet.",
+      "noDefinition": "No definition found.",
+      "outsideProject": "The definition is outside the project: {{path}}",
+      "back": "back to {{place}}",
+      "severity": {
+        "error": "Error",
+        "warning": "Warning",
+        "info": "Info"
+      }
     }
   }
 }

@@ -16,6 +16,7 @@ mod html_view;
 mod image;
 mod image_copy;
 mod image_diff;
+mod navigation;
 mod pdf_view;
 mod remote_file;
 mod review;

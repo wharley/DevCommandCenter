@@ -7121,7 +7121,19 @@
       "installFailed": "A instalação falhou.",
       "activateSize": "~30 MB em ~/.dcc/lsp",
       "stopped": "Servidor de {{language}} parado",
-      "start": "Ligar"
+      "start": "Ligar",
+      "fixWithAgent": "Consertar com o agente",
+      "next": "Próximo",
+      "goToDefinition": "Ir para definição",
+      "notReady": "O servidor de linguagem ainda não está pronto.",
+      "noDefinition": "Nenhuma definição encontrada.",
+      "outsideProject": "A definição fica fora do projeto: {{path}}",
+      "back": "voltar para {{place}}",
+      "severity": {
+        "error": "Erro",
+        "warning": "Aviso",
+        "info": "Informação"
+      }
     }
   }
 }

@@ -29,12 +29,16 @@ pub(crate) fn severity_color(severity: Severity, cx: &App) -> Hsla {
     }
 }
 
+/// An underline: its stretch, its color, wavy (a problem) or straight (the
+/// ⌘ link).
+pub(crate) type Squiggle = (Range<usize>, Hsla, bool);
+
 /// The colors' runs cut again where an underline starts or ends, the
-/// underlined stretches wavy in their color.
+/// underlined stretches in their color.
 pub(crate) fn squiggled(
     runs: Vec<(Range<usize>, HighlightStyle)>,
     len: usize,
-    squiggles: &[(Range<usize>, Hsla)],
+    squiggles: &[Squiggle],
 ) -> Vec<(Range<usize>, HighlightStyle)> {
     if squiggles.is_empty() {
         return runs;
@@ -59,7 +63,7 @@ pub(crate) fn squiggled(
                 .map(|s| UnderlineStyle {
                     color: Some(s.1),
                     thickness: px(1.0),
-                    wavy: true,
+                    wavy: s.2,
                 });
             if style.is_none() && underline.is_none() {
                 return None;
@@ -76,27 +80,35 @@ pub(crate) fn squiggled(
 impl FileView {
     /// The line's underlines in display bytes (`map`: a byte of the line to
     /// where it lands once tabs are spelled out).
-    pub(crate) fn squiggles(
-        &self,
-        line: usize,
-        map: &[usize],
-        cx: &App,
-    ) -> Vec<(Range<usize>, Hsla)> {
+    pub(crate) fn squiggles(&self, line: usize, map: &[usize], cx: &App) -> Vec<Squiggle> {
         let Some(layer) = self.lsp.as_ref() else {
             return Vec::new();
         };
         let at = |byte: usize| map[byte.min(map.len() - 1)];
-        layer
-            .marks
-            .on_line(line)
-            .iter()
-            .map(|mark| {
+        let start = self.buffer.line_start(line);
+        let end = start + self.buffer.line(line).len();
+        // The ⌘ link first: over a problem, the link wins.
+        let link = layer
+            .pointer
+            .link
+            .clone()
+            .filter(|link| start <= link.start && link.end <= end)
+            .map(|link| {
+                (
+                    at(link.start - start)..at(link.end - start),
+                    cx.theme().colors.primary,
+                    false,
+                )
+            });
+        link.into_iter()
+            .chain(layer.marks.on_line(line).iter().map(|mark| {
                 (
                     at(mark.start)..at(mark.end),
                     severity_color(mark.severity, cx),
+                    true,
                 )
-            })
-            .filter(|(range, _)| !range.is_empty())
+            }))
+            .filter(|(range, ..)| !range.is_empty())
             .collect()
     }
 
@@ -545,10 +557,17 @@ impl FileView {
     }
 
     pub(crate) fn register_lsp_actions(div: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
+        use super::lsp_nav::{GoBack, GoForward, GoToDefinition};
         div.on_action(cx.listener(|view, _: &NextProblem, _, cx| view.go_to_problem(true, cx)))
             .on_action(
                 cx.listener(|view, _: &PreviousProblem, _, cx| view.go_to_problem(false, cx)),
             )
+            .on_action(cx.listener(|view, _: &GoToDefinition, _, cx| {
+                let at = view.buffer.cursor();
+                view.go_to_definition(at, cx)
+            }))
+            .on_action(cx.listener(|view, _: &GoBack, _, cx| view.go_back(cx)))
+            .on_action(cx.listener(|view, _: &GoForward, _, cx| view.go_forward(cx)))
     }
 }
 
@@ -565,7 +584,7 @@ mod tests {
             ..Default::default()
         };
         let runs = vec![(0..5, blue)];
-        let out = squiggled(runs, 10, &[(3..8, red)]);
+        let out = squiggled(runs, 10, &[(3..8, red, true)]);
         let ranges: Vec<_> = out.iter().map(|run| run.0.clone()).collect();
         assert_eq!(ranges, vec![0..3, 3..5, 5..8]);
         assert!(out[0].1.underline.is_none());

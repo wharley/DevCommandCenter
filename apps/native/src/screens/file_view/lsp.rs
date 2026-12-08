@@ -131,6 +131,8 @@ pub(crate) struct LspLayer {
     pub marks: Rc<Marks>,
     /// The crashed server's log, open over the strip.
     pub log_open: bool,
+    /// The pointer's card and ⌘ link.
+    pub pointer: super::lsp_hover::Pointer,
     _observe: Subscription,
     _release: Subscription,
     _sync: Option<Task<()>>,
@@ -162,6 +164,7 @@ impl FileView {
             hub,
             marks: Rc::default(),
             log_open: false,
+            pointer: Default::default(),
             _observe: observe,
             _release: release,
             _sync: None,
@@ -171,6 +174,7 @@ impl FileView {
 
     /// After an edit: the server gets the text once typing pauses.
     pub(crate) fn lsp_edited(&mut self, cx: &mut Context<Self>) {
+        self.hide_card(cx);
         let Some(layer) = self.lsp.as_mut() else {
             return;
         };

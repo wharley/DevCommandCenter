@@ -1,6 +1,6 @@
 //! A server in a thread (for tests here and in the app), over pipes: it
-//! answers the handshake, reports progress, and says "x" is wrong wherever
-//! a document has an "x".
+//! answers the handshake, reports progress, says "x" is wrong wherever
+//! a document has an "x", and answers hover and definition.
 
 use std::io::{BufReader, PipeReader};
 use std::sync::{Arc, Mutex};
@@ -81,6 +81,22 @@ pub fn start() -> Fake {
                         &mut writer,
                         json!({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
                         "params": {"uri": doc["uri"], "version": doc["version"], "diagnostics": diagnostics_for(&text)}}),
+                    );
+                }
+                // Every symbol is a number, defined at the file's start.
+                "textDocument/hover" => {
+                    reply(
+                        &mut writer,
+                        json!({"jsonrpc": "2.0", "id": message["id"], "result": {"contents":
+                            {"kind": "markdown", "value": "```ts\nconst it: number\n```\nA fake symbol."}}}),
+                    );
+                }
+                "textDocument/definition" => {
+                    let uri = &message["params"]["textDocument"]["uri"];
+                    reply(
+                        &mut writer,
+                        json!({"jsonrpc": "2.0", "id": message["id"], "result": [{"uri": uri,
+                            "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 1}}}]}),
                     );
                 }
                 "shutdown" => {

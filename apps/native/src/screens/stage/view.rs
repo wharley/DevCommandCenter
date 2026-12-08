@@ -213,6 +213,7 @@ fn file_actions(stage: &Stage, cx: &mut Context<Stage>) -> AnyElement {
         .items_center()
         .gap(px(4.0))
         .pr(px(8.0))
+        .children(super::navigation::way_back_crumb(stage, cx))
         .child(
             div().debug_selector(|| "stage-file-save".into()).child(
                 Button::new("stage-file-save")

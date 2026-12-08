@@ -7,12 +7,14 @@ mod diagnostic;
 #[doc(hidden)]
 pub mod fake;
 mod install;
+mod navigate;
 mod position;
 mod servers;
 mod transport;
 
 pub use client::{Connection, ServerEvent};
 pub use diagnostic::{Diagnostic, Position, Range, Severity};
+pub use navigate::{parse_hover, parse_locations, Hover, Location, ASK_TIMEOUT};
 pub use install::{child_path, install, installed_version, memory_of, npm_package};
 pub use position::{byte_of, column_of, path_to_uri, uri_to_path, Encoding};
 pub use servers::{dcc_lsp_dir, find_server, Language, ServerCommand};

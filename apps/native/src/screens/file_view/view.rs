@@ -6,9 +6,9 @@
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, Context, ElementInputHandler, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Render, ScrollWheelEvent, SharedString, StyledText, Window, canvas, div, font,
-    list, prelude::*, px,
+    AnyElement, Context, ElementInputHandler, Hsla, ModifiersChangedEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, ScrollWheelEvent, SharedString,
+    StyledText, Window, canvas, div, font, list, prelude::*, px,
 };
 
 use super::buffer::expand_tabs;
@@ -413,6 +413,10 @@ impl Render for FileView {
         let record = self.geometry.clone();
         let text_left = lead + number_width + 2.0 + cell;
         let input = (focused, self.focus.clone(), cx.entity());
+        let linking = self
+            .lsp
+            .as_ref()
+            .is_some_and(|layer| layer.pointer.link.is_some());
         let editor = div()
             .id("file-view")
             .debug_selector(|| "file-view".into())
@@ -421,6 +425,7 @@ impl Render for FileView {
             .size_full()
             .overflow_hidden()
             .cursor_text()
+            .when(linking, |editor| editor.cursor_pointer())
             .bg(palette.background)
             .text_color(palette.foreground)
             .font_family(FONT)
@@ -454,6 +459,20 @@ impl Render for FileView {
                 MouseButton::Left,
                 cx.listener(|view, event: &MouseDownEvent, window, cx| {
                     window.focus(&view.focus, cx);
+                    view.hide_card(cx);
+                    // ⌘-clique: the symbol's definition.
+                    if event.modifiers.platform
+                        && event.click_count == 1
+                        && view.lsp.is_some()
+                        && let Some(at) = view.char_under(event.position)
+                        && view.symbol_at(at).is_some()
+                    {
+                        view.buffer.go(at, false);
+                        view.goal_column = None;
+                        view.moved(cx);
+                        view.go_to_definition(at, cx);
+                        return;
+                    }
                     let offset = view.offset_at(event.position);
                     match event.click_count {
                         2 => {
@@ -489,6 +508,18 @@ impl Render for FileView {
                     let offset = view.offset_at(event.position);
                     view.buffer.go(offset, true);
                     view.moved(cx);
+                    return;
+                }
+                if event.pressed_button.is_none() {
+                    view.lsp_pointer(event.position, event.modifiers.platform, cx);
+                }
+            }))
+            .on_modifiers_changed(cx.listener(|view, event: &ModifiersChangedEvent, _, cx| {
+                view.lsp_modifiers(event.modifiers.platform, cx);
+            }))
+            .on_hover(cx.listener(|view, hovered: &bool, _, cx| {
+                if !hovered {
+                    view.pointer_left(cx);
                 }
             }))
             .on_mouse_up(
@@ -509,6 +540,7 @@ impl Render for FileView {
             )
             .on_scroll_wheel(
                 cx.listener(move |view, event: &ScrollWheelEvent, window, cx| {
+                    view.hide_card(cx);
                     let delta = event.delta.pixel_delta(window.line_height());
                     let dx = f32::from(delta.x);
                     if dx.abs() > f32::from(delta.y).abs() {
@@ -523,6 +555,7 @@ impl Render for FileView {
         let panel = super::find_view::panel(self, cx);
         let pill = self.selection_pill(lead + number_width, cx);
         let card = self.blame_card(text_left, cx);
+        let lsp_card = self.lsp_card(window, cx);
         let rail = self.problem_rail(cx);
         let strip = self.lsp_strip(cx);
         div()
@@ -541,6 +574,7 @@ impl Render for FileView {
                     .children(rail)
                     .children(pill)
                     .children(card)
+                    .children(lsp_card)
                     .children(panel),
             )
             .children(strip)

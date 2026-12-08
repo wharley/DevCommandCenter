@@ -307,7 +307,9 @@ impl Connection {
                 "workspace": {"configuration": true, "workspaceFolders": true},
                 "textDocument": {
                     "synchronization": {"didSave": true, "dynamicRegistration": false},
-                    "publishDiagnostics": {"versionSupport": true, "relatedInformation": false}
+                    "publishDiagnostics": {"versionSupport": true, "relatedInformation": false},
+                    "hover": {"contentFormat": ["markdown", "plaintext"]},
+                    "definition": {"linkSupport": true}
                 }
             }
         });
