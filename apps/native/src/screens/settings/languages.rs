@@ -4,16 +4,18 @@
 //! command for the ones a toolchain installs (Rust, Go).
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use dcc_infra::lsp::{Language, ServerCommand};
 use gpui::{
-    AnyElement, ClipboardItem, Context, FontWeight, Hsla, SharedString, Subscription, Task, div,
-    prelude::*, px, rgb,
+    AnyElement, ClipboardItem, Context, FontWeight, Image, SharedString, Subscription, Task, div,
+    img, prelude::*, px,
 };
 
 use super::Settings;
 use crate::data::lsp::{Install, ServerState};
 use crate::i18n::{Args, Translate};
+use crate::project::file_icon::file_icon;
 use crate::theme::{ActiveTheme, StateTone};
 use crate::ui::{Badge, BadgeVariant, Button, ButtonSize, ButtonVariant};
 
@@ -36,13 +38,18 @@ pub(super) struct Languages {
     _observe: Option<Subscription>,
 }
 
-fn badge_of(language: Language) -> (&'static str, u32) {
+/// A file of the language, to show the icon the file tree gives it.
+fn sample_file(language: Language) -> &'static str {
     match language {
-        Language::TypeScript => ("TS", 0x3178c6),
-        Language::Rust => ("RS", 0xce422b),
-        Language::Python => ("PY", 0x3572a5),
-        Language::Go => ("GO", 0x00add8),
+        Language::TypeScript => "index.ts",
+        Language::Rust => "main.rs",
+        Language::Python => "main.py",
+        Language::Go => "main.go",
     }
+}
+
+fn icon_of(language: Language) -> Arc<Image> {
+    file_icon(sample_file(language))
 }
 
 fn megabytes(bytes: u64) -> String {
@@ -175,8 +182,7 @@ impl Settings {
         let mono = theme.fonts.mono.clone();
         let failed_color = StateTone::Failed.text(theme);
         let ok_color = StateTone::Done.text(theme);
-        let (short, hue) = badge_of(language);
-        let hue: Hsla = rgb(hue).into();
+        let icon = icon_of(language);
         let found = self.languages.found.get(&language).cloned();
         let loaded = self.languages.loaded;
         let server = found.as_ref().and_then(|f| f.server.clone());
@@ -341,11 +347,10 @@ impl Settings {
                             .justify_center()
                             .size(px(30.0))
                             .rounded(px(8.0))
-                            .bg(hue.opacity(0.15))
-                            .text_color(hue)
-                            .text_size(px(11.0))
-                            .font_weight(FontWeight::BOLD)
-                            .child(short),
+                            .border_1()
+                            .border_color(colors.border)
+                            .bg(colors.background)
+                            .child(img(icon).size(px(18.0))),
                     )
                     .child(
                         div()
@@ -379,5 +384,23 @@ impl Settings {
                     ))
             }))
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod icon_tests {
+    use super::*;
+    use crate::project::file_icon::file_icon_name;
+
+    #[test]
+    fn every_language_has_its_own_tree_icon() {
+        for (language, icon) in [
+            (Language::TypeScript, "typescript"),
+            (Language::Rust, "rust"),
+            (Language::Python, "python"),
+            (Language::Go, "go"),
+        ] {
+            assert_eq!(file_icon_name(sample_file(language)), icon);
+        }
     }
 }
