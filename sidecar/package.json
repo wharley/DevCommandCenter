@@ -1,6 +1,6 @@
 {
   "name": "@dcc/claude-sidecar",
-	"version": "0.3.19",
+	"version": "0.3.20",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
