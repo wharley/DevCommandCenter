@@ -28,14 +28,14 @@ pub(super) struct VoicePage {
 }
 
 impl Settings {
-    fn voice_settings(&mut self) -> VoiceSettings {
+    pub(super) fn voice_settings(&mut self) -> VoiceSettings {
         self.voice
             .settings
             .get_or_insert_with(VoiceSettings::load)
             .clone()
     }
 
-    fn save_voice(&mut self, settings: VoiceSettings, cx: &mut Context<Self>) {
+    pub(super) fn save_voice(&mut self, settings: VoiceSettings, cx: &mut Context<Self>) {
         settings.save();
         self.voice.settings = Some(settings);
         cx.notify();
@@ -430,6 +430,7 @@ impl Settings {
                         })),
                 ),
             )
+            .child(self.voice_terms_card(cx))
             .into_any_element()
     }
 }

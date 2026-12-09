@@ -3240,7 +3240,7 @@
         "git": "automação tarefas scripts merge push repositório workspace",
         "languages": "lsp linguagens servidor typescript rust python go erros definição completar rust-analyzer vtsls pyright gopls",
         "experimental": "métricas diagnóstico ux preview",
-        "voice": "voz ditado microfone falar transcrição whisper modelo áudio"
+        "voice": "voz ditado microfone falar transcrição whisper modelo áudio vocabulário termos nomes palavras"
       }
     },
     "title": "Configurações",
@@ -4272,7 +4272,13 @@
       "shortcutHold": "Segurar",
       "microphoneTitle": "Microfone",
       "test": "Testar",
-      "stopTest": "Parar"
+      "stopTest": "Parar",
+      "termsTitle": "Vocabulário",
+      "termsHint": "Nomes e termos escritos do seu jeito. Ajudam o modelo a ouvir e corrigem o texto; em cada um, adicione como ele costuma sair errado.",
+      "termsPlaceholder": "Adicionar palavras, separadas por vírgula",
+      "add": "Adicionar",
+      "alias": "Ouvido como",
+      "aliasPlaceholder": "Como sai errado"
     }
   },
   "shortcutsSheet": {

@@ -11,6 +11,7 @@ pub mod mic;
 pub mod permission;
 pub mod phrases;
 pub mod resample;
+pub mod vocabulary;
 
 pub use catalog::{SpeechModel, DEFAULT_MODEL, MODELS, VAD};
 pub use dictation::Dictation;

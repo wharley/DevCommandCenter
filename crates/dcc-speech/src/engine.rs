@@ -3,9 +3,10 @@
 //! giving the memory (and the GPU's) back. Requests run one at a time.
 
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::Arc;
 use std::time::Duration;
 
-use transcribe_cpp::{Model, RunOptions, Session, VadOptions, VadSession};
+use transcribe_cpp::{Feature, Model, RunOptions, Session, VadOptions, VadSession};
 
 use crate::catalog::{SpeechModel, VAD};
 use crate::phrases::{self, Segment};
@@ -19,6 +20,14 @@ pub struct Decoded {
     pub language: Option<String>,
 }
 
+/// What steers a decode: the language (an ISO code, `None` to detect it)
+/// and the person's terms (only models that take a vocabulary get them).
+#[derive(Debug, Clone, Default)]
+pub struct Hints {
+    pub language: Option<String>,
+    pub words: Arc<[String]>,
+}
+
 /// A live pass: the phrases finished so far, and where the next pass starts
 /// (in samples of the audio given).
 pub type Live = Option<(Decoded, usize)>;
@@ -27,13 +36,13 @@ enum Job {
     Live {
         model: &'static SpeechModel,
         pcm: Vec<f32>,
-        language: Option<String>,
+        hints: Hints,
         reply: Sender<Result<Live, String>>,
     },
     Final {
         model: &'static SpeechModel,
         pcm: Vec<f32>,
-        language: Option<String>,
+        hints: Hints,
         reply: Sender<Result<Decoded, String>>,
     },
     Unload,
@@ -67,14 +76,14 @@ impl Engine {
         &self,
         model: &'static SpeechModel,
         pcm: Vec<f32>,
-        language: Option<String>,
+        hints: Hints,
     ) -> Receiver<Result<Live, String>> {
         let (reply, answer) = mpsc::channel();
         self.send(
             Job::Live {
                 model,
                 pcm,
-                language,
+                hints,
                 reply: reply.clone(),
             },
             || {
@@ -89,14 +98,14 @@ impl Engine {
         &self,
         model: &'static SpeechModel,
         pcm: Vec<f32>,
-        language: Option<String>,
+        hints: Hints,
     ) -> Receiver<Result<Decoded, String>> {
         let (reply, answer) = mpsc::channel();
         self.send(
             Job::Final {
                 model,
                 pcm,
-                language,
+                hints,
                 reply: reply.clone(),
             },
             || {
@@ -133,6 +142,8 @@ const STOPPED: &str = "the speech engine stopped";
 struct Loaded {
     id: &'static str,
     session: Session,
+    /// The model takes `RunOptions::vocabulary`.
+    vocabulary: bool,
     _model: Model,
     vad: VadSession,
     _vad_model: Model,
@@ -166,7 +177,7 @@ fn worker(inbox: Receiver<Job>) {
             Job::Live {
                 model,
                 pcm,
-                language,
+                hints,
                 reply,
             } => {
                 let result = load(&mut loaded, model).and_then(|current| {
@@ -174,23 +185,20 @@ fn worker(inbox: Receiver<Job>) {
                     let Some((range, resume)) = phrases::finished(&segments, pcm.len()) else {
                         return Ok(None);
                     };
-                    Ok(Some((
-                        decode(current, model, &pcm[range], language)?,
-                        resume,
-                    )))
+                    Ok(Some((decode(current, model, &pcm[range], hints)?, resume)))
                 });
                 let _ = reply.send(result);
             }
             Job::Final {
                 model,
                 pcm,
-                language,
+                hints,
                 reply,
             } => {
                 let result = load(&mut loaded, model).and_then(|current| {
                     let segments = speech(current, &pcm)?;
                     match phrases::remaining(&segments, pcm.len()) {
-                        Some(range) => decode(current, model, &pcm[range], language),
+                        Some(range) => decode(current, model, &pcm[range], hints),
                         None => Ok(Decoded::default()),
                     }
                 });
@@ -215,6 +223,7 @@ fn load<'a>(
         *loaded = Some(Loaded {
             id: model.id,
             session,
+            vocabulary: weights.supports(Feature::Vocabulary),
             _model: weights,
             vad,
             _vad_model: vad_model,
@@ -247,10 +256,15 @@ fn decode(
     current: &mut Loaded,
     model: &SpeechModel,
     pcm: &[f32],
-    language: Option<String>,
+    hints: Hints,
 ) -> Result<Decoded, String> {
     let options = RunOptions {
-        language: language.clone().filter(|_| model.takes_language),
+        language: hints.language.clone().filter(|_| model.takes_language),
+        vocabulary: if current.vocabulary {
+            hints.words.to_vec()
+        } else {
+            Vec::new()
+        },
         ..RunOptions::default()
     };
     let result = current
@@ -259,6 +273,6 @@ fn decode(
         .map_err(|error| error.to_string())?;
     Ok(Decoded {
         text: result.text.trim().to_string(),
-        language: result.language.or(language),
+        language: result.language.or(hints.language),
     })
 }

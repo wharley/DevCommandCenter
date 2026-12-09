@@ -3240,7 +3240,7 @@
         "git": "automation tasks scripts merge push repository workspace",
         "languages": "lsp languages server typescript rust python go errors definition completion rust-analyzer vtsls pyright gopls",
         "experimental": "metrics diagnostics ux preview",
-        "voice": "voice dictation microphone speak transcription whisper model audio"
+        "voice": "voice dictation microphone speak transcription whisper model audio vocabulary terms names words"
       }
     },
     "title": "Settings",
@@ -4272,7 +4272,13 @@
       "shortcutHold": "Hold",
       "microphoneTitle": "Microphone",
       "test": "Test",
-      "stopTest": "Stop"
+      "stopTest": "Stop",
+      "termsTitle": "Vocabulary",
+      "termsHint": "Names and terms spelled your way. They help the model hear and fix the text; on each, add how it tends to come out wrong.",
+      "termsPlaceholder": "Add words, separated by commas",
+      "add": "Add",
+      "alias": "Heard as",
+      "aliasPlaceholder": "How it comes out wrong"
     }
   },
   "shortcutsSheet": {

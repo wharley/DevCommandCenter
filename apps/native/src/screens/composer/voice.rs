@@ -117,11 +117,12 @@ impl Composer {
         self.voice.generation += 1;
         let generation = self.voice.generation;
         let engine = voice::engine().clone();
+        let terms = settings.terms.clone();
         // Opening the microphone can wait on the system's prompt: never on
         // the UI thread (the prompt needs it free).
         let opening = cx
             .background_executor()
-            .spawn(async move { dcc_speech::Dictation::start(engine, model, language) });
+            .spawn(async move { dcc_speech::Dictation::start(engine, model, language, terms) });
         cx.spawn_in(window, async move |this, cx| {
             let opened = opening.await;
             let _ = this.update_in(cx, |this, window, cx| {

@@ -30,6 +30,8 @@ pub struct VoiceSettings {
     /// "app" (the app's language), "auto" or an ISO code.
     pub language: String,
     pub shortcut: Shortcut,
+    /// The person's vocabulary: steers the model and corrects the text.
+    pub terms: Vec<dcc_speech::vocabulary::Term>,
 }
 
 impl Default for VoiceSettings {
@@ -40,6 +42,7 @@ impl Default for VoiceSettings {
             // English (measured 2026-12-09); the app's language is the guess.
             language: "app".to_string(),
             shortcut: Shortcut::Both,
+            terms: Vec::new(),
         }
     }
 }

@@ -37,6 +37,7 @@ mod tests_providers;
 mod version;
 mod view;
 mod voice;
+mod voice_terms;
 
 use gpui::{AppContext, Context, Entity, EventEmitter, ScrollHandle, Subscription, Window};
 
@@ -181,6 +182,7 @@ pub struct Settings {
     scroll: ScrollHandle,
     general: general::General,
     voice: voice::VoicePage,
+    voice_terms: voice_terms::VoiceTerms,
     cleanup: cleanup_alert::CleanupSettings,
     shortcuts: shortcuts::Shortcuts,
     providers: providers::Providers,
@@ -252,6 +254,7 @@ impl Settings {
             metrics: crate::data::ux_metrics::read(),
             scroll: ScrollHandle::new(),
             voice: Default::default(),
+            voice_terms: voice_terms::VoiceTerms::new(window, cx),
             general: general::General::new(if cfg!(test) {
                 None
             } else {

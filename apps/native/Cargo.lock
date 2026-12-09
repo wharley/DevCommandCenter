@@ -1859,6 +1859,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-avf-audio",
  "reqwest",
+ "serde",
  "sha2 0.10.9",
  "transcribe-cpp",
 ]

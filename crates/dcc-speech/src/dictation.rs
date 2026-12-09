@@ -8,9 +8,10 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use crate::catalog::SpeechModel;
-use crate::engine::Engine;
+use crate::engine::{Engine, Hints};
 use crate::mic::{MicError, Recorder, Recording};
 use crate::phrases::join;
+use crate::vocabulary::{self, Term};
 
 /// How often the live text looks for a finished phrase.
 const LIVE_EVERY: Duration = Duration::from_millis(700);
@@ -35,16 +36,20 @@ pub struct Dictation {
     live: Option<JoinHandle<()>>,
     engine: Engine,
     model: &'static SpeechModel,
+    terms: Arc<[Term]>,
 }
 
 impl Dictation {
     /// Opens the microphone and starts the live text. `language`: an ISO
-    /// code, or `None` to detect it from the first phrase.
+    /// code, or `None` to detect it from the first phrase; `terms`: the
+    /// person's vocabulary (steers the model, corrects the text).
     pub fn start(
         engine: Engine,
         model: &'static SpeechModel,
         language: Option<String>,
+        terms: Vec<Term>,
     ) -> Result<Self, MicError> {
+        let terms: Arc<[Term]> = vocabulary::normalize(&terms).into();
         let recording = Arc::new(Mutex::new(Recorder::start()?));
         let heard = Arc::new(Mutex::new(Heard {
             language,
@@ -52,15 +57,16 @@ impl Dictation {
         }));
         let stop_live = Arc::new(AtomicBool::new(false));
         let live = {
-            let (recording, heard, stop_live, engine) = (
+            let (recording, heard, stop_live, engine, terms) = (
                 recording.clone(),
                 heard.clone(),
                 stop_live.clone(),
                 engine.clone(),
+                terms.clone(),
             );
             std::thread::Builder::new()
                 .name("dcc-speech-live".into())
-                .spawn(move || live_loop(recording, heard, stop_live, engine, model))
+                .spawn(move || live_loop(recording, heard, stop_live, engine, model, terms))
                 .map_err(|error| MicError::Failed(error.to_string()))?
         };
         Ok(Self {
@@ -70,6 +76,7 @@ impl Dictation {
             live: Some(live),
             engine,
             model,
+            terms,
         })
     }
 
@@ -112,11 +119,12 @@ impl Dictation {
     pub fn finish(mut self) -> Receiver<Result<String, String>> {
         self.stop_live_text();
         let (reply, answer) = mpsc::channel();
-        let (recording, heard, engine, model) = (
+        let (recording, heard, engine, model, terms) = (
             self.recording.clone(),
             self.heard.clone(),
             self.engine.clone(),
             self.model,
+            self.terms.clone(),
         );
         std::thread::spawn(move || {
             let (offset, language, done) = heard
@@ -131,10 +139,10 @@ impl Dictation {
                 })
                 .unwrap_or_default();
             let result = engine
-                .finish(model, tail, language)
+                .finish(model, tail, hints(language, &terms))
                 .recv()
                 .unwrap_or_else(|_| Err("the speech engine stopped".into()))
-                .map(|rest| join(&done, &rest.text));
+                .map(|rest| join(&done, &vocabulary::correct(&rest.text, &terms)));
             let _ = reply.send(result);
         });
         answer
@@ -164,6 +172,7 @@ fn live_loop(
     stop: Arc<AtomicBool>,
     engine: Engine,
     model: &'static SpeechModel,
+    terms: Arc<[Term]>,
 ) {
     loop {
         std::thread::sleep(LIVE_EVERY);
@@ -181,14 +190,14 @@ fn live_loop(
             Ok(recording) => recording.snapshot_from(offset),
             Err(_) => return,
         };
-        let answer = engine.live(model, tail, language).recv();
+        let answer = engine.live(model, tail, hints(language, &terms)).recv();
         if stop.load(Ordering::Relaxed) {
             return;
         }
         let Ok(mut heard) = heard.lock() else { return };
         match answer {
             Ok(Ok(Some((decoded, resume)))) => {
-                heard.text = join(&heard.text, &decoded.text);
+                heard.text = join(&heard.text, &vocabulary::correct(&decoded.text, &terms));
                 heard.offset = offset + resume;
                 if heard.language.is_none() {
                     heard.language = decoded.language;
@@ -198,5 +207,12 @@ fn live_loop(
             Ok(Err(error)) => heard.error = Some(error),
             Err(_) => return,
         }
+    }
+}
+
+fn hints(language: Option<String>, terms: &[Term]) -> Hints {
+    Hints {
+        language,
+        words: vocabulary::recognition_words(terms).into(),
     }
 }
