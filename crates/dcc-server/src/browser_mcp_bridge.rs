@@ -100,7 +100,11 @@ const DELEGATION_MCP_TOOL_NAMES: [&str; 6] = [
 ];
 #[cfg(test)]
 const DCC_MCP_TOOL_COUNT: usize =
-    BROWSER_MCP_TOOL_NAMES.len() + 9 + DELEGATION_MCP_TOOL_NAMES.len() + 13;
+    BROWSER_MCP_TOOL_NAMES.len()
+        + 9
+        + DELEGATION_MCP_TOOL_NAMES.len()
+        + 13
+        + crate::chrome_cdp::mcp_tools::NAMES.len();
 /// Starting a delegation prepares a worktree and a child thread before it
 /// returns the task id; the child's turn itself runs in the background.
 const DELEGATE_TASK_HTTP_TIMEOUT: Duration = Duration::from_secs(45);
@@ -843,14 +847,16 @@ fn rpc_timeout(value: &Value) -> Duration {
         .and_then(|params| serde_json::from_value::<ToolCall>(params).ok())
         .is_some_and(|call| {
             // A consequential click or key waits for the person too
-            // (`browser_click_consent`).
-            matches!(
+            // (`browser_click_consent`), and so does a browser's first
+            // "Allow remote debugging?" for the `dcc_chrome_*` tools.
+            (matches!(
                 call.name.as_str(),
                 "dcc_computer_request_control"
                     | "dcc_browser_open"
                     | "dcc_browser_click"
                     | "dcc_browser_press"
-            ) && tool_call_is_well_formed(&call)
+            ) || crate::chrome_cdp::mcp_tools::is_chrome_tool(&call.name))
+                && tool_call_is_well_formed(&call)
         });
     let delegation_call = value
         .as_object()
@@ -1474,6 +1480,9 @@ fn computer_set_value_args_are_well_formed(arguments: &Value) -> bool {
 
 fn tool_call_is_well_formed(call: &ToolCall) -> bool {
     match call.name.as_str() {
+        name if crate::chrome_cdp::mcp_tools::is_chrome_tool(name) => {
+            crate::chrome_cdp::mcp_tools::call_is_well_formed(name, call.arguments.as_ref())
+        }
         "dcc_delegate_task" => call.arguments.as_ref().is_some_and(|arguments| {
             serde_json::from_value::<DelegateTaskArgs>(arguments.clone())
                 .is_ok_and(|args| delegate_task_args_are_well_formed(&args))
@@ -1782,7 +1791,8 @@ async fn dispatch_tool(
     if bridge.is_shutting_down() {
         return ToolDispatch::failed();
     }
-    if call.name.starts_with("dcc_computer_")
+    if (call.name.starts_with("dcc_computer_")
+        || crate::chrome_cdp::mcp_tools::is_chrome_tool(&call.name))
         && (!bridge.lease_is_current(binding)
             || !bridge
                 .computer
@@ -1793,6 +1803,28 @@ async fn dispatch_tool(
         );
     }
     match call.name.as_str() {
+        // The page of an allowed browser window, over DevTools.
+        name if crate::chrome_cdp::mcp_tools::is_chrome_tool(name) => {
+            let caller = crate::chrome_cdp::Caller {
+                workspace_id: binding.workspace_id.clone(),
+                session_id: binding.session_id.clone(),
+                provider_id: binding.provider_id.clone(),
+            };
+            match crate::chrome_cdp::mcp_tools::run(
+                bridge.computer.clone(),
+                caller,
+                binding.lease_id.clone(),
+                name,
+                call.arguments,
+            )
+            .await
+            {
+                Ok(response) => {
+                    ToolDispatch::executed(response, BrowserAuditGrantState::NotApplicable)
+                }
+                Err(error) => ToolDispatch::computer_error(&error),
+            }
+        }
         name if crate::routine_tools::is_routine_tool(name) => {
             if !bridge.lease_is_current(binding) {
                 return ToolDispatch::computer_error(
@@ -3565,6 +3597,8 @@ fn tools() -> Vec<Value> {
     .chain(crate::device_tools::tools())
     // The editor's language servers, where the app has an editor.
     .chain(crate::diagnostics_tool::tools())
+    // The page of an allowed browser window, over DevTools.
+    .chain(crate::chrome_cdp::mcp_tools::definitions())
     .collect()
 }
 
@@ -4969,6 +5003,14 @@ mod tests {
     }
 
     #[test]
+    fn the_chrome_tools_pass_the_gate_and_may_wait_for_the_person() {
+        let call = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"dcc_chrome_context","arguments":{"bundleId":"com.google.Chrome","windowId":7}}});
+        assert_eq!(rpc_timeout(&call), COMPUTER_CONTROL_REQUEST_HTTP_TIMEOUT);
+        let bad = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"dcc_chrome_context","arguments":{"bundleId":"com.google.Chrome"}}});
+        assert_ne!(rpc_timeout(&bad), COMPUTER_CONTROL_REQUEST_HTTP_TIMEOUT);
+    }
+
+    #[test]
     fn schemas_are_closed_and_expose_browser_and_computer_tools() {
         let schema_tools = tools();
         let names: Vec<_> = schema_tools
@@ -5019,6 +5061,14 @@ mod tests {
                 "dcc_propose_change",
                 "dcc_propose_grant",
                 "dcc_open_task",
+                "dcc_chrome_tabs",
+                "dcc_chrome_context",
+                "dcc_chrome_click",
+                "dcc_chrome_fill",
+                "dcc_chrome_press",
+                "dcc_chrome_scroll",
+                "dcc_chrome_navigate",
+                "dcc_chrome_screenshot",
             ]
         );
         for tool in &schema_tools {

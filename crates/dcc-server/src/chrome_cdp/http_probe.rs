@@ -37,8 +37,28 @@ async fn fetch_version(port: u16) -> Option<String> {
         if answer.len() > MAX_ANSWER_BYTES {
             return None;
         }
+        // DevTools keeps the connection open despite `Connection: close`
+        // (Electron 45): the answer is whole once its body has arrived.
+        if is_complete(&answer) {
+            break;
+        }
     }
     String::from_utf8(answer).ok()
+}
+
+fn is_complete(answer: &[u8]) -> bool {
+    let Some(end) = answer.windows(4).position(|window| window == b"\r\n\r\n") else {
+        return false;
+    };
+    let head = String::from_utf8_lossy(&answer[..end]);
+    let length = head.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.trim()
+            .eq_ignore_ascii_case("content-length")
+            .then(|| value.trim().parse::<usize>().ok())
+            .flatten()
+    });
+    length.is_some_and(|length| answer.len() - (end + 4) >= length)
 }
 
 fn ws_path_from_answer(answer: &str, port: u16) -> Option<String> {
@@ -59,6 +79,19 @@ fn ws_path_from_answer(answer: &str, port: u16) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_answer_is_whole_once_its_body_arrived() {
+        assert!(!is_complete(
+            b"HTTP/1.1 200 OK\r\nContent-Length:5\r\n\r\nabc"
+        ));
+        assert!(is_complete(
+            b"HTTP/1.1 200 OK\r\nContent-Length:5\r\n\r\nabcde"
+        ));
+        assert!(is_complete(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n"));
+        assert!(!is_complete(b"HTTP/1.1 200 OK\r\nContent-Len"));
+        assert!(!is_complete(b"HTTP/1.1 200 OK\r\n\r\nno length"));
+    }
 
     #[test]
     fn only_a_browser_socket_on_the_same_loopback_port_counts() {

@@ -7,13 +7,20 @@
 //! answers its consent prompt; DCC never does either for them.
 
 pub mod connection;
+pub mod control;
 pub mod discovery;
+pub mod mcp_tools;
+mod page;
+mod page_script;
 mod http_probe;
 mod platform;
 pub mod policy;
 pub mod pool;
+pub mod tabs;
 
 pub use connection::CdpConnection;
+pub use control::{AllowedWindow, Caller, ChromeControl};
+pub use page::Key;
 pub use discovery::{BrowserFamily, Endpoint};
 pub use pool::BrowserConnections;
 

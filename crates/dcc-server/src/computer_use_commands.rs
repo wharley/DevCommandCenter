@@ -1319,6 +1319,31 @@ impl ComputerUseState {
         Ok((current, elements))
     }
 
+    /// The allowed window, for tools that reach the app another way than
+    /// input events (a browser's page over DevTools): the same grant, the
+    /// same card, no capture.
+    pub fn granted_target(
+        &self,
+        session_id: &str,
+        expected_lease_id: &str,
+        bundle_id: &str,
+        window_id: u32,
+    ) -> Result<ComputerTarget, String> {
+        let nonce = self.capture_grant(session_id, expected_lease_id, bundle_id)?;
+        let target = self
+            .native
+            .targets()?
+            .into_iter()
+            .find(|item| item.window_id == window_id && item.bundle_id == bundle_id)
+            .ok_or_else(|| "target window is no longer available".to_string())?;
+        if !self.grant_is_current(session_id, expected_lease_id, &nonce) {
+            return Err(
+                "desktop computer use grant changed while resolving the target".to_string(),
+            );
+        }
+        Ok(target)
+    }
+
     pub fn capture(
         &self,
         session_id: &str,
