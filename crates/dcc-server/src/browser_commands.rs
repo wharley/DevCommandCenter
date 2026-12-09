@@ -1616,6 +1616,15 @@ fn browser_element_action_script(
     if (!hit || !(hit === candidate || candidate.contains(hit))) return result(false, "stale");
     return {{ok: true, reason: "ok", x: x / window.innerWidth, y: y / window.innerHeight}};
   }}
+  if (mode === "submitter") {{
+    // The button an Enter in this field submits its form with, if any.
+    const form = actual.tag === "input" ? candidate.form : null;
+    const button = form ? Array.from(form.elements).find((element) => !element.disabled
+      && (element.tagName === "BUTTON" && (element.getAttribute("type") || "submit").toLowerCase() === "submit"
+        || element.tagName === "INPUT" && ["submit", "image"].includes((element.getAttribute("type") || "").toLowerCase()))) : null;
+    const label = button ? accessibleName(button) || clean(button.value) : "";
+    return {{ ok: true, reason: "ok", label: label || null }};
+  }}
   if (mode === "focus") {{
     if (!["textbox", "spinbutton", "button", "link", "checkbox", "radio", "switch", "select", "option", "tab", "menuitem", "slider"].includes(actual.role)) return result(false, "incompatible");
     candidate.focus({{ preventScroll: true }});
@@ -1674,6 +1683,8 @@ struct BrowserActionCallback {
     x: Option<f64>,
     #[serde(default)]
     y: Option<f64>,
+    #[serde(default)]
+    label: Option<String>,
 }
 
 fn parse_browser_action_callback(raw: &str) -> Result<(), String> {
@@ -1907,6 +1918,23 @@ fn consume_browser_action_target(
     let document_identity = record.document_identity;
     context.semantic_map = None;
     Ok((target, document_identity))
+}
+
+/// The name of the button an Enter in `reference` submits its form with
+/// (none outside a form or without one), without using the anchor up.
+pub async fn browser_enter_submitter(
+    state: &BrowserPage,
+    anchor: &BrowserActionAnchor,
+    reference: &str,
+) -> Result<Option<String>, String> {
+    let (target, document_identity) = browser_action_target(state, anchor, reference)?;
+    let script =
+        browser_element_action_script(&target, "submitter", "", &anchor.url, document_identity)?;
+    let raw = eval_browser_action_response(state, script).await?;
+    parse_browser_action_callback(&raw)?;
+    let callback: BrowserActionCallback =
+        serde_json::from_str(&raw).map_err(|_| "browser action response is invalid")?;
+    Ok(callback.label.filter(|label| !label.trim().is_empty()))
 }
 
 /// What an agent's click is aimed at (role and name), without using the
@@ -3988,7 +4016,11 @@ pub async fn remote_browser_report(
     lifecycle_token: u64,
     report: dcc_http::PageReport,
 ) -> Result<(), String> {
-    let _operation = state.operation_lock.lock().await;
+    // Never behind `operation_lock`: a key or click that submits a form
+    // reports the load it started while its own action still waits for the
+    // native answer, queued after this report. Each action rechecks the page
+    // revision itself, as the references' navigation listeners never take
+    // the action lock either.
     let key = remote_token_is_current(state, lifecycle_token)?;
     use dcc_http::PageReport;
     if let PageReport::Visibility { visible } = report {
@@ -4220,6 +4252,32 @@ mod tests {
         remote_browser_close(&state, Some(41)).await.unwrap();
         assert!(!*state.lifecycle_open.lock().unwrap());
         assert!(matches!(page_driver(&state), Err(error) if error == "browser is not open"));
+    }
+
+    /// A form submitted by the agent's key reports its load while the
+    /// action still holds the page: the report does not wait for it.
+    #[tokio::test]
+    async fn a_load_report_does_not_wait_for_the_running_action() {
+        use super::*;
+        use dcc_http::PageReport;
+        let state = BrowserPage::default();
+        let scope = scope_key("w-native", Some("s-native"));
+        *state.active_scope.lock().unwrap() = Some(scope.clone());
+        *state.lifecycle_token.lock().unwrap() = 41;
+        *state.lifecycle_open.lock().unwrap() = true;
+        *state.remote.lock().unwrap() = true;
+        let _action = state.operation_lock.lock().await;
+        let report = remote_browser_report(
+            &state,
+            41,
+            PageReport::Loading {
+                url: "https://ex.com/sent".into(),
+            },
+        );
+        tokio::time::timeout(std::time::Duration::from_secs(1), report)
+            .await
+            .expect("the report waited for the action")
+            .unwrap();
     }
 
     /// The agent's navigate to another fragment of the open page: WebKit

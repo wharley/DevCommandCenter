@@ -1,7 +1,8 @@
 /**
  * Agent requests outside the permission path, as the desktop serves them
  * (`GET /api/v1/mobile/agent-requests`, `event: agent-requests`): open the
- * in-app Browser at a URL, or let the agent drive apps on the Mac.
+ * in-app Browser at a URL, click a button that sends, pays, publishes or
+ * deletes on its page, or let the agent drive apps on the Mac.
  *
  * The first answer wins on the desktop; a late one gets 409 with who
  * answered. The phone may approve both kinds, with what the Mac's screen
@@ -21,6 +22,7 @@ type Base = {
 
 export type AgentRequest =
 	| (Base & { kind: "browserOpen"; url: string })
+	| (Base & { kind: "browserClick"; url: string; label: string })
 	| (Base & { kind: "computerControl"; apps: AgentRequestApp[]; blocker: string | null });
 
 export type AgentRequestOutcome = {
@@ -32,6 +34,8 @@ export type AgentRequestOutcome = {
 
 export const BROWSER_HANDOFF_NOTICE =
 	"Login, MFA, CAPTCHA ou pagamento nessa página só podem ser feitos na tela do Mac.";
+export const BROWSER_CLICK_NOTICE =
+	"O agente quer clicar num botão que pode enviar, pagar, publicar ou apagar algo. Vale só para este clique.";
 export const COMPUTER_CONTROL_WARNING =
 	"Ao permitir, o agente vai controlar a tela do Mac sem ninguém na frente dele, nos apps que você marcar.";
 
@@ -57,6 +61,11 @@ function parseOne(raw: unknown): AgentRequest | null {
 		const url = text(value.url);
 		return url ? { ...base, kind: "browserOpen", url } : null;
 	}
+	if (value.kind === "browserClick") {
+		const url = text(value.url);
+		const label = text(value.label);
+		return url && label ? { ...base, kind: "browserClick", url, label } : null;
+	}
 	if (value.kind === "computerControl") {
 		const apps = Array.isArray(value.apps)
 			? value.apps.flatMap((app): AgentRequestApp[] => {
@@ -81,7 +90,9 @@ export function parseAgentRequests(data: unknown): AgentRequest[] {
 }
 
 export function agentRequestTitle(request: AgentRequest): string {
-	return request.kind === "browserOpen" ? "Abrir o navegador" : "Controlar o computador";
+	if (request.kind === "browserOpen") return "Abrir o navegador";
+	if (request.kind === "browserClick") return "Permitir este clique";
+	return "Controlar o computador";
 }
 
 /** Seconds left to answer; 0 once the agent gave up. */
@@ -100,7 +111,7 @@ export function agentRequestsForSession(requests: AgentRequest[], sessionId: str
 /** Why "Permitir" is off, or null when it can be pressed. */
 export function allowBlocker(request: AgentRequest, pickedApps: readonly string[], now = Date.now()): string | null {
 	if (secondsLeft(request, now) === 0) return "O pedido expirou.";
-	if (request.kind === "browserOpen") return null;
+	if (request.kind !== "computerControl") return null;
 	if (request.blocker) return request.blocker;
 	if (pickedApps.length === 0) return "Marque pelo menos um app.";
 	return null;

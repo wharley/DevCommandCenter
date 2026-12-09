@@ -1,11 +1,14 @@
 /**
- * A Browser or computer-use request from an agent, answered from the phone.
+ * A Browser or computer-use request from an agent, answered from the phone:
+ * open a page, click a button that sends, pays, publishes or deletes, or
+ * drive the Mac.
  * The desktop shows the same request in its own dialog; whoever answers
  * first wins and the card goes away on both sides.
  */
 import {
 	agentRequestTitle,
 	allowBlocker,
+	BROWSER_CLICK_NOTICE,
 	BROWSER_HANDOFF_NOTICE,
 	COMPUTER_CONTROL_WARNING,
 	secondsLeft,
@@ -61,7 +64,15 @@ export function AgentRequestCard({
 				<Mono style={styles.eyebrow}>{agentRequestTitle(request).toLowerCase()}</Mono>
 				<Mono style={styles.timer}>{left > 0 ? `${left}s` : "expirou"}</Mono>
 			</View>
-			{request.kind === "browserOpen" ? (
+			{request.kind === "browserClick" ? (
+				<View style={styles.click}>
+					<Mono style={styles.clickLabel}>botão</Mono>
+					<Text style={styles.button} selectable numberOfLines={2}>
+						{request.label}
+					</Text>
+				</View>
+			) : null}
+			{request.kind !== "computerControl" ? (
 				<Mono style={styles.url} selectable numberOfLines={3}>
 					{request.url}
 				</Mono>
@@ -73,6 +84,10 @@ export function AgentRequestCard({
 			) : null}
 			{request.kind === "browserOpen" ? (
 				<Notice icon="monitor">{BROWSER_HANDOFF_NOTICE}</Notice>
+			) : request.kind === "browserClick" ? (
+				<Notice icon="alert-triangle" strong>
+					{BROWSER_CLICK_NOTICE}
+				</Notice>
 			) : (
 				<>
 					<Notice icon="alert-triangle" strong>
@@ -145,6 +160,9 @@ const useStyles = makeStyles((color) =>
 		eyebrow: { fontSize: 10, letterSpacing: 0.8, color: color.wait, textTransform: "uppercase", flex: 1 },
 		timer: { fontSize: 10, color: color.mute },
 		url: { color: color.fg, fontSize: 12 },
+		click: { gap: 2 },
+		clickLabel: { fontSize: 10, color: color.faint },
+		button: { color: color.fg, fontSize: 16, fontWeight: "600" },
 		reason: { color: color.fg, fontSize: 13, lineHeight: 19 },
 		notice: { flexDirection: "row", gap: 8, padding: 10, borderRadius: radius.sm, backgroundColor: color.bg, borderWidth: 1, borderColor: color.border },
 		noticeStrong: { borderColor: alpha(color.waitFill, 0.5) },

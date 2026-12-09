@@ -1,6 +1,7 @@
 //! Agent requests that wait on the person outside the provider permission
-//! path: `dcc_browser_open` (open the in-app Browser at a URL) and
-//! `dcc_computer_request_control` (let the agent drive apps on the Mac).
+//! path: `dcc_browser_open` (open the in-app Browser at a URL), a Browser
+//! click that sends, pays, publishes or deletes (`browser_click_approvals`)
+//! and `dcc_computer_request_control` (let the agent drive apps on the Mac).
 //!
 //! The desktop keeps its own queues for them (`browser_agent_requests`,
 //! `computer_use_commands`) and its own dialogs. This module is the shape
@@ -45,6 +46,10 @@ pub enum AgentRequestDetail {
     /// Open the in-app Browser at `url`.
     #[serde(rename_all = "camelCase")]
     BrowserOpen { url: String },
+    /// Click `label`, a button or link that sends, pays, publishes or
+    /// deletes, on the Browser page at `url` (also Enter in its form).
+    #[serde(rename_all = "camelCase")]
+    BrowserClick { url: String, label: String },
     /// Drive apps on the Mac. `apps` are the apps with a window open now
     /// (the person picks which ones); `blocker` says why approving cannot
     /// work yet (macOS permissions, conversation not attached), in pt-BR.

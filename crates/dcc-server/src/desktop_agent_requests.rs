@@ -193,6 +193,50 @@ impl DesktopAgentRequests {
         }
     }
 
+    /// Consequential Browser clicks waiting for the person (the native card
+    /// shows them too; the first answer wins).
+    fn click_requests(&self) -> Vec<PendingAgentRequest> {
+        crate::browser_click_approvals::browser_click_approvals()
+            .pending()
+            .into_iter()
+            .map(|view| PendingAgentRequest {
+                request_id: view.request_id,
+                session_id: view.session_id,
+                workspace_id: view.workspace_id,
+                provider_id: view.provider_id,
+                reason: String::new(),
+                expires_at_ms: view.expires_at_ms,
+                detail: AgentRequestDetail::BrowserClick {
+                    url: view.url,
+                    label: view.label,
+                },
+            })
+            .collect()
+    }
+
+    fn respond_click(
+        &self,
+        request_id: &str,
+        allow: bool,
+        by: AnswerOrigin,
+    ) -> Option<Result<AgentRequestOutcome, AgentRequestError>> {
+        let approvals = crate::browser_click_approvals::browser_click_approvals();
+        let view = approvals
+            .pending()
+            .into_iter()
+            .find(|view| view.request_id == request_id)?;
+        let claim = match self.ledger.claim(request_id, decision(allow), by) {
+            Ok(claim) => claim,
+            Err(outcome) => return Some(Err(AgentRequestError::AlreadyAnswered(outcome))),
+        };
+        Some(
+            match approvals.answer(request_id, &view.workspace_id, &view.session_id, allow) {
+                Ok(()) => Ok(claim.settle()),
+                Err(_) => Err(AgentRequestError::NotFound),
+            },
+        )
+    }
+
     fn computer_requests(&self) -> Vec<PendingAgentRequest> {
         let now = now_ms();
         self.computer
@@ -230,6 +274,7 @@ impl AgentRequestSource for DesktopAgentRequests {
             .into_iter()
             .map(browser_request)
             .collect();
+        requests.extend(self.click_requests());
         requests.extend(self.computer_requests());
         sorted(requests)
     }
@@ -286,6 +331,9 @@ impl AgentRequestSource for DesktopAgentRequests {
                 self.deny_browser(request_id, by)
             };
         }
+        if let Some(answered) = self.respond_click(request_id, answer.allow, by) {
+            return answered;
+        }
         if self.is_computer_request(request_id) {
             return self
                 .respond_computer(request_id, answer.allow, &answer.allowed_bundle_ids, by)
@@ -320,4 +368,75 @@ pub fn browser_agent_claim(
         .allow_browser(&input.request_id, AnswerOrigin::Desktop, false)
         .map(|(view, _)| view)
         .map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent_requests::AgentRequestError;
+    use crate::browser_click_approvals::{browser_click_approvals, ClickDecision};
+
+    struct Quiet;
+
+    impl dcc_tauri::app_events::AppEmitter for Quiet {
+        fn emit(&self, _event: &str, _payload: serde_json::Value) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_risky_click_reaches_the_phone_and_its_answer_lets_it_go() {
+        let requests = DesktopAgentRequests::new(
+            crate::named_events::NamedEvents(Arc::new(Quiet)),
+            BrowserAgentRequestBroker::default(),
+            BrowserState::default(),
+            ComputerUseState::default(),
+        );
+        let asked = tokio::spawn(async {
+            browser_click_approvals()
+                .ask(
+                    "w-phone-click",
+                    "s-phone-click",
+                    "codex",
+                    "https://shop.test/cart",
+                    "Finalizar compra",
+                    true,
+                )
+                .await
+        });
+        let request = loop {
+            if let Some(request) = requests
+                .pending()
+                .into_iter()
+                .find(|request| request.session_id == "s-phone-click")
+            {
+                break request;
+            }
+            tokio::task::yield_now().await;
+        };
+        assert_eq!(
+            request.detail,
+            AgentRequestDetail::BrowserClick {
+                url: "https://shop.test/cart".into(),
+                label: "Finalizar compra".into(),
+            }
+        );
+        let allow = AgentRequestAnswer {
+            allow: true,
+            ..Default::default()
+        };
+        let outcome = requests
+            .respond(&request.request_id, allow.clone(), AnswerOrigin::Phone)
+            .await
+            .unwrap();
+        assert_eq!(outcome.decision, AgentRequestDecision::Allowed);
+        assert_eq!(asked.await.unwrap(), ClickDecision::Allowed);
+        // A late answer from the Mac hears who answered first.
+        assert!(matches!(
+            requests
+                .respond(&request.request_id, allow, AnswerOrigin::Desktop)
+                .await,
+            Err(AgentRequestError::AlreadyAnswered(first)) if first.by == AnswerOrigin::Phone
+        ));
+    }
 }

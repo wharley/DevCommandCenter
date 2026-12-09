@@ -842,11 +842,14 @@ fn rpc_timeout(value: &Value) -> Duration {
         .cloned()
         .and_then(|params| serde_json::from_value::<ToolCall>(params).ok())
         .is_some_and(|call| {
-            // A consequential click waits for the person too
+            // A consequential click or key waits for the person too
             // (`browser_click_consent`).
             matches!(
                 call.name.as_str(),
-                "dcc_computer_request_control" | "dcc_browser_open" | "dcc_browser_click"
+                "dcc_computer_request_control"
+                    | "dcc_browser_open"
+                    | "dcc_browser_click"
+                    | "dcc_browser_press"
             ) && tool_call_is_well_formed(&call)
         });
     let delegation_call = value
@@ -2771,20 +2774,34 @@ async fn action_result(
             grant_state,
         );
     }
-    let mut allowed_click = None;
-    if let BrowserControlAction::Click { reference } = &action {
-        match crate::browser_click_consent::confirm_risky_click(
-            &bridge.browser.page(&binding.workspace_id, Some(&binding.session_id)),
-            &anchor,
-            reference,
-            &binding.provider_id,
-        )
-        .await
-        {
-            Ok(allowed) => allowed_click = allowed,
-            Err(error) => return ToolDispatch::from_error(&error, grant_state),
-        }
-    }
+    let page = bridge.browser.page(&binding.workspace_id, Some(&binding.session_id));
+    let consent = match &action {
+        BrowserControlAction::Click { reference } => Some(
+            crate::browser_click_consent::confirm_risky_click(
+                &page,
+                &anchor,
+                reference,
+                &binding.provider_id,
+            )
+            .await,
+        ),
+        BrowserControlAction::Press { reference, key } => Some(
+            crate::browser_click_consent::confirm_risky_press(
+                &page,
+                &anchor,
+                reference,
+                key,
+                &binding.provider_id,
+            )
+            .await,
+        ),
+        _ => None,
+    };
+    let allowed_click = match consent {
+        Some(Ok(allowed)) => allowed,
+        Some(Err(error)) => return ToolDispatch::from_error(&error, grant_state),
+        None => None,
+    };
     match execute_browser_control_action(&bridge.browser.page(&binding.workspace_id, Some(&binding.session_id)), &bridge.sessions, anchor, action).await {
         Ok(result) => {
             // An allowed consequential click is good for one click.
@@ -4504,6 +4521,7 @@ mod tests {
             "dcc_browser_open",
             "dcc_computer_request_control",
             "dcc_browser_click",
+            "dcc_browser_press",
         ] {
             let request = json!({
                 "jsonrpc": "2.0",
@@ -4526,6 +4544,19 @@ mod tests {
                                 "pageLoadRevision": 1
                             },
                             "ref": "e1"
+                        }),
+                        "dcc_browser_press" => json!({
+                            "anchor": {
+                                "workspaceId": "workspace",
+                                "sessionId": "session",
+                                "lifecycleToken": 1,
+                                "mapId": "m-1-1",
+                                "generation": 1,
+                                "url": "https://example.test/",
+                                "pageLoadRevision": 1
+                            },
+                            "ref": "e1",
+                            "key": "Enter"
                         }),
                         _ => json!({"reason": "Use the desktop app"}),
                     },

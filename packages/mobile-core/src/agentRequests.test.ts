@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	agentRequestTitle,
 	agentRequestsForSession,
 	allowBlocker,
 	conflictOutcome,
@@ -14,6 +15,8 @@ const wire = {
 		{ requestId: "bo-1", sessionId: "s1", workspaceId: "w1", providerId: "claude", reason: "docs", expiresAtMs: now + 30_000, kind: "browserOpen", url: "https://docs.example.com" },
 		{ requestId: "cu-1", sessionId: "s2", workspaceId: "w2", providerId: "codex", reason: "abrir o Figma", expiresAtMs: now + 10_500, kind: "computerControl", apps: [{ bundleId: "com.figma.Desktop", name: "Figma" }, { bundleId: "" }], blocker: null },
 		{ requestId: "x", sessionId: "s1", kind: "somethingNew" },
+		{ requestId: "bc-1", sessionId: "s3", workspaceId: "w3", providerId: "codex", reason: "", expiresAtMs: now + 60_000, kind: "browserClick", url: "https://shop.test/cart", label: "Finalizar compra" },
+		{ requestId: "bc-2", sessionId: "s3", kind: "browserClick", url: "https://shop.test/cart" },
 		{ requestId: "bo-2", sessionId: "s1", expiresAtMs: now - 1, kind: "browserOpen", url: "https://old.example" },
 	],
 };
@@ -21,7 +24,11 @@ const wire = {
 describe("agent requests", () => {
 	it("parses both kinds as the desktop serves them and drops unknown ones", () => {
 		const requests = parseAgentRequests(wire);
-		expect(requests.map((r) => r.requestId)).toEqual(["bo-1", "cu-1", "bo-2"]);
+		expect(requests.map((r) => r.requestId)).toEqual(["bo-1", "cu-1", "bc-1", "bo-2"]);
+		const click = requests[2]!;
+		expect(click.kind === "browserClick" && click.label).toBe("Finalizar compra");
+		expect(agentRequestTitle(click)).toBe("Permitir este clique");
+		expect(allowBlocker(click, [], now)).toBeNull();
 		const computer = requests[1]!;
 		expect(computer.kind === "computerControl" && computer.apps).toEqual([{ bundleId: "com.figma.Desktop", name: "Figma" }]);
 		expect(parseAgentRequests(null)).toEqual([]);
@@ -34,7 +41,7 @@ describe("agent requests", () => {
 	});
 
 	it("says why Permitir is off", () => {
-		const [browser, computer, expired] = parseAgentRequests(wire);
+		const [browser, computer, , expired] = parseAgentRequests(wire);
 		expect(allowBlocker(browser!, [], now)).toBeNull();
 		expect(allowBlocker(computer!, [], now)).toBe("Marque pelo menos um app.");
 		expect(allowBlocker(computer!, ["com.figma.Desktop"], now)).toBeNull();
