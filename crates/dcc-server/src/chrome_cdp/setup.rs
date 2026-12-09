@@ -72,9 +72,117 @@ pub fn browsers_among<'a>(apps: impl IntoIterator<Item = (&'a str, i32)>) -> Vec
         .collect()
 }
 
+/// An Electron app among the targets, for the agent: whether it opened a
+/// DevTools port at launch. A project's app gets one from its dev command
+/// (`--remote-debugging-port=0`); the person's installed apps are never
+/// restarted for it.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ElectronApp {
+    pub bundle_id: String,
+    pub name: String,
+    pub devtools_open: bool,
+}
+
+/// One entry per Electron app among `apps` (bundle id, pid, name).
+pub fn electron_among<'a>(
+    apps: impl IntoIterator<Item = (&'a str, i32, &'a str)>,
+) -> Vec<ElectronApp> {
+    let mut seen = std::collections::HashSet::new();
+    apps.into_iter()
+        .filter(|(bundle_id, ..)| seen.insert(bundle_id.to_string()))
+        .filter(|(_, pid, _)| {
+            platform::executable(*pid).is_some_and(|exe| is_electron_layout(&exe))
+        })
+        .map(|(bundle_id, pid, name)| ElectronApp {
+            bundle_id: bundle_id.to_string(),
+            name: name.to_string(),
+            devtools_open: devtools_flag(&platform::process_args(pid).unwrap_or_default())
+                && !platform::loopback_listen_ports(pid)
+                    .unwrap_or_default()
+                    .is_empty(),
+        })
+        .collect()
+}
+
+/// An Electron executable: on the Mac its bundle links the Electron
+/// framework; on Linux an `app.asar` (or the dev `default_app.asar`) sits
+/// in `resources` beside it.
+fn is_electron_layout(exe: &std::path::Path) -> bool {
+    let Some(dir) = exe.parent() else {
+        return false;
+    };
+    if cfg!(target_os = "macos") {
+        return dir.parent().is_some_and(|contents| {
+            contents
+                .join("Frameworks/Electron Framework.framework")
+                .exists()
+        });
+    }
+    [
+        "resources/app.asar",
+        "resources/default_app.asar",
+        "resources/app",
+    ]
+    .iter()
+    .any(|entry| dir.join(entry).exists())
+}
+
+fn devtools_flag(args: &[String]) -> bool {
+    args.iter()
+        .any(|arg| arg == "--remote-debugging-port" || arg.starts_with("--remote-debugging-port="))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A running Electron app: `DCC_LIVE_PID`, and `DCC_LIVE_DEVTOOLS`
+    /// (`1` when it was started with the flag).
+    #[test]
+    #[ignore]
+    fn live_electron_status() {
+        let pid: i32 = std::env::var("DCC_LIVE_PID").unwrap().parse().unwrap();
+        let expected = std::env::var("DCC_LIVE_DEVTOOLS").unwrap() == "1";
+        let apps = electron_among([("com.github.Electron", pid, "Electron")]);
+        println!("{apps:?}");
+        assert_eq!(apps.len(), 1);
+        assert_eq!(apps[0].devtools_open, expected);
+        assert!(electron_among([("com.apple.Notes", 1, "Notas")]).is_empty());
+    }
+
+    #[test]
+    fn an_electron_app_is_told_by_its_files_and_its_flag() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = if cfg!(target_os = "macos") {
+            std::fs::create_dir_all(
+                dir.path()
+                    .join("X.app/Contents/Frameworks/Electron Framework.framework"),
+            )
+            .unwrap();
+            dir.path().join("X.app/Contents/MacOS/X")
+        } else {
+            std::fs::create_dir_all(dir.path().join("x/resources")).unwrap();
+            std::fs::write(dir.path().join("x/resources/app.asar"), b"").unwrap();
+            dir.path().join("x/x")
+        };
+        assert!(is_electron_layout(&exe));
+        assert!(!is_electron_layout(
+            &dir.path().join("Other.app/Contents/MacOS/Other")
+        ));
+        let args = |list: &[&str]| list.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
+        assert!(devtools_flag(&args(&[
+            "electron",
+            ".",
+            "--remote-debugging-port=0"
+        ])));
+        assert!(devtools_flag(&args(&[
+            "electron",
+            "--remote-debugging-port",
+            "9222"
+        ])));
+        assert!(!devtools_flag(&args(&["electron", ".", "--inspect=9229"])));
+    }
 
     #[test]
     fn only_chromium_browsers_have_a_setup() {

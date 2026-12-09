@@ -7,6 +7,11 @@ pub fn process_args(pid: i32) -> Result<Vec<String>, String> {
     imp::process_args(pid)
 }
 
+/// The process's executable file.
+pub fn executable(pid: i32) -> Option<std::path::PathBuf> {
+    imp::executable(pid)
+}
+
 /// TCP ports `pid` itself listens on at a loopback address.
 pub fn loopback_listen_ports(pid: i32) -> Result<Vec<u16>, String> {
     imp::loopback_listen_ports(pid)
@@ -14,6 +19,18 @@ pub fn loopback_listen_ports(pid: i32) -> Result<Vec<u16>, String> {
 
 #[cfg(target_os = "macos")]
 mod imp {
+    pub fn executable(pid: i32) -> Option<std::path::PathBuf> {
+        let mut buffer = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        // SAFETY: the buffer is as long as proc_pidpath is told.
+        let length =
+            unsafe { libc::proc_pidpath(pid, buffer.as_mut_ptr().cast(), buffer.len() as u32) };
+        if length <= 0 {
+            return None;
+        }
+        buffer.truncate(length as usize);
+        String::from_utf8(buffer).ok().map(std::path::PathBuf::from)
+    }
+
     pub fn process_args(pid: i32) -> Result<Vec<String>, String> {
         let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
         let mut size: libc::size_t = 0;
@@ -73,6 +90,10 @@ mod imp {
 
 #[cfg(target_os = "linux")]
 mod imp {
+    pub fn executable(pid: i32) -> Option<std::path::PathBuf> {
+        std::fs::read_link(format!("/proc/{pid}/exe")).ok()
+    }
+
     pub fn process_args(pid: i32) -> Result<Vec<String>, String> {
         let raw =
             std::fs::read(format!("/proc/{pid}/cmdline")).map_err(|error| error.to_string())?;
@@ -112,6 +133,10 @@ mod imp {
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 mod imp {
+    pub fn executable(_pid: i32) -> Option<std::path::PathBuf> {
+        None
+    }
+
     pub fn process_args(_pid: i32) -> Result<Vec<String>, String> {
         Err("browser control is not available on this system".into())
     }

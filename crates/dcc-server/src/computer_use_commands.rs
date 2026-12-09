@@ -102,6 +102,10 @@ pub struct ComputerUseStatus {
     /// debugging is on (the `dcc_chrome_*` tools need it).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub browsers: Vec<crate::chrome_cdp::setup::BrowserDebugging>,
+    /// The Electron apps among the targets, and whether they opened a
+    /// DevTools port (the `dcc_chrome_*` tools reach their pages then).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub electron_apps: Vec<crate::chrome_cdp::setup::ElectronApp>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -900,6 +904,7 @@ impl ComputerUseState {
             runtime_attached,
             grant,
             browsers: browsers_of(&targets),
+            electron_apps: electron_of(&targets),
             targets,
         }
     }
@@ -925,6 +930,7 @@ impl ComputerUseState {
                 .filter(|target| allowed.contains(&target.bundle_id))
                 .collect();
             status.browsers = browsers_of(&status.targets);
+            status.electron_apps = electron_of(&status.targets);
         }
         status
     }
@@ -2139,6 +2145,16 @@ fn browsers_of(targets: &[ComputerTarget]) -> Vec<crate::chrome_cdp::setup::Brow
             .iter()
             .map(|target| (target.bundle_id.as_str(), target.pid)),
     )
+}
+
+fn electron_of(targets: &[ComputerTarget]) -> Vec<crate::chrome_cdp::setup::ElectronApp> {
+    crate::chrome_cdp::setup::electron_among(targets.iter().map(|target| {
+        (
+            target.bundle_id.as_str(),
+            target.pid,
+            target.name.as_str(),
+        )
+    }))
 }
 
 pub fn computer_use_status(

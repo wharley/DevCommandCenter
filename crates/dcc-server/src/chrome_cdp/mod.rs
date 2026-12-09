@@ -44,8 +44,12 @@ pub enum ChromeCdpError {
     )]
     NoProfileAccess { browser: &'static str },
     #[error(
-        "This app has no DevTools port. Start it with --remote-debugging-port=0 (for an Electron app \
-         you are building, add the flag to its dev command), then try again"
+        "This app has no DevTools port. If it is the Electron app of the project you are working on, \
+         restart its dev command with the flag: `electron . --remote-debugging-port=0`, \
+         `electron-vite dev --remoteDebuggingPort 0`, or `electron-forge start -- \
+         --remote-debugging-port=0` (or `app.commandLine.appendSwitch('remote-debugging-port', '0')` \
+         in its main process), then try again. Never restart an app the person installed (Slack, \
+         VS Code…) for this: use dcc_computer_* there"
     )]
     NoDevToolsPort,
     #[error(
