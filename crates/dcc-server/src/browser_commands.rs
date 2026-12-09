@@ -1551,6 +1551,8 @@ fn browser_element_action_script(
     if (tag === "button" || explicit === "button") return "button";
     if ((tag === "a" && element.hasAttribute("href")) || explicit === "link") return "link";
     if (tag === "textarea" || element.isContentEditable || ["textbox", "searchbox"].includes(explicit)) return "textbox";
+    // A search box with suggestions (ARIA combobox on a text input) is typed in.
+    if (explicit === "combobox" && ["text", "search", "email", "tel", "url"].includes(inputType)) return "textbox";
     if (tag === "select" || ["combobox", "listbox"].includes(explicit)) return "select";
     if (explicit === "checkbox") return "checkbox";
     if (explicit === "radio") return "radio";
