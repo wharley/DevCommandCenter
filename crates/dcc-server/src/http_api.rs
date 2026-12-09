@@ -5810,6 +5810,7 @@ mod tests {
                     name: "Safari".into(),
                 }],
                 blocker: None,
+                requested_bundle_ids: Vec::new(),
             },
         ));
         let respond = |body: Value| {

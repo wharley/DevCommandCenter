@@ -253,6 +253,7 @@ impl DesktopAgentRequests {
                 detail: AgentRequestDetail::ComputerControl {
                     apps: Vec::new(),
                     blocker: None,
+                    requested_bundle_ids: Vec::new(),
                 },
             })
             .collect()
@@ -281,8 +282,21 @@ impl AgentRequestSource for DesktopAgentRequests {
 
     async fn pending_detailed(&self) -> Vec<PendingAgentRequest> {
         let mut requests = self.pending();
+        // What each agent named, for the apps that start checked.
+        let named: std::collections::HashMap<String, Vec<String>> = self
+            .computer
+            .pending_control_requests()
+            .requests
+            .into_iter()
+            .map(|request| (request.request_id, request.requested_apps))
+            .collect();
         for request in &mut requests {
-            let AgentRequestDetail::ComputerControl { apps, blocker } = &mut request.detail else {
+            let AgentRequestDetail::ComputerControl {
+                apps,
+                blocker,
+                requested_bundle_ids,
+            } = &mut request.detail
+            else {
                 continue;
             };
             let computer = self.computer.clone();
@@ -301,6 +315,13 @@ impl AgentRequestSource for DesktopAgentRequests {
                         name: target.name,
                     });
                 }
+            }
+            if let Some(names) = named.get(&request.request_id) {
+                *requested_bundle_ids = crate::computer_requested_apps::requested_bundle_ids(
+                    names,
+                    apps.iter()
+                        .map(|app| (app.bundle_id.as_str(), app.name.as_str())),
+                );
             }
             *blocker = if !status.supported {
                 Some("O controle do computador não funciona neste Mac.".into())

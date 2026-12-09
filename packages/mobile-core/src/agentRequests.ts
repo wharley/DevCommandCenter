@@ -23,7 +23,13 @@ type Base = {
 export type AgentRequest =
 	| (Base & { kind: "browserOpen"; url: string })
 	| (Base & { kind: "browserClick"; url: string; label: string })
-	| (Base & { kind: "computerControl"; apps: AgentRequestApp[]; blocker: string | null });
+	| (Base & {
+			kind: "computerControl";
+			apps: AgentRequestApp[];
+			blocker: string | null;
+			/** Among `apps`, the ones that start checked: those the agent named plus those the task already had. Empty from an older desktop. */
+			requestedBundleIds: string[];
+	  });
 
 export type AgentRequestOutcome = {
 	requestId: string;
@@ -74,7 +80,12 @@ function parseOne(raw: unknown): AgentRequest | null {
 					return bundleId ? [{ bundleId, name: text(entry.name) ?? bundleId }] : [];
 				})
 			: [];
-		return { ...base, kind: "computerControl", apps, blocker: text(value.blocker) };
+		const requestedBundleIds = Array.isArray(value.requestedBundleIds)
+			? value.requestedBundleIds.filter(
+					(id): id is string => typeof id === "string" && apps.some((app) => app.bundleId === id),
+				)
+			: [];
+		return { ...base, kind: "computerControl", apps, blocker: text(value.blocker), requestedBundleIds };
 	}
 	return null;
 }

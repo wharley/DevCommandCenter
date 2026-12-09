@@ -56,6 +56,23 @@ pub fn covered_by(requested: &[String], approved: &[String], targets: &[Computer
     })
 }
 
+/// The bundle ids among `apps` (bundle id, name) that `requested` names, in
+/// `apps`' order: the apps a card starts checked at.
+pub fn requested_bundle_ids<'a>(
+    requested: &[String],
+    apps: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Vec<String> {
+    apps.into_iter()
+        .filter(|(bundle_id, name)| {
+            requested
+                .iter()
+                .any(|named| names_app(named, bundle_id, name))
+        })
+        .take(MAX_REQUESTED_APPS)
+        .map(|(bundle_id, _)| bundle_id.to_string())
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,6 +121,26 @@ mod tests {
             "Google Chrome"
         ));
         assert!(!names_app("Chrome", "com.google.Chrome", "Google Chrome"));
+    }
+
+    #[test]
+    fn requested_bundle_ids_keep_the_list_order() {
+        let apps = [
+            ("com.apple.finder", "Finder"),
+            ("com.google.Chrome", "Google Chrome"),
+            ("company.thebrowser.dia", "Dia"),
+        ];
+        assert_eq!(
+            requested_bundle_ids(
+                &["Dia".into(), "google chrome".into(), "Safari".into()],
+                apps
+            ),
+            vec![
+                "com.google.Chrome".to_string(),
+                "company.thebrowser.dia".to_string()
+            ]
+        );
+        assert!(requested_bundle_ids(&[], apps).is_empty());
     }
 
     #[test]

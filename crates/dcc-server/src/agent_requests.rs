@@ -53,10 +53,14 @@ pub enum AgentRequestDetail {
     /// Drive apps on the Mac. `apps` are the apps with a window open now
     /// (the person picks which ones); `blocker` says why approving cannot
     /// work yet (macOS permissions, conversation not attached), in pt-BR.
+    /// `requested_bundle_ids`, among `apps`, start checked: the ones the
+    /// agent named plus those the task already had. Absent when none.
     #[serde(rename_all = "camelCase")]
     ComputerControl {
         apps: Vec<AgentRequestApp>,
         blocker: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        requested_bundle_ids: Vec<String>,
     },
 }
 
@@ -391,6 +395,30 @@ mod tests {
         assert!(queue.pending().is_empty());
     }
 
+    #[test]
+    fn computer_requests_carry_the_apps_that_start_checked_only_when_named() {
+        let detail = |requested: Vec<String>| AgentRequestDetail::ComputerControl {
+            apps: vec![AgentRequestApp {
+                bundle_id: "com.google.Chrome".into(),
+                name: "Google Chrome".into(),
+            }],
+            blocker: None,
+            requested_bundle_ids: requested,
+        };
+        let named = serde_json::to_value(detail(vec!["com.google.Chrome".into()])).unwrap();
+        assert_eq!(named["requestedBundleIds"], serde_json::json!(["com.google.Chrome"]));
+        let plain = serde_json::to_value(detail(Vec::new())).unwrap();
+        assert!(plain.get("requestedBundleIds").is_none());
+        // What an older desktop sends still reads.
+        let old: AgentRequestDetail = serde_json::from_value(serde_json::json!({
+            "kind": "computerControl",
+            "apps": [{"bundleId": "com.google.Chrome", "name": "Google Chrome"}],
+            "blocker": null
+        }))
+        .unwrap();
+        assert_eq!(old, detail(Vec::new()));
+    }
+
     #[tokio::test]
     async fn an_answer_that_never_reached_the_agent_can_be_given_again() {
         let queue = InMemoryAgentRequests::new();
@@ -401,6 +429,7 @@ mod tests {
                 name: "Safari".into(),
             }],
             blocker: None,
+            requested_bundle_ids: Vec::new(),
         };
         let _waiting = queue.enqueue(request);
         let error = queue

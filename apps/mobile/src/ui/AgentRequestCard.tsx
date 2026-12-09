@@ -35,7 +35,10 @@ export function AgentRequestCard({
 }) {
 	const { color } = useTheme();
 	const styles = useStyles();
-	const [picked, setPicked] = useState<string[]>([]);
+	// Starts at what the agent asked for (and the task already had); none from an older desktop.
+	const [picked, setPicked] = useState<string[]>(() =>
+		request.kind === "computerControl" ? request.requestedBundleIds : [],
+	);
 	const left = secondsLeft(request);
 	const blocker = allowBlocker(request, picked);
 	const computer = request.kind === "computerControl";

@@ -31,7 +31,31 @@ describe("agent requests", () => {
 		expect(allowBlocker(click, [], now)).toBeNull();
 		const computer = requests[1]!;
 		expect(computer.kind === "computerControl" && computer.apps).toEqual([{ bundleId: "com.figma.Desktop", name: "Figma" }]);
+		// An older desktop sends no apps to start checked.
+		expect(computer.kind === "computerControl" && computer.requestedBundleIds).toEqual([]);
 		expect(parseAgentRequests(null)).toEqual([]);
+	});
+
+	it("starts checked only at apps the request lists", () => {
+		const [request] = parseAgentRequests({
+			requests: [
+				{
+					requestId: "cu-2",
+					sessionId: "s2",
+					kind: "computerControl",
+					apps: [
+						{ bundleId: "company.thebrowser.dia", name: "Dia" },
+						{ bundleId: "com.google.Chrome", name: "Google Chrome" },
+					],
+					blocker: null,
+					requestedBundleIds: ["company.thebrowser.dia", "com.google.Chrome", "com.not.listed", 7],
+				},
+			],
+		});
+		expect(request?.kind === "computerControl" && request.requestedBundleIds).toEqual([
+			"company.thebrowser.dia",
+			"com.google.Chrome",
+		]);
 	});
 
 	it("keeps only open requests of the thread", () => {

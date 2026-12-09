@@ -76,15 +76,11 @@ pub fn requested_choice(
     requested: &[String],
     apps: &[crate::data::computer_use::Target],
 ) -> Vec<String> {
-    apps.iter()
-        .filter(|app| {
-            requested.iter().any(|named| {
-                dcc_server::computer_requested_apps::names_app(named, &app.bundle_id, &app.name)
-            })
-        })
-        .take(MAX_APPS)
-        .map(|app| app.bundle_id.clone())
-        .collect()
+    dcc_server::computer_requested_apps::requested_bundle_ids(
+        requested,
+        apps.iter()
+            .map(|app| (app.bundle_id.as_str(), app.name.as_str())),
+    )
 }
 
 /// `formatRemaining`: `1:05`, or `45s` under a minute.
