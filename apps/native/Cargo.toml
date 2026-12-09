@@ -52,6 +52,8 @@ dcc-providers = { path = "../../crates/dcc-providers" }
 # (`dcc_server::host`): sessions, terminals, the agents' MCP, the API.
 dcc-server = { path = "../../crates/dcc-server" }
 dcc-tauri = { path = "../../crates/dcc-tauri" }
+# Voice dictation in the composer: transcribe.cpp on this computer.
+dcc-speech = { path = "../../crates/dcc-speech" }
 # Diffs (`@pierre/diffs` on the desktop): line and word changes, and
 # TextMate-grammar highlighting like its Shiki, with the Pierre themes.
 similar = { version = "2", features = ["inline"] }

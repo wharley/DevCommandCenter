@@ -1025,6 +1025,17 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &ToggleFloatingTerminal, window, cx| {
                 this.toggle_floating_terminal(window, cx)
             }))
+            // ⌘⇧D: dictate into the conversation's composer, wherever the
+            // focus is in the task.
+            .on_action(cx.listener(
+                |this, _: &crate::screens::composer::ToggleDictation, window, cx| {
+                    if this.surface == Surface::Agent {
+                        return;
+                    }
+                    let composer = this.conversation.read(cx).composer.clone();
+                    composer.update(cx, |composer, cx| composer.toggle_dictation(window, cx));
+                },
+            ))
             // ⌘F: find in the conversation.
             .on_action(cx.listener(
                 |this, _: &crate::screens::conversation::OpenThreadFind, window, cx| {

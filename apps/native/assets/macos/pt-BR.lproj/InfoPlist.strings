@@ -1,0 +1,2 @@
+/* Voice dictation in the composer (Info.plist). */
+"NSMicrophoneUsageDescription" = "O Dev Command Center usa o microfone só enquanto você dita no campo de mensagem; o áudio é transcrito neste Mac e não sai dele.";

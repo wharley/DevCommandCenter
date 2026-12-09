@@ -36,6 +36,7 @@ mod tests_mcp_advanced;
 mod tests_providers;
 mod version;
 mod view;
+mod voice;
 
 use gpui::{AppContext, Context, Entity, EventEmitter, ScrollHandle, Subscription, Window};
 
@@ -92,6 +93,7 @@ pub enum SectionId {
     Languages,
     Experimental,
     Account,
+    Voice,
 }
 
 impl SectionId {
@@ -111,12 +113,16 @@ impl SectionId {
             SectionId::Languages => "languages",
             SectionId::Experimental => "experimental",
             SectionId::Account => "account",
+            SectionId::Voice => "voice",
         }
     }
 
     pub fn group(self) -> Group {
         match self {
-            SectionId::General | SectionId::Appearance | SectionId::Shortcuts => Group::Workspace,
+            SectionId::General
+            | SectionId::Appearance
+            | SectionId::Shortcuts
+            | SectionId::Voice => Group::Workspace,
             SectionId::Git | SectionId::Languages | SectionId::Experimental => Group::Advanced,
             _ => Group::Services,
         }
@@ -137,12 +143,13 @@ impl SectionId {
             SectionId::Languages => "braces",
             SectionId::Experimental => "package",
             SectionId::Account => "circle-user-round",
+            SectionId::Voice => "mic",
         }
     }
 }
 
 /// The sections, in the desktop's array order (all of them now).
-pub const AVAILABLE: [SectionId; 13] = [
+pub const AVAILABLE: [SectionId; 14] = [
     SectionId::General,
     SectionId::Appearance,
     SectionId::Model,
@@ -152,6 +159,7 @@ pub const AVAILABLE: [SectionId; 13] = [
     SectionId::ComputerUse,
     SectionId::Connections,
     SectionId::Shortcuts,
+    SectionId::Voice,
     SectionId::Git,
     SectionId::Languages,
     SectionId::Experimental,
@@ -172,6 +180,7 @@ pub struct Settings {
     metrics: std::collections::HashMap<String, crate::data::ux_metrics::Metric>,
     scroll: ScrollHandle,
     general: general::General,
+    voice: voice::VoicePage,
     cleanup: cleanup_alert::CleanupSettings,
     shortcuts: shortcuts::Shortcuts,
     providers: providers::Providers,
@@ -242,6 +251,7 @@ impl Settings {
             density: state.density,
             metrics: crate::data::ux_metrics::read(),
             scroll: ScrollHandle::new(),
+            voice: Default::default(),
             general: general::General::new(if cfg!(test) {
                 None
             } else {

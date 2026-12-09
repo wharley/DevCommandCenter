@@ -33,6 +33,7 @@ impl Render for Settings {
             SectionId::Connections => self.connections_section(cx),
             SectionId::Shortcuts => self.shortcuts_section(cx),
             SectionId::Experimental => self.experimental(cx),
+            SectionId::Voice => self.voice_section(cx),
         };
         let confirm = self
             .confirm_dialog(cx)

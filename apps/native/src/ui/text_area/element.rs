@@ -245,6 +245,13 @@ fn display(
             background: Some(*fill),
         });
     }
+    if let Some((range, muted)) = accents.pending.clone().filter(|(range, _)| range.end <= text.len()) {
+        spans.push(Span {
+            range: map.to_display(range.start)..map.to_display(range.end),
+            color: muted,
+            background: None,
+        });
+    }
     if let Some(command) = area.command.clone().filter(|range| range.end <= text.len()) {
         spans.push(Span {
             range: map.to_display(command.start)..map.to_display(command.end),
@@ -268,6 +275,8 @@ pub(super) struct Accents {
     pub link: Hsla,
     /// Tinted ranges with their fill and text colors.
     pub tints: Vec<(Range<usize>, Hsla, Hsla)>,
+    /// Dictated text not confirmed yet, and its muted color.
+    pub pending: Option<(Range<usize>, Hsla)>,
 }
 
 struct Span {
@@ -418,6 +427,12 @@ impl Element for TextAreaElement {
                         (range.clone(), fill, text)
                     })
                     .collect(),
+                pending: self
+                    .area
+                    .read(cx)
+                    .pending
+                    .clone()
+                    .map(|range| (range, colors.muted_foreground)),
             },
             window,
             cx,

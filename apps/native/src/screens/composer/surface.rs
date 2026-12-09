@@ -242,6 +242,8 @@ pub(super) fn render(
         });
     }
     let disabled = !composer.session.usable();
+    let voice_active = composer.voice.active();
+    let voice_bar = super::voice_view::voice_bar(composer, cx);
     let input = composer.input.clone();
     let density = crate::theme::Density::current(cx);
     let (padding_x, padding_y) = density.composer_padding();
@@ -287,6 +289,10 @@ pub(super) fn render(
                     div()
                         .id("composer")
                         .relative()
+                        // Letting go of a held ⌘⇧D ends push-to-talk.
+                        .on_modifiers_changed(cx.listener(|composer, event, window, cx| {
+                            composer.dictation_modifiers(event, window, cx)
+                        }))
                         .on_drop(cx.listener(
                             |composer,
                              file: &crate::screens::code_column::DraggedFile,
@@ -328,6 +334,7 @@ pub(super) fn render(
                         .children(super::issue_strip::issue_strip(composer, cx))
                         .children(super::reply::quote_strip(composer, cx))
                         .children(images::image_strip(composer, cx))
+                        .children(super::voice_view::download_strip(composer, cx))
                         .child(
                             div()
                                 .id("composer-input")
@@ -373,11 +380,14 @@ pub(super) fn render(
                                         .gap(px(6.0))
                                         .child(popups::attach_menu(composer, cx))
                                         .child(controls::approval_menu(composer, cx))
-                                        .child(controls::plan_toggle(composer, cx))
-                                        .children(objective::objective_control(
-                                            composer, window, cx,
-                                        ))
-                                        .children(strips::auto_resume_toggle(composer, cx)),
+                                        // Dictating, the bar's right side needs the room.
+                                        .when(!voice_active, |row| {
+                                            row.child(controls::plan_toggle(composer, cx))
+                                                .children(objective::objective_control(
+                                                    composer, window, cx,
+                                                ))
+                                                .children(strips::auto_resume_toggle(composer, cx))
+                                        }),
                                 )
                                 .child(
                                     div()
@@ -385,7 +395,11 @@ pub(super) fn render(
                                         .flex_shrink_0()
                                         .items_center()
                                         .gap(px(6.0))
-                                        .children(model_chip(composer, cx))
+                                        .children(match voice_bar {
+                                            Some(bar) => Some(bar),
+                                            None => model_chip(composer, cx),
+                                        })
+                                        .children(super::voice_view::mic_button(composer, cx))
                                         .child(
                                             div().ml(px(6.0)).child(action_button(composer, cx)),
                                         ),

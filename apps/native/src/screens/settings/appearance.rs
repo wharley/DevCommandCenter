@@ -23,7 +23,7 @@ pub(super) fn preference(cx: &Context<Settings>) -> gpui::Div {
 }
 
 /// The title (13px medium, the unlayered CSS beats `text-[14px]`) and hint.
-fn heading(title: SharedString, hint: SharedString, cx: &Context<Settings>) -> gpui::Div {
+pub(super) fn heading(title: SharedString, hint: SharedString, cx: &Context<Settings>) -> gpui::Div {
     div()
         .child(
             div()

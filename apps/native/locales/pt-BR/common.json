@@ -3074,6 +3074,22 @@
       "openPlan": "Revisar plano",
       "delegatePlan": "Delegar plano",
       "implementInNewThread": "Implementar em nova thread"
+    },
+    "voice": {
+      "tooltip": "Ditar ⌘⇧D · segure para falar",
+      "cancel": "Cancelar",
+      "done": "Pronto",
+      "transcribing": "Transcrevendo…",
+      "downloading": "Baixando o modelo de voz",
+      "downloadDetail": "· {{done}} de {{total}} MB · roda só no seu computador",
+      "ready": "Modelo de voz instalado",
+      "readyHint": "Aperte ⌘⇧D para ditar.",
+      "downloadFailed": "Não deu para baixar o modelo de voz",
+      "nothingHeard": "Nada foi ouvido. Fale mais perto do microfone.",
+      "failed": "O ditado falhou",
+      "denied": "O microfone está bloqueado para o DCC",
+      "deniedHint": "Em Ajustes do Sistema › Privacidade e Segurança › Microfone, ligue o Dev Command Center.",
+      "noDevice": "Nenhum microfone encontrado"
     }
   },
   "planSurface": {
@@ -3223,7 +3239,8 @@
         "connections": "celular tablet remoto pareamento dispositivos",
         "git": "automação tarefas scripts merge push repositório workspace",
         "languages": "lsp linguagens servidor typescript rust python go erros definição completar rust-analyzer vtsls pyright gopls",
-        "experimental": "métricas diagnóstico ux preview"
+        "experimental": "métricas diagnóstico ux preview",
+        "voice": "voz ditado microfone falar transcrição whisper modelo áudio"
       }
     },
     "title": "Configurações",
@@ -3286,6 +3303,10 @@
       "account": {
         "label": "Conta",
         "description": "GitHub, GitLab e autenticação local no app."
+      },
+      "voice": {
+        "label": "Voz",
+        "description": "Ditado no campo de mensagem, transcrito no seu computador."
       }
     },
     "statusComingSoon": "Em breve",
@@ -4228,6 +4249,30 @@
       "dialogDescription": "Use este terminal para autenticar o CodeRabbit CLI.",
       "loginSubtitle": "cr auth login",
       "bootError": "Não foi possível iniciar o terminal de login."
+    },
+    "voice": {
+      "modelTitle": "Modelo",
+      "modelHint": "Ditado no campo de mensagem com {{key}}. Transcrito no seu computador; o áudio não sai daqui.",
+      "models": {
+        "whisper-large-v3-turbo": "O que menos erra em português",
+        "parakeet-tdt-0_6b-v3": "Três vezes mais rápido, erra um pouco mais"
+      },
+      "recommended": "recomendado",
+      "installed": "Instalado",
+      "remove": "Remover",
+      "download": "Baixar",
+      "languageTitle": "Idioma",
+      "languageHint": "O do app acerta mais com termos de código no meio da fala; Automático detecta pela primeira frase.",
+      "languageApp": "Do app",
+      "languageAuto": "Automático",
+      "shortcutTitle": "Atalho",
+      "shortcutHint": "Tocar liga e desliga; segurar grava enquanto segura.",
+      "shortcutBoth": "Os dois",
+      "shortcutTap": "Tocar",
+      "shortcutHold": "Segurar",
+      "microphoneTitle": "Microfone",
+      "test": "Testar",
+      "stopTest": "Parar"
     }
   },
   "shortcutsSheet": {

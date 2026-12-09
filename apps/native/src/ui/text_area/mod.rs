@@ -254,6 +254,8 @@ pub struct TextArea {
     command: Option<Range<usize>>,
     /// Ranges the owner has tinted (`0xRRGGBB`): an `@Agent` in its color.
     tints: Vec<(Range<usize>, u32)>,
+    /// Dictated text not confirmed yet, drawn muted (the voice's live text).
+    pending: Option<Range<usize>>,
     pub(crate) layout: Option<Layout>,
     pub(crate) scroll_y: Pixels,
     /// Scroll so the caret shows at the next frame.
@@ -284,6 +286,7 @@ impl TextArea {
             links: Vec::new(),
             command: None,
             tints: Vec::new(),
+            pending: None,
             layout: None,
             scroll_y: px(0.0),
             reveal_cursor: false,
@@ -332,6 +335,15 @@ impl TextArea {
     /// text itself untouched.
     pub fn set_tints(&mut self, tints: Vec<(Range<usize>, u32)>) {
         self.tints = tints;
+    }
+
+    /// Marks `range` as dictated but not confirmed yet: drawn muted until
+    /// the dictation ends (`None`).
+    pub fn set_pending(&mut self, range: Option<Range<usize>>, cx: &mut Context<Self>) {
+        if self.pending != range {
+            self.pending = range;
+            cx.notify();
+        }
     }
 
     pub fn command_range(&self) -> Option<Range<usize>> {

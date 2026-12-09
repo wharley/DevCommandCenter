@@ -168,13 +168,28 @@ function infoPlist(version) {
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Dev Command Center uses the microphone only while you dictate in the composer; the audio is transcribed on this Mac and never leaves it.</string>
 </dict>
 </plist>
 `;
 }
 
+/** The voice engine (transcribe.cpp) builds with CMake against Xcode's SDK:
+ * an older Command Line Tools SDK can be picked up otherwise and fail to link. */
+function speechBuildEnv(env) {
+  if (process.platform !== 'darwin') {
+    return env;
+  }
+  const brewPath = existsSync('/opt/homebrew/bin/cmake') ? `/opt/homebrew/bin:${env.PATH}` : env.PATH;
+  if (spawnSync('cmake', ['--version'], { env: { ...env, PATH: brewPath } }).status !== 0) {
+    fail('CMake is missing (the voice engine builds with it): brew install cmake');
+  }
+  const sdk = env.SDKROOT || capture('xcrun', ['--sdk', 'macosx', '--show-sdk-path']).trim();
+  return { ...env, PATH: brewPath, SDKROOT: sdk };
+}
+
 function build(version, { skipSidecars, release = false }) {
-  const env = { ...process.env, PATH: toolchainPath() };
+  const env = speechBuildEnv({ ...process.env, PATH: toolchainPath() });
   if (!skipSidecars) {
     // The same helpers the desktop ships: the CLI, the daemon, the headless
     // API, ai-memory and the Claude helper.
@@ -200,6 +215,9 @@ function build(version, { skipSidecars, release = false }) {
     run('cp', [sidecar, macos]);
   }
   run('cp', [join(nativeDir, 'assets', 'app-icon', 'icon.icns'), join(resources, 'icon.icns')]);
+  // The microphone prompt in Portuguese on a Mac set to it.
+  mkdirSync(join(resources, 'pt-BR.lproj'), { recursive: true });
+  run('cp', [join(nativeDir, 'assets', 'macos', 'pt-BR.lproj', 'InfoPlist.strings'), join(resources, 'pt-BR.lproj', 'InfoPlist.strings')]);
   run('cp', [join(repoRoot, 'sidecar', 'vendor', 'serve-sim', 'LICENSE'), join(resources, 'LICENSE-serve-sim')]);
   writeFileSync(join(BUILT_APP_PATH, 'Contents', 'Info.plist'), infoPlist(version));
 
@@ -212,7 +230,9 @@ function build(version, { skipSidecars, release = false }) {
   for (const name of readdirSync(macos).filter((name) => name !== EXECUTABLE)) {
     run('codesign', ['--force', '--options', 'runtime', timestampFlag, '--sign', identity, join(macos, name)]);
   }
-  run('codesign', ['--force', '--options', 'runtime', timestampFlag, '--sign', identity, BUILT_APP_PATH]);
+  // The app itself carries the microphone entitlement (voice dictation).
+  const entitlements = join(nativeDir, 'assets', 'macos', 'entitlements.plist');
+  run('codesign', ['--force', '--options', 'runtime', timestampFlag, '--entitlements', entitlements, '--sign', identity, BUILT_APP_PATH]);
   run('codesign', ['--verify', '--strict', BUILT_APP_PATH]);
 }
 

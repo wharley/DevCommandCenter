@@ -163,4 +163,5 @@ pub mod updater;
 pub mod usage;
 pub mod ux_metrics;
 pub mod video;
+pub mod voice;
 pub mod weekly_bulletin;

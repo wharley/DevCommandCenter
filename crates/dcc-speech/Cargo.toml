@@ -1,0 +1,24 @@
+[package]
+name = "dcc-speech"
+version = "0.0.0"
+edition = "2021"
+license.workspace = true
+publish = false
+description = "Voice dictation: local speech-to-text (transcribe.cpp), the microphone and the model download"
+
+[dependencies]
+# transcribe.cpp (MIT), the engine Orca and T3 Code ship: built into the app,
+# Metal on Apple Silicon (its shader library embedded), CPU elsewhere.
+transcribe-cpp = { version = "=0.6.0", default-features = false }
+cpal = "0.18.2"
+reqwest = { version = "0.11", features = ["blocking"] }
+sha2 = "0.10"
+hex = "0.4"
+dirs = "6"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+transcribe-cpp = { version = "=0.6.0", default-features = false, features = ["metal"] }
+# The microphone permission, asked before the first capture (macOS 14+).
+objc2 = "0.6"
+block2 = "0.6"
+objc2-avf-audio = { version = "0.3", default-features = false, features = ["std", "block2", "AVAudioApplication"] }

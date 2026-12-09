@@ -59,6 +59,7 @@ pub fn run() {
         crate::ui::text_area::bind_keys(cx);
         crate::screens::shell::bind_keys(cx);
         crate::screens::conversation::bind_keys(cx);
+        crate::screens::composer::bind_voice_keys(cx);
         crate::screens::conversation::side_panel::bind_keys(cx);
         crate::screens::issue_hub::bind_keys(cx);
         crate::screens::stage::bind_keys(cx);
@@ -72,6 +73,7 @@ pub fn run() {
         crate::data::room_notices_pref::RoomNoticesPref::init(cx);
         cx.on_app_quit(|_| {
             crate::data::host::shutdown();
+            crate::data::voice::shutdown();
             async {}
         })
         .detach();

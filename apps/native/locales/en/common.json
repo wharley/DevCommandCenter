@@ -3074,6 +3074,22 @@
       "openPlan": "Review plan",
       "delegatePlan": "Delegate plan",
       "implementInNewThread": "Implement in new thread"
+    },
+    "voice": {
+      "tooltip": "Dictate ⌘⇧D · hold to talk",
+      "cancel": "Cancel",
+      "done": "Done",
+      "transcribing": "Transcribing…",
+      "downloading": "Downloading the voice model",
+      "downloadDetail": "· {{done}} of {{total}} MB · runs only on your computer",
+      "ready": "Voice model installed",
+      "readyHint": "Press ⌘⇧D to dictate.",
+      "downloadFailed": "Could not download the voice model",
+      "nothingHeard": "Nothing was heard. Speak closer to the microphone.",
+      "failed": "Dictation failed",
+      "denied": "The microphone is blocked for DCC",
+      "deniedHint": "In System Settings › Privacy & Security › Microphone, turn on Dev Command Center.",
+      "noDevice": "No microphone found"
     }
   },
   "planSurface": {
@@ -3223,7 +3239,8 @@
         "connections": "phone tablet remote pairing devices",
         "git": "automation tasks scripts merge push repository workspace",
         "languages": "lsp languages server typescript rust python go errors definition completion rust-analyzer vtsls pyright gopls",
-        "experimental": "metrics diagnostics ux preview"
+        "experimental": "metrics diagnostics ux preview",
+        "voice": "voice dictation microphone speak transcription whisper model audio"
       }
     },
     "title": "Settings",
@@ -3286,6 +3303,10 @@
       "account": {
         "label": "Account",
         "description": "GitHub, GitLab, and local in-app authentication."
+      },
+      "voice": {
+        "label": "Voice",
+        "description": "Dictation in the message field, transcribed on your computer."
       }
     },
     "statusComingSoon": "Coming soon",
@@ -4228,6 +4249,30 @@
       "dialogDescription": "Use this terminal to authenticate CodeRabbit CLI.",
       "loginSubtitle": "cr auth login",
       "bootError": "Unable to start login terminal."
+    },
+    "voice": {
+      "modelTitle": "Model",
+      "modelHint": "Dictation in the message field with {{key}}. Transcribed on your computer; the audio never leaves it.",
+      "models": {
+        "whisper-large-v3-turbo": "Fewest errors in Portuguese",
+        "parakeet-tdt-0_6b-v3": "Three times faster, a few more errors"
+      },
+      "recommended": "recommended",
+      "installed": "Installed",
+      "remove": "Remove",
+      "download": "Download",
+      "languageTitle": "Language",
+      "languageHint": "The app's language does best with code words in speech; Automatic detects it from the first phrase.",
+      "languageApp": "App's",
+      "languageAuto": "Automatic",
+      "shortcutTitle": "Shortcut",
+      "shortcutHint": "Tap to start and stop; hold to record while held.",
+      "shortcutBoth": "Both",
+      "shortcutTap": "Tap",
+      "shortcutHold": "Hold",
+      "microphoneTitle": "Microphone",
+      "test": "Test",
+      "stopTest": "Stop"
     }
   },
   "shortcutsSheet": {

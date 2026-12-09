@@ -138,6 +138,7 @@ fn resource_dir() -> Option<PathBuf> {
 /// `restart_dcc`: a new copy of this app, then this one leaves.
 fn relaunch() {
     shutdown();
+    crate::data::voice::shutdown();
     if let Ok(exe) = std::env::current_exe() {
         let _ = std::process::Command::new(exe).spawn();
     }

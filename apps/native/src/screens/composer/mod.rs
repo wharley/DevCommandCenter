@@ -38,6 +38,11 @@ mod list_tests;
 mod slash_tests;
 mod strips;
 mod surface;
+mod voice;
+mod voice_view;
+pub use voice::ToggleDictation;
+pub(crate) use voice::bind_keys as bind_voice_keys;
+pub(crate) use voice::mic_failed;
 #[cfg(test)]
 mod switch_tests;
 #[cfg(test)]
@@ -210,6 +215,8 @@ pub struct Composer {
     pub(crate) quote: Option<reply::Quote>,
     /// A task started from an issue, before its first message.
     pub(crate) issue_strip: issue_strip::IssueStrip,
+    /// Voice dictation (⌘⇧D): the microphone, the live text, the download.
+    pub(crate) voice: voice::VoiceState,
     _input_events: Subscription,
     _input_changes: Subscription,
 }
@@ -230,12 +237,20 @@ impl Composer {
             &input,
             window,
             |this, _, event: &TextAreaEvent, window, cx| match event {
+                // Enter while dictating: the rest is decoded, then it sends.
+                TextAreaEvent::Submitted if matches!(this.voice.phase, voice::VoicePhase::Recording(_)) => {
+                    this.finish_dictation(true, window, cx)
+                }
                 TextAreaEvent::Submitted => this.send(window, cx),
                 TextAreaEvent::Changed => this.remember_draft(cx),
                 TextAreaEvent::MenuUp => this.move_mention(-1, cx),
                 TextAreaEvent::MenuDown => this.move_mention(1, cx),
                 TextAreaEvent::MenuAccept => this.accept_mention(None, cx),
-                TextAreaEvent::Cancelled => this.close_mention(cx),
+                TextAreaEvent::Cancelled => {
+                    if !this.cancel_dictation(cx) {
+                        this.close_mention(cx)
+                    }
+                }
                 TextAreaEvent::PastedNonText => this.paste_image(cx),
                 TextAreaEvent::PastedFiles(paths) => this.add_paths(paths.clone(), cx),
                 TextAreaEvent::Blurred => {}
@@ -277,6 +292,7 @@ impl Composer {
             annotated: Default::default(),
             quote: None,
             issue_strip: Default::default(),
+            voice: Default::default(),
             _input_events: input_events,
             _input_changes: input_changes,
         }
