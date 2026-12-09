@@ -44,7 +44,9 @@ const ACTION_SETTLE_MAX: Duration = Duration::from_secs(3);
 /// Chromium/Electron populate web content asynchronously after its
 /// accessibility is first enabled.
 const WEB_ACCESSIBILITY_WARMUP_POLL: Duration = Duration::from_millis(200);
-const WEB_ACCESSIBILITY_WARMUP_ATTEMPTS: usize = 6;
+/// Three seconds: Chrome refuses the opt-in and builds its tree about two
+/// seconds later; the wait ends as soon as the tree stops growing.
+const WEB_ACCESSIBILITY_WARMUP_ATTEMPTS: usize = 15;
 const WEB_ACCESSIBILITY_RECONCILE_INTERVAL: Duration = Duration::from_secs(15);
 /// Long enough to notice and answer from another app; silence is not a
 /// refusal, a later request shows a new card.
@@ -124,6 +126,11 @@ pub struct ComputerElements {
     pub count: usize,
     pub truncated: bool,
     pub loading: bool,
+    /// Other windows hide all of the target: a Chromium or Electron app stops
+    /// painting it, so the screenshot may predate the last action while the
+    /// element list (flushed before it is read) is current.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub covered: bool,
     #[serde(skip)]
     pub text: String,
 }
@@ -135,6 +142,7 @@ impl ComputerElements {
             count: 0,
             truncated: false,
             loading: false,
+            covered: false,
             text: String::new(),
         }
     }
@@ -423,6 +431,10 @@ struct NativeTree {
     text: String,
     truncated: bool,
     busy: bool,
+    covered: bool,
+    /// A Chromium window with only its native frame in the tree: its page
+    /// has not built its accessibility tree yet.
+    web_pending: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -430,6 +442,9 @@ enum WebAccessibility {
     Unsupported,
     AlreadyEnabled,
     Changed,
+    /// Asked and refused for now; Chrome builds its tree a moment later
+    /// anyway. Nothing to switch off afterwards.
+    Pending,
 }
 
 /// A resolved pointer location for the native bridge.
@@ -453,6 +468,7 @@ enum NativeEffectError {
     ElementOutside,
     Unsupported,
     Event,
+    KeyFocus,
     Other(String),
 }
 
@@ -470,6 +486,7 @@ impl NativeEffectError {
             8 => Self::ElementOutside,
             9 => Self::Unsupported,
             10 => Self::Event,
+            11 => Self::KeyFocus,
             _ => Self::Other(format!("desktop input failed with native status {code}")),
         }
     }
@@ -497,6 +514,7 @@ impl NativeEffectError {
             Self::ElementOutside => "that element is not visible inside the target window; scroll it into view first".to_string(),
             Self::Unsupported => "that element does not accept this action; click it and type instead".to_string(),
             Self::Event => "macOS rejected the synthesized input event".to_string(),
+            Self::KeyFocus => "the window did not take keyboard focus in the background, so no key was sent and it stayed behind the person's apps. For a text field, write it with dcc_computer_set_value on its ref instead. Retry with foreground true only if the person may lose their keyboard for a moment: it brings the app to the front".to_string(),
             Self::Other(message) => message.clone(),
         }
     }
@@ -1448,7 +1466,9 @@ impl ComputerUseState {
                 let grew = next.count > tree.count;
                 map = self.element_map(&next);
                 tree = next;
-                if !grew && tree.count > 0 {
+                // The window's own buttons come first; a Chromium page is
+                // there once its web area is.
+                if !grew && tree.count > 0 && !tree.web_pending {
                     break;
                 }
             }
@@ -1459,6 +1479,7 @@ impl ComputerUseState {
                 count: map.as_ref().map_or(0, |map| map.count),
                 truncated: tree.truncated,
                 loading: tree.busy,
+                covered: tree.covered,
                 text: tree.text,
             },
             map,
@@ -1479,8 +1500,9 @@ impl ComputerUseState {
         (map.count > 0).then_some(map)
     }
 
-    /// Returns true only the first time DCC switches a process's web
-    /// accessibility on, when its tree still needs to populate.
+    /// Returns true only the first time DCC asks a process for its web
+    /// accessibility and it is switched on or coming (Chrome), when its tree
+    /// still needs to populate.
     fn enable_web_accessibility(&self, target: &ComputerTarget) -> bool {
         let Ok(mut entries) = self.web_accessibility.lock() else {
             return false;
@@ -1491,8 +1513,8 @@ impl ComputerUseState {
         {
             return false;
         }
-        let owned =
-            self.native.set_web_accessibility(target.pid, true) == WebAccessibility::Changed;
+        let answer = self.native.set_web_accessibility(target.pid, true);
+        let owned = answer == WebAccessibility::Changed;
         entries.insert(
             target.pid,
             WebAccessibilityEntry {
@@ -1504,7 +1526,7 @@ impl ComputerUseState {
         if owned {
             self.start_web_accessibility_watcher();
         }
-        owned
+        owned || answer == WebAccessibility::Pending
     }
 
     /// Switches web accessibility back off for every process DCC switched on
@@ -2339,6 +2361,8 @@ impl ComputerNative for PlatformComputerNative {
                 .to_string(),
             truncated: flag("truncated"),
             busy: flag("busy"),
+            covered: flag("covered"),
+            web_pending: flag("webPending"),
         })
     }
     fn release_tree(&self, handle: u64) {
@@ -2352,6 +2376,7 @@ impl ComputerNative for PlatformComputerNative {
     }
     fn set_web_accessibility(&self, pid: i32, enabled: bool) -> WebAccessibility {
         match unsafe { dcc_computer_web_accessibility(pid, enabled) } {
+            3 => WebAccessibility::Pending,
             2 => WebAccessibility::Changed,
             1 => WebAccessibility::AlreadyEnabled,
             _ => WebAccessibility::Unsupported,
@@ -2624,6 +2649,8 @@ mod tests {
         request_result: Mutex<bool>,
         tree_counts: Mutex<Vec<usize>>,
         tree_busy: Mutex<bool>,
+        /// Per read, like `tree_counts`: the last one repeats.
+        tree_web_pending: Mutex<Vec<bool>>,
         next_handle: Mutex<u64>,
         released: Mutex<Vec<u64>>,
         web_accessibility: Mutex<WebAccessibility>,
@@ -2657,6 +2684,7 @@ mod tests {
                 request_result: Mutex::new(true),
                 tree_counts: Mutex::new(vec![3]),
                 tree_busy: Mutex::new(false),
+                tree_web_pending: Mutex::new(vec![false]),
                 next_handle: Mutex::new(0),
                 released: Mutex::new(Vec::new()),
                 web_accessibility: Mutex::new(WebAccessibility::Unsupported),
@@ -2713,6 +2741,15 @@ mod tests {
                 text: (1..=count).map(|n| format!("e{n} button\n")).collect(),
                 truncated: false,
                 busy: *self.tree_busy.lock().unwrap(),
+                covered: false,
+                web_pending: {
+                    let mut pending = self.tree_web_pending.lock().unwrap();
+                    if pending.len() > 1 {
+                        pending.remove(0)
+                    } else {
+                        pending[0]
+                    }
+                },
             })
         }
         fn release_tree(&self, handle: u64) {
@@ -3509,6 +3546,41 @@ mod tests {
             .unwrap();
         state.disarm("session");
         assert_eq!(*native.web_calls.lock().unwrap(), vec![(42, true)]);
+    }
+
+    #[test]
+    fn a_web_tree_coming_later_is_waited_for_and_never_switched_off() {
+        let (state, native) = armed();
+        *native.web_accessibility.lock().unwrap() = WebAccessibility::Pending;
+        *native.tree_counts.lock().unwrap() = vec![0, 0, 7, 7];
+        let capture = state
+            .capture("session", "lease", "com.example.Editor", 7)
+            .unwrap();
+        // Chrome refuses the opt-in and builds its tree a moment later.
+        assert_eq!(capture.elements.count, 7);
+        state.disarm("session");
+        assert_eq!(*native.web_calls.lock().unwrap(), vec![(42, true)]);
+    }
+
+    #[test]
+    fn a_chromium_page_is_waited_for_past_the_windows_own_buttons() {
+        let (state, native) = armed();
+        *native.web_accessibility.lock().unwrap() = WebAccessibility::Changed;
+        // The window's three buttons first; the page arrives two reads later.
+        *native.tree_counts.lock().unwrap() = vec![3, 3, 3, 12, 12];
+        *native.tree_web_pending.lock().unwrap() = vec![true, true, true, false];
+        let capture = state
+            .capture("session", "lease", "com.example.Editor", 7)
+            .unwrap();
+        assert_eq!(capture.elements.count, 12);
+    }
+
+    #[test]
+    fn keys_without_background_focus_say_how_to_go_on_without_raising() {
+        let message = NativeEffectError::from_code(11, None).message();
+        assert!(message.contains("no key was sent"));
+        assert!(message.contains("dcc_computer_set_value"));
+        assert!(message.contains("foreground true only if"));
     }
 
     #[test]

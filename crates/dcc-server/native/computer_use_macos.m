@@ -4,6 +4,7 @@
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import "computer_use_macos.h"
 #import "computer_use_background.h"
+#import "computer_use_chromium.h"
 #include <unistd.h>
 
 static const size_t DCCMaxCaptureDimension = 4096;
@@ -305,12 +306,22 @@ static bool window_identity_is_unambiguous(pid_t pid, NSDictionary *target) {
   return matches == 1;
 }
 
-// AX does not expose a CGWindowID. Requiring both public AX geometry and
-// title, unambiguous within the process, avoids acting on a different window
-// of the same application.
+// Private HIServices call that names an AX window's CGWindowID (as cua-driver
+// does). Weak: when a macOS drops it, the public match below is used.
+extern AXError _AXUIElementGetWindow(AXUIElementRef element, CGWindowID *window_id) __attribute__((weak_import));
+
+// The public AX API does not expose a CGWindowID. When the private call names
+// it, that is the window's identity; otherwise public AX geometry and title,
+// unambiguous within the process, avoid acting on a different window of the
+// same application. Chrome's AX title adds " - Google Chrome" to the title
+// the window server reports, so only the id matches it.
 static bool ax_window_matches_target(AXUIElementRef window, pid_t pid, NSDictionary *target) {
   if (!window) return false;
   AXUIElementSetMessagingTimeout(window, 0.2);
+  CGWindowID ax_window_id = 0;
+  if (_AXUIElementGetWindow && _AXUIElementGetWindow(window, &ax_window_id) == kAXErrorSuccess && ax_window_id != 0) {
+    return ax_window_id == [target[(id)kCGWindowNumber] unsignedIntValue];
+  }
   CFTypeRef position = NULL, size = NULL, title = NULL;
   AXError position_result = AXUIElementCopyAttributeValue(window, kAXPositionAttribute, &position);
   AXError size_result = AXUIElementCopyAttributeValue(window, kAXSizeAttribute, &size);
@@ -828,6 +839,9 @@ int32_t dcc_computer_set_value(const char *bundle_id, int32_t pid, uint32_t wind
 @property(nonatomic) CFAbsoluteTime deadline;
 @property(nonatomic) bool truncated;
 @property(nonatomic) bool busy;
+// An AXWebArea was seen: a Chromium window's page is in the tree, not only
+// its native frame.
+@property(nonatomic) bool web;
 @end
 @implementation DCCTreeWalk
 @end
@@ -939,6 +953,7 @@ static void walk_element(DCCTreeWalk *walk, AXUIElementRef element, NSUInteger d
   // reach; skip it and its subtree. Open menus may extend past the window.
   if (!is_menu && !CGRectIsNull(frame) && frame.size.width > 0 && frame.size.height > 0 && !CGRectIntersectsRect(frame, walk.windowRect)) { CFRelease(values); return; }
   if ([role isEqualToString:@"AXWebArea"]) {
+    walk.web = true;
     bool busy = false, loaded = true;
     if ((attribute_bool(values, DCCAttrBusy, &busy) && busy) || (attribute_bool(values, DCCAttrLoaded, &loaded) && !loaded)) walk.busy = true;
   }
@@ -1023,8 +1038,10 @@ char *dcc_computer_ax_tree_json(const char *bundle_id, int32_t pid, uint32_t win
     if (!AXIsProcessTrusted()) return json_string(@{@"status": @(DCC_COMPUTER_ERR_PERMISSION)});
     NSDictionary *fresh = bundle_id ? validated_window(bundle_id, pid, window_id, x, y, width, height) : nil;
     if (!fresh) return json_string(@{@"status": @(DCC_COMPUTER_ERR_TARGET_UNAVAILABLE)});
+    bool covered = dcc_window_fully_covered(window_id, window_rect(fresh));
     AXUIElementRef window = copy_ax_window(pid, fresh);
-    if (!window) return json_string(@{@"status": @(DCC_COMPUTER_OK), @"available": @NO});
+    if (!window) return json_string(@{@"status": @(DCC_COMPUTER_OK), @"available": @NO, @"covered": @(covered)});
+    dcc_chromium_flush_pending(pid, window_rect(fresh));
     DCCTreeWalk *walk = [[DCCTreeWalk alloc] init];
     walk.windowRect = window_rect(fresh);
     walk.text = [NSMutableString string];
@@ -1059,14 +1076,16 @@ char *dcc_computer_ax_tree_json(const char *bundle_id, int32_t pid, uint32_t win
     if (app) CFRelease(app);
 
     uint64_t handle = walk.tree.elements.count > 0 ? register_tree(walk.tree) : 0;
-    return json_string(@{@"status": @(DCC_COMPUTER_OK), @"available": @YES, @"handle": @(handle), @"count": @(walk.tree.elements.count), @"text": walk.text, @"truncated": @(walk.truncated), @"busy": @(walk.busy)});
+    return json_string(@{@"status": @(DCC_COMPUTER_OK), @"available": @YES, @"handle": @(handle), @"count": @(walk.tree.elements.count), @"text": walk.text, @"truncated": @(walk.truncated), @"busy": @(walk.busy), @"covered": @(covered), @"webPending": @(!walk.web && !walk.truncated && dcc_chromium_family(pid))});
   }
 }
 
 // Chromium and Electron build the accessibility tree of web content only for
 // assistive technology. AXManualAccessibility is the attribute they document
 // for that purpose; unlike AXEnhancedUserInterface it does not change window
-// behaviour. The caller restores it when its grant ends.
+// behaviour. Where an app does not know it (Chrome), the legacy
+// AXEnhancedUserInterface is asked instead, for Chromium apps only. The caller
+// restores it when its grant ends.
 int32_t dcc_computer_web_accessibility(int32_t pid, bool enabled) {
   @autoreleasepool {
     if (!AXIsProcessTrusted() || pid <= 0) return DCC_COMPUTER_WEB_AX_UNSUPPORTED;
@@ -1079,10 +1098,15 @@ int32_t dcc_computer_web_accessibility(int32_t pid, bool enabled) {
       bool already = AXUIElementCopyAttributeValue(app, attribute, &current) == kAXErrorSuccess && current && CFGetTypeID(current) == CFBooleanGetTypeID() && CFBooleanGetValue((CFBooleanRef)current);
       if (current) CFRelease(current);
       if (already) { CFRelease(app); return DCC_COMPUTER_WEB_AX_ALREADY_ENABLED; }
+    } else {
+      dcc_chromium_release_legacy_ax(app, pid);
     }
     AXError result = AXUIElementSetAttributeValue(app, attribute, enabled ? kCFBooleanTrue : kCFBooleanFalse);
+    int32_t status = result == kAXErrorSuccess ? DCC_COMPUTER_WEB_AX_CHANGED : DCC_COMPUTER_WEB_AX_UNSUPPORTED;
+    // Only "no such attribute" falls back: a busy app is asked again later.
+    if (enabled && result == kAXErrorAttributeUnsupported) status = dcc_chromium_request_legacy_ax(app, pid);
     CFRelease(app);
-    return result == kAXErrorSuccess ? DCC_COMPUTER_WEB_AX_CHANGED : DCC_COMPUTER_WEB_AX_UNSUPPORTED;
+    return status;
   }
 }
 
@@ -1119,7 +1143,7 @@ static void post_key_pair(const DCCKeyTarget *target, CGEventRef down, CGEventRe
 }
 
 // Background first (the window becomes its app's key window without coming
-// forward); the foreground path raises and activates it.
+// forward); the foreground path raises and activates it, only when asked.
 static int32_t prepare_keys(DCCKeyTarget *target, bool foreground, int32_t *method) {
   NSDictionary *fresh = nil;
   if (background_ready(foreground, target->bundle_id, target->pid, target->window_id, target->x, target->y, target->width, target->height, &fresh)) {
@@ -1132,6 +1156,9 @@ static int32_t prepare_keys(DCCKeyTarget *target, bool foreground, int32_t *meth
       return DCC_COMPUTER_OK;
     }
   }
+  // Keys never raise a window nobody asked to raise: without keyboard focus
+  // in the background nothing is sent, and the person keeps theirs.
+  if (!foreground) return DCC_COMPUTER_ERR_KEY_FOCUS;
   target->background = false;
   *method = DCC_COMPUTER_METHOD_POINTER;
   return focus_target_window(target->bundle_id, target->pid, target->window_id, target->x, target->y, target->width, target->height, &fresh);

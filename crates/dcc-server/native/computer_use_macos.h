@@ -26,6 +26,9 @@ bool dcc_computer_request_access(int kind);
 #define DCC_COMPUTER_ERR_ELEMENT_OUTSIDE 8
 #define DCC_COMPUTER_ERR_UNSUPPORTED 9
 #define DCC_COMPUTER_ERR_EVENT 10
+// Keys asked in the background, and the window did not take keyboard focus
+// there: nothing was sent and the window was not raised.
+#define DCC_COMPUTER_ERR_KEY_FOCUS 11
 
 #define DCC_COMPUTER_BUTTON_LEFT 0
 #define DCC_COMPUTER_BUTTON_RIGHT 1
@@ -39,6 +42,8 @@ bool dcc_computer_request_access(int kind);
 #define DCC_COMPUTER_WEB_AX_UNSUPPORTED 0
 #define DCC_COMPUTER_WEB_AX_ALREADY_ENABLED 1
 #define DCC_COMPUTER_WEB_AX_CHANGED 2
+// Asked, refused for now: Chrome builds its tree a moment later anyway.
+#define DCC_COMPUTER_WEB_AX_PENDING 3
 
 // `foreground` false tries background delivery first; `method` reports the
 // path taken (DCC_COMPUTER_METHOD_*).
@@ -48,7 +53,11 @@ bool dcc_computer_request_access(int kind);
 bool dcc_computer_capture_png(const char *bundle_id, int32_t pid, uint32_t window_id,
                               double x, double y, double width, double height,
                               uint8_t **bytes, size_t *length);
-// JSON: {status, available, handle, count, text, truncated, busy}. A non-zero
+// JSON: {status, available, handle, count, text, truncated, busy, covered,
+// webPending}. `webPending`: a Chromium window whose page is not in the tree
+// yet (only its native frame is).
+// `covered`: other windows hide all of it, so a Chromium app's pixels may be
+// older than its tree. A non-zero
 // handle names the observed elements until dcc_computer_ax_tree_release.
 char *dcc_computer_ax_tree_json(const char *bundle_id, int32_t pid, uint32_t window_id,
                                 double x, double y, double width, double height);

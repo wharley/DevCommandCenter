@@ -623,6 +623,8 @@ impl ComputerNative for PlatformComputerNative {
             text: tree.text,
             truncated: tree.truncated,
             busy: tree.busy,
+            covered: false,
+            web_pending: false,
         })
     }
     fn release_tree(&self, handle: u64) {

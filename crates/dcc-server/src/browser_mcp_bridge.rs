@@ -3207,7 +3207,7 @@ fn describe_input_method(method: ComputerInputMethod) -> &'static str {
             "through its accessibility action; the pointer did not move"
         }
         ComputerInputMethod::Background => {
-            "in the background; the window stayed where it was and the cursor did not move. If nothing changed, the app may ignore background input: try once more with foreground true"
+            "in the background; the window stayed where it was and the cursor did not move. If nothing changed in the element list (or, for a window not marked covered, in the picture), the app may ignore background input: try once more with foreground true"
         }
         ComputerInputMethod::Foreground => {
             "in the foreground; the app was brought to the front and the cursor moved"
@@ -3216,6 +3216,20 @@ fn describe_input_method(method: ComputerInputMethod) -> &'static str {
 }
 
 fn computer_elements_text(elements: &ComputerElements) -> String {
+    let text = computer_elements_list(elements);
+    if elements.covered {
+        format!("{COVERED_WINDOW_NOTE}\n{text}")
+    } else {
+        text
+    }
+}
+
+/// Chromium and Electron stop painting a window other windows hide, so its
+/// picture can be from before the last action; DCC flushes the element list
+/// before reading it, so the list is the truth.
+const COVERED_WINDOW_NOTE: &str = "Covered: other windows hide this whole window, so the screenshot may be older than your last action (Chromium and Electron apps stop painting a covered window). Trust the element list, which is current, over the picture; an unchanged picture alone is no reason to retry with foreground.";
+
+fn computer_elements_list(elements: &ComputerElements) -> String {
     if !elements.available {
         return "Elements: this window exposes no accessibility elements; act by x/y on the screenshot.".to_string();
     }
@@ -4707,6 +4721,7 @@ mod tests {
             count: 2,
             truncated: false,
             loading: true,
+            covered: false,
             text: "e1 button \"Save\" [press] @1,2 3x4\ne2 link \"Docs\" @5,6 7x8\n".to_string(),
         };
         let text = computer_elements_text(&elements);
@@ -4720,6 +4735,7 @@ mod tests {
             count: 800,
             truncated: true,
             loading: false,
+            covered: false,
             text: std::iter::repeat_n(long_line.as_str(), 800)
                 .collect::<Vec<_>>()
                 .join("\n"),
@@ -4736,9 +4752,32 @@ mod tests {
             count: 0,
             truncated: false,
             loading: false,
+            covered: false,
             text: String::new(),
         })
         .contains("act by x/y"));
+    }
+
+    #[test]
+    fn a_covered_window_says_its_picture_may_be_old() {
+        let mut elements = ComputerElements {
+            available: true,
+            count: 1,
+            truncated: false,
+            loading: false,
+            covered: true,
+            text: "e1 button \"Somar\" [press] @1,2 3x4\n".to_string(),
+        };
+        let text = computer_elements_text(&elements);
+        assert!(text.starts_with(COVERED_WINDOW_NOTE));
+        assert!(text.contains("e1 button \"Somar\""));
+        assert_eq!(serde_json::to_value(&elements).unwrap()["covered"], true);
+        elements.covered = false;
+        assert!(!computer_elements_text(&elements).contains("Covered:"));
+        assert!(serde_json::to_value(&elements)
+            .unwrap()
+            .get("covered")
+            .is_none());
     }
 
     #[test]

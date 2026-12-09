@@ -1,6 +1,7 @@
 //! Computer use on macOS is Objective-C (`native/computer_use_macos.m`):
 //! accessibility, ScreenCaptureKit captures and input; background delivery
-//! lives in `native/computer_use_background.m`.
+//! lives in `native/computer_use_background.m`, what Chromium and Electron
+//! apps need beyond that in `native/computer_use_chromium.m`.
 use std::{env, path::PathBuf, process::Command};
 
 fn main() {
@@ -8,9 +9,17 @@ fn main() {
         return;
     }
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR is set by Cargo"));
-    let sources = ["computer_use_macos", "computer_use_background"];
+    let sources = [
+        "computer_use_macos",
+        "computer_use_background",
+        "computer_use_chromium",
+    ];
     let archive = out_dir.join("libdcc_computer_use_macos.a");
-    for header in ["computer_use_macos.h", "computer_use_background.h"] {
+    for header in [
+        "computer_use_macos.h",
+        "computer_use_background.h",
+        "computer_use_chromium.h",
+    ] {
         println!("cargo:rerun-if-changed=native/{header}");
     }
     println!("cargo:rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET");
