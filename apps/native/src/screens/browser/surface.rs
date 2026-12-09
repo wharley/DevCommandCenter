@@ -401,9 +401,12 @@ impl BrowserSurface {
         }
     }
 
-    /// Shows or hides the page, telling it only when that changes.
+    /// Shows or hides the page, telling it only when that changes. Before
+    /// the page is made (the scope's last URL still on its way) nothing
+    /// counts as shown: the page is made hidden, and the first frame after
+    /// must show it.
     pub fn show_page(&mut self, visible: bool) {
-        if self.shown == visible {
+        if self.shown == visible || self.page.is_none() {
             return;
         }
         self.shown = visible;

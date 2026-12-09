@@ -113,8 +113,20 @@ fn reopening_restores_the_scopes_last_url(cx: &mut TestAppContext) {
         .save_browser_location("w-1", Some("s-1"), "https://docs.rs/wry", now, now + 1_000)
         .unwrap();
     let pages = Rc::new(Pages::default());
-    let (_, _) = open(cx, &db, None, &pages);
+    let (surface, cx) = open(cx, &db, None, &pages);
     assert_eq!(pages.opened_on.borrow().as_slice(), ["https://docs.rs/wry"]);
+    // Drawn before the stored URL arrived, the page is still shown once made
+    // (it stayed blank until the person switched tasks).
+    let visible = pages
+        .page
+        .calls
+        .borrow()
+        .iter()
+        .rev()
+        .find(|call| call.starts_with("visible"))
+        .cloned();
+    assert_eq!(visible.as_deref(), Some("visible true"));
+    assert!(cx.update(|_, cx| surface.read(cx).shown));
 }
 
 #[gpui::test]
