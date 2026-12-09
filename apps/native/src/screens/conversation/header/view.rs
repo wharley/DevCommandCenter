@@ -225,16 +225,24 @@ fn code_tools(
     if home {
         return Vec::new();
     }
-    let mut tools = vec![
-        view.editor_picker(cx).into_any_element(),
-        view.terminal_button(cx).into_any_element(),
-        view.browser_button(cx).into_any_element(),
-    ];
+    // With "Detalhes da tarefa" beside, the editor, the delivery and the
+    // lineage are in the card (`details_card`), not here twice.
+    let card = view.details_beside;
+    let mut tools = Vec::new();
+    if !card {
+        tools.push(view.editor_picker(cx).into_any_element());
+    }
+    tools.push(view.terminal_button(cx).into_any_element());
+    tools.push(view.browser_button(cx).into_any_element());
     tools.extend(view.device_button(cx).map(IntoElement::into_any_element));
-    tools.push(view.delivery.clone().into_any_element());
+    if !card {
+        tools.push(view.delivery.clone().into_any_element());
+    }
     tools.extend(view.ai_memory_export(cx).map(IntoElement::into_any_element));
     tools.extend(view.ai_memory_menu(cx).map(IntoElement::into_any_element));
-    tools.extend(view.lineage_menu(cx).map(IntoElement::into_any_element));
+    if !card {
+        tools.extend(view.lineage_menu(cx).map(IntoElement::into_any_element));
+    }
     tools.push(view.call_agents.clone().into_any_element());
     tools.push(view.new_session_button(cx).into_any_element());
     tools

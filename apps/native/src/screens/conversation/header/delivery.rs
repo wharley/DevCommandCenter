@@ -119,11 +119,10 @@ impl DeliveryButtons {
             .on_click(cx.listener(|_, _, _, cx| cx.emit(DeliveryButtonsEvent::ReviewChanges)))
             .child(Icon::new("file-diff").size(14.0).stroke(1.8))
             .child(count);
-        let label = controls.request_label;
         let primary = controls
             .actions
             .first()
-            .map(|action| action_label(action, label, cx))
+            .map(|action| action_label(action, controls.request_label, cx))
             .unwrap_or_else(|| cx.t("composer.executionDock.actions.git"));
         let (busy, loading) = (controls.busy, controls.loading);
         let trigger = move |_open: bool| {
@@ -145,32 +144,9 @@ impl DeliveryButtons {
                 )
                 .into_any_element()
         };
-        let title = cx.t("composer.executionDock.actions.title");
-        let labels: Vec<SharedString> = controls
-            .actions
-            .iter()
-            .map(|action| action_label(action, label, cx))
-            .collect();
-        let view = cx.entity().downgrade();
-        let actions = controls.actions;
-        let menu = Menu::dropdown("header-delivery-menu", trigger, move |_, _| {
-            let mut entries = vec![MenuEntry::Label(title.clone())];
-            for (action, text) in actions.iter().zip(&labels) {
-                let view = view.clone();
-                let picked = *action;
-                entries.push(
-                    MenuItem::new(text.clone(), move |_, cx| {
-                        let _ = view.update(cx, |_, cx| cx.emit(DeliveryButtonsEvent::Run(picked)));
-                    })
-                    .disabled(action.disabled)
-                    .emphasized(action.primary)
-                    .into(),
-                );
-            }
-            entries
-        })
-        .align(MenuAlign::End)
-        .min_width(256.0);
+        let menu = delivery_menu("header-delivery-menu", &controls, trigger, cx)
+            .align(MenuAlign::End)
+            .min_width(256.0);
         Some(
             div()
                 .flex()
@@ -182,4 +158,38 @@ impl DeliveryButtons {
                 .into_any_element(),
         )
     }
+}
+
+/// "Ações git": every step, the next one in bold; a pick goes out from `T`
+/// as `Run` (the header's button and the details card share it).
+pub(crate) fn delivery_menu<T: EventEmitter<DeliveryButtonsEvent>>(
+    id: &'static str,
+    controls: &DockControls,
+    trigger: impl FnOnce(bool) -> AnyElement + 'static,
+    cx: &mut Context<T>,
+) -> Menu {
+    let title = cx.t("composer.executionDock.actions.title");
+    let labels: Vec<SharedString> = controls
+        .actions
+        .iter()
+        .map(|action| action_label(action, controls.request_label, cx))
+        .collect();
+    let view = cx.entity().downgrade();
+    let actions = controls.actions.clone();
+    Menu::dropdown(id, trigger, move |_, _| {
+        let mut entries = vec![MenuEntry::Label(title.clone())];
+        for (action, text) in actions.iter().zip(&labels) {
+            let view = view.clone();
+            let picked = *action;
+            entries.push(
+                MenuItem::new(text.clone(), move |_, cx| {
+                    let _ = view.update(cx, |_, cx| cx.emit(DeliveryButtonsEvent::Run(picked)));
+                })
+                .disabled(action.disabled)
+                .emphasized(action.primary)
+                .into(),
+            );
+        }
+        entries
+    })
 }

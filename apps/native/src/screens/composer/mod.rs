@@ -198,6 +198,9 @@ pub struct Composer {
     pub(crate) limit_accounts: limit_accounts::LimitAccounts,
     /// The execution-mode explainer under the composer.
     pub(crate) mode_open: bool,
+    /// "Detalhes da tarefa" shows the port, the project and the branch:
+    /// the footer leaves them out.
+    pub(crate) details_beside: bool,
     /// A local-direct task's branch, before and after it starts.
     pub(crate) local_branch: Option<Entity<local_branch::LocalBranchPicker>>,
     pub(crate) objective: objective::ObjectiveState,
@@ -284,6 +287,7 @@ impl Composer {
             strip_busy: None,
             limit_accounts: Default::default(),
             mode_open: false,
+            details_beside: false,
             local_branch: None,
             objective: objective::ObjectiveState::new(window, cx),
             queue_busy: None,

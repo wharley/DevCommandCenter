@@ -16,6 +16,7 @@ mod issue_chip;
 mod lineage;
 mod view;
 
+pub(crate) use lineage::{status_dot, status_word};
 pub(crate) use view::header;
 
 /// Programs running in the task's terminals and in all of them.

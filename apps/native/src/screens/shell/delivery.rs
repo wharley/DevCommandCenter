@@ -8,13 +8,16 @@ use super::Shell;
 use crate::screens::code_column::delivery::DeliveryOverlay;
 use crate::screens::code_column::{CodeColumn, CodeColumnTab};
 use crate::screens::conversation::ConversationView;
+use crate::screens::conversation::details_card::delivery::DeliveryCard;
 use crate::screens::conversation::header::delivery::{DeliveryButtons, DeliveryButtonsEvent};
 
 pub(super) struct DeliveryLink {
     pub overlay: Entity<DeliveryOverlay>,
     buttons: Entity<DeliveryButtons>,
+    card: Entity<DeliveryCard>,
     _sync: Subscription,
     _picks: Subscription,
+    _card_picks: Subscription,
     /// A step the room's change card asked for, opened once the column
     /// has read its task (`CodeColumn::follow_requested`).
     _requested: Subscription,
@@ -28,9 +31,19 @@ pub(super) fn link(
 ) -> DeliveryLink {
     let overlay = cx.new(|cx| DeliveryOverlay::new(column.clone(), cx));
     let buttons = conversation.read(cx).delivery.clone();
+    let card = conversation.read(cx).delivery_card.clone();
     let sync = cx.observe(column, |shell, _, cx| shell.sync_delivery(cx));
     let picks = cx.subscribe_in(
         &buttons,
+        window,
+        |shell, _, event: &DeliveryButtonsEvent, window, cx| match event {
+            DeliveryButtonsEvent::ReviewChanges => shell.review_changes(cx),
+            DeliveryButtonsEvent::Run(action) => shell.run_delivery(*action, window, cx),
+        },
+    );
+    // The details card's picks run the same way.
+    let card_picks = cx.subscribe_in(
+        &card,
         window,
         |shell, _, event: &DeliveryButtonsEvent, window, cx| match event {
             DeliveryButtonsEvent::ReviewChanges => shell.review_changes(cx),
@@ -43,8 +56,10 @@ pub(super) fn link(
     DeliveryLink {
         overlay,
         buttons,
+        card,
         _sync: sync,
         _picks: picks,
+        _card_picks: card_picks,
         _requested: requested,
     }
 }
@@ -56,6 +71,10 @@ impl Shell {
         let column = self.code_column.read(cx);
         let dock = column.dock();
         let changes = dcc_core::domain::agent_call::has_reviewable_changes(column.status.as_ref());
+        let details = column.delivery_details(cx);
+        self.delivery
+            .card
+            .update(cx, |card, cx| card.set(dock.clone(), details, cx));
         self.delivery
             .buttons
             .update(cx, |buttons, cx| buttons.set(dock, cx));

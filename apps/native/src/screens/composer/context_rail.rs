@@ -369,7 +369,14 @@ pub(super) fn context_rail(composer: &Composer, cx: &mut Context<Composer>) -> O
         .align(crate::ui::tooltip::Align::End)
         .offset(10.0)
     };
-    let port = context.port.map(|port| task_port(port, cx));
+    // The details card beside the conversation shows the port, the project
+    // and the branch; a project checkout keeps its branch picker here.
+    let card = composer.details_beside;
+    let picker = !isolated && composer.local_branch.is_some();
+    let port = context
+        .port
+        .filter(|_| !card)
+        .map(|port| task_port(port, cx));
     let deps = super::deps_chip::deps_chip(&context, cx);
     Some(
         div()
@@ -412,7 +419,7 @@ pub(super) fn context_rail(composer: &Composer, cx: &mut Context<Composer>) -> O
                             .gap(px(16.0))
                             .children(deps)
                             .children(port)
-                            .child(
+                            .when(!card, |row| row.child(
                                 div()
                                     .flex()
                                     .min_w_0()
@@ -429,8 +436,8 @@ pub(super) fn context_rail(composer: &Composer, cx: &mut Context<Composer>) -> O
                                         ),
                                     )
                                     .child(div().max_w(px(176.0)).truncate().child(label)),
-                            )
-                            .map(|row| match composer.local_branch.clone() {
+                            ))
+                            .when(!card || picker, |row| row.map(|row| match composer.local_branch.clone() {
                                 // The project's own checkout: its branch is picked here.
                                 Some(picker) if !isolated => row.child(picker),
                                 _ => row.children(branch.map(|branch| {
@@ -442,7 +449,7 @@ pub(super) fn context_rail(composer: &Composer, cx: &mut Context<Composer>) -> O
                                         .child(Icon::new("git-branch").size(14.0))
                                         .child(div().min_w_0().child(SharedString::from(branch)))
                                 })),
-                            }),
+                            })),
                     ),
             )
             .into_any_element(),

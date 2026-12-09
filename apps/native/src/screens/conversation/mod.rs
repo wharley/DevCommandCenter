@@ -10,6 +10,7 @@ mod assistant_row;
 mod audio;
 mod cards;
 mod delegation_card;
+pub(crate) mod details_card;
 pub(crate) mod find;
 mod find_bar;
 mod origin;
@@ -178,6 +179,14 @@ pub struct ConversationView {
     pub(crate) header: header::HeaderState,
     /// The header's delivery buttons (set and heard by the shell).
     pub(crate) delivery: Entity<header::delivery::DeliveryButtons>,
+    /// The details card's delivery section, set with the header's buttons.
+    pub(crate) delivery_card: Entity<details_card::delivery::DeliveryCard>,
+    /// "Detalhes da tarefa" shows to the right (`details_card`).
+    pub(crate) details_beside: bool,
+    /// A task's conversation that could show it, given room.
+    details_wanted: bool,
+    /// The conversation's area, measured as it is laid out.
+    stage_width: Rc<std::cell::Cell<f32>>,
     /// The header's buttons that call a resident agent.
     pub(crate) call_agents: Entity<header::call_agents::CallAgentButtons>,
     _call_agents: gpui::Subscription,
@@ -291,6 +300,10 @@ impl ConversationView {
             requests: requests::Requests::default(),
             header: header::HeaderState::default(),
             delivery: cx.new(|_| header::delivery::DeliveryButtons::default()),
+            delivery_card: cx.new(|_| details_card::delivery::DeliveryCard::default()),
+            details_beside: false,
+            details_wanted: false,
+            stage_width: Rc::default(),
             call_agents,
             _call_agents: call_agent_events,
             find: None,
@@ -907,6 +920,7 @@ fn launch_state(
 impl Render for ConversationView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.viewport_width = f32::from(self.list.viewport_bounds().size.width);
+        self.settle_details_beside(cx);
         self.selection.begin_frame();
         #[cfg(test)]
         self.renders.set(self.renders.get() + 1);
@@ -1017,7 +1031,22 @@ impl Render for ConversationView {
             })
             .children(self.origin_strip(cx))
             .children(self.find_bar(cx))
-            .child(self.with_side_panel(thread, self.viewport_width, cx))
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .map(|stage| {
+                        if self.details_beside {
+                            stage.child(thread).child(self.details_card(cx))
+                        } else {
+                            stage.child(self.with_side_panel(thread, self.viewport_width, cx))
+                        }
+                    })
+                    .child(self.stage_probe(cx)),
+            )
             .children(self.close_session_dialog(cx))
             .children(self.rewind_dialog(cx))
     }

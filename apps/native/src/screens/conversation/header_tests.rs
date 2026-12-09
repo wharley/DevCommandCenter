@@ -628,6 +628,8 @@ fn away_from_the_end_a_button_takes_the_thread_back_down(cx: &mut TestAppContext
 #[gpui::test]
 fn an_agents_own_conversation_shows_no_code_tools(cx: &mut TestAppContext) {
     let (view, cx, _, _server) = open(cx, vec![]);
+    // Narrow: no details card taking the port out of the footer.
+    cx.simulate_resize(gpui::size(gpui::px(900.0), gpui::px(800.0)));
     let context = crate::data::conversation::ExecutionContext {
         project_label: Some("Revisor".into()),
         current_branch: Some("main".into()),

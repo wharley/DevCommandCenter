@@ -20,7 +20,7 @@ use crate::ui::popover::{Popover, PopoverAlign};
 use crate::ui::{Button, ButtonSize, ButtonVariant, Icon, Toaster, Tooltip, spinner};
 
 /// `STATUS_DOT`
-fn status_dot(status: &DelegationStatus, muted: Hsla, destructive: Hsla) -> Hsla {
+pub(crate) fn status_dot(status: &DelegationStatus, muted: Hsla, destructive: Hsla) -> Hsla {
     match status {
         DelegationStatus::Queued => tw::SKY_500.alpha(0.7),
         DelegationStatus::Running => tw::SKY_500.hsla(),
@@ -36,6 +36,12 @@ fn status_id(status: &DelegationStatus) -> String {
         .ok()
         .and_then(|value| value.as_str().map(str::to_string))
         .unwrap_or_default()
+}
+
+/// "Rodando", "Concluída": a delegation's status in words.
+pub(crate) fn status_word(status: &DelegationStatus, cx: &gpui::App) -> SharedString {
+    let id = status_id(status);
+    word(format!("inspector.delegations.status.{id}"), &id, cx)
 }
 
 /// `t(key, { defaultValue })`

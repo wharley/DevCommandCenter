@@ -32,7 +32,7 @@ impl CodeColumn {
 }
 
 /// "PR #12", or the forge's name for a request before there is one.
-fn request_label(column: &CodeColumn) -> String {
+pub(super) fn request_label(column: &CodeColumn) -> String {
     let label = column.delivery.request_label();
     match column.delivery.pr.as_ref().and_then(|pr| pr.number) {
         Some(number) => format!("{label} #{number}"),
@@ -82,7 +82,7 @@ pub(super) fn rail_strip(
 pub(super) fn standing_text(
     column: &CodeColumn,
     rail: &Rail,
-    cx: &mut Context<CodeColumn>,
+    cx: &gpui::App,
 ) -> (SharedString, Option<SharedString>) {
     let status = column.status.as_ref();
     let key = format!("commit.rail.status.{}", rail.standing.key());

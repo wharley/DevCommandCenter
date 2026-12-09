@@ -7230,5 +7230,14 @@
     "fix": "Ask to fix",
     "more_one": "+{{count}} more",
     "more_other": "+{{count}} more"
+  },
+  "taskDetails": {
+    "delivery": "Delivery",
+    "environment": "Environment",
+    "agents": "Agents",
+    "agentsRunning_one": "Agents · {{count}} running",
+    "agentsRunning_other": "Agents · {{count}} running",
+    "changes": "Changes",
+    "openIn": "Open in {{editor}}"
   }
 }

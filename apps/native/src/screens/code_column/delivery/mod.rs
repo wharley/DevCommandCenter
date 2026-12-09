@@ -10,6 +10,7 @@ mod actions;
 mod blocked;
 mod conflicts;
 mod dialogs;
+mod details;
 mod dock;
 #[cfg(test)]
 mod dock_tests;
@@ -26,6 +27,7 @@ mod requested;
 mod tests;
 mod toolbar;
 
+pub use details::DeliveryDetails;
 pub use dock::DockControls;
 pub(crate) use header::header;
 pub use overlay::DeliveryOverlay;
