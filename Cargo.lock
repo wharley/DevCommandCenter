@@ -807,7 +807,7 @@ dependencies = [
 
 [[package]]
 name = "dcc-server"
-version = "0.3.18"
+version = "0.3.19"
 dependencies = [
  "async-trait",
  "axum",
