@@ -9,19 +9,20 @@
 pub mod connection;
 pub mod control;
 pub mod discovery;
+mod http_probe;
 pub mod mcp_tools;
 mod page;
 mod page_script;
-mod http_probe;
 mod platform;
 pub mod policy;
 pub mod pool;
+pub mod setup;
 pub mod tabs;
 
 pub use connection::CdpConnection;
 pub use control::{AllowedWindow, Caller, ChromeControl};
-pub use page::Key;
 pub use discovery::{BrowserFamily, Endpoint};
+pub use page::Key;
 pub use pool::BrowserConnections;
 
 /// Errors worded for the agent: each says what happened and what to do.
@@ -36,6 +37,12 @@ pub enum ChromeCdpError {
         browser: &'static str,
         url: &'static str,
     },
+    #[error(
+        "macOS keeps {browser}'s profile folder from DCC, so it cannot find the DevTools port. Ask the \
+         person to give Dev Command Center Full Disk Access (System Settings, Privacy and Security), \
+         then try again"
+    )]
+    NoProfileAccess { browser: &'static str },
     #[error(
         "This app has no DevTools port. Start it with --remote-debugging-port=0 (for an Electron app \
          you are building, add the flag to its dev command), then try again"

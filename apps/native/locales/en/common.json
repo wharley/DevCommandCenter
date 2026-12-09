@@ -3919,7 +3919,24 @@
         "taskWide": "Once allowed, this task does not ask again while these apps stay open.",
         "deny": "Deny",
         "unknownConversation": "Unknown conversation ({{id}})",
-        "unknownWorkspace": "Unknown workspace ({{id}})"
+        "unknownWorkspace": "Unknown workspace ({{id}})",
+        "browser": {
+          "title": "{{browser}}: act on the page in the background",
+          "on": "On",
+          "off": "Off",
+          "hint": "To let the agent read and click the page without moving your mouse, turn this on once in {{browser}}:",
+          "stepPaste": "Paste into a new tab:",
+          "stepTick": "Tick",
+          "consentBefore": "The first time, {{browser}} asks",
+          "consentAfter": "Click Allow.",
+          "copyAndOpen": "Copy and open {{browser}}",
+          "copy": "Copy address",
+          "live": "Updates as soon as you tick it.",
+          "copied": "Address copied. Paste it into a new {{browser}} tab.",
+          "ready": "The agent reads and clicks the {{browser}} page behind your windows, without moving your mouse.",
+          "noAccess": "macOS keeps {{browser}}'s folder from DCC. Give Dev Command Center Full Disk Access, then come back.",
+          "openFullDiskAccess": "Open Full Disk Access"
+        }
       },
       "loading": "Checking availability of external app control…",
       "retry": "Retry",

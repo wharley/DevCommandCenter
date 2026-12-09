@@ -53,6 +53,27 @@ pub struct ComputerStatus {
     pub screen_recording: Permission,
     pub targets: Vec<Target>,
     pub grant: Grant,
+    /// The Chromium browsers among the targets and their remote debugging.
+    pub browsers: Vec<BrowserDebugging>,
+}
+
+/// Whether a browser lets DCC reach its pages (`chrome_cdp::setup`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DebuggingState {
+    On,
+    #[default]
+    Off,
+    NoAccess,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BrowserDebugging {
+    pub bundle_id: String,
+    pub browser: String,
+    pub setup_url: String,
+    pub state: DebuggingState,
 }
 
 impl ComputerStatus {

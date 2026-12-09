@@ -120,8 +120,13 @@ pub async fn discover(pid: i32, app_id: &str) -> Result<Endpoint, ChromeCdpError
     let family = BrowserFamily::from_app_id(app_id);
     let args = platform::process_args(pid).unwrap_or_default();
     let listening = platform::loopback_listen_ports(pid).map_err(ChromeCdpError::Platform)?;
+    let mut no_access = false;
     if let Some(dir) = profile_dir(family, &args)? {
-        if let Some((port, path)) = read_active_port(&dir.join("DevToolsActivePort")) {
+        let found = read_active_port(&dir.join("DevToolsActivePort")).unwrap_or_else(|()| {
+            no_access = true;
+            None
+        });
+        if let Some((port, path)) = found {
             if listening.contains(&port) {
                 return Ok(Endpoint {
                     pid,
@@ -144,6 +149,11 @@ pub async fn discover(pid: i32, app_id: &str) -> Result<Endpoint, ChromeCdpError
             });
         }
     }
+    if no_access {
+        return Err(ChromeCdpError::NoProfileAccess {
+            browser: family.display_name(),
+        });
+    }
     Err(match family.setup_url() {
         Some(url) => ChromeCdpError::DebuggingOff {
             browser: family.display_name(),
@@ -156,7 +166,10 @@ pub async fn discover(pid: i32, app_id: &str) -> Result<Endpoint, ChromeCdpError
 /// The user-data directory the process runs with: one absolute
 /// `--user-data-dir` wins; none means the product's default; a relative or
 /// repeated one is ambiguous and refused.
-fn profile_dir(family: BrowserFamily, args: &[String]) -> Result<Option<PathBuf>, ChromeCdpError> {
+pub(super) fn profile_dir(
+    family: BrowserFamily,
+    args: &[String],
+) -> Result<Option<PathBuf>, ChromeCdpError> {
     let explicit: Vec<&str> = args
         .iter()
         .filter_map(|arg| arg.strip_prefix("--user-data-dir="))
@@ -177,8 +190,14 @@ fn home_dir() -> Option<PathBuf> {
 }
 
 /// `DevToolsActivePort`: exactly a port line and a browser path line.
-fn read_active_port(file: &Path) -> Option<(u16, String)> {
-    parse_active_port(&std::fs::read_to_string(file).ok()?)
+/// `Err` when the system keeps the profile folder from DCC (macOS asks for
+/// Full Disk Access for some browsers' folders).
+pub(super) fn read_active_port(file: &Path) -> Result<Option<(u16, String)>, ()> {
+    match std::fs::read_to_string(file) {
+        Ok(text) => Ok(parse_active_port(&text)),
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => Err(()),
+        Err(_) => Ok(None),
+    }
 }
 
 fn parse_active_port(text: &str) -> Option<(u16, String)> {

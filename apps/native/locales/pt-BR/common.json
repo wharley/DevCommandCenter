@@ -3919,7 +3919,24 @@
         "taskWide": "Ao permitir, esta tarefa não pergunta de novo enquanto esses apps estiverem abertos.",
         "deny": "Negar",
         "unknownConversation": "Conversa desconhecida ({{id}})",
-        "unknownWorkspace": "Workspace desconhecido ({{id}})"
+        "unknownWorkspace": "Workspace desconhecido ({{id}})",
+        "browser": {
+          "title": "{{browser}}: agir na página por trás",
+          "on": "Ligado",
+          "off": "Desligado",
+          "hint": "Para o agente ler e clicar na página sem mexer no seu mouse, ligue uma vez no {{browser}}:",
+          "stepPaste": "Cole numa aba nova:",
+          "stepTick": "Marque",
+          "consentBefore": "No primeiro uso o {{browser}} pergunta",
+          "consentAfter": "Clique em Allow.",
+          "copyAndOpen": "Copiar e abrir o {{browser}}",
+          "copy": "Copiar endereço",
+          "live": "Atualiza sozinho ao marcar.",
+          "copied": "Endereço copiado. Cole numa aba nova do {{browser}}.",
+          "ready": "O agente lê e clica na página do {{browser}} por trás das suas janelas, sem mexer no seu mouse.",
+          "noAccess": "O macOS não deixa o DCC ver a pasta do {{browser}}. Dê Acesso Total ao Disco ao Dev Command Center e volte aqui.",
+          "openFullDiskAccess": "Abrir Acesso Total ao Disco"
+        }
       },
       "loading": "Verificando a disponibilidade do controle de aplicativos externos…",
       "retry": "Tentar novamente",

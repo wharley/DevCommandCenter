@@ -293,6 +293,7 @@ impl Render for ComputerApprovals {
             .child(reason)
             .child(clock)
             .child(self.apps(cx))
+            .children(self.browser_setup(cx))
             .children(self.permissions(cx))
             .children(notes);
         let busy = self.busy.is_some();

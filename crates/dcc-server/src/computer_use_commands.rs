@@ -98,6 +98,10 @@ pub struct ComputerUseStatus {
     pub runtime_attached: bool,
     pub grant: ComputerGrantStatus,
     pub targets: Vec<ComputerTarget>,
+    /// The Chromium browsers among the targets, and whether their remote
+    /// debugging is on (the `dcc_chrome_*` tools need it).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub browsers: Vec<crate::chrome_cdp::setup::BrowserDebugging>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -895,6 +899,7 @@ impl ComputerUseState {
             screen_recording,
             runtime_attached,
             grant,
+            browsers: browsers_of(&targets),
             targets,
         }
     }
@@ -919,6 +924,7 @@ impl ComputerUseState {
                 .into_iter()
                 .filter(|target| allowed.contains(&target.bundle_id))
                 .collect();
+            status.browsers = browsers_of(&status.targets);
         }
         status
     }
@@ -2125,6 +2131,14 @@ pub fn publish_preview_cleared(session_id: &str) {
         "computer-preview-cleared",
         serde_json::json!({ "sessionId": session_id }),
     );
+}
+
+fn browsers_of(targets: &[ComputerTarget]) -> Vec<crate::chrome_cdp::setup::BrowserDebugging> {
+    crate::chrome_cdp::setup::browsers_among(
+        targets
+            .iter()
+            .map(|target| (target.bundle_id.as_str(), target.pid)),
+    )
 }
 
 pub fn computer_use_status(
