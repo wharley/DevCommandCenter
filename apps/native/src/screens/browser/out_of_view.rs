@@ -1,9 +1,13 @@
 //! The agent on a Browser whose task is behind another one. Hidden, WebKit
 //! pauses the page (no animation frames, timers once a second), and the
-//! native click needs a view that is not hidden. While its agent acts, the
-//! page leaves hiding for a place outside the window: drawn and running,
+//! native click needs a view that is not hidden. Hidden, the page still
+//! runs scripts, loads and captures (WebKit paints the capture in software),
+//! like the paused pages T3 and Orca drive by CDP; only a native click or key
+//! takes it out of hiding, to a place outside the window: drawn and running,
 //! out of sight, out of reach of the person's clicks. [`LEASE`] after the
-//! last operation it hides again.
+//! last of those ends it hides again: drawn out of view, the page makes the
+//! whole window draw again every frame (measured, F4). Coming out of hiding,
+//! the click or key waits [`RESUME_WAIT`] for the page to draw first.
 //!
 //! The keyboard stays the person's: the native click and key make the page
 //! the window's first responder, and a page that focuses one of its fields
@@ -24,9 +28,12 @@ const AWAY: f32 = -20_000.0;
 /// The size a page that never showed works at.
 const DEFAULT_SIZE: (f32, f32) = (1280.0, 800.0);
 
-/// How long a page stays out of view after its agent's last operation
-/// (and the task's row says its agent is in the Browser).
-pub const LEASE: Duration = Duration::from_secs(10);
+/// How long a page stays out of view after its agent's last operation ends.
+pub(super) const LEASE: Duration = Duration::from_secs(2);
+/// What an operation waits for a page that comes out of hiding to draw.
+pub(super) const RESUME_WAIT: Duration = Duration::from_millis(100);
+/// The longest a page stays out of view for operations that never end.
+const OPERATION_CAP: Duration = Duration::from_secs(30);
 /// The longest a key waits for WebKit to have handled it.
 const KEY_HANDLED_WAIT: Duration = Duration::from_secs(2);
 /// When the keyboard is handed back again, after an operation.
@@ -38,29 +45,49 @@ const FOCUS_GUARD: [Duration; 3] = [
 
 impl BrowserSurface {
     /// An agent's operation is coming: a page not on screen works out of
-    /// view until [`LEASE`] after the last one.
-    pub(super) fn agent_at_work(&mut self, cx: &mut Context<Self>) {
+    /// view until [`LEASE`] after the last one ends. True when it just came
+    /// out of hiding (the operation waits [`RESUME_WAIT`]).
+    pub(super) fn agent_at_work(&mut self, cx: &mut Context<Self>) -> bool {
         if self.shown {
-            return;
+            return false;
         }
         let Some(page) = self.page.clone() else {
-            return;
+            return false;
         };
-        if !self.out_of_view {
-            self.out_of_view = true;
-            // The size it had on screen, for the same layout the agent saw.
-            let last = self.last_bounds.unwrap_or(Bounds {
-                origin: point(px(0.), px(0.)),
-                size: size(px(DEFAULT_SIZE.0), px(DEFAULT_SIZE.1)),
-            });
-            page.set_bounds(Bounds {
-                origin: point(px(AWAY), last.origin.y),
-                size: last.size,
-            });
-            page.set_visible(true);
+        self.ops_in_flight += 1;
+        // No hiding while it runs, short of an operation that never ends.
+        self.hide_after(OPERATION_CAP, cx);
+        if self.out_of_view {
+            return false;
         }
+        self.out_of_view = true;
+        // The size it had on screen, for the same layout the agent saw.
+        let last = self.last_bounds.unwrap_or(Bounds {
+            origin: point(px(0.), px(0.)),
+            size: size(px(DEFAULT_SIZE.0), px(DEFAULT_SIZE.1)),
+        });
+        page.set_bounds(Bounds {
+            origin: point(px(AWAY), last.origin.y),
+            size: last.size,
+        });
+        page.set_visible(true);
+        true
+    }
+
+    /// An agent's operation ended: with none left, [`LEASE`] to hiding.
+    pub(super) fn operation_done(&mut self, cx: &mut Context<Self>) {
+        if !self.out_of_view {
+            return;
+        }
+        self.ops_in_flight = self.ops_in_flight.saturating_sub(1);
+        if self.ops_in_flight == 0 {
+            self.hide_after(LEASE, cx);
+        }
+    }
+
+    fn hide_after(&mut self, wait: Duration, cx: &mut Context<Self>) {
         self._out_of_view = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(LEASE).await;
+            cx.background_executor().timer(wait).await;
             let _ = this.update(cx, |surface, _| surface.end_out_of_view());
         }));
     }
@@ -68,6 +95,7 @@ impl BrowserSurface {
     /// Back to hiding, unless it came on screen meanwhile.
     pub(super) fn end_out_of_view(&mut self) {
         self._out_of_view = None;
+        self.ops_in_flight = 0;
         if !std::mem::take(&mut self.out_of_view) || self.shown {
             return;
         }
@@ -122,6 +150,7 @@ impl BrowserSurface {
             let _ = this.update(cx, |surface, cx| {
                 answer(surface);
                 surface.hand_keyboard_back(cx);
+                surface.operation_done(cx);
             });
         })
         .detach();

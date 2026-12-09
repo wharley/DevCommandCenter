@@ -37,5 +37,4 @@ mod tests_evidence;
 #[cfg(test)]
 mod tests_out_of_view;
 
-pub use out_of_view::LEASE as AGENT_LEASE;
 pub use surface::{BrowserEvent, BrowserRequest, BrowserSurface};

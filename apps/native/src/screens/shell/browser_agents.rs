@@ -1,6 +1,8 @@
 //! Which tasks' agents are in their Browser now: each operation an agent
 //! runs on its task's page keeps the task's row showing it until
-//! [`AGENT_LEASE`] after the last one, on screen or behind another task.
+//! [`AGENT_LEASE`] after the last one, on screen or behind another task
+//! (longer than the page stays drawn out of view: between an agent's
+//! calls the row keeps saying it is there).
 
 use std::collections::{BTreeSet, HashMap};
 use std::time::Instant;
@@ -8,7 +10,10 @@ use std::time::Instant;
 use gpui::{Context, Entity};
 
 use super::Shell;
-use crate::screens::browser::{AGENT_LEASE, BrowserSurface};
+use crate::screens::browser::BrowserSurface;
+
+/// How long a task's row says its agent is in the Browser after an operation.
+pub(super) const AGENT_LEASE: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// When each task's agent last ran an operation on its page.
 #[derive(Default)]

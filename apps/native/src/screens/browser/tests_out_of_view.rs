@@ -1,13 +1,14 @@
-//! An agent on the Browser of a task behind another one: the page works
-//! off screen while it acts, hands the keyboard back to the window, and
-//! hides again after the lease; on screen nothing of that happens.
+//! An agent on the Browser of a task behind another one: a read or capture
+//! runs on the hidden page; a click or key works it off screen, hands the
+//! keyboard back to the window, and hides it again after the lease; on
+//! screen nothing of that happens.
 
 use std::rc::Rc;
 
 use gpui::{TestAppContext, VisualTestContext};
 
 use super::bridge::{Outgoing, SurfaceBridge};
-use super::out_of_view::LEASE;
+use super::out_of_view::{LEASE, RESUME_WAIT};
 use super::tests::{Pages, open};
 use crate::data::browser_bridge::{BridgeOp, BridgeOpKind};
 
@@ -37,6 +38,8 @@ fn a_hidden_page_works_off_screen_and_hides_again(cx: &mut TestAppContext) {
                 )
             })
         });
+        // A page out of hiding draws again before the operation runs.
+        cx.executor().advance_clock(RESUME_WAIT);
         cx.run_until_parked();
     };
     let replies = |outbox: &std::sync::mpsc::Receiver<Outgoing>| -> Vec<u64> {
@@ -61,7 +64,12 @@ fn a_hidden_page_works_off_screen_and_hides_again(cx: &mut TestAppContext) {
             surface.show_page(false);
         })
     });
+    // A capture runs on the hidden page: nothing comes out of hiding.
     calls(&pages);
+    run(cx, BridgeOpKind::Snapshot, 10);
+    assert!(!calls(&pages).contains(&"visible true".to_string()));
+    assert!(!cx.update(|_, cx| surface.read(cx).is_out_of_view()));
+    assert_eq!(replies(&outbox), [1, 10]);
     run(cx, BridgeOpKind::Click { x: 0.25, y: 0.5 }, 2);
     let after_click = calls(&pages);
     assert_eq!(
@@ -91,16 +99,19 @@ fn a_hidden_page_works_off_screen_and_hides_again(cx: &mut TestAppContext) {
         ["press Enter", "evaluate", "blur"],
         "{after_key:?}"
     );
-    assert_eq!(replies(&outbox), [1, 2, 3]);
+    assert_eq!(replies(&outbox), [2, 3]);
 
-    // After the lease, it hides again.
+    // Still drawn a moment after the last operation, then hidden again.
+    cx.executor().advance_clock(LEASE / 2);
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| surface.read(cx).is_out_of_view()));
     cx.executor().advance_clock(LEASE);
     cx.run_until_parked();
     assert!(calls(&pages).contains(&"visible false".to_string()));
     assert!(!cx.update(|_, cx| surface.read(cx).is_out_of_view()));
 
     // Back on screen in the middle of a lease, it stays shown.
-    run(cx, BridgeOpKind::Snapshot, 4);
+    run(cx, BridgeOpKind::Click { x: 0.5, y: 0.5 }, 4);
     assert!(cx.update(|_, cx| surface.read(cx).is_out_of_view()));
     cx.update(|_, cx| {
         surface.update(cx, |surface, _| {

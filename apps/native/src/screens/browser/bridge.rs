@@ -151,14 +151,43 @@ impl BrowserSurface {
         if self.bridge.as_ref().and_then(|bridge| bridge.token) != Some(op.token) {
             return;
         }
-        let Some(page) = self.page.clone() else {
+        if self.page.is_none() {
             self.answer(op.op_id, Err("browser is not open".into()));
             return;
-        };
-        // Behind another task, the page works off screen meanwhile.
+        }
+        // Behind another task, a page reads, captures and loads hidden
+        // (paused, nothing drawn); only a native click or key needs it
+        // drawn, and only then it works off screen for a moment.
         let off_screen = !self.shown;
-        self.agent_at_work(cx);
         cx.emit(BrowserEvent::AgentAtWork);
+        let drawn = matches!(
+            op.kind,
+            BridgeOpKind::Click { .. } | BridgeOpKind::Press { .. }
+        );
+        if drawn && self.agent_at_work(cx) {
+            // Out of hiding, the page draws again before the operation.
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(super::out_of_view::RESUME_WAIT)
+                    .await;
+                let _ = this.update(cx, |surface, cx| surface.run_op_now(op, off_screen, cx));
+            })
+            .detach();
+        } else {
+            self.run_op_now(op, off_screen, cx);
+        }
+    }
+
+    /// The operation itself; a click or key off screen says when it is
+    /// done (the page hides again a moment after the last).
+    fn run_op_now(&mut self, op: BridgeOp, off_screen: bool, cx: &mut Context<Self>) {
+        let Some(page) = self.page.clone() else {
+            self.answer(op.op_id, Err("browser is not open".into()));
+            if off_screen {
+                self.operation_done(cx);
+            }
+            return;
+        };
         match op.kind {
             BridgeOpKind::Eval { script } => {
                 let (reply, answer) = futures::channel::oneshot::channel();
@@ -198,6 +227,7 @@ impl BrowserSurface {
                 );
                 if off_screen {
                     self.hand_keyboard_back(cx);
+                    self.operation_done(cx);
                 }
             }
             BridgeOpKind::Press { key } => {
@@ -214,6 +244,9 @@ impl BrowserSurface {
                     );
                 } else {
                     self.answer(op.op_id, result);
+                    if off_screen {
+                        self.operation_done(cx);
+                    }
                 }
             }
             BridgeOpKind::Snapshot => {
