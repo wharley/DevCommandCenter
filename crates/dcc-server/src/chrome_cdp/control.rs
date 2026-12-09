@@ -23,7 +23,7 @@ use crate::browser_click_approvals::{browser_click_approvals, is_risky_click, Cl
 const ANCHOR_TTL: Duration = Duration::from_secs(10 * 60);
 const MAX_ANCHORS: usize = 64;
 /// Time for the page to react before it is read again.
-const SETTLE: Duration = Duration::from_millis(400);
+pub(super) const SETTLE: Duration = Duration::from_millis(400);
 pub const MAX_FILL_CHARS: usize = 2_000;
 
 /// Who is acting, for the consequential-click card.
@@ -131,13 +131,7 @@ impl ChromeControl {
         reference: &str,
         text: &str,
     ) -> Result<String, String> {
-        if text.chars().count() > MAX_FILL_CHARS
-            || text
-                .chars()
-                .any(|c| c.is_control() && c != '\n' && c != '\t')
-        {
-            return Err("the text is too long or has control characters".into());
-        }
+        fill_text_ok(text)?;
         let (anchor, record) = self.anchored(caller, window, anchor, reference)?;
         self.act(
             caller,
@@ -266,7 +260,7 @@ impl ChromeControl {
 
     /// The tab asked for, or the one the window shows; only tabs of the
     /// allowed window.
-    async fn tab(
+    pub(super) async fn tab(
         &self,
         window: &AllowedWindow,
         wanted: Option<&str>,
@@ -288,7 +282,7 @@ impl ChromeControl {
         Ok((connection, tab.clone()))
     }
 
-    async fn read(
+    pub(super) async fn read(
         &self,
         page: &Page<'_>,
         caller: &Caller,
@@ -330,7 +324,7 @@ impl ChromeControl {
     }
 
     /// The map an action names, and the element of `reference` in it.
-    fn anchored(
+    pub(super) fn anchored(
         &self,
         caller: &Caller,
         window: &AllowedWindow,
@@ -395,7 +389,7 @@ impl ChromeControl {
         answer
     }
 
-    async fn confirm(
+    pub(super) async fn confirm(
         &self,
         caller: &Caller,
         url: &str,
@@ -430,19 +424,23 @@ impl ChromeControl {
     }
 }
 
-struct AnchorView {
-    target_id: String,
-    url: String,
-    document_identity: f64,
+pub(super) struct AnchorView {
+    pub(super) target_id: String,
+    pub(super) url: String,
+    pub(super) document_identity: f64,
 }
 
-enum Step {
+pub(super) enum Step {
     Click(BrowserSemanticTargetRecord),
     Fill(BrowserSemanticTargetRecord, String),
     Press(BrowserSemanticTargetRecord, Key),
 }
 
-async fn run_step(page: &Page<'_>, step: Step, anchor: &AnchorView) -> Result<(), String> {
+pub(super) async fn run_step(
+    page: &Page<'_>,
+    step: Step,
+    anchor: &AnchorView,
+) -> Result<(), String> {
     match step {
         Step::Click(record) => {
             let point = page_element(page, &record, ElementMode::Point, "", anchor).await?;
@@ -475,13 +473,25 @@ async fn run_step(page: &Page<'_>, step: Step, anchor: &AnchorView) -> Result<()
 }
 
 /// A consequential action the person allowed; spent once it ran.
-struct AllowedAction {
-    session_id: String,
-    url: String,
-    label: String,
+pub(super) struct AllowedAction {
+    pub(super) session_id: String,
+    pub(super) url: String,
+    pub(super) label: String,
 }
 
-async fn page_element(
+/// A fill's text: not too long, no control characters but newline and tab.
+pub(super) fn fill_text_ok(text: &str) -> Result<(), String> {
+    if text.chars().count() > MAX_FILL_CHARS
+        || text
+            .chars()
+            .any(|c| c.is_control() && c != '\n' && c != '\t')
+    {
+        return Err("the text is too long or has control characters".into());
+    }
+    Ok(())
+}
+
+pub(super) async fn page_element(
     page: &Page<'_>,
     record: &BrowserSemanticTargetRecord,
     mode: ElementMode,
@@ -507,13 +517,13 @@ async fn page_element(
 
 /// What a key on an element of `role` sets off (as the per-task Browser).
 #[derive(Debug, PartialEq, Eq)]
-enum Pressed {
+pub(super) enum Pressed {
     Control,
     Form,
     Nothing,
 }
 
-fn pressed(role: &str, key: &str) -> Pressed {
+pub(super) fn pressed(role: &str, key: &str) -> Pressed {
     match (role, key) {
         ("button" | "menuitem", "Enter" | "Space") | ("link", "Enter") => Pressed::Control,
         ("textbox" | "spinbutton" | "checkbox" | "radio", "Enter") => Pressed::Form,
@@ -584,7 +594,7 @@ fn random_anchor() -> String {
     format!("ca-{}", hex::encode(bytes))
 }
 
-fn clip(text: &str, max: usize) -> String {
+pub(super) fn clip(text: &str, max: usize) -> String {
     let clean: String = text.chars().filter(|c| !c.is_control()).collect();
     clean
         .chars()
@@ -646,6 +656,36 @@ mod tests {
             .await
             .unwrap();
         println!("{clicked}");
+        // Several steps in one call: a fill and two clicks on one map.
+        let (anchor, field) = find(&control, "Nome");
+        let (_, button) = find(&control, "Somar");
+        use super::super::steps::PlannedStep;
+        let started = Instant::now();
+        let batch = control
+            .steps(
+                &caller,
+                &window,
+                &anchor,
+                vec![
+                    PlannedStep::Fill {
+                        reference: field.clone(),
+                        text: "Lote ok".into(),
+                    },
+                    PlannedStep::Click {
+                        reference: button.clone(),
+                    },
+                    PlannedStep::Click { reference: button },
+                ],
+            )
+            .await
+            .unwrap();
+        println!("steps in {:?}\n{batch}", started.elapsed());
+        assert!(batch.contains("3. click"), "{batch}");
+        assert!(!batch.contains("failed"), "{batch}");
+        assert!(
+            batch.contains("Lote ok") && batch.contains("Contador: 3"),
+            "{batch}"
+        );
         let shot = control.screenshot(&window, None).await.unwrap();
         assert!(shot.0.starts_with(b"\x89PNG"));
     }

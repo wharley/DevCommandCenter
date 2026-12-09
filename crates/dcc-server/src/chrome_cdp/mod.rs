@@ -17,6 +17,7 @@ mod platform;
 pub mod policy;
 pub mod pool;
 pub mod setup;
+pub mod steps;
 pub mod tabs;
 
 pub use connection::CdpConnection;

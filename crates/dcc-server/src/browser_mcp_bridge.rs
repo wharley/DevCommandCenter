@@ -5066,6 +5066,7 @@ mod tests {
                 "dcc_chrome_click",
                 "dcc_chrome_fill",
                 "dcc_chrome_press",
+                "dcc_chrome_steps",
                 "dcc_chrome_scroll",
                 "dcc_chrome_navigate",
                 "dcc_chrome_screenshot",

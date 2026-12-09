@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::control::MAX_FILL_CHARS;
+use super::steps::{PlannedStep, MAX_STEPS};
 use super::{AllowedWindow, Caller, ChromeControl, Key};
 use crate::computer_use_commands::ComputerUseState;
 
@@ -19,6 +20,7 @@ pub const NAMES: &[&str] = &[
     "dcc_chrome_click",
     "dcc_chrome_fill",
     "dcc_chrome_press",
+    "dcc_chrome_steps",
     "dcc_chrome_scroll",
     "dcc_chrome_navigate",
     "dcc_chrome_screenshot",
@@ -63,6 +65,7 @@ pub fn definitions() -> Vec<Value> {
         json!({"name":"dcc_chrome_click","description":"Click one ref of a fresh dcc_chrome_context map with trusted input, in the background. Returns the page afterwards with a new anchor. A click that pays, sends, publishes or deletes waits for the person's approval in DCC.","inputSchema":{"type":"object","additionalProperties":false,"properties":with(json!({"anchor":anchor,"ref":reference})),"required":["bundleId","windowId","anchor","ref"]},"annotations":act}),
         json!({"name":"dcc_chrome_fill","description":"Replace the text of one text field ref (or choose the option of a select by its label) from a fresh dcc_chrome_context map, typed as trusted input. Returns the page afterwards with a new anchor.","inputSchema":{"type":"object","additionalProperties":false,"properties":with(json!({"anchor":anchor,"ref":reference,"text":{"type":"string","maxLength":MAX_FILL_CHARS}})),"required":["bundleId","windowId","anchor","ref","text"]},"annotations":act}),
         json!({"name":"dcc_chrome_press","description":"Focus one ref of a fresh dcc_chrome_context map and press a key, for example Enter to submit a form or ArrowDown in a menu. A key that submits a payment, message or deletion waits for the person's approval in DCC.","inputSchema":{"type":"object","additionalProperties":false,"properties":with(json!({"anchor":anchor,"ref":reference,"key":{"type":"string","enum":Key::NAMES}})),"required":["bundleId","windowId","anchor","ref","key"]},"annotations":act}),
+        json!({"name":"dcc_chrome_steps","description":"Several clicks, fills and keys on refs of ONE fresh dcc_chrome_context map, in one call: they run in order, stop at the first that fails (the report says which and why), and the page is read once at the end with a new anchor. Prefer it whenever you already know the next actions (fill a form and submit it, click a button twice) instead of one tool call each. A step that changes the page can make later refs stale; put those last. Each click or key that pays, sends, publishes or deletes still waits for the person's approval in DCC.","inputSchema":{"type":"object","additionalProperties":false,"properties":with(json!({"anchor":anchor,"steps":{"type":"array","minItems":1,"maxItems":MAX_STEPS,"items":{"type":"object","additionalProperties":false,"properties":{"action":{"type":"string","enum":["click","fill","press"]},"ref":reference,"text":{"type":"string","maxLength":MAX_FILL_CHARS},"key":{"type":"string","enum":Key::NAMES}},"required":["action","ref"]}}})),"required":["bundleId","windowId","anchor","steps"]},"annotations":act}),
         json!({"name":"dcc_chrome_scroll","description":"Scroll the shown tab (or `tab`) of an allowed browser window by deltaY CSS pixels (positive is down) and return the page afterwards.","inputSchema":{"type":"object","additionalProperties":false,"properties":with(json!({"tab":tab,"deltaY":{"type":"number","minimum":-10000,"maximum":10000}})),"required":["bundleId","windowId","deltaY"]},"annotations":act}),
         json!({"name":"dcc_chrome_navigate","description":"Open an http(s) URL in the shown tab (or `tab`) of an allowed browser window, or reload it when url is left out, and return the page afterwards.","inputSchema":{"type":"object","additionalProperties":false,"properties":with(json!({"tab":tab,"url":{"type":"string","minLength":1,"maxLength":MAX_URL_CHARS}})),"required":["bundleId","windowId"]},"annotations":act}),
         json!({"name":"dcc_chrome_screenshot","description":"A PNG of the viewport of the shown tab (or `tab`) of an allowed browser window, current even when the window is covered. Use it to check layout; read and act with dcc_chrome_context.","inputSchema":{"type":"object","additionalProperties":false,"properties":with(json!({"tab":tab})),"required":["bundleId","windowId"]},"annotations":read}),
@@ -88,6 +91,52 @@ struct Args {
     delta_y: Option<f64>,
     #[serde(default)]
     url: Option<String>,
+    #[serde(default)]
+    steps: Option<Vec<StepArgs>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StepArgs {
+    action: String,
+    #[serde(rename = "ref")]
+    reference: String,
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    key: Option<String>,
+}
+
+impl StepArgs {
+    fn planned(&self) -> Option<PlannedStep> {
+        if !matches(REF_PATTERN, &self.reference) {
+            return None;
+        }
+        let reference = self.reference.clone();
+        match (self.action.as_str(), &self.text, &self.key) {
+            ("click", None, None) => Some(PlannedStep::Click { reference }),
+            ("fill", Some(text), None) if text.chars().count() <= MAX_FILL_CHARS => {
+                Some(PlannedStep::Fill {
+                    reference,
+                    text: text.clone(),
+                })
+            }
+            ("press", None, Some(key_name)) => Some(PlannedStep::Press {
+                reference,
+                key: Key::parse(key_name)?,
+                key_name: key_name.clone(),
+            }),
+            _ => None,
+        }
+    }
+}
+
+fn planned_steps(steps: Option<&[StepArgs]>) -> Option<Vec<PlannedStep>> {
+    let steps = steps?;
+    if steps.is_empty() || steps.len() > MAX_STEPS {
+        return None;
+    }
+    steps.iter().map(StepArgs::planned).collect()
 }
 
 fn matches(pattern: &str, value: &str) -> bool {
@@ -114,7 +163,22 @@ fn parse(name: &str, arguments: Option<&Value>) -> Option<Args> {
             .reference
             .as_deref()
             .is_some_and(|reference| matches(REF_PATTERN, reference));
+    if name != "dcc_chrome_steps" && args.steps.is_some() {
+        return None;
+    }
     let ok = match name {
+        "dcc_chrome_steps" => {
+            args.anchor
+                .as_deref()
+                .is_some_and(|anchor| matches(ANCHOR_PATTERN, anchor))
+                && args.reference.is_none()
+                && args.tab.is_none()
+                && args.text.is_none()
+                && args.key.is_none()
+                && args.delta_y.is_none()
+                && args.url.is_none()
+                && planned_steps(args.steps.as_deref()).is_some()
+        }
         "dcc_chrome_tabs" => {
             args.tab.is_none()
                 && args.anchor.is_none()
@@ -243,6 +307,17 @@ pub async fn run(
                 )
                 .await?
         }
+        "dcc_chrome_steps" => {
+            let planned = planned_steps(args.steps.as_deref()).ok_or("invalid steps")?;
+            control
+                .steps(
+                    &caller,
+                    &window,
+                    args.anchor.as_deref().unwrap_or_default(),
+                    planned,
+                )
+                .await?
+        }
         "dcc_chrome_scroll" => {
             control
                 .scroll(&caller, &window, tab, args.delta_y.unwrap_or_default())
@@ -341,6 +416,33 @@ mod tests {
         assert!(ok(
             "dcc_chrome_navigate",
             json!({"bundleId":"x","windowId":1,"url":"https://example.com"})
+        ));
+        assert!(ok(
+            "dcc_chrome_steps",
+            json!({"bundleId":"x","windowId":1,"anchor":anchor,"steps":[
+                {"action":"fill","ref":"e3","text":"Gabriel"},
+                {"action":"click","ref":"e2"},
+                {"action":"press","ref":"e3","key":"Enter"}
+            ]})
+        ));
+        for bad in [
+            json!([]),
+            json!([{"action":"click","ref":"e2","text":"x"}]),
+            json!([{"action":"fill","ref":"e3"}]),
+            json!([{"action":"press","ref":"e3","key":"F5"}]),
+            json!([{"action":"hover","ref":"e2"}]),
+            json!([{"action":"click","ref":"e99"}]),
+            json!([{"action":"click","ref":"e2","extra":1}]),
+            json!(vec![json!({"action":"click","ref":"e2"}); MAX_STEPS + 1]),
+        ] {
+            assert!(!ok(
+                "dcc_chrome_steps",
+                json!({"bundleId":"x","windowId":1,"anchor":anchor,"steps":bad})
+            ));
+        }
+        assert!(!ok(
+            "dcc_chrome_click",
+            json!({"bundleId":"x","windowId":1,"anchor":anchor,"ref":"e2","steps":[{"action":"click","ref":"e2"}]})
         ));
         assert!(!ok("dcc_chrome_tabs", json!({"bundleId":"x","windowId":0})));
         assert!(!ok(
