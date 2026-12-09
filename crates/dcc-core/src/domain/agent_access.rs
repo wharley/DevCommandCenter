@@ -63,7 +63,8 @@ pub struct ToolAccess {
 pub fn dcc_group(tool: &str) -> Option<&'static str> {
     if tool.starts_with("dcc_browser_") {
         Some("browser")
-    } else if tool.starts_with("dcc_computer_") {
+    } else if tool.starts_with("dcc_computer_") || tool.starts_with("dcc_chrome_") {
+        // The person's browser pages ride on the computer-use grant.
         Some("computer")
     } else if tool.starts_with("dcc_device_") {
         Some("device")
@@ -154,6 +155,8 @@ mod tests {
         assert!(access.allows_dcc("dcc_browser_screenshot", true));
         assert!(!access.allows_dcc("dcc_browser_click", false));
         assert!(!access.allows_dcc("dcc_computer_status", true));
+        assert!(!access.allows_dcc("dcc_chrome_context", true));
+        assert!(!access.allows_dcc("dcc_browser_steps", false));
         assert!(access.allows_dcc("dcc_device_tap", false), "not narrowed");
         assert!(
             access.allows_dcc("dcc_agent_remember", false),

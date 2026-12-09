@@ -2224,6 +2224,7 @@ fn is_auto_allowed_dcc_browser_tool(
                 | "dcc_browser_reload"
                 | "dcc_browser_scroll"
                 | "dcc_browser_click"
+                | "dcc_browser_steps"
                 | "dcc_browser_fill"
                 | "dcc_browser_select"
                 | "dcc_browser_press"

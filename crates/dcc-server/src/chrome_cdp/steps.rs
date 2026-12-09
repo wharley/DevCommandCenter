@@ -78,7 +78,8 @@ impl ChromeControl {
         for (index, (step, record)) in resolved.into_iter().enumerate() {
             let line = describe_step(index + 1, &step, &record.name);
             match self.run_one(caller, &page, &anchor, step, record).await {
-                Ok(()) => report.push(format!("{line}: ok")),
+                Ok(false) => report.push(format!("{line}: ok")),
+                Ok(true) => report.push(format!("{line}: ok, after the person approved it in DCC")),
                 Err(error) => {
                     report.push(format!("{line}: failed, {error}"));
                     stopped = index + 1 < total;
@@ -105,7 +106,7 @@ impl ChromeControl {
         anchor: &AnchorView,
         step: PlannedStep,
         record: dcc_core::domain::browser_context::BrowserSemanticTargetRecord,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         let (step, label) = match step {
             PlannedStep::Click { .. } => {
                 let label = record.name.clone();
@@ -135,10 +136,11 @@ impl ChromeControl {
             None => None,
         };
         run_step(page, step, anchor).await?;
+        let approved = allowed.is_some();
         if let Some(allowed) = allowed {
             browser_click_approvals().spent(&allowed.session_id, &allowed.url, &allowed.label);
         }
-        Ok(())
+        Ok(approved)
     }
 }
 
