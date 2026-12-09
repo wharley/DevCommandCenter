@@ -293,6 +293,21 @@ fn the_delivery_controls_count_and_pick_a_step(cx: &mut TestAppContext) {
         events.borrow().as_slice(),
         ["review-changes", "run-delivery"]
     );
+    // Nothing changed: no "0" pill, the delivery menu stays.
+    let clean = DockChangeSummary::default();
+    buttons.update(cx, |buttons, cx| {
+        let controls = crate::screens::code_column::delivery::DockControls {
+            status: resolve_dock_status(Some(&clean), DockGitState::Ready),
+            actions: resolve_dock_actions(&context),
+            busy: false,
+            loading: false,
+            request_label: "PR",
+        };
+        buttons.set(Some(controls), cx);
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("header-review-changes").is_none());
+    assert!(cx.debug_bounds("header-delivery").is_some());
 }
 
 #[gpui::test]

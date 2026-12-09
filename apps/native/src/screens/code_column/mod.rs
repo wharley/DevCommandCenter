@@ -5,6 +5,7 @@
 mod changes;
 mod delegation;
 pub(crate) mod delivery;
+mod empty_task;
 pub(crate) mod history;
 mod recap;
 mod remote;
@@ -120,6 +121,8 @@ pub struct CodeColumn {
     /// That task's changes, read on its machine.
     pub(crate) remote: remote::Remote,
     pub(crate) tab: CodeColumnTab,
+    /// This task has nothing to deliver and shows its files (`empty_task`).
+    pub(crate) files_while_empty: Option<bool>,
     pub(crate) files: Loaded<Files>,
     tree: Arc<CodeTreeNode>,
     pub(crate) status: Option<WorkspaceGitStatusOutput>,
@@ -199,6 +202,7 @@ impl CodeColumn {
             status: None,
             status_error: None,
             changes: changes::Changes::new(),
+            files_while_empty: None,
             delivery: delivery::Delivery::default(),
             requested: None,
             review: review::Review::default(),
@@ -276,6 +280,7 @@ impl CodeColumn {
         self.status = None;
         self.status_error = None;
         self.changes.reset();
+        self.files_while_empty = None;
         self.delivery.reset();
         self.review.reset();
         self.history = history::History::new();
@@ -293,6 +298,9 @@ impl CodeColumn {
     }
 
     pub fn set_tab(&mut self, tab: CodeColumnTab, cx: &mut Context<Self>) {
+        if tab == CodeColumnTab::Changes {
+            self.changes_asked(cx);
+        }
         if self.tab != tab {
             self.tab = tab;
             cx.emit(CodeColumnEvent::TabChanged(tab));

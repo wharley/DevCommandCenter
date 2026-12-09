@@ -284,7 +284,7 @@ pub(super) fn render(
             div()
                 .mx_auto()
                 .w_full()
-                .max_w(px(832.0))
+                .max_w(px(crate::screens::conversation::CONTENT_WIDTH))
                 .child(
                     div()
                         .id("composer")

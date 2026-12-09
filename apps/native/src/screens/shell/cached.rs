@@ -40,7 +40,7 @@ impl Shell {
 
     /// The column at its tab's width, the full height.
     pub(super) fn code_column_view(&self, cx: &App) -> AnyElement {
-        let width = self.code_column.read(cx).tab.width();
+        let width = self.code_column.read(cx).shown_tab().width();
         self.cached(
             &self.code_column,
             StyleRefinement::default()

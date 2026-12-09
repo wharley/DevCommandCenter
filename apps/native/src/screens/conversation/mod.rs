@@ -74,6 +74,10 @@ const REFRESH_IDLE: Duration = Duration::from_secs(3);
 const LIVE_STEP: Duration = Duration::from_millis(450);
 /// The thread list starts its trail gutter at this width (`@container 54rem`).
 const TRAIL_WIDTH: f32 = 864.0;
+/// The conversation and its composer share one centered column, so a wide
+/// window does not leave the replies on the left and the person's messages
+/// on the far right (T3's `--chat-content-max-width`).
+pub(crate) const CONTENT_WIDTH: f32 = 832.0;
 
 /// A streaming text's reveal, the length last laid out and its blocks.
 type PacedProse = (paced::Paced, usize, Rc<Vec<Block>>);
@@ -738,13 +742,16 @@ impl ConversationView {
         }
         let Some(message) = rows.get(index - 1) else {
             // The end: what waits for review, then the bottom room.
-            return div()
-                .flex()
-                .flex_col()
-                .children(review_strip::review_strips(self, &data, cx))
-                .children(turn_problems::turn_problems(self, cx))
-                .child(div().h(px(40.0)))
-                .into_any_element();
+            return column(
+                self.viewport_width,
+                div()
+                    .flex()
+                    .flex_col()
+                    .children(review_strip::review_strips(self, &data, cx))
+                    .children(turn_problems::turn_problems(self, cx))
+                    .child(div().h(px(40.0))),
+            )
+            .into_any_element();
         };
         let viewport = self.viewport_width;
         let content = row_element(self, &data, message, window, cx);
@@ -770,15 +777,26 @@ impl ConversationView {
         } else {
             content
         };
-        div()
-            .w_full()
-            .min_w_0()
-            .px(px(20.0))
-            .when(viewport >= TRAIL_WIDTH, |row| row.pl(px(72.0)))
-            .pb(px(16.0))
-            .child(content)
-            .into_any_element()
+        column(viewport, content).pb(px(16.0)).into_any_element()
     }
+}
+
+/// A row in the conversation's centered column, clear of the trail gutter
+/// on the left (and as far from the right, so it centers with the composer).
+fn column(viewport: f32, content: impl IntoElement) -> gpui::Div {
+    div()
+        .w_full()
+        .min_w_0()
+        .px(px(20.0))
+        .when(viewport >= TRAIL_WIDTH, |row| row.px(px(72.0)))
+        .child(
+            div()
+                .mx_auto()
+                .w_full()
+                .min_w_0()
+                .max_w(px(CONTENT_WIDTH))
+                .child(content),
+        )
 }
 
 /// The span to replace so `old` becomes `new`, keeping unchanged rows at

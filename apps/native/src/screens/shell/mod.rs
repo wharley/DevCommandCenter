@@ -748,9 +748,13 @@ impl Shell {
 
     /// `setCodeColumnOpen` / `setCodeColumnTab`, kept with the layout.
     fn set_code_column(&mut self, open: bool, tab: Option<CodeColumnTab>, cx: &mut Context<Self>) {
+        // Opening or closing alone keeps what the column shows (a task with
+        // nothing to deliver shows its files, `empty_task`).
+        if let Some(tab) = tab {
+            self.code_column
+                .update(cx, |column, cx| column.set_tab(tab, cx));
+        }
         let tab = tab.unwrap_or(self.prefs.code_column_tab);
-        self.code_column
-            .update(cx, |column, cx| column.set_tab(tab, cx));
         if self.prefs.code_column_open != open || self.prefs.code_column_tab != tab {
             self.prefs.code_column_open = open;
             self.prefs.code_column_tab = tab;

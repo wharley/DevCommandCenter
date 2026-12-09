@@ -18,7 +18,7 @@ fn tab(
     cx: &mut Context<CodeColumn>,
 ) -> impl IntoElement {
     let colors = cx.theme().colors.clone();
-    let active = column.tab == tab;
+    let active = column.shown_tab() == tab;
     let hover = colors.muted.opacity(0.3);
     let foreground = colors.foreground;
     div()
@@ -152,7 +152,9 @@ impl Render for CodeColumn {
                 )
                 .side(crate::ui::tooltip::Side::Bottom),
             );
-        let body = match self.tab {
+        self.settle_empty_task(cx);
+        let shown = self.shown_tab();
+        let body = match shown {
             // The same tree for a task on another machine, from its listing.
             CodeColumnTab::Files => tree::files_tree(self, cx).into_any_element(),
             // Its changes are read on the machine.
@@ -167,7 +169,7 @@ impl Render for CodeColumn {
             .flex_col()
             .flex_shrink_0()
             .h_full()
-            .w(px(self.tab.width()))
+            .w(px(shown.width()))
             .overflow_hidden()
             .border_r_1()
             .border_color(colors.border.opacity(0.6))

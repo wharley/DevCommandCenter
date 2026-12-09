@@ -80,7 +80,11 @@ impl DeliveryButtons {
         let controls = self.controls.clone()?;
         let colors = cx.theme().colors.clone();
         let (additions, deletions) = controls.status.counts();
-        let count: AnyElement = if controls.status == DockStatus::Loading {
+        let loading_counts = controls.status == DockStatus::Loading;
+        // Nothing changed: no "0" to click into an empty list; the code
+        // column's own button still opens the files.
+        let changed = loading_counts || additions > 0 || deletions > 0;
+        let count: AnyElement = if loading_counts {
             spinner("header-review-loading", 12.0).into_any_element()
         } else if additions > 0 || deletions > 0 {
             div()
@@ -103,10 +107,7 @@ impl DeliveryButtons {
                 })
                 .into_any_element()
         } else {
-            div()
-                .text_color(colors.muted_foreground.opacity(0.65))
-                .child("0")
-                .into_any_element()
+            gpui::Empty.into_any_element()
         };
         let review = Button::new("header-review-changes")
             .variant(ButtonVariant::Ghost)
@@ -176,7 +177,7 @@ impl DeliveryButtons {
                 .flex_shrink_0()
                 .items_center()
                 .gap(px(6.0))
-                .child(review)
+                .when(changed, |row| row.child(review))
                 .child(menu)
                 .into_any_element(),
         )

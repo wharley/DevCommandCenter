@@ -692,6 +692,7 @@ pub(crate) fn changes(
                 column, cx,
             ))
             .collect();
+    let first = toolbar.is_none() && delegations.is_empty();
     let recap = crate::screens::code_column::recap::recap_strip(column, cx);
     // The git section (`border-b border-border/60`): the delivery header,
     // the sync bar, then the review under its `border-t`.
@@ -722,6 +723,9 @@ pub(crate) fn changes(
                             .flex_shrink_0()
                             .gap(px(8.0))
                             .px(px(8.0))
+                            // Off the delivery header's line when nothing
+                            // sits between them (the cards hugged it).
+                            .when(first, |cards| cards.pt(px(8.0)))
                             .children(sections),
                     )
                 })

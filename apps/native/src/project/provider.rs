@@ -83,12 +83,12 @@ impl RenderOnce for ProviderIcon {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let current_color = window.text_style().color;
         let size = px(self.size);
+        // Antigravity's own mark (lobe-icons, as T3 draws it), not Gemini's.
         let element: AnyElement = if self.provider.to_lowercase().contains("antigravity") {
-            Icon::new("rocket")
-                .size(self.size)
-                .stroke(1.7)
-                .color(gpui::rgb(0x4285f4).into())
-                .into_any_element()
+            match colored_mark("antigravity") {
+                Some(image) => img(image).size(size).flex_shrink_0().into_any_element(),
+                None => gpui::Empty.into_any_element(),
+            }
         } else {
             match brand_key(&self.provider) {
                 Some(name @ ("claude" | "gemini")) => match colored_mark(name) {

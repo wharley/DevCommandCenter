@@ -60,7 +60,7 @@ impl Shell {
     /// The room the workbench has: the window less the sidebar and code column.
     fn workbench_width(&self, window: &Window, cx: &gpui::App) -> f32 {
         let column = if self.code_column_shown(cx) {
-            self.code_column.read(cx).tab.width()
+            self.code_column.read(cx).shown_tab().width()
         } else {
             0.0
         };
