@@ -21,6 +21,7 @@ pub mod browser_pages;
 pub mod chrome_cdp;
 pub mod command_api;
 pub mod computer_action_points;
+pub mod computer_requested_apps;
 pub mod computer_use_commands;
 pub mod daemon_client;
 pub mod daemon_runtime;

@@ -22,6 +22,9 @@ pub struct ControlRequest {
     pub provider_id: String,
     pub reason: String,
     pub remaining_ms: u64,
+    /// The apps the agent named plus those the task already had: the
+    /// card's choice starts at them.
+    pub requested_apps: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]

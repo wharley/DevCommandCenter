@@ -2,7 +2,8 @@
 //! control apps in a conversation. While this app listens to the desktop
 //! it answers them, one card at a time, soonest to expire first: the
 //! provider, the conversation, the reason, the time left, the apps with a
-//! window to choose from (none chosen by default, at most 16), and the two
+//! window to choose from (none chosen by default, or those the agent named
+//! plus those the task already had, at most 16), and the two
 //! macOS permissions the desktop needs, with a button to each one's
 //! settings. "Permitir" needs all of it; "Negar" is always there, and only
 //! the buttons answer. The Mac's state is read again every 1.5s while the
@@ -67,6 +68,23 @@ pub struct ComputerApprovals {
     _tick: Option<Task<()>>,
     _decide: Option<Task<()>>,
     _access: Option<Task<()>>,
+}
+
+/// The open apps the agent named (by bundle id or name), until the person
+/// changes the choice.
+pub fn requested_choice(
+    requested: &[String],
+    apps: &[crate::data::computer_use::Target],
+) -> Vec<String> {
+    apps.iter()
+        .filter(|app| {
+            requested.iter().any(|named| {
+                dcc_server::computer_requested_apps::names_app(named, &app.bundle_id, &app.name)
+            })
+        })
+        .take(MAX_APPS)
+        .map(|app| app.bundle_id.clone())
+        .collect()
 }
 
 /// `formatRemaining`: `1:05`, or `45s` under a minute.
@@ -286,23 +304,26 @@ impl ComputerApprovals {
             return Vec::new();
         };
         let apps = status.apps();
-        self.chosen
-            .get(&waiting.request.request_id)
-            .map(|chosen| {
-                chosen
-                    .iter()
-                    .filter(|id| apps.iter().any(|app| &app.bundle_id == *id))
-                    .take(MAX_APPS)
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default()
+        let Some(chosen) = self.chosen.get(&waiting.request.request_id) else {
+            return requested_choice(&waiting.request.requested_apps, &apps);
+        };
+        chosen
+            .iter()
+            .filter(|id| apps.iter().any(|app| &app.bundle_id == *id))
+            .take(MAX_APPS)
+            .cloned()
+            .collect()
     }
 
     pub fn toggle_app(&mut self, bundle_id: &str, cx: &mut Context<Self>) {
         let Some(id) = self.current().map(|w| w.request.request_id.clone()) else {
             return;
         };
+        // The first touch starts from what the agent asked for.
+        if !self.chosen.contains_key(&id) {
+            let start = self.chosen_apps();
+            self.chosen.insert(id.clone(), start);
+        }
         let chosen = self.chosen.entry(id).or_default();
         if let Some(index) = chosen.iter().position(|app| app == bundle_id) {
             chosen.remove(index);

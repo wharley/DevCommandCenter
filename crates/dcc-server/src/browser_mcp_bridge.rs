@@ -1399,6 +1399,10 @@ struct ComputerKeyArgs {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ComputerRequestControlArgs {
     reason: String,
+    /// The apps wanted, by name or bundle id. A request naming an app the
+    /// task's approval does not cover asks the person again.
+    #[serde(default)]
+    apps: Option<Vec<String>>,
 }
 
 /// References are public opaque capabilities only within the map. This keeps
@@ -1593,6 +1597,9 @@ fn tool_call_is_well_formed(call: &ToolCall) -> bool {
                     !reason.is_empty()
                         && reason.chars().count() <= 500
                         && !reason.chars().any(char::is_control)
+                        && args.apps.as_deref().is_none_or(|apps| {
+                            crate::computer_requested_apps::normalized_requested_apps(apps).is_ok()
+                        })
                 },
             )
         }),
@@ -2242,17 +2249,18 @@ async fn dispatch_tool(
         }) {
             Some(args) => match bridge
                 .computer
-                .request_control(
+                .request_control_for_apps(
                     &binding.session_id,
                     &binding.workspace_id,
                     &binding.provider_id,
                     &binding.lease_id,
                     &args.reason,
+                    args.apps.as_deref(),
                 )
                 .await
             {
-                Ok(status) => ToolDispatch::executed(
-                    json!({"content":[{"type":"text","text":structured_text_content("Desktop computer-use access was approved for this session.", &status)}],"structuredContent":status}),
+                Ok((status, asked)) => ToolDispatch::executed(
+                    json!({"content":[{"type":"text","text":structured_text_content(if asked { "The person approved desktop computer use for this session in DCC just now." } else { "This task's approval already covers these apps; reused without asking the person." }, &status)}],"structuredContent":status}),
                     BrowserAuditGrantState::NotApplicable,
                 ),
                 Err(error) => ToolDispatch::computer_error(&error),
@@ -3558,7 +3566,7 @@ fn tools() -> Vec<Value> {
         json!({"name":"dcc_browser_evidence_start","description":"Start one short-lived, bounded Browser evidence capture using a fresh opaque context anchor.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"anchor":anchor},"required":["anchor"]},"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}}),
         json!({"name":"dcc_browser_evidence_read","description":"Read and consume one bounded Browser evidence capture handle.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"captureId":{"type":"string","minLength":34,"maxLength":34,"pattern":"^c-[a-f0-9]{32}$"}},"required":["captureId"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}}),
         json!({"name":"dcc_computer_status","description":"Read desktop computer-use availability for this provider session. On Linux, inputNote says how input reaches apps on this desktop (X11 or Wayland). It never lists target apps before approval. After approval it lists only allowed windows and their current dimensions. Capture a window to act on it; every action result carries the next generation. If access is needed, call dcc_computer_request_control. Not for the iOS Simulator: use the dcc_device_* tools for it.","inputSchema":{"type":"object","additionalProperties":false,"properties":{}},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}}),
-        json!({"name":"dcc_computer_request_control","description":"Ask the user to authorize desktop computer use for this session. Explain the concrete task in reason. This waits for the user's allow or deny decision and does not expose app metadata before approval.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"reason":{"type":"string","minLength":1,"maxLength":500}},"required":["reason"]},"annotations":{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}}),
+        json!({"name":"dcc_computer_request_control","description":"Ask the user to authorize desktop computer use for this session. Explain the concrete task in reason. This waits for the user's allow or deny decision and does not expose app metadata before approval. Name the apps you need in apps (app name like \"Google Chrome\" or bundle id): an app this task was not approved for asks the user again, even when other apps are already allowed. Without apps, an existing approval is reused as is.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"reason":{"type":"string","minLength":1,"maxLength":500},"apps":{"type":"array","minItems":1,"maxItems":16,"items":{"type":"string","minLength":1,"maxLength":255},"description":"Apps wanted, by name or bundle id."}},"required":["reason"]},"annotations":{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}}),
         json!({"name":"dcc_computer_capture","description":"Observe one allowed target window after approval: a screenshot plus its accessibility elements, one per line as `e<ref> role \"name\" … [actions] @x,y wxh` in the screenshot's window-local pixels (top-left origin), with the app's open menus. It returns a one-shot target generation. Each action consumes it and returns the window afterwards with a new one, so capture again only to start over or to switch windows.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"bundleId":{"type":"string","minLength":1,"maxLength":255},"windowId":{"type":"integer","minimum":1}},"required":["bundleId","windowId"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}}),
         json!({"name":"dcc_computer_click","description":"Click in an observed allowed window, by ref or by x/y, not both. Prefer ref, an element from the latest observation: DCC presses it through accessibility when it can, without moving the pointer, and otherwise clicks the center of its visible part. Use x/y in screenshot window-local pixels for what the element list does not show. Clicks by point go to the window in the background: it stays behind the person's apps and their cursor does not move. button right opens a context menu; clickCount 2 double-clicks. Returns the window afterwards with a new generation.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"target":computer_target.clone(),"ref":computer_ref.clone(),"x":{"type":"number","minimum":0},"y":{"type":"number","minimum":0},"button":{"type":"string","enum":["left","right"],"default":"left"},"clickCount":{"type":"integer","minimum":1,"maximum":2,"default":1},"foreground":{"type":"boolean","default":false,"description":"Bring the app to the front and use the real cursor and keyboard. Only after a background action had no visible effect."}},"required":["target"]},"annotations":{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true}}),
         json!({"name":"dcc_computer_scroll","description":"Scroll the content under an element ref or an x/y point of an observed allowed window by deltaX/deltaY pixels; positive deltaY reveals content further down, positive deltaX further right. Wheel input goes to the window in the background. Returns the window afterwards with a new generation.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"target":computer_target.clone(),"ref":computer_ref.clone(),"x":{"type":"number","minimum":0},"y":{"type":"number","minimum":0},"deltaX":{"type":"integer","minimum":-MAX_SCROLL_DELTA,"maximum":MAX_SCROLL_DELTA,"default":0},"deltaY":{"type":"integer","minimum":-MAX_SCROLL_DELTA,"maximum":MAX_SCROLL_DELTA,"default":0},"foreground":{"type":"boolean","default":false,"description":"Bring the app to the front and use the real cursor and keyboard. Only after a background action had no visible effect."}},"required":["target"]},"annotations":{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true}}),
@@ -4822,6 +4830,23 @@ mod tests {
     }
 
     #[test]
+    fn computer_request_control_takes_optional_apps() {
+        let call = |arguments: Value| ToolCall {
+            name: "dcc_computer_request_control".to_string(),
+            arguments: Some(arguments),
+            _meta: None,
+        };
+        assert!(tool_call_is_well_formed(&call(json!({"reason":"edit"}))));
+        assert!(tool_call_is_well_formed(&call(
+            json!({"reason":"read the PR","apps":["Google Chrome","company.thebrowser.dia"]})
+        )));
+        assert!(!tool_call_is_well_formed(&call(json!({"reason":"x","apps":[]}))));
+        assert!(!tool_call_is_well_formed(&call(json!({"reason":"x","apps":["  "]}))));
+        assert!(!tool_call_is_well_formed(&call(json!({"reason":"x","apps":"Chrome"}))));
+        assert!(!tool_call_is_well_formed(&call(json!({"reason":"x","app":["Chrome"]}))));
+    }
+
+    #[test]
     fn delegation_tool_arguments_are_bounded_and_closed() {
         let call = |name: &str, arguments: Value| ToolCall {
             name: name.to_string(),
@@ -5148,6 +5173,13 @@ mod tests {
             find_tool("dcc_computer_request_control")["inputSchema"]["properties"]["reason"]
                 ["maxLength"],
             json!(500)
+        );
+        let apps = &find_tool("dcc_computer_request_control")["inputSchema"]["properties"]["apps"];
+        assert_eq!(apps["type"], json!("array"));
+        assert_eq!(apps["maxItems"], json!(16));
+        assert_eq!(
+            find_tool("dcc_computer_request_control")["inputSchema"]["required"],
+            json!(["reason"])
         );
         assert_eq!(
             find_tool("dcc_computer_request_control")["annotations"]["readOnlyHint"],

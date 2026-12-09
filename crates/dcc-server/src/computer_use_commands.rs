@@ -264,6 +264,11 @@ pub struct PendingComputerControlRequest {
     pub provider_id: String,
     pub reason: String,
     pub remaining_ms: u64,
+    /// Where the card's choice starts when the agent named apps: what the
+    /// task already had approved plus the apps named (bundle ids or names
+    /// the Mac shows). Empty when the agent named none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requested_apps: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -377,6 +382,7 @@ struct PendingControlRequest {
     provider_id: String,
     lease_id: String,
     reason: String,
+    requested_apps: Vec<String>,
     expires_at: Instant,
     decision: oneshot::Sender<ControlDecision>,
 }
@@ -1044,6 +1050,33 @@ impl ComputerUseState {
         expected_lease_id: &str,
         reason: &str,
     ) -> Result<ComputerUseStatus, String> {
+        self.request_control_for_apps(
+            session_id,
+            workspace_id,
+            provider_id,
+            expected_lease_id,
+            reason,
+            None,
+        )
+        .await
+        .map(|(status, _)| status)
+    }
+
+    /// [`Self::request_control`] for the apps the agent named (`apps`).
+    /// Without them, the task's approval is reused as is. With them, it is
+    /// reused only when it already covers every app named; otherwise the
+    /// person is asked again, the card starting at the approved apps plus the
+    /// ones named. The flag is `true` when the person was asked (and
+    /// allowed), `false` when an approval was reused.
+    pub async fn request_control_for_apps(
+        &self,
+        session_id: &str,
+        workspace_id: &str,
+        provider_id: &str,
+        expected_lease_id: &str,
+        reason: &str,
+        apps: Option<&[String]>,
+    ) -> Result<(ComputerUseStatus, bool), String> {
         if !self.supported() {
             return Err(
                 "desktop computer use is unsupported on this platform or macOS version".to_string(),
@@ -1054,11 +1087,46 @@ impl ComputerUseState {
                 "desktop computer use is unavailable for this provider session".to_string(),
             );
         }
-        if self.agent_status(session_id, expected_lease_id).grant.armed {
-            return Ok(self.agent_status(session_id, expected_lease_id));
-        }
-        if self.rearm_task_approval(session_id, expected_lease_id) {
-            return Ok(self.agent_status(session_id, expected_lease_id));
+        let requested = apps
+            .map(crate::computer_requested_apps::normalized_requested_apps)
+            .transpose()?;
+        let mut requested_apps = Vec::new();
+        match &requested {
+            None => {
+                if self.agent_status(session_id, expected_lease_id).grant.armed {
+                    return Ok((self.agent_status(session_id, expected_lease_id), false));
+                }
+                if self.rearm_task_approval(session_id, expected_lease_id) {
+                    return Ok((self.agent_status(session_id, expected_lease_id), false));
+                }
+            }
+            Some(requested) => {
+                use crate::computer_requested_apps::covered_by;
+                let targets = self.native.targets().unwrap_or_default();
+                let grant = self.agent_status(session_id, expected_lease_id).grant;
+                if grant.armed && covered_by(requested, &grant.allowed_bundle_ids, &targets) {
+                    return Ok((self.agent_status(session_id, expected_lease_id), false));
+                }
+                let mut approved = self.task_approved(session_id);
+                if grant.armed {
+                    for bundle in grant.allowed_bundle_ids {
+                        if !approved.contains(&bundle) {
+                            approved.push(bundle);
+                        }
+                    }
+                }
+                if covered_by(requested, &approved, &targets)
+                    && self.rearm_apps(session_id, expected_lease_id, approved.clone())
+                {
+                    return Ok((self.agent_status(session_id, expected_lease_id), false));
+                }
+                requested_apps = approved;
+                for app in requested {
+                    if !requested_apps.iter().any(|known| known.eq_ignore_ascii_case(app)) {
+                        requested_apps.push(app.clone());
+                    }
+                }
+            }
         }
         let reason = normalized_control_reason(reason)?;
         let request_id = random_token();
@@ -1095,6 +1163,7 @@ impl ComputerUseState {
                     provider_id: provider_id.to_string(),
                     lease_id: expected_lease_id.to_string(),
                     reason,
+                    requested_apps,
                     expires_at: Instant::now() + CONTROL_REQUEST_TTL,
                     decision: decision_tx,
                 },
@@ -1134,7 +1203,7 @@ impl ComputerUseState {
                         "desktop computer use provider session changed while enabling".to_string(),
                     );
                 }
-                Ok(self.agent_status(session_id, expected_lease_id))
+                Ok((self.agent_status(session_id, expected_lease_id), true))
             }
         }
     }
@@ -1143,14 +1212,25 @@ impl ComputerUseState {
     /// those still running. `false` when the task has no approval or none of
     /// its apps is available, so the person is asked again.
     fn rearm_task_approval(&self, session_id: &str, expected_lease_id: &str) -> bool {
-        let Some(approved) = self
-            .task_approved_apps
+        let approved = self.task_approved(session_id);
+        self.rearm_apps(session_id, expected_lease_id, approved)
+    }
+
+    /// The apps the person approved for this task.
+    fn task_approved(&self, session_id: &str) -> Vec<String> {
+        self.task_approved_apps
             .lock()
             .ok()
             .and_then(|approved| approved.get(session_id).cloned())
-        else {
+            .unwrap_or_default()
+    }
+
+    /// Arms `approved` (already approved by the person), keeping only the
+    /// apps still running. `false` when none is.
+    fn rearm_apps(&self, session_id: &str, expected_lease_id: &str, approved: Vec<String>) -> bool {
+        if approved.is_empty() {
             return false;
-        };
+        }
         let Ok(available) = self.native.targets() else {
             return false;
         };
@@ -1179,6 +1259,7 @@ impl ComputerUseState {
                 workspace_id: request.workspace_id.clone(),
                 provider_id: request.provider_id.clone(),
                 reason: request.reason.clone(),
+                requested_apps: request.requested_apps.clone(),
                 remaining_ms: u64::try_from(
                     request
                         .expires_at
@@ -2691,11 +2772,15 @@ fn effect_result(status: i32, detail: *mut std::ffi::c_char) -> Result<(), Nativ
 }
 
 #[cfg(test)]
+#[path = "computer_requested_apps_control_tests.rs"]
+mod requested_apps_control_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
-    struct FakeNative {
-        targets: Mutex<Vec<ComputerTarget>>,
+    pub(super) struct FakeNative {
+        pub(super) targets: Mutex<Vec<ComputerTarget>>,
         effects: Mutex<usize>,
         captures: Mutex<usize>,
         capture_bytes: Mutex<usize>,
@@ -2714,7 +2799,7 @@ mod tests {
         effect_error: Mutex<Option<NativeEffectError>>,
     }
     impl FakeNative {
-        fn with_target() -> Self {
+        pub(super) fn with_target() -> Self {
             Self {
                 targets: Mutex::new(vec![ComputerTarget {
                     bundle_id: "com.example.Editor".to_string(),
@@ -2905,7 +2990,9 @@ mod tests {
         (state, native)
     }
 
-    async fn next_pending_request(state: &ComputerUseState) -> PendingComputerControlRequest {
+    pub(super) async fn next_pending_request(
+        state: &ComputerUseState,
+    ) -> PendingComputerControlRequest {
         for _ in 0..32 {
             if let Some(request) = state.pending_control_requests().requests.into_iter().next() {
                 return request;

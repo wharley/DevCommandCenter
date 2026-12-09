@@ -37,6 +37,7 @@ fn a_chosen_browser_shows_how_to_turn_its_debugging_on(cx: &mut TestAppContext) 
                     provider_id: "codex".into(),
                     reason: "Ler o PR no Dia".into(),
                     remaining_ms: 120_000,
+                    ..Default::default()
                 }]),
                 cx,
             )

@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use gpui::{TestAppContext, VisualTestContext, WindowAppearance, px, size};
 
-use super::approval::{ComputerApprovals, format_remaining};
-use crate::data::computer_use::{ComputerEvent, ControlRequest};
+use super::approval::{ComputerApprovals, format_remaining, requested_choice};
+use crate::data::computer_use::{ComputerEvent, ControlRequest, Target};
 use crate::data::desktop_api::DesktopApi;
 use crate::test_support::fake_desktop_routes;
 use crate::theme::{Theme, ThemePreference};
@@ -18,6 +18,30 @@ const READY: &str = r#"{"supported":true,"runtimeAttached":true,"accessibility":
 fn the_time_left_reads_like_the_desktop() {
     assert_eq!(format_remaining(65_000), "1:05");
     assert_eq!(format_remaining(44_100), "45s");
+}
+
+#[test]
+fn the_apps_the_agent_named_start_chosen() {
+    let app = |bundle_id: &str, name: &str| Target {
+        bundle_id: bundle_id.into(),
+        name: name.into(),
+    };
+    let open = [
+        app("com.apple.finder", "Finder"),
+        app("com.apple.Safari", "Safari"),
+        app("com.google.Chrome", "Google Chrome"),
+    ];
+    let named = ["com.apple.finder".to_string(), "google chrome".to_string()];
+    assert_eq!(
+        requested_choice(&named, &open),
+        vec![
+            "com.apple.finder".to_string(),
+            "com.google.Chrome".to_string()
+        ]
+    );
+    // Named but not open: nothing to choose yet.
+    assert!(requested_choice(&["Dia".to_string()], &open).is_empty());
+    assert!(requested_choice(&[], &open).is_empty());
 }
 
 #[gpui::test]
@@ -58,6 +82,7 @@ fn allowing_waits_for_an_app_and_sends_the_ones_chosen(cx: &mut TestAppContext) 
             provider_id: "codex".into(),
             reason: "Abrir o Finder".into(),
             remaining_ms: 120_000,
+            ..Default::default()
         }],
     );
     // The Mac's state came: ready, but nothing chosen yet.
