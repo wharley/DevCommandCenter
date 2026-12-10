@@ -4,6 +4,7 @@
  * does, with fictional projects, and plays an agent that streams, asks for a
  * permission and finishes — so every screen works exactly as when paired.
  */
+import { DemoTurnQueue, steerWindowClosed } from "./demoQueue";
 import { DemoRooms } from "./demoRooms";
 import {
 	base64Size,
@@ -36,6 +37,10 @@ const CORE_NAMES: Record<string, string> = {
 	turn_permission_resolved: "sessionTurnPermissionResolved",
 	turn_user_input_requested: "sessionTurnUserInputRequested",
 	turn_user_input_resolved: "sessionTurnUserInputResolved",
+	turn_steered: "sessionTurnSteered",
+	turn_queued: "sessionTurnQueued",
+	queued_turn_removed: "sessionQueuedTurnRemoved",
+	queued_turn_dispatched: "sessionQueuedTurnDispatched",
 };
 
 type Step = { delayMs: number; kind: RawSessionEvent["kind"] };
@@ -64,6 +69,7 @@ export class DemoBackend implements Backend {
 	/** Steps that resume once a permission is answered, by request id. */
 	private readonly parked = new Map<string, { sessionId: string; turnId: string; steps: Step[] }>();
 	private eventCounter = 0;
+	private followUps = new DemoTurnQueue();
 	/** Browser/computer-use requests (`agentRequests`), and who answered which. */
 	private readonly agentRequests: Array<Record<string, unknown>> = [];
 	private readonly agentAnswers = new Map<string, { requestId: string; decision: string; by: string; at: string }>();
@@ -247,6 +253,8 @@ export class DemoBackend implements Backend {
 				.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
 				.map(({ events: _events, ...row }) => row);
 		}
+		const queued = /^\/api\/v1\/sessions\/([^/]+)\/queue\/([^/]+)$/.exec(path);
+		if (method === "DELETE" && queued) return this.removeQueued(decodeURIComponent(queued[1]!), decodeURIComponent(queued[2]!));
 		const match = /^\/api\/v1\/sessions\/([^/]+)\/([a-z-]+)$/.exec(path);
 		if (!match) throw new ApiError(404, "Não existe no modo demonstração.");
 		const session = this.find(decodeURIComponent(match[1]!));
@@ -271,6 +279,20 @@ export class DemoBackend implements Backend {
 			// Like the desktop: without a pick, the session keeps its latest level.
 			this.play(session, prompt, policyOf(input.approvalPolicy) ?? latestPolicy(session));
 			return { turn: { content: prompt } };
+		}
+		if (method === "POST" && action === "queue") {
+			const prompt = typeof input.prompt === "string" ? input.prompt : "";
+			const { turnQueued } = this.followUps.enqueue(session.sessionId, this.openTurn(session), prompt);
+			this.append(session, { type: "turn_queued", queuedTurn: turnQueued });
+			return { queuedTurn: turnQueued };
+		}
+		if (method === "POST" && action === "steer") {
+			const turnId = this.openTurn(session);
+			if (!turnId) throw steerWindowClosed();
+			const prompt = typeof input.prompt === "string" ? input.prompt : "";
+			this.append(session, { type: "turn_steered", turnId, prompt });
+			this.schedule(session, streamText(turnId, "Combinado, sigo por esse caminho."));
+			return { ok: true };
 		}
 		if (method === "POST" && action === "abort") {
 			const turnId = this.openTurn(session);
@@ -545,7 +567,7 @@ export class DemoBackend implements Backend {
 	 * approval ("Solicitar aprovação", or no level) parks the run on a
 	 * permission; the other levels run the tests straight away.
 	 */
-	private play(session: DemoSession, prompt: string, policy: string | null) {
+	private play(session: DemoSession, prompt: string, policy: string | null): string {
 		const turnId = `demo-turn-${++this.eventCounter}`;
 		const requestId = `demo-perm-${this.eventCounter}`;
 		this.append(session, { type: "turn_started", turnId, prompt, ...(policy ? { approvalPolicy: policy } : {}) });
@@ -566,7 +588,7 @@ export class DemoBackend implements Backend {
 		];
 		if (policy && policy !== "ask") {
 			this.schedule(session, [...start, ...finish]);
-			return;
+			return turnId;
 		}
 		this.schedule(session, [
 			...start,
@@ -585,6 +607,7 @@ export class DemoBackend implements Backend {
 			},
 		]);
 		this.parked.set(requestId, { sessionId: session.sessionId, turnId, steps: finish });
+		return turnId;
 	}
 
 	private schedule(session: DemoSession, steps: Step[]) {
@@ -596,6 +619,7 @@ export class DemoBackend implements Backend {
 				const turnId = step.kind.turnId;
 				if (turnId && !this.turnOpen(session, turnId)) return;
 				this.append(session, step.kind);
+				if (step.kind.type === "turn_completed") this.dispatchQueued(session);
 			});
 		}
 	}
@@ -641,6 +665,22 @@ export class DemoBackend implements Backend {
 			if (filter && filter !== session.sessionId) continue;
 			sub.handlers.onEvent({ event: "core-event", data, seq: sequence });
 		}
+	}
+
+	private removeQueued(sessionId: string, queuedTurnId: string) {
+		const session = this.find(sessionId);
+		if (!session) throw new ApiError(404, "Sessão não encontrada.");
+		if (!this.followUps.remove(sessionId, queuedTurnId)) throw new ApiError(404, "Essa mensagem já saiu da fila.");
+		this.append(session, { type: "queued_turn_removed", queuedTurnId });
+		return { ok: true };
+	}
+
+	/** Like the desktop: a completed turn sends the next queued message. */
+	private dispatchQueued(session: DemoSession) {
+		const next = this.followUps.shift(session.sessionId);
+		if (!next) return;
+		const turnId = this.play(session, next.prompt, latestPolicy(session));
+		this.append(session, { type: "queued_turn_dispatched", queuedTurnId: next.id, turnId });
 	}
 
 	private find(sessionId: string): DemoSession | null {
@@ -695,10 +735,15 @@ const DEMO_PROVIDERS: MobileCatalog["providers"] = [
 		label: "Claude",
 		health: "Healthy",
 		stable: true,
-		capabilities: { approvalPolicies: ["read_only", "ask", "auto", "full_access"] },
+		capabilities: {
+			approvalPolicies: ["read_only", "ask", "auto", "full_access"],
+			supportsSteering: true,
+			fastModeSupport: "native",
+			planModeSupport: "native",
+		},
 		models: [
-			{ id: "claude-opus-5-5", label: "Opus 5.5", recommended: true },
-			{ id: "claude-sonnet-5-5", label: "Sonnet 5.5" },
+			{ id: "claude-opus-5-5", label: "Opus 5.5", recommended: true, effortLevels: ["low", "medium", "high", "xhigh", "max"] },
+			{ id: "claude-sonnet-5-5", label: "Sonnet 5.5", effortLevels: ["low", "medium", "high"] },
 		],
 	},
 	{
@@ -706,8 +751,15 @@ const DEMO_PROVIDERS: MobileCatalog["providers"] = [
 		label: "Codex",
 		health: "Healthy",
 		stable: true,
-		capabilities: { approvalPolicies: ["read_only", "ask", "auto", "full_access"] },
-		models: [{ id: "gpt-5.5-codex", label: "GPT-5.5 Codex", recommended: true }],
+		capabilities: {
+			approvalPolicies: ["read_only", "ask", "auto", "full_access"],
+			supportsSteering: true,
+			fastModeSupport: "native",
+			planModeSupport: "native",
+		},
+		models: [
+			{ id: "gpt-5.5-codex", label: "GPT-5.5 Codex", recommended: true, effortLevels: ["minimal", "low", "medium", "high", "xhigh"] },
+		],
 	},
 	{
 		id: "gemini",

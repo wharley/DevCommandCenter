@@ -1,6 +1,11 @@
 import {
 	accessPolicies,
 	agentTurnHeads,
+	canSteer,
+	queuePath,
+	queuedTurnPath,
+	steerFellBack,
+	steerPath,
 	applyFileMention,
 	createThreadState,
 	findActiveFileMention,
@@ -17,6 +22,8 @@ import {
 	workspaceDiffStat,
 	type AccessPolicy,
 	type DeliverySummary,
+	type FollowUp,
+	type QueuedTurn,
 	type MobileCatalog,
 	type RenderItem,
 	type SessionSearchResult,
@@ -27,15 +34,17 @@ import { loadProjectAccess, saveProjectAccess } from "@/backend/accessStore";
 import { markWorkspaceSeen } from "@/backend/seenResults";
 import { cachedCatalog, fetchCatalog } from "@/backend/catalogCache";
 import { useBackend } from "@/backend/session";
-import { errorMessage, isAlreadyResolved } from "@/backend/types";
+import { ApiError, errorMessage, isAlreadyResolved } from "@/backend/types";
 import { AssistantBlock, PermissionCard, QuestionCard, SystemRow, TraceBlock, UserBubble } from "@/screens/ThreadParts";
 import { ThreadSync, type ThreadSnapshot } from "@/screens/threadSync";
 import { alpha, makeStyles, useTheme } from "@/theme";
-import { AccessPill } from "@/ui/AccessPicker";
 import { AgentRequestCard } from "@/ui/AgentRequestCard";
 import { TaskProposalCard } from "@/ui/TaskProposalCard";
 import { ConnectionBanner } from "@/ui/ConnectionBanner";
-import { AttachButton, AttachmentTray, DictationStatus, MicButton, useAttachments } from "@/ui/ComposerTools";
+import { AttachmentTray, DictationStatus, MicButton, useAttachments } from "@/ui/ComposerTools";
+import { FollowUpToggle, QueueTray } from "@/ui/FollowUp";
+import { ModelPill, ModelSheet, type ModelPick } from "@/ui/ModelSheet";
+import { MoreButton } from "@/ui/MoreSheet";
 import { FileMentionList } from "@/ui/FileMentionList";
 import { useDictation } from "@/dictation/useDictation";
 import { Glass, GlassButton, GlassPill } from "@/ui/glass";
@@ -60,6 +69,9 @@ import {
 } from "react-native";
 import { KeyboardAvoidingView, useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+/** The model and effort picked per conversation on this phone, for its next messages. */
+const threadPicks = new Map<string, ModelPick>();
 
 export default function ThreadScreen() {
 	const { color } = useTheme();
@@ -92,6 +104,11 @@ export default function ThreadScreen() {
 	/** Height of the floating composer, so the list ends above it. */
 	const [dockHeight, setDockHeight] = useState(120);
 	const [diff, setDiff] = useState<ReturnType<typeof workspaceDiffStat> | null>(null);
+	/** While a turn runs: wait for it ("Depois") or steer it ("Agora"). */
+	const [followUp, setFollowUp] = useState<FollowUp>("queue");
+	const [removing, setRemoving] = useState<Set<string>>(() => new Set());
+	const [modelOpen, setModelOpen] = useState(false);
+	const [modelPick, setModelPick] = useState<ModelPick | null>(() => threadPicks.get(threadId) ?? null);
 	const attachments = useAttachments(backend);
 	const dictation = useDictation(composer, setComposer);
 	const input = useRef<TextInput>(null);
@@ -275,12 +292,18 @@ export default function ThreadScreen() {
 
 	const uploading = attachments.items.some((item) => item.status === "uploading");
 	const hasReadyAttachment = attachments.items.some((item) => item.status === "ready");
-	const canSend = (composer.trim().length > 0 || hasReadyAttachment) && !uploading && !sending;
+	const hasText = composer.trim().length > 0 || hasReadyAttachment;
+	const canSend = hasText && !uploading && !sending;
+	const steerable = running && canSteer(provider);
+	const steering = steerable && followUp === "steer";
 	const imagesUnsupported =
 		provider?.capabilities?.vision === false && attachments.items.some((item) => item.kind === "image");
+	/** The session's own agent and model until something else is picked here. */
+	const shownPick: ModelPick | null =
+		modelPick ?? (meta?.providerId ? { providerId: meta.providerId, model: meta.model ?? null, effort: null, fast: false } : null);
 
 	const send = async () => {
-		if (!canSend || running) return;
+		if (!canSend) return;
 		// Dictation never sends by itself; sending stops it with what was heard.
 		if (dictation.listening) dictation.stop();
 		const prompt = attachments.queue.prompt(composer);
@@ -291,11 +314,41 @@ export default function ThreadScreen() {
 			// Without a pick here the desktop keeps the session's latest level;
 			// a session with none recorded gets the level shown in the pill.
 			const approvalPolicy = chosenAccess ?? (sessionAccess ? undefined : (access ?? undefined));
-			await backend.request("POST", `/api/v1/sessions/${encodeURIComponent(threadId)}/turns`, {
+			// Like the desktop's queue, a follow-up keeps the session's model.
+			const queued = {
 				sessionId: threadId,
 				prompt,
 				...(approvalPolicy ? { approvalPolicy } : {}),
-			});
+				...(modelPick?.effort ? { effort: modelPick.effort } : {}),
+				...(modelPick?.fast ? { fastMode: true } : {}),
+			};
+			const turn = { ...queued, ...(modelPick?.model ? { model: modelPick.model } : {}) };
+			const sendTurn = () => backend.request("POST", `/api/v1/sessions/${encodeURIComponent(threadId)}/turns`, turn);
+			const enqueue = async () => {
+				try {
+					await backend.request("POST", queuePath(threadId), queued);
+				} catch (error) {
+					// The turn ended while this was being written: it goes as a turn.
+					if (error instanceof ApiError && error.status === 400 && /queued while|no active turn/i.test(error.message)) {
+						await sendTurn();
+						return;
+					}
+					throw error;
+				}
+			};
+			if (!running) {
+				await sendTurn();
+			} else if (steering) {
+				try {
+					await backend.request("POST", steerPath(threadId), { prompt });
+				} catch (error) {
+					if (!steerFellBack(error)) throw error;
+					await enqueue();
+					setNotice("O turno já estava fechando: a mensagem vai como a próxima.");
+				}
+			} else {
+				await enqueue();
+			}
 			setComposer("");
 			attachments.queue.clear();
 			stick.current = true;
@@ -304,6 +357,22 @@ export default function ThreadScreen() {
 			setNotice(errorMessage(error, "Falha ao enviar."));
 		} finally {
 			setSending(false);
+		}
+	};
+
+	const removeQueued = async (turn: QueuedTurn) => {
+		setRemoving((prev) => new Set(prev).add(turn.id));
+		try {
+			await backend.request("DELETE", queuedTurnPath(threadId, turn.id));
+			sync.current?.nudge();
+		} catch (error) {
+			setNotice(errorMessage(error, "Não consegui tirar da fila."));
+		} finally {
+			setRemoving((prev) => {
+				const next = new Set(prev);
+				next.delete(turn.id);
+				return next;
+			});
 		}
 	};
 
@@ -566,70 +635,104 @@ export default function ThreadScreen() {
 								accessibilityLabel={t("usageLimit.continue")}
 							/>
 						) : null}
+					<QueueTray queue={state.queue} removing={removing} onRemove={(turn) => void removeQueued(turn)} />
 					<Glass radius={26} style={styles.capsule}>
-						{provider ? (
-							<AccessPill
-								available={availableAccess}
-								value={access}
-								onChange={chooseAccess}
-								providerLabel={provider.label}
-								disabled={sending}
-							/>
-						) : null}
 						<AttachmentTray attachments={attachments} />
 						{imagesUnsupported ? <Text style={styles.notice}>{t("composer.attachments.imagesUnsupported")}</Text> : null}
 						<DictationStatus dictation={dictation} />
+						<TextInput
+							ref={input}
+							value={composer}
+							onChangeText={setComposer}
+							selection={forcedSelection}
+							onSelectionChange={(event) => {
+								setSelection(event.nativeEvent.selection);
+								setForcedSelection(undefined);
+							}}
+							onFocus={() => setComposerFocused(true)}
+							onBlur={() => setComposerFocused(false)}
+							placeholder={
+								running
+									? canSteer(provider)
+										? "Escreva para orientar ou deixar na fila"
+										: "Escreva; sai quando o agente terminar"
+									: "Mensagem para o agente"
+							}
+							placeholderTextColor={color.faint}
+							style={styles.input}
+							multiline
+							// Prompts carry identifiers and commands; autocorrect mangles them.
+							autoCorrect={false}
+							editable={!sending && !dictation.listening}
+							accessibilityLabel="Mensagem para o agente"
+						/>
 						<View style={styles.composerRow}>
-							<AttachButton attachments={attachments} disabled={sending} />
-							<TextInput
-								ref={input}
-								value={composer}
-								onChangeText={setComposer}
-								selection={forcedSelection}
-								onSelectionChange={(event) => {
-									setSelection(event.nativeEvent.selection);
-									setForcedSelection(undefined);
-								}}
-								onFocus={() => setComposerFocused(true)}
-								onBlur={() => setComposerFocused(false)}
-								placeholder={running ? "O agente está trabalhando…" : "Mensagem para o agente"}
-								placeholderTextColor={color.faint}
-								style={styles.input}
-								multiline
-								// Prompts carry identifiers and commands; autocorrect mangles them.
-								autoCorrect={false}
-								editable={!sending && !dictation.listening}
-								accessibilityLabel="Mensagem para o agente"
+							<MoreButton
+								attachments={attachments}
+								disabled={sending}
+								access={
+									provider
+										? { available: availableAccess, value: access, onChange: chooseAccess, providerLabel: provider.label }
+										: undefined
+								}
 							/>
+							{steerable && hasText ? <FollowUpToggle value={followUp} onChange={setFollowUp} /> : null}
+							{!running && shownPick ? (
+								<ModelPill
+									providers={catalog?.providers ?? []}
+									pick={shownPick}
+									fallbackLabel={agentLabel}
+									showEffort={!!modelPick?.effort}
+									disabled={!provider || sending}
+									onPress={() => setModelOpen(true)}
+								/>
+							) : null}
+							<View style={{ flex: 1 }} />
 							<MicButton dictation={dictation} disabled={sending} />
 							{running ? (
 								<Pressable
 									onPress={() => {
-									haptic("warning");
-									void stop();
-								}}
-									style={[styles.sendButton, styles.stopButton]}
+										haptic("warning");
+										void stop();
+									}}
+									style={[styles.roundButton, styles.stopButton]}
 									accessibilityRole="button"
 									accessibilityLabel="Parar o agente"
 								>
-									{stopping ? <ActivityIndicator size="small" color={color.danger} /> : <Feather name="square" size={16} color={color.danger} />}
+									{stopping ? <ActivityIndicator size="small" color={color.danger} /> : <Feather name="square" size={14} color={color.danger} />}
 								</Pressable>
-							) : (
+							) : null}
+							{!running || hasText ? (
 								<Pressable
 									onPress={() => {
-									haptic("tap");
-									void send();
-								}}
+										haptic("tap");
+										void send();
+									}}
 									disabled={!canSend}
-									style={[styles.sendButton, { opacity: canSend ? 1 : 0.4 }]}
+									style={[styles.sendButton, steering && { backgroundColor: color.info }, { opacity: canSend ? 1 : 0.4 }]}
 									accessibilityRole="button"
-									accessibilityLabel="Enviar"
+									accessibilityLabel={!running ? "Enviar" : steering ? "Orientar o agente agora" : "Pôr na fila"}
 								>
-									{sending ? <ActivityIndicator size="small" color={color.accentInk} /> : <Feather name="arrow-up" size={18} color={color.accentInk} />}
+									{sending ? (
+										<ActivityIndicator size="small" color={steering ? "#ffffff" : color.accentInk} />
+									) : (
+										<Feather name="arrow-up" size={18} color={steering ? "#ffffff" : color.accentInk} />
+									)}
 								</Pressable>
-							)}
+							) : null}
 						</View>
 					</Glass>
+					<ModelSheet
+						visible={modelOpen}
+						providers={catalog?.providers ?? []}
+						value={shownPick}
+						lockProvider
+						onChange={(next) => {
+							setModelPick(next);
+							threadPicks.set(threadId, next);
+						}}
+						onClose={() => setModelOpen(false)}
+					/>
 				</View>
 			</View>
 		</KeyboardAvoidingView>
@@ -678,18 +781,18 @@ const useStyles = makeStyles((color) =>
 		agentHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
 		agentLabel: { fontSize: 11, color: color.mute, flexShrink: 1 },
 		dock: { position: "absolute", left: 12, right: 12, gap: 8 },
-		capsule: { paddingHorizontal: 8, paddingVertical: 8, gap: 8 },
-		composerRow: { flexDirection: "row", alignItems: "flex-end", gap: 6 },
+		capsule: { paddingHorizontal: 8, paddingTop: 6, paddingBottom: 8, gap: 6 },
+		composerRow: { flexDirection: "row", alignItems: "center", gap: 6 },
 		input: {
-			flex: 1,
 			maxHeight: 140,
 			minHeight: 40,
 			color: color.fg,
-			paddingHorizontal: 6,
-			paddingTop: 10,
-			paddingBottom: 10,
+			paddingHorizontal: 8,
+			paddingTop: 8,
+			paddingBottom: 4,
 			fontSize: 16,
 		},
+		roundButton: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
 		sendButton: {
 			width: 40,
 			height: 40,

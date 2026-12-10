@@ -1,4 +1,5 @@
 import { t } from "./labels.ts";
+import { applyQueueEvent, type QueuedTurn } from "./turnQueue.ts";
 
 /**
  * Folds the raw `SessionEvent` stream into a flat list of "messages" that the
@@ -49,6 +50,10 @@ export type ChatMessage =
 			at: string;
 			/** The access level the turn ran with, when the record carries it. */
 			approvalPolicy?: string;
+			/** Guidance given to the running turn (`turn_steered`), not a turn of its own. */
+			steered?: boolean;
+			/** Which stretch of the turn: each guidance opens the next one (keys stay unique). */
+			part?: number;
 	  }
 	| {
 			kind: "assistant";
@@ -57,6 +62,7 @@ export type ChatMessage =
 			at: string;
 			completed: boolean;
 			aborted: boolean;
+			part?: number;
 	  }
 	| {
 			kind: "reasoning";
@@ -99,7 +105,7 @@ export type ThreadState = {
 	/** Messages in the order they will render. Mutated by `applyEvents`. */
 	messages: ChatMessage[];
 	/** Lookup tables so we can mutate in-place when later events arrive. */
-	byTurn: Map<string, { user?: number; assistant?: number }>;
+	byTurn: Map<string, { user?: number; assistant?: number; part?: number }>;
 	byTool: Map<string, number>;
 	byReasoning: Map<string, number>;
 	byPermission: Map<string, number>;
@@ -109,6 +115,8 @@ export type ThreadState = {
 	 * end. What "running" means on the phone — never a step left open.
 	 */
 	openTurnId: string | null;
+	/** Follow-ups waiting for the running turn, in order (`turnQueue.ts`). */
+	queue: QueuedTurn[];
 };
 
 type CorePayload = Record<string, unknown>;
@@ -122,6 +130,7 @@ export function createThreadState(): ThreadState {
 		byReasoning: new Map(),
 		byPermission: new Map(),
 		openTurnId: null,
+		queue: [],
 	};
 }
 
@@ -138,7 +147,7 @@ function closeTurn(state: ThreadState, turnId: string | null) {
 		const msg = state.messages[i];
 		if (!msg) continue;
 		if (msg.kind === "user") {
-			if (msg.turnId === closing) break;
+			if (msg.turnId === closing && !msg.steered) break;
 			continue;
 		}
 		if (msg.kind === "reasoning" && msg.turnId === closing && !msg.completed) {
@@ -163,6 +172,7 @@ export function applyEvents(state: ThreadState, events: RawSessionEvent[]): Thre
 		byReasoning: new Map(state.byReasoning),
 		byPermission: new Map(state.byPermission),
 		openTurnId: state.openTurnId ?? null,
+		queue: state.queue ?? [],
 	};
 
 	for (const event of ordered) {
@@ -467,7 +477,25 @@ function applyOne(state: ThreadState, event: RawSessionEvent) {
 	const kind = event.kind ?? { type: "" };
 	const turnId = kind.turnId ?? "";
 
+	const queue = applyQueueEvent(state.queue, kind);
+	if (queue) {
+		state.queue = queue;
+		return;
+	}
+
 	switch (kind.type) {
+		case "turn_steered": {
+			if (typeof kind.prompt !== "string" || !kind.prompt.trim()) break;
+			// What the agent says after the guidance reads below it, as a new stretch.
+			const refs = { ...(state.byTurn.get(turnId) ?? {}) };
+			const part = (refs.part ?? 0) + 1;
+			state.messages.push({ kind: "user", turnId, text: kind.prompt, at: event.occurredAt, steered: true, part });
+			refs.assistant = undefined;
+			refs.part = part;
+			state.byTurn.set(turnId, refs);
+			break;
+		}
+
 		case "session_started":
 		case "session_resumed":
 			pushSystem(state, event.eventId, "Sessão iniciada", event.occurredAt);
@@ -540,6 +568,7 @@ function applyOne(state: ThreadState, event: RawSessionEvent) {
 					at: event.occurredAt,
 					completed: false,
 					aborted: false,
+					...(refs.part ? { part: refs.part } : {}),
 				});
 				refs.assistant = state.messages.length - 1;
 				state.byTurn.set(turnId, refs);

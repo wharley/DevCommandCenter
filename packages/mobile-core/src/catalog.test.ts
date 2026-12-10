@@ -84,6 +84,8 @@ describe("catalog", () => {
 			approvalPolicy: "full_access",
 		});
 		expect(taskRequestBody({ ...base, worktree: true, access: null })).not.toHaveProperty("approvalPolicy");
+		expect(taskRequestBody({ ...base, worktree: true, planMode: true })).toMatchObject({ planMode: true });
+		expect(taskRequestBody({ ...base, worktree: true })).not.toHaveProperty("planMode");
 	});
 
 	it("offers only the access levels the agent enforces, picked like the desktop", () => {

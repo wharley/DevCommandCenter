@@ -14,6 +14,8 @@ export type CatalogModel = {
 	label: string;
 	description?: string;
 	recommended?: boolean;
+	/** The effort levels this model takes, in order (`["low", "medium", "high"]`). */
+	effortLevels?: string[];
 };
 
 /** `health` is `"Healthy"`, `{ Degraded: { reason } }` or `{ Unhealthy: { reason } }`. */
@@ -27,7 +29,15 @@ export type CatalogProvider = {
 	stable?: boolean;
 	/** `approvalPolicies`: the access levels the agent enforces itself. */
 	/** `vision: false`: images go as plain file references (desktop rule). */
-	capabilities?: { approvalPolicies?: string[]; vision?: boolean };
+	/** `supportsSteering`: takes guidance mid-turn (`turnQueue.ts`). */
+	/** `fastModeSupport`: `native` is a real switch; `prompt_fallback` only words in the prompt. */
+	capabilities?: {
+		approvalPolicies?: string[];
+		vision?: boolean;
+		supportsSteering?: boolean;
+		fastModeSupport?: "native" | "prompt_fallback";
+		planModeSupport?: "native" | "prompt_fallback";
+	};
 };
 
 export type CatalogRepository = {
@@ -142,6 +152,8 @@ export function accessDescription(policy: AccessPolicy): string {
 }
 
 export type TaskDraft = {
+	/** The agent shows its plan and waits before editing. */
+	planMode?: boolean;
 	requestId: string;
 	repositoryId: string;
 	prompt: string;
@@ -173,6 +185,8 @@ export function taskRequestBody(draft: TaskDraft) {
 		isolationMode: draft.worktree ? "protectedWorktree" : "localDirect",
 		...(draft.access ? { approvalPolicy: draft.access } : {}),
 		...(typeof draft.autoResume === "boolean" ? { autoResume: draft.autoResume } : {}),
+		// "Planejar antes de editar"; left out when off, as older phones sent it.
+		...(draft.planMode ? { planMode: true } : {}),
 	} as const;
 }
 

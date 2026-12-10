@@ -1,7 +1,8 @@
 /**
- * Nova tarefa: the composer is the screen. The project's mascot over its
- * dither asks what to do; the request is typed below, with the agent and
- * model, access, worktree and auto-resume as chips that open their choices. Creation runs on the desktop
+ * Nova tarefa: the project's mascot asks what to do; quiet rows name the
+ * project, where it runs and the access level, each opening its sheet; the
+ * composer sits at the bottom with `+` (attach, planejar antes, retomar após
+ * o limite), the agent and model pill, dictation and send. Creation runs on the desktop
  * (`POST /api/v1/mobile/tasks`, idempotent by `requestId`); the phone polls
  * its progress and opens the thread as soon as the session exists.
  */
@@ -18,7 +19,6 @@ import {
 	t,
 	taskRequestBody,
 	type AccessPolicy,
-	type CatalogProvider,
 	type MobileCatalog,
 	type TaskProgress,
 } from "@dcc/mobile-core";
@@ -28,16 +28,19 @@ import { useBackend } from "@/backend/session";
 import { errorMessage } from "@/backend/types";
 import { makeStyles, useTheme } from "@/theme";
 import { AccessList, confirmThen, PolicyIcon } from "@/ui/AccessPicker";
+import { ContextRow } from "@/ui/ContextRow";
+import { ModelPill, ModelSheet } from "@/ui/ModelSheet";
+import { MoreButton } from "@/ui/MoreSheet";
 import { ConnectionBanner } from "@/ui/ConnectionBanner";
-import { AttachButton, AttachmentTray, DictationStatus, MicButton, useAttachments } from "@/ui/ComposerTools";
+import { AttachmentTray, DictationStatus, MicButton, useAttachments } from "@/ui/ComposerTools";
 import { FileMentionList } from "@/ui/FileMentionList";
 import { useDictation } from "@/dictation/useDictation";
-import { GlassButton, GlassPill } from "@/ui/glass";
+import { GlassButton } from "@/ui/glass";
 import { haptic } from "@/ui/haptics";
 import { PickerSheet } from "@/ui/PickerSheet";
-import { Button, Loading, Mono, Panel } from "@/ui/primitives";
-import { AgentMascot, ProjectGlyph, projectTint } from "@/ui/sprites";
-import { Chip, DitherHero, GroupedList, Row } from "@/ui/surfaces";
+import { Button, Loading, Panel } from "@/ui/primitives";
+import { ProjectGlyph } from "@/ui/sprites";
+import { GroupedList, Row } from "@/ui/surfaces";
 import Feather from "@expo/vector-icons/Feather";
 import * as Crypto from "expo-crypto";
 import { router, useLocalSearchParams } from "expo-router";
@@ -75,6 +78,7 @@ export default function NewTaskScreen() {
 	const [worktree, setWorktree] = useState(true);
 	/** Starts from the desktop's default; null until it is read. */
 	const [autoResume, setAutoResume] = useState<boolean | null>(null);
+	const [planMode, setPlanMode] = useState(false);
 	const [access, setAccess] = useState<AccessPolicy | null>(null);
 	const [selection, setSelection] = useState({ start: 0, end: 0 });
 	/** Set once after a mention is inserted, to move the cursor past it. */
@@ -83,7 +87,7 @@ export default function NewTaskScreen() {
 	const input = useRef<TextInput>(null);
 	const scroll = useRef<KeyboardAwareScrollViewRef>(null);
 	const [phase, setPhase] = useState<Phase>({ kind: "editing" });
-	const [picker, setPicker] = useState<"project" | "agent" | "access" | null>(null);
+	const [picker, setPicker] = useState<"project" | "agent" | "where" | "access" | null>(null);
 	const alive = useRef(true);
 	const initialized = useRef(false);
 	/** Kept while the draft is unchanged, so a retry can't create the task twice. */
@@ -138,7 +142,7 @@ export default function NewTaskScreen() {
 	const attached = attachments.items.map((item) => item.path ?? item.id).join("|");
 	useEffect(() => {
 		requestId.current = null;
-	}, [repositoryId, prompt, providerId, model, worktree, access, autoResume, attached]);
+	}, [repositoryId, prompt, providerId, model, worktree, access, autoResume, planMode, attached]);
 
 	const provider = useMemo(
 		() => catalog?.providers.find((p) => p.id === providerId) ?? null,
@@ -190,10 +194,6 @@ export default function NewTaskScreen() {
 	const imagesUnsupported =
 		provider?.capabilities?.vision === false && attachments.items.some((item) => item.kind === "image");
 
-	const chooseProvider = (next: CatalogProvider) => {
-		setProviderId(next.id);
-		setModel(defaultModelId(next));
-	};
 
 	const create = async () => {
 		if (!ready || creating || !repositoryId || !providerId) return;
@@ -215,6 +215,7 @@ export default function NewTaskScreen() {
 					worktree,
 					access,
 					autoResume,
+					planMode,
 				}),
 			);
 			const deadline = Date.now() + GIVE_UP_MS;
@@ -248,21 +249,17 @@ export default function NewTaskScreen() {
 	};
 
 	const repoLabel = repository ? repositoryLabel(repository) : null;
-	const modelLabel = provider?.models.find((m) => m.id === model)?.label ?? null;
-	const tint = repository ? projectTint(repository.color, repository.rootPath) : color.accent;
-	const providerProblems = catalog?.providers.filter((p) => providerUnavailableReason(p)) ?? [];
 	const close = () => router.back();
 	const keyboardOpen = useKeyboardState((keyboard) => keyboard.isVisible);
 
 	return (
 		<View style={styles.root}>
-			<DitherHero tint={tint} height={440} />
 			<KeyboardAwareScrollView
 				ref={scroll}
 				style={{ flex: 1 }}
-				contentContainerStyle={[styles.content, { paddingTop: topInset + 64, paddingBottom: insets.bottom + 16 }]}
+				contentContainerStyle={[styles.content, { paddingTop: topInset + 64, paddingBottom: insets.bottom + 12 }]}
 				keyboardShouldPersistTaps="handled"
-				bottomOffset={24}
+				bottomOffset={16}
 			>
 				<ConnectionBanner backend={backend} />
 				{!catalog ? (
@@ -280,28 +277,78 @@ export default function NewTaskScreen() {
 					</Panel>
 				) : (
 					<>
-						{/* While typing, the hero steps aside so the whole composer clears the keyboard. */}
+						{/* While typing, the mascot and rows step aside so the composer clears the keyboard. */}
 						<View style={[styles.hero, keyboardOpen && styles.heroTyping]}>
-							{repository ? (
+							{repository && !keyboardOpen ? (
 								<ProjectGlyph
 									icon={repository.icon === "logo" ? repository.logo : repository.icon}
 									color={repository.color}
 									seed={repository.rootPath}
-									size={keyboardOpen ? 40 : 96}
+									size={72}
 									active={creating}
 								/>
 							) : null}
-							<View style={styles.heroText}>
-								{keyboardOpen ? null : <Text style={styles.lead}>O que vamos fazer em</Text>}
-								<Text style={[styles.heroTitle, keyboardOpen && styles.heroTitleTyping]} numberOfLines={2} accessibilityRole="header">
-									{repoLabel ?? "qual projeto"}?
+							{keyboardOpen ? null : (
+								<Text style={styles.heroTitle} accessibilityRole="header">
+									O que vamos fazer?
 								</Text>
-								{keyboardOpen ? null : <View style={styles.where}>
-									<Feather name={worktree ? "git-branch" : "folder"} size={12} color={color.mute} />
-									<Mono style={styles.whereText}>{worktree ? "num worktree novo" : "no checkout atual"}</Mono>
-								</View>}
-							</View>
+							)}
 						</View>
+
+						{keyboardOpen ? null : (
+							<View style={styles.rows}>
+								<ContextRow
+									leading={
+										repository ? (
+											<ProjectGlyph
+												icon={repository.icon === "logo" ? repository.logo : repository.icon}
+												color={repository.color}
+												seed={repository.rootPath}
+												size={20}
+											/>
+										) : (
+											<Feather name="folder" size={17} color={color.mute} />
+										)
+									}
+									label={repoLabel ?? "Escolha o projeto"}
+									accessibilityLabel={`Projeto: ${repoLabel ?? "nenhum"}. Trocar`}
+									onPress={creating ? undefined : () => setPicker("project")}
+								/>
+								<ContextRow
+									leading={<Feather name={worktree ? "git-branch" : "folder"} size={17} color={color.mute} />}
+									label={worktree ? "Novo worktree" : "Checkout atual"}
+									detail={worktree && repository?.baseBranch ? `a partir de ${repository.baseBranch}` : null}
+									accessibilityLabel={`Onde roda: ${worktree ? "novo worktree" : "checkout atual"}. Trocar`}
+									onPress={creating ? undefined : () => setPicker("where")}
+								/>
+								{provider ? (
+									<ContextRow
+										leading={<PolicyIcon policy={access} size={16} />}
+										label={availableAccess.length > 0 && access ? accessLabel(access) : t("composer.approval.managed")}
+										accessibilityLabel={`Acesso: ${access ? accessLabel(access) : "o agente decide"}. Trocar`}
+										onPress={creating || availableAccess.length === 0 ? undefined : () => setPicker("access")}
+									/>
+								) : null}
+							</View>
+						)}
+
+						{phase.kind === "editing" && phase.error ? (
+							<Panel tone="danger">
+								<Text style={styles.error}>{phase.error}</Text>
+								{phase.sessionId ? (
+									<Button
+										label="Abrir a conversa"
+										variant="ghost"
+										style={{ marginTop: 12 }}
+										onPress={() => router.replace({ pathname: "/thread/[id]", params: { id: phase.sessionId! } })}
+									/>
+								) : null}
+							</Panel>
+						) : null}
+
+						{mention && repositoryId ? (
+							<FileMentionList backend={backend} scope={{ repositoryId }} query={mention.query} onPick={insertMention} />
+						) : null}
 
 						<View style={styles.composer}>
 							<TextInput
@@ -332,50 +379,50 @@ export default function NewTaskScreen() {
 							<AttachmentTray attachments={attachments} />
 							{imagesUnsupported ? <Text style={styles.hint}>{t("composer.attachments.imagesUnsupported")}</Text> : null}
 							<DictationStatus dictation={dictation} />
-							{mention && repositoryId ? (
-								<FileMentionList backend={backend} scope={{ repositoryId }} query={mention.query} onPick={insertMention} />
-							) : null}
-
-							<View style={styles.chips}>
-								<Chip
-									label={provider ? `${provider.label}${modelLabel ? ` · ${modelLabel}` : ""}` : "Agente"}
-									leading={provider ? <AgentMascot provider={provider.id} state="idle" size={20} /> : undefined}
-									menu
-									onPress={creating ? undefined : () => setPicker("agent")}
-								/>
-								{provider && availableAccess.length > 0 && access ? (
-									<Chip
-										label={accessLabel(access)}
-										leading={<PolicyIcon policy={access} size={13} />}
-										menu
-										onPress={creating ? undefined : () => setPicker("access")}
-									/>
-								) : null}
-								<Chip
-									label={worktree ? "Novo worktree" : "Checkout atual"}
-									icon={worktree ? "git-branch" : "folder"}
-									selected={worktree}
-									onPress={creating ? undefined : () => setWorktree((value) => !value)}
-								/>
-								<Chip
-									label="Retomar após o limite"
-									icon="rotate-cw"
-									selected={autoResume === true}
-									onPress={creating ? undefined : () => setAutoResume((value) => !value)}
-								/>
-							</View>
-							{providerProblems.length > 0 ? (
-								<Text style={styles.hint}>
-									{providerProblems.map((p) => `${p.label}: ${providerUnavailableReason(p)}`).join(" · ")}
+							{planMode || autoResume ? (
+								<Text style={styles.flags} numberOfLines={1}>
+									{[planMode ? "Planeja antes de editar" : null, autoResume ? "Retoma após o limite" : null]
+										.filter(Boolean)
+										.join(" · ")}
 								</Text>
 							) : null}
-
 							<View style={styles.actions}>
-								<AttachButton attachments={attachments} disabled={creating} />
-								<MicButton dictation={dictation} disabled={creating} />
-								<View style={{ flex: 1 }}>
-									{creating ? <Text style={styles.progress}>{CREATING_TEXT[phase.step]}</Text> : null}
+								<MoreButton
+									attachments={attachments}
+									disabled={creating}
+									toggles={[
+										{
+											label: "Planejar antes de editar",
+											hint: "O agente mostra o plano e espera seu OK",
+											value: planMode,
+											onChange: setPlanMode,
+										},
+										{
+											label: "Retomar sozinho após o limite",
+											hint: "Continua quando o limite do plano voltar",
+											value: autoResume === true,
+											onChange: setAutoResume,
+										},
+									]}
+								/>
+								{provider ? (
+									<ModelPill
+										providers={catalog.providers}
+										pick={{ providerId: provider.id, model, effort: null, fast: false }}
+										// The desktop does not take an effort when it creates a task yet.
+										showEffort={false}
+										disabled={creating}
+										onPress={() => setPicker("agent")}
+									/>
+								) : null}
+								<View style={{ flex: 1, minWidth: 0 }}>
+									{creating ? (
+										<Text style={styles.progress} numberOfLines={1}>
+											{CREATING_TEXT[phase.step]}
+										</Text>
+									) : null}
 								</View>
+								<MicButton dictation={dictation} disabled={creating} />
 								<Pressable
 									onPress={() => {
 										haptic("success");
@@ -395,38 +442,13 @@ export default function NewTaskScreen() {
 								</Pressable>
 							</View>
 						</View>
-
-						{phase.kind === "editing" && phase.error ? (
-							<Panel tone="danger">
-								<Text style={styles.error}>{phase.error}</Text>
-								{phase.sessionId ? (
-									<Button
-										label="Abrir a conversa"
-										variant="ghost"
-										style={{ marginTop: 12 }}
-										onPress={() => router.replace({ pathname: "/thread/[id]", params: { id: phase.sessionId! } })}
-									/>
-								) : null}
-							</Panel>
-						) : null}
 					</>
 				)}
 			</KeyboardAwareScrollView>
 
 			<View style={[styles.topBar, { top: topInset + 8 }]}>
 				<GlassButton icon="x" accessibilityLabel="Fechar" onPress={close} />
-				{catalog && catalog.repositories.length > 0 ? (
-					<GlassPill
-						onPress={creating ? undefined : () => setPicker("project")}
-						accessibilityLabel={`Projeto: ${repoLabel ?? "nenhum"}. Trocar`}
-						style={styles.projectPill}
-					>
-						<Text style={styles.projectText} numberOfLines={1}>
-							{repoLabel ?? "Projeto"}
-						</Text>
-						<Feather name="chevron-down" size={15} color={color.mute} />
-					</GlassPill>
-				) : null}
+				<Text style={styles.topTitle}>Nova tarefa</Text>
 				<View style={{ width: 44 }} />
 			</View>
 
@@ -450,47 +472,39 @@ export default function NewTaskScreen() {
 				</GroupedList>
 			</PickerSheet>
 
-			<PickerSheet visible={picker === "agent"} title="Agente e modelo" onClose={() => setPicker(null)}>
-				{(catalog?.providers ?? []).map((p) => {
-					const reason = providerUnavailableReason(p);
-					const chosen = p.id === providerId;
-					return (
-						<GroupedList key={p.id} inset={54}>
-							<Row
-								onPress={
-									reason
-										? undefined
-										: () => {
-												haptic("select");
-												chooseProvider(p);
-												if (p.models.length <= 1) setPicker(null);
-											}
-								}
-								leading={<AgentMascot provider={p.id} state="idle" size={30} />}
-								title={p.label}
-								detail={reason ?? (chosen ? undefined : `${p.models.length} ${p.models.length === 1 ? "modelo" : "modelos"}`)}
-								trailing={chosen && p.models.length === 0 ? <Feather name="check" size={18} color={color.accent} /> : null}
-							/>
-							{chosen
-								? p.models.map((m) => (
-										<Row
-											key={m.id}
-											onPress={() => {
-												haptic("select");
-												setModel(m.id);
-												setPicker(null);
-											}}
-											leading={<View style={{ width: 30 }} />}
-											title={m.label}
-											detail={m.recommended ? "recomendado" : undefined}
-											trailing={m.id === model ? <Feather name="check" size={18} color={color.accent} /> : null}
-										/>
-									))
-								: null}
-						</GroupedList>
-					);
-				})}
+			<PickerSheet visible={picker === "where"} title="Onde roda" onClose={() => setPicker(null)}>
+				<GroupedList inset={54}>
+					{[
+						{ on: true, icon: "git-branch" as const, title: "Novo worktree", detail: repository?.baseBranch ? `Uma cópia isolada a partir de ${repository.baseBranch}` : "Uma cópia isolada do projeto" },
+						{ on: false, icon: "folder" as const, title: "Checkout atual", detail: "Edita direto a pasta do projeto no computador" },
+					].map((option) => (
+						<Row
+							key={option.title}
+							onPress={() => {
+								haptic("select");
+								setWorktree(option.on);
+								setPicker(null);
+							}}
+							leading={<Feather name={option.icon} size={18} color={color.mute} />}
+							title={option.title}
+							detail={option.detail}
+							trailing={worktree === option.on ? <Feather name="check" size={18} color={color.accent} /> : null}
+						/>
+					))}
+				</GroupedList>
 			</PickerSheet>
+
+			<ModelSheet
+				visible={picker === "agent"}
+				providers={catalog?.providers ?? []}
+				value={provider ? { providerId: provider.id, model, effort: null, fast: false } : null}
+				showEffort={false}
+				onChange={(next) => {
+					setProviderId(next.providerId);
+					setModel(next.model);
+				}}
+				onClose={() => setPicker(null)}
+			/>
 
 			<PickerSheet visible={picker === "access"} title="Acesso" onClose={() => setPicker(null)}>
 				<AccessList
@@ -526,24 +540,20 @@ function pickRepository(catalog: MobileCatalog, wanted?: string): string | null 
 const useStyles = makeStyles((color) =>
 	StyleSheet.create({
 		root: { flex: 1, backgroundColor: color.bg },
-		content: { flexGrow: 1, paddingHorizontal: 12, gap: 16 },
+		content: { flexGrow: 1, paddingHorizontal: 12, gap: 14 },
 		body: { color: color.mute, fontSize: 13, lineHeight: 19 },
 		error: { color: color.danger, fontSize: 12, lineHeight: 17 },
-		hint: { color: color.mute, fontSize: 12, lineHeight: 17, paddingHorizontal: 4 },
-		hero: { flexGrow: 1, alignItems: "center", justifyContent: "center", gap: 18, paddingVertical: 24 },
-		heroTyping: { flexGrow: 0, flexDirection: "row", gap: 12, paddingVertical: 4 },
-		heroTitleTyping: { fontSize: 20, lineHeight: 24 },
-		heroText: { alignItems: "center", gap: 6, paddingHorizontal: 16 },
-		lead: { color: color.mute, fontSize: 15 },
-		heroTitle: { color: color.fg, fontSize: 28, lineHeight: 33, fontWeight: "700", letterSpacing: -0.7, textAlign: "center" },
-		where: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 4 },
-		whereText: { color: color.mute, fontSize: 12 },
+		hint: { color: color.mute, fontSize: 12, lineHeight: 17, paddingHorizontal: 8 },
+		hero: { alignItems: "center", gap: 14, paddingTop: 24 },
+		heroTyping: { paddingTop: 0 },
+		heroTitle: { color: color.fg, fontSize: 26, lineHeight: 31, fontWeight: "700", letterSpacing: -0.6, textAlign: "center" },
+		rows: { paddingHorizontal: 8, marginTop: 8, flexGrow: 1 },
 		composer: {
 			borderRadius: 28,
-			paddingHorizontal: 14,
+			paddingHorizontal: 10,
 			paddingTop: 14,
 			paddingBottom: 10,
-			gap: 12,
+			gap: 10,
 			backgroundColor: color.panel,
 			borderWidth: StyleSheet.hairlineWidth,
 			borderColor: color.border,
@@ -553,28 +563,20 @@ const useStyles = makeStyles((color) =>
 			shadowOffset: { width: 0, height: 10 },
 		},
 		prompt: {
-			minHeight: 92,
+			minHeight: 96,
 			maxHeight: 240,
 			color: color.fg,
 			fontSize: 16,
 			lineHeight: 23,
-			paddingHorizontal: 4,
+			paddingHorizontal: 6,
 			paddingTop: 0,
 			paddingBottom: 0,
 		},
-		chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-		actions: {
-			flexDirection: "row",
-			alignItems: "center",
-			gap: 6,
-			paddingTop: 10,
-			borderTopWidth: StyleSheet.hairlineWidth,
-			borderTopColor: color.border,
-		},
-		progress: { color: color.mute, fontSize: 12, textAlign: "right", paddingRight: 6 },
-		send: { width: 44, height: 44, borderRadius: 999, alignItems: "center", justifyContent: "center", backgroundColor: color.accent },
+		flags: { color: color.mute, fontSize: 12, paddingHorizontal: 6 },
+		actions: { flexDirection: "row", alignItems: "center", gap: 8 },
+		progress: { color: color.mute, fontSize: 12, textAlign: "right", paddingRight: 4 },
+		send: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: color.accent },
 		topBar: { position: "absolute", left: 16, right: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-		projectPill: { paddingHorizontal: 16, maxWidth: 240 },
-		projectText: { color: color.fg, fontSize: 15, fontWeight: "600", flexShrink: 1 },
+		topTitle: { color: color.fg, fontSize: 15, fontWeight: "600" },
 	}),
 );

@@ -25,7 +25,7 @@ export function messageKey(msg: ChatMessage, fallbackIndex: number): string {
 	switch (msg.kind) {
 		case "user":
 		case "assistant":
-			return `${msg.kind}-${msg.turnId}`;
+			return msg.part ? `${msg.kind}-${msg.turnId}-${msg.part}` : `${msg.kind}-${msg.turnId}`;
 		case "reasoning":
 			return `reasoning-${msg.id}`;
 		case "tool":
