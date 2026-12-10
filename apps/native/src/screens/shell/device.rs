@@ -6,10 +6,13 @@ use std::sync::Arc;
 
 use futures::StreamExt;
 use futures::channel::mpsc;
-use gpui::{AnyElement, AppContext, Context, Entity, Subscription, Window, div, prelude::*};
+use gpui::{
+    AnyElement, AppContext, Context, Entity, Subscription, Window, canvas, div, prelude::*, px,
+};
 
 use super::Shell;
 use crate::screens::device::agent::{AgentHost, AgentRequest};
+use crate::screens::device::floating::{self, Presentation};
 use crate::screens::device::owners::Owner;
 use crate::screens::device::{DeviceEvent, DevicePanel};
 
@@ -67,11 +70,23 @@ impl Shell {
     fn agent_device(&mut self, request: AgentRequest, window: &mut Window, cx: &mut Context<Self>) {
         match request {
             AgentRequest::Open { udid, owner, reply } => {
+                // The person watches from the conversation's corner; the
+                // panel stays as they left it when it is beside it.
                 if self.device.is_none() {
-                    self.toggle_device(window, cx);
+                    self.create_device(Presentation::Floating, window, cx);
                 }
                 if let Some((panel, _)) = &self.device {
-                    panel.update(cx, |panel, cx| panel.agent_open(owner, udid, reply, cx));
+                    panel.update(cx, |panel, cx| {
+                        if panel.presentation == Presentation::Hidden {
+                            panel.set_presentation(Presentation::Floating, cx);
+                        }
+                        panel.agent_open(owner, udid, reply, cx)
+                    });
+                }
+            }
+            AgentRequest::Did { udid, action } => {
+                if let Some((panel, _)) = &self.device {
+                    panel.update(cx, |panel, cx| panel.agent_did(&udid, action, cx));
                 }
             }
             AgentRequest::Link { udid, reply } => {
@@ -84,21 +99,55 @@ impl Shell {
         }
     }
 
+    /// The header's phone: opens the panel, brings the picture in the
+    /// corner back beside the conversation, or closes the panel.
     pub(super) fn toggle_device(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.device.take().is_none() {
-            let panel = cx.new(DevicePanel::new);
-            let events = cx.subscribe_in(&panel, window, |shell, _, event, _, cx| match event {
-                DeviceEvent::Closed => {
-                    shell.device = None;
-                    shell.sync_header(cx);
-                    cx.notify();
-                }
-            });
-            self.device = Some((panel, events));
-            self.device_task_changed(cx);
+        match &self.device {
+            None => self.create_device(Presentation::Docked, window, cx),
+            Some((panel, _)) if panel.read(cx).presentation != Presentation::Docked => {
+                panel.update(cx, |panel, cx| {
+                    panel.set_presentation(Presentation::Docked, cx)
+                });
+            }
+            Some(_) => self.device = None,
         }
         self.sync_header(cx);
         cx.notify();
+    }
+
+    fn create_device(
+        &mut self,
+        presentation: Presentation,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let corner = self.prefs.device_preview_corner;
+        let panel = cx.new(|cx| {
+            let mut panel = DevicePanel::new(cx);
+            panel.presentation = presentation;
+            panel.corner = corner;
+            panel
+        });
+        let events = cx.subscribe_in(&panel, window, |shell, _, event, _, cx| match event {
+            DeviceEvent::Closed => {
+                shell.device = None;
+                shell.sync_header(cx);
+                cx.notify();
+            }
+            DeviceEvent::Presentation => {
+                shell.sync_header(cx);
+                cx.notify();
+            }
+            DeviceEvent::Moved(corner) => {
+                shell.prefs.device_preview_corner = *corner;
+                if let Err(error) = shell.prefs.save(&shell.prefs_path) {
+                    eprintln!("[dcc-native] could not save the picture's corner: {error}");
+                }
+                cx.notify();
+            }
+        });
+        self.device = Some((panel, events));
+        self.device_task_changed(cx);
     }
 
     /// The task on screen, as the Device panel names it.
@@ -135,15 +184,52 @@ impl Shell {
         panel.update(cx, |panel, cx| panel.task_changed(task, &finished, cx));
     }
 
-    pub(super) fn device_open(&self) -> bool {
-        self.device.is_some()
+    /// The panel beside the conversation (not the picture in its corner).
+    pub(super) fn device_open(&self, cx: &gpui::App) -> bool {
+        self.device
+            .as_ref()
+            .is_some_and(|(panel, _)| panel.read(cx).presentation == Presentation::Docked)
     }
 
-    /// The conversation with the panel at its right.
-    pub(super) fn with_device(&self, content: AnyElement) -> AnyElement {
+    /// The conversation with the panel at its right, or with the picture
+    /// in its corner.
+    pub(super) fn with_device(&self, content: AnyElement, cx: &gpui::App) -> AnyElement {
         let Some((panel, _)) = &self.device else {
             return content;
         };
+        let shown = panel.read(cx);
+        if shown.presentation != Presentation::Docked {
+            let corner = shown.corner;
+            let area = shown.area.clone();
+            let place = div().absolute();
+            let place = if corner.is_top() {
+                place.top(px(floating::TOP))
+            } else {
+                place.bottom(px(floating::bottom(f32::from(area.get().size.width))))
+            };
+            let place = if corner.is_left() {
+                place.left(px(floating::EDGE))
+            } else {
+                place.right(px(floating::EDGE))
+            };
+            return div()
+                .relative()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .min_w_0()
+                .child(content)
+                .child(
+                    canvas(move |bounds, _, _| area.set(bounds), |_, _, _, _| {})
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                )
+                .child(place.child(panel.clone()))
+                .into_any_element();
+        }
         div()
             .flex()
             .flex_1()

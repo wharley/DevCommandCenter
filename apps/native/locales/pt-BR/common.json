@@ -6939,7 +6939,24 @@
     "retry": "Tentar de novo",
     "recent": "Recentes",
     "iphones": "iPhone",
-    "ipads": "iPad"
+    "ipads": "iPad",
+    "preview": {
+      "live": "ao vivo",
+      "starting": "ligando",
+      "failed": "erro",
+      "collapse": "Recolher",
+      "dock": "Abrir no painel",
+      "hide": "Fechar a miniatura (o simulador continua ligado)",
+      "looked": "olhou a tela",
+      "tappedOn": "tocou em “{{label}}”",
+      "tapped": "tocou na tela",
+      "swiped": "deslizou na tela",
+      "typed": "digitou “{{text}}”",
+      "pressed": "apertou {{button}}",
+      "launched": "abriu {{app}}",
+      "opened": "abriu {{url}}",
+      "installed": "instalou o app"
+    }
   },
   "delivery": {
     "checksBlocked": {

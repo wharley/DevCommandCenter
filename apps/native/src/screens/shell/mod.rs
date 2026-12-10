@@ -1140,7 +1140,7 @@ impl Render for Shell {
                     };
                     let content = self.with_browser(content, window, cx);
                     #[cfg(target_os = "macos")]
-                    let content = self.with_device(content);
+                    let content = self.with_device(content, cx);
                     self.with_terminal(content, cx)
                 }
                 Surface::NewTask => {

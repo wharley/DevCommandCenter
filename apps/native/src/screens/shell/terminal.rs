@@ -115,7 +115,7 @@ impl Shell {
         };
         let browser_open = self.browser_open();
         #[cfg(target_os = "macos")]
-        let device_open = self.device_open();
+        let device_open = self.device_open(cx);
         #[cfg(not(target_os = "macos"))]
         let device_open = false;
         let editor = self.preferred_editor();

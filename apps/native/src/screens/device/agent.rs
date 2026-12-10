@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use dcc_server::device_tools::{DeviceFuture, DeviceHost, OpenDevice};
+use dcc_server::device_tools::{DeviceAction, DeviceFuture, DeviceHost, OpenDevice};
 use futures::channel::{mpsc, oneshot};
 use gpui::Context;
 use serde_json::{Value, json};
@@ -34,6 +34,8 @@ pub enum AgentRequest {
         udid: String,
         reply: oneshot::Sender<Result<Arc<DeviceLink>, String>>,
     },
+    /// The agent's next step on `udid`, for the picture's caption.
+    Did { udid: String, action: DeviceAction },
 }
 
 pub struct AgentHost {
@@ -103,6 +105,13 @@ impl DeviceHost for AgentHost {
                 .await
                 .map_err(|_| "the simulator helper ended".to_string())?
         })
+    }
+
+    fn did(&self, udid: &str, action: DeviceAction) {
+        let _ = self.requests.unbounded_send(AgentRequest::Did {
+            udid: udid.to_string(),
+            action,
+        });
     }
 
     fn type_text(&self, udid: String, text: String) -> DeviceFuture<()> {

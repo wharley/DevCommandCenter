@@ -43,6 +43,26 @@ pub trait DeviceHost: Send + Sync {
     fn command(&self, udid: String, command: Value) -> DeviceFuture<Value>;
     /// `text` typed on the simulator's keyboard.
     fn type_text(&self, udid: String, text: String) -> DeviceFuture<()>;
+    /// What the agent is about to do on `udid`, for the person watching it
+    /// (the app's caption under the simulator).
+    fn did(&self, _udid: &str, _action: DeviceAction) {}
+}
+
+/// An agent's step on the simulator, as the person watching it is told.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DeviceAction {
+    /// Looked at it: a screenshot or its accessibility elements.
+    Look,
+    /// Tapped the element `label` names, if it named one, at `x`,`y`
+    /// (0..1 of the screen).
+    Tap { label: Option<String>, x: f64, y: f64 },
+    Swipe,
+    Type(String),
+    Button(String),
+    /// Launched the app with this bundle id.
+    Launch(String),
+    OpenUrl(String),
+    Install,
 }
 
 static HOST: OnceLock<Arc<dyn DeviceHost>> = OnceLock::new();
@@ -446,6 +466,12 @@ async fn run(
     let device = session_device(session_id)?;
     let udid = device.udid.clone();
     match name {
+        "dcc_device_screenshot" | "dcc_device_describe" => host.did(&udid, DeviceAction::Look),
+        "dcc_device_swipe" => host.did(&udid, DeviceAction::Swipe),
+        "dcc_device_install" => host.did(&udid, DeviceAction::Install),
+        _ => {}
+    }
+    match name {
         "dcc_device_screenshot" => {
             let png = blocking(move || {
                 let path = std::env::temp_dir().join(format!("dcc-device-{udid}.png"));
@@ -471,6 +497,7 @@ async fn run(
         }
         "dcc_device_tap" => {
             let args = parse::<TapArgs>(&arguments).ok_or("invalid arguments")?;
+            let named = args.label.clone().filter(|_| args.x.is_none() || args.y.is_none());
             let (x, y, what) = match (args.x, args.y, args.label) {
                 (Some(x), Some(y), _) => (x, y, format!("at {x:.0},{y:.0}")),
                 (_, _, Some(label)) => {
@@ -503,6 +530,15 @@ async fn run(
                 }
                 _ => return Err("tap needs x and y, or a label".into()),
             };
+            let (unit_x, unit_y) = unit(&device, x, y);
+            host.did(
+                &udid,
+                DeviceAction::Tap {
+                    label: named,
+                    x: unit_x,
+                    y: unit_y,
+                },
+            );
             touch(host, &device, "begin", x, y).await?;
             tokio::time::sleep(Duration::from_millis(60)).await;
             touch(host, &device, "end", x, y).await?;
@@ -525,23 +561,27 @@ async fn run(
         }
         "dcc_device_type" => {
             let args = parse::<TextArgs>(&arguments).ok_or("invalid arguments")?;
+            host.did(&udid, DeviceAction::Type(args.text.clone()));
             host.type_text(udid, args.text).await?;
             Ok(text("Typed."))
         }
         "dcc_device_button" => {
             let args = parse::<ButtonArgs>(&arguments).ok_or("invalid arguments")?;
+            host.did(&udid, DeviceAction::Button(args.name.clone()));
             host.command(udid, json!({"op":"button","name":args.name}))
                 .await?;
             Ok(text(format!("Pressed {}.", args.name)))
         }
         "dcc_device_launch" => {
             let args = parse::<LaunchArgs>(&arguments).ok_or("invalid arguments")?;
+            host.did(&udid, DeviceAction::Launch(args.bundle_id.clone()));
             let bundle = args.bundle_id.clone();
             blocking(move || simctl(&["launch", &udid, &bundle])).await?;
             Ok(text(format!("Launched {}.", args.bundle_id)))
         }
         "dcc_device_open_url" => {
             let args = parse::<UrlArgs>(&arguments).ok_or("invalid arguments")?;
+            host.did(&udid, DeviceAction::OpenUrl(args.url.clone()));
             let url = args.url.clone();
             blocking(move || simctl(&["openurl", &udid, &url])).await?;
             Ok(text(format!("Opened {}.", args.url)))
@@ -662,6 +702,7 @@ mod tests {
     struct Fake {
         commands: Mutex<Vec<Value>>,
         typed: Mutex<Vec<String>>,
+        done: Mutex<Vec<DeviceAction>>,
     }
 
     impl DeviceHost for Fake {
@@ -693,6 +734,10 @@ mod tests {
         fn type_text(&self, _udid: String, text: String) -> DeviceFuture<()> {
             self.typed.lock().unwrap().push(text);
             Box::pin(async { Ok(()) })
+        }
+
+        fn did(&self, _udid: &str, action: DeviceAction) {
+            self.done.lock().unwrap().push(action);
         }
     }
 
@@ -746,6 +791,15 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(fake.typed.lock().unwrap().as_slice(), ["Olá"]);
+        // The person is told each step: the tap on the label, then the text.
+        let done = fake.done.lock().unwrap().clone();
+        assert_eq!(done.len(), 2, "{done:?}");
+        let DeviceAction::Tap { label, x, .. } = &done[0] else {
+            panic!("{done:?}");
+        };
+        assert_eq!(label.as_deref(), Some("ajustes"));
+        assert!((x - 990.0 / 1206.0).abs() < 1e-6);
+        assert_eq!(done[1], DeviceAction::Type("Olá".into()));
         let missing = run(
             &fake,
             session,

@@ -37,6 +37,29 @@ pub struct Prefs {
     pub density: crate::theme::Density,
     /// The first-run guide was finished or skipped (`dcc.onboarding.complete`).
     pub onboarding_complete: bool,
+    /// The conversation's corner where the simulator's picture sits.
+    pub device_preview_corner: PreviewCorner,
+}
+
+/// A corner of the conversation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PreviewCorner {
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    #[default]
+    BottomRight,
+}
+
+impl PreviewCorner {
+    pub fn is_top(self) -> bool {
+        matches!(self, Self::TopLeft | Self::TopRight)
+    }
+
+    pub fn is_left(self) -> bool {
+        matches!(self, Self::TopLeft | Self::BottomLeft)
+    }
 }
 
 impl Default for Prefs {
@@ -54,6 +77,7 @@ impl Default for Prefs {
             preferred_editor: dcc_infra::editor_launch::EDITORS[0].id.to_string(),
             density: crate::theme::Density::Comfortable,
             onboarding_complete: false,
+            device_preview_corner: PreviewCorner::default(),
         }
     }
 }

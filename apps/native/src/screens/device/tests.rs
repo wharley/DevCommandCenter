@@ -10,7 +10,7 @@ use crate::data::device::decode::Decoder;
 use crate::data::device::stream::{Chunk, Reader};
 use crate::theme::{Theme, ThemePreference};
 
-fn open(cx: &mut TestAppContext) -> (gpui::Entity<DevicePanel>, &mut gpui::VisualTestContext) {
+pub(super) fn open(cx: &mut TestAppContext) -> (gpui::Entity<DevicePanel>, &mut gpui::VisualTestContext) {
     cx.update(|cx| {
         cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
         crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
@@ -18,14 +18,14 @@ fn open(cx: &mut TestAppContext) -> (gpui::Entity<DevicePanel>, &mut gpui::Visua
     cx.add_window_view(|_, cx| DevicePanel::new(cx))
 }
 
-fn draw(cx: &mut gpui::VisualTestContext) {
+pub(super) fn draw(cx: &mut gpui::VisualTestContext) {
     cx.run_until_parked();
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
 }
 
 /// The first picture of the simulator's stream in the fixture.
-fn first_picture() -> crate::data::device::decode::Picture {
+pub(super) fn first_picture() -> crate::data::device::decode::Picture {
     let stream = include_bytes!("../../data/device/testdata/iphone-16-pro.avcc");
     let chunks = Reader::default().push(stream).unwrap();
     let Chunk::Description(avcc) = &chunks[0] else {
@@ -132,7 +132,7 @@ fn real_simulator_streams_through_the_helper() {
     assert!(tree.is_ok(), "{tree:?}");
 }
 
-fn sim(udid: &str, booted: bool) -> Simulator {
+pub(super) fn sim(udid: &str, booted: bool) -> Simulator {
     Simulator {
         udid: udid.into(),
         name: format!("iPhone {udid}"),
@@ -143,7 +143,7 @@ fn sim(udid: &str, booted: bool) -> Simulator {
     }
 }
 
-fn task(id: &str) -> super::owners::Owner {
+pub(super) fn task(id: &str) -> super::owners::Owner {
     super::owners::Owner {
         task_id: id.into(),
         title: format!("Tarefa {id}"),

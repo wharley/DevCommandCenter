@@ -10,6 +10,7 @@
 //! The power mark shuts one down.
 
 pub(crate) mod agent;
+pub(crate) mod floating;
 mod keys;
 pub(crate) mod owners;
 mod view;
@@ -38,6 +39,10 @@ impl Drop for DevicePanel {
 
 pub enum DeviceEvent {
     Closed,
+    /// Docked, in the corner, collapsed or hidden: the shell lays it out again.
+    Presentation,
+    /// The picture was dragged to another corner.
+    Moved(crate::prefs::PreviewCorner),
 }
 
 impl gpui::EventEmitter<DeviceEvent> for DevicePanel {}
@@ -91,6 +96,16 @@ pub struct DevicePanel {
     pub(crate) owners: Owners,
     /// The task on screen.
     pub(crate) task: Option<Owner>,
+    /// Beside the conversation or in its corner (`floating`).
+    pub(crate) presentation: floating::Presentation,
+    pub(crate) corner: crate::prefs::PreviewCorner,
+    /// The agent's last step, for the picture's caption.
+    pub(crate) step: Option<floating::Step>,
+    pub(crate) drag: Option<floating::Drag>,
+    /// Where the picture and the conversation were last drawn.
+    pub(crate) card: floating::Area,
+    pub(crate) area: floating::Area,
+    _ring: Option<Task<()>>,
     _list: Option<Task<()>>,
     _start: Option<Task<()>>,
     _frames: Option<Task<()>>,
@@ -116,6 +131,13 @@ impl DevicePanel {
             agent_choosing: false,
             owners: Owners::default(),
             task: None,
+            presentation: floating::Presentation::default(),
+            corner: crate::prefs::PreviewCorner::default(),
+            step: None,
+            drag: None,
+            card: Rc::default(),
+            area: Rc::default(),
+            _ring: None,
             _list: None,
             _start: None,
             _frames: None,

@@ -19,7 +19,7 @@ pub const WIDTH: f32 = 400.0;
 /// Room around the screen; the corner mask reaches into it.
 const MARGIN: f32 = 24.0;
 /// An iPhone's display corners: ~55pt on a 402pt wide screen.
-const CORNER: f32 = 0.135;
+pub(super) const CORNER: f32 = 0.135;
 
 fn icon_button(id: &'static str, icon: &'static str) -> Button {
     Button::new(id)
@@ -32,7 +32,7 @@ fn icon_button(id: &'static str, icon: &'static str) -> Button {
 /// GPUI clips a video surface only to a rectangle, so the display's rounded
 /// corners are painted over it: in each corner, the bit outside the arc in
 /// the panel's color, and a hairline along the rounded edge.
-fn corner_mask(radius: f32, background: gpui::Hsla, line: gpui::Hsla) -> AnyElement {
+pub(super) fn corner_mask(radius: f32, background: gpui::Hsla, line: gpui::Hsla) -> AnyElement {
     div()
         .absolute()
         .top_0()
@@ -432,6 +432,9 @@ impl DevicePanel {
 
 impl Render for DevicePanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.presentation != super::floating::Presentation::Docked {
+            return self.render_preview(cx);
+        }
         let colors = cx.theme().colors.clone();
         // Linked but no picture yet (a second or two): still starting, not
         // an empty black screen.
@@ -501,5 +504,6 @@ impl Render for DevicePanel {
             .bg(colors.background)
             .child(self.bar(cx))
             .child(div().flex_1().min_h_0().child(body))
+            .into_any_element()
     }
 }
