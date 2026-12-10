@@ -1,6 +1,6 @@
 {
   "name": "dcc",
-  "version": "0.3.22",
+  "version": "0.3.23",
   "description": "Dev Command Center inside Codex: the project's memory across sessions, the project rules checked when a turn ends, and DCC's reviewer for a second opinion.",
   "author": {
     "name": "wharley",
