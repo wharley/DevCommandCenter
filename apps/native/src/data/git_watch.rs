@@ -77,6 +77,23 @@ pub(crate) fn run_blocking<F: std::future::Future>(future: F) -> F::Output {
     }
 }
 
+/// Whether `refresh_one` would read anything for this task now; when not,
+/// the task gets no thread of its own this wake.
+fn needs_read(task: &Watched, snapshot: Option<&GitSnapshot>, now: i64) -> bool {
+    let Some(snapshot) = snapshot else {
+        return true;
+    };
+    due(snapshot.git_at, GIT_EVERY_MS, now)
+        || due(snapshot.pr_at, PR_EVERY_MS, now)
+        || (wants_diff(task, snapshot) && due(snapshot.diff_at, DIFF_EVERY_MS, now))
+}
+
+fn wants_diff(task: &Watched, snapshot: &GitSnapshot) -> bool {
+    task.finished_turn
+        && snapshot.is_clean()
+        && snapshot.pr.as_ref().is_some_and(|pr| pr.number.is_none())
+}
+
 fn refresh_one(db_path: &Path, task: &Watched, mut snapshot: GitSnapshot, now: i64) -> GitSnapshot {
     if due(snapshot.git_at, GIT_EVERY_MS, now) {
         if let Ok(git) = read_rail_git_status(&task.root) {
@@ -94,10 +111,7 @@ fn refresh_one(db_path: &Path, task: &Watched, mut snapshot: GitSnapshot, now: i
         }
         snapshot.pr_at = Some(now);
     }
-    let wants_diff = task.finished_turn
-        && snapshot.is_clean()
-        && snapshot.pr.as_ref().is_some_and(|pr| pr.number.is_none());
-    if wants_diff && due(snapshot.diff_at, DIFF_EVERY_MS, now) {
+    if wants_diff(task, &snapshot) && due(snapshot.diff_at, DIFF_EVERY_MS, now) {
         if let Ok(diff) = run_blocking(workspace_git_branch_diff(db_path, &task.root)) {
             snapshot.committed_vs_base = Some(diff.changes.len());
         }
@@ -117,6 +131,7 @@ pub fn refresh(
     cache.retain(|id, _| watched.iter().any(|task| &task.id == id));
     let present: Vec<&Watched> = watched
         .iter()
+        .filter(|task| needs_read(task, cache.get(&task.id), now))
         .filter(|task| Path::new(&task.root).is_dir())
         .collect();
     for batch in present.chunks(PARALLEL) {
@@ -274,5 +289,61 @@ mod tests {
         let cache = HashMap::from([("gone".to_string(), GitSnapshot::default())]);
         let refreshed = refresh(Path::new("/nonexistent.sqlite"), &[], cache, 0);
         assert!(refreshed.is_empty());
+    }
+
+    fn watched(finished_turn: bool) -> Watched {
+        Watched {
+            id: "t".into(),
+            root: "/nonexistent-checkout".into(),
+            branch: "dcc/task".into(),
+            finished_turn,
+        }
+    }
+
+    #[test]
+    fn a_task_gets_a_read_only_when_one_of_its_cadences_is_due() {
+        let now = 1_000_000;
+        let task = watched(false);
+        assert!(needs_read(&task, None, now));
+        let fresh = GitSnapshot {
+            git_at: Some(now - 5_000),
+            pr_at: Some(now - 5_000),
+            ..snapshot(0, Some("CLEAN"))
+        };
+        assert!(!needs_read(&task, Some(&fresh), now));
+        let git_due = GitSnapshot {
+            git_at: Some(now - GIT_EVERY_MS),
+            ..fresh.clone()
+        };
+        assert!(needs_read(&task, Some(&git_due), now));
+        let pr_due = GitSnapshot {
+            pr_at: Some(now - PR_EVERY_MS),
+            ..fresh.clone()
+        };
+        assert!(needs_read(&task, Some(&pr_due), now));
+
+        // A finished, clean task without a PR also waits on its branch diff.
+        let mut no_pr = fresh.clone();
+        no_pr.pr.as_mut().unwrap().number = None;
+        assert!(!needs_read(&task, Some(&no_pr), now));
+        assert!(needs_read(&watched(true), Some(&no_pr), now));
+        let diff_read = GitSnapshot {
+            diff_at: Some(now - 5_000),
+            ..no_pr
+        };
+        assert!(!needs_read(&watched(true), Some(&diff_read), now));
+    }
+
+    #[test]
+    fn a_wake_with_nothing_due_keeps_the_cache_as_it_was() {
+        let now = 1_000_000;
+        let fresh = GitSnapshot {
+            git_at: Some(now - 5_000),
+            pr_at: Some(now - 5_000),
+            ..snapshot(1, Some("DIRTY"))
+        };
+        let cache = HashMap::from([("t".to_string(), fresh.clone())]);
+        let refreshed = refresh(Path::new("/nonexistent.sqlite"), &[watched(true)], cache, now);
+        assert_eq!(refreshed.get("t"), Some(&fresh));
     }
 }

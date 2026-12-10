@@ -11,6 +11,7 @@ mod recap;
 mod remote;
 mod remote_delivery;
 mod remote_files;
+mod status_beat;
 pub(crate) mod review;
 mod tree;
 mod turn;
@@ -128,6 +129,8 @@ pub struct CodeColumn {
     pub(crate) status: Option<WorkspaceGitStatusOutput>,
     /// The last status read failed (shown until one succeeds).
     pub(crate) status_error: Option<String>,
+    /// When an unchanged status last redrew the column.
+    status_beat: status_beat::StatusBeat,
     pub(crate) changes: changes::Changes,
     pub(crate) delivery: delivery::Delivery,
     /// A step the room's change card asked for, kept across the switch of
@@ -201,6 +204,7 @@ impl CodeColumn {
             tree: Arc::default(),
             status: None,
             status_error: None,
+            status_beat: Default::default(),
             changes: changes::Changes::new(),
             files_while_empty: None,
             delivery: delivery::Delivery::default(),
@@ -523,6 +527,13 @@ impl CodeColumn {
     }
 
     fn apply_status(&mut self, status: WorkspaceGitStatusOutput, cx: &mut Context<Self>) {
+        // Nothing moved: files, cards and conflicts stay as they are.
+        if self.status_error.is_none() && self.status.as_ref() == Some(&status) {
+            if self.status_beat.stamps_due(std::time::Instant::now()) {
+                cx.notify();
+            }
+            return;
+        }
         let pairs = |entries: &[dcc_core::domain::workspace_git::WorkspaceGitChangeEntry]| {
             entries
                 .iter()
@@ -558,6 +569,7 @@ impl CodeColumn {
         self.status_error = None;
         self.status = Some(status);
         self.follow_conflicts(cx);
+        self.status_beat.drawn(std::time::Instant::now());
         cx.notify();
     }
 }
