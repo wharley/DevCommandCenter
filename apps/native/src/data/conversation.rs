@@ -60,6 +60,9 @@ pub struct Conversation {
     pub auto_resume: bool,
     /// Follow-ups waiting for the running turn, in order.
     pub queue: Arc<Vec<QueuedTurn>>,
+    /// The latest turn's id and the access level it ran with.
+    pub last_turn_access:
+        Option<(String, dcc_core::domain::provider::ProviderApprovalPolicy)>,
     /// No conversation yet: the first prompt starts one.
     pub start: Option<ThreadStart>,
     /// How another conversation of the task starts (a snippet sent to a
@@ -546,6 +549,7 @@ pub fn load(
     }
     conversation.rows = cache.rows.clone();
     conversation.queue = cache.queue.clone();
+    conversation.last_turn_access = super::turn_access::latest_turn_access(&cache.events);
     conversation.turn_tokens = cache.turn_tokens.clone();
     conversation.last_sequence = cache.last_sequence;
     if first_read {

@@ -28,7 +28,7 @@ pub(crate) fn load_settings() -> ComposerSettings {
 }
 
 impl Composer {
-    fn task(&self) -> &str {
+    pub(super) fn task(&self) -> &str {
         self.session.task_id.as_deref().unwrap_or_default()
     }
 
@@ -257,7 +257,7 @@ impl Composer {
         self.refresh_catalog(cx);
     }
 
-    fn save_settings(&self) {
+    pub(super) fn save_settings(&self) {
         if cfg!(test) {
             return;
         }

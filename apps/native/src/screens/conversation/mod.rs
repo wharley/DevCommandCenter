@@ -565,6 +565,7 @@ impl ConversationView {
             usage_limit: next.usage_limit.clone(),
             goal: next.goal.clone(),
             queue: next.queue.clone(),
+            last_turn_access: next.last_turn_access.clone(),
             start: next.start.clone(),
             new_thread: next.new_thread.clone(),
             project_id: next.project_id.clone(),

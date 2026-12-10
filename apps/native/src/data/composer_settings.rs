@@ -187,6 +187,11 @@ impl ComposerSettings {
         )
     }
 
+    /// The pick stored for this task and provider, as its key.
+    pub fn stored_approval(&self, task: &str, provider: &str) -> Option<&str> {
+        self.approval.get(&format!("{task}|{provider}")).map(String::as_str)
+    }
+
     pub fn set_approval(&mut self, task: &str, provider: &str, policy: ProviderApprovalPolicy) {
         self.approval
             .insert(format!("{task}|{provider}"), policy_key(policy).to_string());

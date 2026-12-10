@@ -4,6 +4,7 @@
 //! conversation while you move between tasks. Files go in as chips: the +
 //! menu, a pasted image, a drop, or `@arquivo`.
 
+mod access_sync;
 mod account_usage;
 mod accounts;
 mod annotate;
@@ -85,6 +86,9 @@ pub struct ComposerSession {
     pub new_thread: Option<crate::data::conversation::ThreadStart>,
     /// Follow-ups waiting for the running turn (`project_turn_queue`).
     pub queue: std::sync::Arc<Vec<dcc_core::domain::session::QueuedTurn>>,
+    /// The latest turn's id and access level (`turn_access`).
+    pub last_turn_access:
+        Option<(String, dcc_core::domain::provider::ProviderApprovalPolicy)>,
     pub auto_resume: bool,
     pub context: Option<crate::data::conversation::ExecutionContext>,
 }
@@ -172,6 +176,8 @@ pub struct Composer {
     pub(crate) quick: bool,
     /// Drafts by conversation, also kept on disk.
     drafts: HashMap<String, String>,
+    /// Per conversation, the turn whose access level the chip took last.
+    access_synced: HashMap<String, String>,
     pub(crate) busy: Option<Busy>,
     /// Where the turns go instead of the desktop's own endpoint (tests).
     pub(crate) endpoint: Option<DesktopApi>,
@@ -267,6 +273,7 @@ impl Composer {
             session: ComposerSession::default(),
             quick: false,
             drafts: drafts::load(),
+            access_synced: HashMap::new(),
             busy: None,
             endpoint: None,
             mention: None,
@@ -322,6 +329,7 @@ impl Composer {
         }
         let switched = session.draft_key() != self.session.draft_key();
         self.session = session;
+        self.sync_turn_access();
         // The chip names the account: read them once.
         if crate::data::account_selection::known().is_none() && !cfg!(test) {
             self.refresh_accounts(cx);
