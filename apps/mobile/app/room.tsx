@@ -265,7 +265,7 @@ export default function TeamRoomScreen() {
 		(task: RoomTask, where: "thread" | "delivery") =>
 			where === "thread" && task.sessionId
 				? router.push({ pathname: "/thread/[id]", params: { id: task.sessionId } })
-				: router.push({ pathname: "/delivery/[id]", params: { id: task.workspaceId } }),
+				: router.push({ pathname: "/delivery/[id]", params: { id: task.workspaceId, ...(task.sessionId ? { session: task.sessionId } : {}) } }),
 		[],
 	);
 	const openLive = useCallback(
@@ -305,7 +305,7 @@ export default function TeamRoomScreen() {
 	};
 	const openCard = useCallback((card: RoomCard, where: "thread" | "delivery") => {
 		if (where === "delivery" && card.workspaceId) {
-			router.push({ pathname: "/delivery/[id]", params: { id: card.workspaceId } });
+			router.push({ pathname: "/delivery/[id]", params: { id: card.workspaceId, ...(card.sessionId ? { session: card.sessionId } : {}) } });
 		} else if (card.sessionId) {
 			router.push({ pathname: "/thread/[id]", params: { id: card.sessionId } });
 		} else if (card.workspaceId) {

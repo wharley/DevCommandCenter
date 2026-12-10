@@ -470,7 +470,7 @@ export default function ThreadScreen() {
 
 	const goBack = () => (router.canGoBack() ? router.back() : router.replace("/"));
 	const openDelivery = meta?.workspaceId
-		? () => router.push({ pathname: "/delivery/[id]", params: { id: meta.workspaceId! } })
+		? () => router.push({ pathname: "/delivery/[id]", params: { id: meta.workspaceId!, session: threadId, title, origin: "thread" } })
 		: undefined;
 	const stateText = waitingOnYou ? "precisa de você" : running ? "rodando" : "parado";
 	const dockBottom = keyboardOpen ? 8 : Math.max(insets.bottom, 8);

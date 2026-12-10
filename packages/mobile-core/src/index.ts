@@ -3,6 +3,7 @@ export * from "./attachments.ts";
 export * from "./attention.ts";
 export * from "./catalog.ts";
 export * from "./delivery.ts";
+export * from "./deliveryStage.ts";
 export * from "./dictation.ts";
 export * from "./effort.ts";
 export * from "./labels.ts";
