@@ -2,6 +2,7 @@
 //! its turn's answer (`ui::trail` draws it), a click scrolls the thread there.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use dcc_core::domain::timeline::{Role, TimelineMessage};
 use gpui::{AnyElement, Context, ListOffset, px};
@@ -49,6 +50,25 @@ pub(super) fn trail_items(rows: &[TimelineMessage]) -> Vec<TrailItem> {
     items
 }
 
+/// The stops of one history. Rows change only as a new `Arc` (each load that
+/// brings events projects a new one), so a render reuses the stops until
+/// then instead of collapsing every message of the thread again.
+#[derive(Default)]
+pub(super) struct TrailMemo(Option<(Arc<Vec<TimelineMessage>>, Rc<Vec<TrailItem>>)>);
+
+impl TrailMemo {
+    pub(super) fn items(&mut self, rows: &Arc<Vec<TimelineMessage>>) -> Rc<Vec<TrailItem>> {
+        if let Some((seen, items)) = &self.0
+            && Arc::ptr_eq(seen, rows)
+        {
+            return items.clone();
+        }
+        let items = Rc::new(trail_items(rows));
+        self.0 = Some((rows.clone(), items.clone()));
+        items
+    }
+}
+
 impl ConversationView {
     /// The prompt being read: the last one at or above the thread's top.
     fn trail_current(&self, items: &[TrailItem]) -> usize {
@@ -60,7 +80,7 @@ impl ConversationView {
     /// The trail, or nothing below two prompts.
     pub(super) fn trail(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let data = self.data.clone()?;
-        let items = Rc::new(trail_items(&data.rows));
+        let items = self.trail_memo.items(&data.rows);
         let current = self.trail_current(&items);
         let width = self.viewport_width;
         crate::ui::trail::trail(
@@ -129,6 +149,28 @@ mod tests {
         assert_eq!(items[0].response, "fim do um");
         assert_eq!(items[1].row, 3);
         assert_eq!(items[1].response, "");
+    }
+
+    #[test]
+    fn the_same_history_reuses_its_stops_and_a_new_one_recomputes() {
+        let mut memo = TrailMemo::default();
+        let first = Arc::new(vec![
+            row("u1", Role::User, Some("t1"), "pergunta"),
+            row("a1", Role::Assistant, Some("t1"), "resposta"),
+        ]);
+        let items = memo.items(&first);
+        assert!(Rc::ptr_eq(&items, &memo.items(&first)));
+        assert!(Rc::ptr_eq(&items, &memo.items(&first.clone())));
+
+        let mut grown = (*first).clone();
+        grown[1].content = "resposta maior".into();
+        grown.push(row("u2", Role::User, Some("t2"), "outra"));
+        let grown = Arc::new(grown);
+        let next = memo.items(&grown);
+        assert!(!Rc::ptr_eq(&items, &next));
+        assert_eq!(*next, trail_items(&grown));
+        assert_eq!(next[0].response, "resposta maior");
+        assert_eq!(next.len(), 2);
     }
 
     #[test]

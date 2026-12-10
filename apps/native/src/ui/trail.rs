@@ -44,10 +44,23 @@ pub struct TrailState {
     followed: Option<usize>,
 }
 
-/// A message on one line, cut at `MAX_PREVIEW`.
+/// A message on one line, cut at `MAX_PREVIEW`. Reads only as far as the
+/// cut: a long answer is not collapsed whole to keep its first line.
 pub fn preview(content: &str) -> String {
-    let collapsed = content.split_whitespace().collect::<Vec<_>>().join(" ");
-    if collapsed.chars().count() > MAX_PREVIEW {
+    let mut collapsed = String::new();
+    let mut chars = 0;
+    for word in content.split_whitespace() {
+        if chars > MAX_PREVIEW {
+            break;
+        }
+        if !collapsed.is_empty() {
+            collapsed.push(' ');
+            chars += 1;
+        }
+        collapsed.push_str(word);
+        chars += word.chars().count();
+    }
+    if chars > MAX_PREVIEW {
         let cut: String = collapsed.chars().take(MAX_PREVIEW).collect();
         format!("{}…", cut.trim_end())
     } else {
@@ -254,6 +267,39 @@ pub fn trail<V: 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The preview before it stopped reading at the cut.
+    fn collapsed_whole(content: &str) -> String {
+        let collapsed = content.split_whitespace().collect::<Vec<_>>().join(" ");
+        if collapsed.chars().count() > MAX_PREVIEW {
+            let cut: String = collapsed.chars().take(MAX_PREVIEW).collect();
+            format!("{}…", cut.trim_end())
+        } else {
+            collapsed
+        }
+    }
+
+    #[test]
+    fn stopping_at_the_cut_previews_exactly_as_collapsing_everything() {
+        let word = "palavra ";
+        let mut cases = vec![
+            String::new(),
+            "   \n\t ".to_string(),
+            "uma  linha\n\nsó".to_string(),
+            "x".repeat(MAX_PREVIEW),
+            "x".repeat(MAX_PREVIEW + 1),
+            "ação é ".repeat(60),
+            format!("{} {}", "y".repeat(MAX_PREVIEW - 1), "z".repeat(5)),
+            format!("{} {}", "y".repeat(MAX_PREVIEW), "z"),
+            format!("{} {}", "y".repeat(MAX_PREVIEW - 2), "z"),
+        ];
+        for words in 30..40 {
+            cases.push(word.repeat(words));
+        }
+        for case in cases {
+            assert_eq!(preview(&case), collapsed_whole(&case), "{case:?}");
+        }
+    }
 
     #[test]
     fn long_previews_are_cut() {

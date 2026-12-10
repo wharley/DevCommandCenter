@@ -196,6 +196,8 @@ pub struct ConversationView {
     pub(crate) origin: origin::TaskOriginState,
     /// `ConversationTrail`, in the left gutter of a wide thread.
     trail: trail::TrailState,
+    /// The trail's stops, kept until the history changes.
+    trail_memo: trail::TrailMemo,
     /// Something arrived while the person read away from the end.
     new_activity: bool,
     /// "Editar a partir daqui": its plan, dialog and outcome.
@@ -309,6 +311,7 @@ impl ConversationView {
             find: None,
             origin: Default::default(),
             trail: trail::TrailState::default(),
+            trail_memo: trail::TrailMemo::default(),
             new_activity: false,
             proposals: Default::default(),
             rewind: Default::default(),
