@@ -38,6 +38,7 @@ mod turn_problems;
 mod turn_problems_tests;
 mod rewind;
 mod scroll_jump;
+mod streaming_markdown;
 mod selection;
 pub(crate) mod side_panel;
 mod system_rows;
@@ -148,6 +149,8 @@ pub struct ConversationView {
     /// How many steps each long run shows (`RUN_PAGE_SIZE` pages).
     run_limits: HashMap<SharedString, usize>,
     markdown: RefCell<HashMap<u64, Rc<Vec<Block>>>>,
+    /// Replies still arriving: one parse each, replaced as they grow.
+    streaming_markdown: streaming_markdown::StreamingMarkdown,
     /// Streaming prose being revealed, with what was last laid out.
     paced: RefCell<HashMap<SharedString, PacedProse>>,
     /// The thread's selected text, and the keyboard it takes for ⌘C.
@@ -283,6 +286,7 @@ impl ConversationView {
             open: HashSet::new(),
             run_limits: HashMap::new(),
             markdown: RefCell::new(HashMap::new()),
+            streaming_markdown: Default::default(),
             paced: RefCell::new(HashMap::new()),
             paced_wake: Rc::default(),
             #[cfg(test)]
@@ -366,6 +370,7 @@ impl ConversationView {
             self.open.clear();
             self.run_limits.clear();
             self.markdown.borrow_mut().clear();
+            self.streaming_markdown.clear();
             self.paced.borrow_mut().clear();
             self.side.update(cx, |side, cx| side.set_parent(None, cx));
         }
@@ -676,6 +681,15 @@ impl ConversationView {
     /// Parsed once per distinct text; rows re-render every frame they show.
     pub(crate) fn markdown(&self, text: &str) -> Rc<Vec<Block>> {
         self.cached_markdown(text, false)
+    }
+
+    /// A reply's text: one slot while it arrives, the shared cache once done.
+    pub(crate) fn reply_markdown(&self, id: &str, text: &str, streaming: bool) -> Rc<Vec<Block>> {
+        if streaming {
+            return self.streaming_markdown.blocks(id, text, parse);
+        }
+        self.streaming_markdown.finish(id);
+        self.markdown(text)
     }
 
     /// The person's own message, its line breaks kept.

@@ -489,7 +489,7 @@ pub(super) fn assistant_row(
     // Plan cards and mission reports keep their own layouts (later slices);
     // until then their text reads as the answer.
     if !message.content.trim().is_empty() {
-        let blocks = view.markdown(&message.content);
+        let blocks = view.reply_markdown(&message.id, &message.content, message.streaming);
         column.push(
             div()
                 .min_w_0()
