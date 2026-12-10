@@ -674,6 +674,17 @@ impl Provider for AntigravityAcpAdapter {
         }
     }
 
+    /// The Gemini quota of the profile's Google sign-in.
+    async fn account_usage(
+        &self,
+        runtime: Option<&ProviderRuntimeConfig>,
+    ) -> Result<Option<dcc_core::domain::provider::ProviderAccountUsage>> {
+        let Some(runtime) = runtime else {
+            return Ok(None);
+        };
+        crate::antigravity_usage::read(&resolve_profile(runtime)?).await
+    }
+
     async fn discover_models(&self) -> Result<Option<Vec<ProviderModelDescriptor>>> {
         Ok(Some(
             model_cache()
@@ -741,7 +752,7 @@ fn capabilities() -> Capabilities {
         supports_runtime_binary: true,
         supports_shadow_home: false,
         supports_subagent_concurrency: false,
-        supports_account_usage: false,
+        supports_account_usage: true,
         supports_account_resets: false,
         plan_mode_support: TurnControlSupport::PromptFallback,
         fast_mode_support: TurnControlSupport::PromptFallback,

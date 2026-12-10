@@ -97,6 +97,7 @@ pub fn window_label(window: &ProviderUsageWindow) -> Result<&'static str, String
         "seven_day_sonnet" => Some("usageWindowSevenDaySonnet"),
         "overage" => Some("usageWindowOverage"),
         "subscription" => Some("usageWindowSubscription"),
+        "gemini" => Some("usageWindowGemini"),
         _ => match window.window_duration_minutes {
             Some(300) => Some("usageWindowFiveHour"),
             Some(10_080) => Some("usageWindowSevenDay"),

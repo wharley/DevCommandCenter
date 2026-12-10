@@ -1,4 +1,5 @@
 pub mod antigravity_acp;
+mod antigravity_usage;
 pub mod claude_code;
 mod claude_mcp;
 pub mod claude_sdk_sidecar;

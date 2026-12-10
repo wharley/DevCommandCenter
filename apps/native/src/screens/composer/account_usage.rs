@@ -107,9 +107,10 @@ pub(super) fn account_usage_strip(
     } else {
         let bars = windows.iter().enumerate().map(|(index, window)| {
             let level = severity(window);
-            let name: SharedString = match window.window_duration_minutes {
-                Some(300) => cx.t("composer.accountUsage.fiveHour"),
-                Some(10_080) => cx.t("composer.accountUsage.sevenDay"),
+            let name: SharedString = match (window.id.as_str(), window.window_duration_minutes) {
+                ("gemini", _) => cx.t("settings.model.usageWindowGemini"),
+                (_, Some(300)) => cx.t("composer.accountUsage.fiveHour"),
+                (_, Some(10_080)) => cx.t("composer.accountUsage.sevenDay"),
                 _ => window.id.replace('_', " ").into(),
             };
             let remaining = window.remaining_percent.round();

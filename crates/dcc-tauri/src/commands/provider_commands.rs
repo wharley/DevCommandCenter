@@ -595,12 +595,17 @@ pub async fn provider_account_usage_for_state(
             "provider {provider_id} does not support account usage"
         ));
     }
-    let runtime = input
-        .provider_runtime
-        .as_ref()
-        .map(|runtime| state.provider_runtime_config(provider_id, Some(runtime)))
-        .transpose()
-        .map_err(|error| error.to_string())?;
+    // Antigravity's sign-in lives in DCC's managed home, which only the
+    // resolved config names; Settings may ask with no runtime at all.
+    let runtime = match input.provider_runtime.as_ref() {
+        Some(runtime) => Some(state.provider_runtime_config(provider_id, Some(runtime))),
+        None if provider_id == "antigravity" => {
+            Some(state.provider_runtime_config(provider_id, None))
+        }
+        None => None,
+    }
+    .transpose()
+    .map_err(|error| error.to_string())?;
     let usage = registration
         .runtime
         .account_usage(runtime.as_ref())

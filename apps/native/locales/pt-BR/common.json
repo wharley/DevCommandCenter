@@ -3415,6 +3415,7 @@
       "usageWindowSevenDaySonnet": "7 dias · Sonnet",
       "usageWindowOverage": "Uso adicional",
       "usageWindowSubscription": "Assinatura",
+      "usageWindowGemini": "Gemini",
       "usageResetTitle": "Reset do limite de uso",
       "usageResetAvailable_one": "{{count}} reset disponível",
       "usageResetAvailable_other": "{{count}} resets disponíveis",
