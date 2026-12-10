@@ -89,7 +89,6 @@ export function ModelSheet({
 	value,
 	onChange,
 	onClose,
-	lockProvider = false,
 	showEffort = true,
 }: {
 	visible: boolean;
@@ -97,8 +96,6 @@ export function ModelSheet({
 	value: ModelPick | null;
 	onChange: (next: ModelPick) => void;
 	onClose: () => void;
-	/** A conversation changes model and effort, never its agent. */
-	lockProvider?: boolean;
 	/** Off when the desktop does not take an effort for this action yet. */
 	showEffort?: boolean;
 }) {
@@ -115,18 +112,17 @@ export function ModelSheet({
 		}
 	}, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
 
-	const rail = lockProvider ? providers.filter((p) => p.id === value?.providerId) : providers;
 	const viewing = providers.find((p) => p.id === view) ?? null;
 	const rows = useMemo(() => {
 		const all =
 			view === FAVORITES
-				? rail.flatMap((p) =>
+				? providers.flatMap((p) =>
 						p.models.filter((m) => favorites.includes(favoriteKey(p.id, m.id))).map((m) => ({ provider: p, model: m })),
 					)
 				: (viewing?.models ?? []).map((m) => ({ provider: viewing!, model: m }));
 		const needle = query.trim().toLowerCase();
 		return needle ? all.filter(({ model }) => model.label.toLowerCase().includes(needle) || model.id.includes(needle)) : all;
-	}, [view, rail, viewing, favorites, query]);
+	}, [view, providers, viewing, favorites, query]);
 	const reason = viewing ? providerUnavailableReason(viewing) : null;
 
 	const current = providers.find((p) => p.id === value?.providerId) ?? null;
@@ -147,17 +143,17 @@ export function ModelSheet({
 
 	return (
 		<Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-			<Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Fechar" />
+			{/* The scrim runs under the sheet too, so its rounded corners show the dimmed screen. */}
+			<Pressable style={[StyleSheet.absoluteFill, styles.scrim]} onPress={onClose} accessibilityLabel="Fechar" />
+			<View style={{ flex: 1 }} pointerEvents="none" />
 			<View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 12) }]}>
 				<View style={styles.grabber} />
 				<View style={styles.body}>
 					<ScrollView style={styles.rail} contentContainerStyle={styles.railContent} showsVerticalScrollIndicator={false}>
-						{lockProvider ? null : (
-							<RailButton label="Favoritos" selected={view === FAVORITES} onPress={() => setView(FAVORITES)}>
-								<Feather name="star" size={22} color={color.waitFill} />
-							</RailButton>
-						)}
-						{rail.map((p) => (
+						<RailButton label="Favoritos" selected={view === FAVORITES} onPress={() => setView(FAVORITES)}>
+							<Feather name="star" size={22} color={color.waitFill} />
+						</RailButton>
+						{providers.map((p) => (
 							<RailButton
 								key={p.id}
 								label={p.label}

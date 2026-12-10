@@ -222,7 +222,9 @@ export default function ThreadScreen() {
 	const liveHead = (running || waitingOnYou) && !awaitingFirstOutput ? heads.at(-1) : undefined;
 	const mascotState = waitingOnYou ? "waiting" : "working";
 	const agentLabel = meta?.model || (meta?.providerId ? normalizeProvider(meta.providerId) : null);
-	const provider = catalog?.providers.find((p) => p.id === meta?.providerId) ?? null;
+	// The agent picked here for the next turn, else the session's own.
+	const agentId = modelPick?.providerId ?? meta?.providerId;
+	const provider = catalog?.providers.find((p) => p.id === agentId) ?? null;
 	const availableAccess = useMemo(() => accessPolicies(provider), [provider]);
 	const recorded = threadApprovalPolicy(state.messages);
 	const sessionAccess = isAccessPolicy(recorded) && availableAccess.includes(recorded) ? recorded : null;
@@ -322,8 +324,16 @@ export default function ThreadScreen() {
 				...(modelPick?.effort ? { effort: modelPick.effort } : {}),
 				...(modelPick?.fast ? { fastMode: true } : {}),
 			};
-			const turn = { ...queued, ...(modelPick?.model ? { model: modelPick.model } : {}) };
-			const sendTurn = () => backend.request("POST", `/api/v1/sessions/${encodeURIComponent(threadId)}/turns`, turn);
+			// Another agent goes with the turn: the desktop switches the session before it, as its composer does.
+			const switched = modelPick && modelPick.providerId !== meta?.providerId ? { providerId: modelPick.providerId } : {};
+			const turn = { ...queued, ...switched, ...(modelPick?.model ? { model: modelPick.model } : {}) };
+			const sendTurn = async () => {
+				await backend.request("POST", `/api/v1/sessions/${encodeURIComponent(threadId)}/turns`, turn);
+				// The session now runs on the picked agent: the header follows it.
+				if (modelPick && "providerId" in switched) {
+					setMeta((current) => (current ? { ...current, providerId: modelPick.providerId, model: modelPick.model } : current));
+				}
+			};
 			const enqueue = async () => {
 				try {
 					await backend.request("POST", queuePath(threadId), queued);
@@ -726,7 +736,6 @@ export default function ThreadScreen() {
 						visible={modelOpen}
 						providers={catalog?.providers ?? []}
 						value={shownPick}
-						lockProvider
 						onChange={(next) => {
 							setModelPick(next);
 							threadPicks.set(threadId, next);
