@@ -181,7 +181,7 @@ mod tests {
             let composer = cx.new(|cx| Composer::new(window, cx));
             AgentPage::new("sup".into(), sidebar, composer, cx)
         });
-        cx.simulate_resize(gpui::size(gpui::px(1200.0), gpui::px(2400.0)));
+        cx.simulate_resize(gpui::size(gpui::px(1200.0), gpui::px(5000.0)));
         let mut suporte = super::super::editor_role::blank_agent();
         suporte.id = "sup".into();
         suporte.name = "Suporte".into();
@@ -206,6 +206,7 @@ mod tests {
             page.show("sup".into(), cx);
         });
         cx.run_until_parked();
+        super::super::tests::open_edit(&page, cx);
         let click = |cx: &mut gpui::VisualTestContext, selector: &'static str| {
             let bounds = cx
                 .debug_bounds(selector)

@@ -67,7 +67,7 @@ fn the_memory_lists_filters_edits_and_shows_its_history(cx: &mut TestAppContext)
         AgentPage::new("a-1".into(), sidebar, composer, cx)
     });
     // Tall enough for the whole page, the memory below the triggers.
-    cx.simulate_resize(gpui::size(gpui::px(1100.0), gpui::px(2000.0)));
+    cx.simulate_resize(gpui::size(gpui::px(1100.0), gpui::px(5000.0)));
     cx.run_until_parked();
     page.update(cx, |page, cx| {
         page.sidebar.update(cx, |sidebar, cx| {
@@ -81,6 +81,7 @@ fn the_memory_lists_filters_edits_and_shows_its_history(cx: &mut TestAppContext)
         })
     });
     cx.run_until_parked();
+    super::tests::open_edit(&page, cx);
     // No answer yet: the card shows how the agent learns.
     assert!(cx.debug_bounds("agent-memory").is_some());
     assert!(cx.debug_bounds("agent-memory-note-0").is_none());
@@ -162,6 +163,7 @@ fn the_memory_lists_filters_edits_and_shows_its_history(cx: &mut TestAppContext)
         page.show("a-3".into(), cx);
     });
     cx.run_until_parked();
+    super::tests::open_edit(&page, cx);
     assert!(cx.debug_bounds("agent-memory").is_some());
 }
 
@@ -194,7 +196,7 @@ fn each_project_keeps_its_own_layer(cx: &mut TestAppContext) {
         let composer = cx.new(|cx| Composer::new(window, cx));
         AgentPage::new("a-1".into(), sidebar, composer, cx)
     });
-    cx.simulate_resize(gpui::size(gpui::px(1100.0), gpui::px(2000.0)));
+    cx.simulate_resize(gpui::size(gpui::px(1100.0), gpui::px(5000.0)));
     cx.run_until_parked();
     // It works in the Checkout only: the Site is not one of its layers.
     let mut reviewer = agent("a-1", "reviewer");
@@ -212,6 +214,7 @@ fn each_project_keeps_its_own_layer(cx: &mut TestAppContext) {
         })
     });
     cx.run_until_parked();
+    super::tests::open_edit(&page, cx);
     let pnpm = MemoryNote {
         project_id: Some("p-loja".into()),
         ..note("n-2", "Usar pnpm", "learned")

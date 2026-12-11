@@ -513,23 +513,14 @@
     "page": {
       "missing": "This agent no longer exists.",
       "edit": "Edit",
-      "duplicate": "Duplicate",
-      "copyName": "{{name}} (copy)",
       "runsOnCurrent": "uses the provider selected in the composer",
-      "howToCall": "How to call it",
-      "howToCallReviewer": "The Reviewer works on a task's changes, so it is called from inside the task: from the bubble that appears when a turn ends with changes, or from the task's Git actions menu, under “Ask Reviewer for a review”. In Pull Requests, from the bubble or its button on the code tab.",
-      "sessions": "Reviews in tasks",
       "noSessions": "No reviews yet. Its reviews in any project appear here.",
-      "pullRequests": "Pull request reviews",
-      "showRole": "See this agent's role",
-      "roleHint": "The role is maintained by DCC and improves with each version. To adapt it to your project, use the extra instructions under “Edit”.",
-      "howToCallAgent": "This agent works in a task: in the task's … menu in the sidebar, pick “Hand to an agent…”, or ask the Coordinator. To ask or request something, talk to it in the team's conversation or in its Conversation tab.",
-      "agentSessions": "In tasks",
-      "agentNoSessions": "No tasks yet. When you call it in a task, it shows here."
+      "agentNoSessions": "No tasks yet. When you call it in a task, it shows here.",
+      "liveHint": "These apply at once, no saving: triggers, routines and memory."
     },
     "tabs": {
       "conversation": "Conversation",
-      "settings": "Settings",
+      "profile": "Profile",
       "whole": "Whole conversation"
     },
     "room": {
@@ -821,14 +812,13 @@
       }
     },
     "spend": {
-      "title": "This month",
+      "title": "This month's cost",
       "tokens": "{{tokens}} tokens",
-      "turns_one": "{{count}} turn",
-      "turns_other": "{{count}} turns",
       "ofLimit": "of {{limit}} this month",
       "over": "Reached its limit: its turns wait for you.",
       "continue": "Continue anyway",
-      "letThrough": "Let through until the month ends."
+      "letThrough": "Let through until the month ends.",
+      "nothing": "Nothing spent this month."
     },
     "routines": {
       "runNow": "Run now",
@@ -902,6 +892,26 @@
       "doneMany": "{{names}} finished",
       "doneCount": "{{count}} agents finished",
       "stoppedShort": "stopped before finishing"
+    },
+    "profile": {
+      "everyProject": "Works in every project",
+      "worksIn": "Works in {{projects}}",
+      "seeNeeds": "See what it needs",
+      "openConversation": "Open conversation",
+      "startsAlone": "Starts tasks on its own",
+      "asksFirst": "Asks before starting",
+      "limit": "{{limit}} tokens a month",
+      "going": "How it's going",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "alone": "worked alone",
+      "delivered": "delivered",
+      "neededYou": "needed you",
+      "recent": "Recent work",
+      "now": "now",
+      "ownConversation": "Its conversation",
+      "quiet_one": "Nothing in the last day.",
+      "quiet_other": "Nothing in the last {{count}} days."
     }
   },
   "sidebar": {
@@ -4725,7 +4735,7 @@
           "Open [Agents] in the sidebar: the [Coordinator] sits at the top of the column and opens the team's conversation.",
           "Write the request. Without @, the Coordinator decides who does it; with @ you choose. Name the project when the request is about code.",
           "When the request becomes work on code, the agent opens a task in the project. It shows in your task list, and the result comes back to the conversation you asked in.",
-          "A request that arrives by itself (a trigger, a routine or passed by another agent) starts a task without you only in a project picked under [Projects] on the agent's page. Anywhere else the task waits as a card for you to start.",
+          "A request that arrives by itself (a trigger, a routine or passed by another agent) starts a task without you only in a project picked under [Projects], in the agent's [Edit]. Anywhere else the task waits as a card for you to start.",
           "To talk to one agent alone, click it in the column and use the [Conversation] tab.",
           "[Pause agents], at the top of the conversation, holds every trigger, routine and automatic send at once."
         ],
@@ -4735,10 +4745,10 @@
       "agentRoutines": {
         "label": "Routines",
         "summary": "A request the agent gets by itself at a set time.",
-        "whatIs": "A routine is a request the agent gets on the days and at the time you pick, like a summary of the open pull requests every morning. It is on the agent's page, under [Routines]. The agent may also propose a routine in the conversation; it only holds once you accept the card.",
+        "whatIs": "A routine is a request the agent gets on the days and at the time you pick, like a summary of the open pull requests every morning. It is under [Edit], on the agent's profile, in [Routines]. The agent may also propose a routine in the conversation; it only holds once you accept the card.",
         "whenToUse": "When you want the same request done at the same time, without remembering to ask.",
         "steps": [
-          "On the agent's page, under [Routines], click [New routine].",
+          "On the agent's profile, click [Edit] and, under [Routines], [New routine].",
           "Pick the days and the time and write the request as you would in the conversation.",
           "At that time the agent gets the request in its conversation, and the answer shows there and in the team's conversation.",
           "[Pause agents] and the quiet hours hold the routines too."
@@ -4748,10 +4758,10 @@
       "agentAutoSend": {
         "label": "Send without asking",
         "summary": "What each agent may publish by itself, where, and what stays yours.",
-        "whatIs": "By default, everything an agent wants to send out waits for you: a review stays a draft, a reply becomes a card, a task waits for its commit. Under [Send without asking], on the agent's page, you grant the review and the delivery separately and pick the projects they hold in. A reply to the outside (Slack, a comment) always waits for your [Send], and the merge is never automatic.",
+        "whatIs": "By default, everything an agent wants to send out waits for you: a review stays a draft, a reply becomes a card, a task waits for its commit. Under [Send without asking], in the agent's [Edit], you grant the review and the delivery separately and pick the projects they hold in. A reply to the outside (Slack, a comment) always waits for your [Send], and the merge is never automatic.",
         "whenToUse": "When the flow is already trusted in a project and you only want to review and approve at the end.",
         "steps": [
-          "Open the agent, [Settings] tab, [Send without asking] card.",
+          "Open the agent, [Profile] tab, click [Edit] and go to the [Send without asking] card.",
           "[Pull request review]: [Comment only] publishes the comments; [Comment and decide] also approves or requests changes. Pick the projects under [Holds in].",
           "[Task delivery]: on [Deliver], a task the agent opened is committed, pushed and gets its pull request when it ends with changes. Only for a task in its own worktree.",
           "[When the pull request opens]: write what the agent should do when the pull request opens, for example announce it in a channel mentioning the reviewers. The message comes as a card for you to send.",

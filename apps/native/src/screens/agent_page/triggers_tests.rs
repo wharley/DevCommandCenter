@@ -58,6 +58,8 @@ fn the_reviewers_trigger_is_off_until_turned_on(cx: &mut TestAppContext) {
         let composer = cx.new(|cx| Composer::new(window, cx));
         AgentPage::new("a-1".into(), sidebar, composer, cx)
     });
+    // Tall enough for "Editar": the form, then the triggers.
+    cx.simulate_resize(gpui::size(gpui::px(1100.0), gpui::px(5000.0)));
     page.update(cx, |page, cx| {
         page.sidebar.update(cx, |sidebar, cx| {
             sidebar.apply_for_tests(
@@ -70,6 +72,7 @@ fn the_reviewers_trigger_is_off_until_turned_on(cx: &mut TestAppContext) {
         })
     });
     cx.run_until_parked();
+    super::tests::open_edit(&page, cx);
     assert!(cx.debug_bounds("agent-triggers").is_some());
     assert!(cx.debug_bounds("agent-triggers-limits").is_some());
     // "Teto por dia": 5 by default, with 10, 20 and no ceiling to pick.
@@ -96,7 +99,6 @@ fn the_reviewers_trigger_is_off_until_turned_on(cx: &mut TestAppContext) {
         Some(crate::agent::Mood::Asleep),
         "nothing wakes it"
     );
-    assert!(cx.debug_bounds("agent-page-mood").is_some());
 
     let switch = cx.debug_bounds("agent-trigger-prUpdated").unwrap();
     cx.simulate_click(switch.center(), Modifiers::none());
@@ -141,6 +143,7 @@ fn the_reviewers_trigger_is_off_until_turned_on(cx: &mut TestAppContext) {
     // Any agent has triggers; the hub's reviews stay the Reviewer's.
     page.update(cx, |page, cx| page.show("a-2".into(), cx));
     cx.run_until_parked();
+    super::tests::open_edit(&page, cx);
     // Another agent has no review to send, only the delivery of the tasks
     // it opens: asking, and no reply grant (a reply always waits).
     assert!(cx.debug_bounds("agent-auto-send").is_some());

@@ -1,7 +1,7 @@
 //! An agent's page in two tabs (Tucano's and Monocode's agent DM): "Conversa"
 //! first — the person talks to that agent alone, the team room on it
-//! (`room_focus`) — and "Configuração", the page as it was: how it runs,
-//! its triggers, routines, memory, what it may use. Picking an agent in the
+//! (`room_focus`) — and "Perfil" (`profile`): how it is going, its cost and
+//! recent work; "Editar" holds the rest. Picking an agent in the
 //! team column opens its conversation; "Conversa completa" opens the whole
 //! one, with its tools.
 
@@ -18,7 +18,7 @@ use crate::ui::{Button, ButtonSize, ButtonVariant, Tabs};
 pub enum AgentTab {
     Conversation,
     #[default]
-    Settings,
+    Profile,
 }
 
 impl AgentPage {
@@ -51,18 +51,18 @@ impl AgentPage {
             "agent-tabs",
             vec![
                 cx.t("agents.tabs.conversation"),
-                cx.t("agents.tabs.settings"),
+                cx.t("agents.tabs.profile"),
             ],
             match self.tab {
                 AgentTab::Conversation => 0,
-                AgentTab::Settings => 1,
+                AgentTab::Profile => 1,
             },
         )
         .on_select(move |index, _, cx| {
             let tab = if index == 0 {
                 AgentTab::Conversation
             } else {
-                AgentTab::Settings
+                AgentTab::Profile
             };
             let _ = page.update(cx, |page, cx| page.set_tab(tab, cx));
         });
@@ -120,7 +120,7 @@ impl AgentPage {
         };
         let body = match self.tab {
             AgentTab::Conversation => self.room_element(Some(self.agent_id.clone()), window, cx),
-            AgentTab::Settings => self.settings_body(window, cx),
+            AgentTab::Profile => self.settings_body(window, cx),
         };
         div()
             .flex()

@@ -5,6 +5,7 @@ pub mod agent_budget;
 pub mod agent_call;
 pub mod agent_chain;
 pub mod agent_conversation;
+pub mod agent_profile;
 pub mod agent_memory;
 pub mod agent_change;
 pub mod agent_grant_proposal;

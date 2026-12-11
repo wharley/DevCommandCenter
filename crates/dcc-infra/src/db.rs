@@ -29,6 +29,7 @@ mod agent_reactions;
 mod agent_routines;
 mod agent_replies;
 mod agent_spend;
+mod agent_profile;
 mod pr_review_requests;
 mod reviewer_access;
 mod last_turn_events;

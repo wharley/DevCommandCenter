@@ -7,11 +7,14 @@
 
 use chrono::Local;
 use dcc_core::domain::agent_budget::{AgentSpend, month_key, month_start, over_limit};
-use gpui::{AnyElement, Context, FontWeight, div, prelude::*, px};
+use std::collections::HashMap;
+
+use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
 use serde_json::json;
 
 use super::AgentPage;
 use super::editor_budget::tokens_short;
+use super::profile::profile_card;
 use crate::data::desktop_api::{ApiError, DesktopApi, encode};
 use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
@@ -51,6 +54,17 @@ pub(crate) fn read_month(agent_id: &str) -> Option<(AgentSpend, Option<String>)>
         .flatten()
         .and_then(|agent| agent.limit_override_month);
     Some((spend, override_month))
+}
+
+/// "US$ 14,10", or the tokens when the provider reports no cost.
+fn spend_text(spend: &AgentSpend, cx: &gpui::App) -> SharedString {
+    match spend.cost_usd {
+        Some(cost) => format!("US$ {cost:.2}").into(),
+        None => cx.t_with(
+            "agents.spend.tokens",
+            &Args::default().with("tokens", tokens_short(spend.tokens)),
+        ),
+    }
 }
 
 impl AgentPage {
@@ -110,8 +124,10 @@ impl AgentPage {
         .detach();
     }
 
+    /// "Custo do mês": what it spent, by project, against its limit.
     pub(super) fn spend_card(
         &mut self,
+        labels: &HashMap<String, String>,
         limit: Option<u64>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -121,19 +137,37 @@ impl AgentPage {
         let month = month_key(Local::now());
         let over = over_limit(&spend, limit, self.spend.override_month.as_deref(), &month);
         let let_through = limit.is_some_and(|limit| spend.tokens >= limit) && !over;
-        let mut parts = vec![cx.t_with(
-            "agents.spend.tokens",
-            &Args::default().with("tokens", tokens_short(spend.tokens)),
-        )];
-        if let Some(cost) = spend.cost_usd {
-            parts.push(format!("US$ {cost:.2}").into());
-        }
-        parts.push(cx.t_with("agents.spend.turns", &Args::count(spend.turns as i64)));
-        let summary = parts
-            .iter()
-            .map(|part| part.to_string())
-            .collect::<Vec<_>>()
-            .join(" · ");
+        let note = spend_text(&spend, cx);
+        let home = dcc_core::domain::agent_conversation::home_project_id(&self.agent_id);
+        let rows = self.profile.by_project.iter().map(|(project, spent)| {
+            let label = if *project == home {
+                cx.t("agents.profile.ownConversation").to_string()
+            } else {
+                labels
+                    .get(project)
+                    .cloned()
+                    .unwrap_or_else(|| project.clone())
+            };
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .text_size(px(12.5))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(colors.muted_foreground)
+                        .child(label),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .text_color(colors.foreground)
+                        .child(spend_text(spent, cx)),
+                )
+        });
         let bar = limit.map(|limit| {
             let ratio = (spend.tokens as f32 / limit as f32).clamp(0.0, 1.0);
             let fill = if ratio >= 1.0 {
@@ -195,29 +229,31 @@ impl AgentPage {
                 .text_color(colors.muted_foreground)
                 .child(cx.t("agents.spend.letThrough"))
         });
+        // Nothing yet this month: say so, not "0 tokens" over an empty card.
+        let nothing = (spend.tokens == 0).then(|| {
+            div()
+                .text_size(px(12.5))
+                .text_color(colors.muted_foreground)
+                .child(cx.t("agents.spend.nothing"))
+        });
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .children(nothing)
+            .children(rows)
+            .children(bar)
+            .children(warning)
+            .children(through);
         Some(
-            Self::card(cx)
-                .debug_selector(|| "agent-spend".into())
-                .flex()
-                .flex_col()
-                .gap(px(12.0))
-                .p(px(20.0))
-                .child(
-                    div()
-                        .text_size(px(14.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(cx.t("agents.spend.title")),
-                )
-                .child(
-                    div()
-                        .text_size(px(13.0))
-                        .text_color(colors.foreground)
-                        .child(summary),
-                )
-                .children(bar)
-                .children(warning)
-                .children(through)
-                .into_any_element(),
+            profile_card(
+                "agent-spend",
+                cx.t("agents.spend.title"),
+                (spend.tokens > 0).then_some(note),
+                body,
+                cx,
+            )
+            .into_any_element(),
         )
     }
 }

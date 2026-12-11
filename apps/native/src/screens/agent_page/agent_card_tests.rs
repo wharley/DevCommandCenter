@@ -150,7 +150,7 @@ fn the_cards_profile_button_opens_the_agents_configuration(cx: &mut TestAppConte
     page.read_with(cx, |page, _| {
         assert!(!page.room_open);
         assert_eq!(page.agent_id, "dev");
-        assert_eq!(page.tab, AgentTab::Settings);
+        assert_eq!(page.tab, AgentTab::Profile);
     });
 }
 

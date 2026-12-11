@@ -1,8 +1,8 @@
-//! A DCC agent's page (`AgentPage`), in the center: its mascot, state and
-//! what it runs on; how it is called; its conversations in every project
-//! (opening one goes to that task); the person's extra instructions; and
-//! its role, folded. It reads the sidebar, which reads the agents every few
-//! seconds; "Editar" changes what the person owns.
+//! A DCC agent's page (`AgentPage`), in the center: its conversation and
+//! its profile (`profile`: face, line "agora", how it is going, cost and
+//! recent work). It reads the sidebar, which reads the agents every few
+//! seconds; "Editar" changes what the person owns, with its triggers,
+//! routines and memory under the form.
 
 use gpui::{
     AnyElement, Context, Entity, EventEmitter, FontWeight, IntoElement, SharedString, Subscription,
@@ -11,16 +11,13 @@ use gpui::{
 
 pub use on_screen::RoomOnScreen;
 
-use crate::agent::AgentAvatarView;
-use crate::data::agents::{AgentRecord, AgentState};
+use crate::data::agents::AgentRecord;
 use crate::data::composer_settings::clamp_effort;
-use crate::data::time::medium_date_time;
-use crate::i18n::{I18n, Locale, Translate};
+use crate::i18n::Translate;
 use crate::screens::composer::Composer;
 use crate::screens::sidebar::{AgentPageData, Sidebar};
-use crate::theme::tailwind as tw;
-use crate::theme::{ActiveTheme, Appearance};
-use crate::ui::{Icon, Tracked};
+use crate::theme::ActiveTheme;
+use crate::ui::Tracked;
 
 mod agent_card;
 mod agent_card_needs;
@@ -28,7 +25,6 @@ mod agent_card_hosts;
 #[cfg(test)]
 mod agent_card_tests;
 mod agent_card_view;
-mod agent_duplicate;
 mod auto_send;
 #[cfg(test)]
 mod chain_tests;
@@ -57,6 +53,7 @@ mod memory_tests;
 mod on_screen;
 mod page_tabs;
 mod pr_reviews;
+mod profile;
 #[cfg(test)]
 mod adjust_tests;
 #[cfg(test)]
@@ -206,11 +203,12 @@ pub struct AgentPage {
     pub agent_id: String,
     sidebar: Entity<Sidebar>,
     composer: Entity<Composer>,
-    pub(crate) role_open: bool,
     /// "Editar …", while open.
     pub(crate) editor: Option<(Entity<editor::AgentEditor>, Subscription)>,
     /// The shown agent's month (`spend`), read when it shows.
     pub(crate) spend: spend::SpendRead,
+    /// The shown agent's last days and cost by project (`profile`).
+    pub(crate) profile: profile::ProfileRead,
     /// "Nova rotina", while open (`routines`).
     pub(crate) routine_form: Option<routines::RoutineForm>,
     /// The desktop the memory goes through (tests point it elsewhere).
@@ -286,7 +284,6 @@ impl AgentPage {
             agent_id,
             sidebar,
             composer,
-            role_open: false,
             editor: None,
             api: if cfg!(test) {
                 None
@@ -294,6 +291,7 @@ impl AgentPage {
                 crate::data::desktop_api::DesktopApi::load()
             },
             spend: Default::default(),
+            profile: Default::default(),
             routine_form: None,
             memory: None,
             deliver_note: None,
@@ -316,13 +314,13 @@ impl AgentPage {
 
     pub fn show(&mut self, agent_id: String, cx: &mut Context<Self>) {
         self.room_open = false;
-        self.tab = page_tabs::AgentTab::Settings;
+        self.tab = page_tabs::AgentTab::Profile;
         // Read again: the month moves while the page is away.
         self.spend = Default::default();
+        self.profile = Default::default();
         self.routine_form = None;
         if self.agent_id != agent_id {
             self.agent_id = agent_id;
-            self.role_open = false;
             self.editor = None;
         }
         if let Some(memory) = &self.memory {
@@ -373,158 +371,6 @@ impl AgentPage {
             .border_color(colors.border.opacity(0.7))
             .bg(colors.card)
     }
-
-    fn sessions(&self, data: &AgentPageData, cx: &mut Context<Self>) -> AnyElement {
-        let colors = cx.theme().colors.clone();
-        let dark = cx.theme().appearance == Appearance::Dark;
-        let english = cx.global::<I18n>().locale() == Locale::En;
-        let agent = &data.agent;
-        let home = dcc_core::domain::agent_conversation::home_project_id(&agent.id);
-        let rows: Vec<AnyElement> = agent
-            .sessions
-            .iter()
-            .zip(&data.unread)
-            // Its own conversation is the "Conversa" tab.
-            .filter(|(session, _)| session.project_id != home)
-            .enumerate()
-            .map(|(index, (session, unread))| {
-                let read = session.state == AgentState::Done && !unread;
-                let name = data
-                    .task_names
-                    .get(&session.workspace_id)
-                    .cloned()
-                    .or_else(|| session.title.clone())
-                    .unwrap_or_else(|| session.session_id.clone());
-                let line: Vec<String> = [
-                    data.project_labels.get(&session.project_id).cloned(),
-                    Some(medium_date_time(&session.updated_at, english)),
-                ]
-                .into_iter()
-                .flatten()
-                .collect();
-                let (state_text, state_color, weight) = if read {
-                    (
-                        cx.t("agents.state.finished"),
-                        colors.muted_foreground,
-                        FontWeight::NORMAL,
-                    )
-                } else if session.state == AgentState::NeedsYou {
-                    (
-                        cx.t(session.state.i18n_key()),
-                        if dark { tw::AMBER_300 } else { tw::AMBER_700 }.hsla(),
-                        FontWeight::NORMAL,
-                    )
-                } else if *unread {
-                    (
-                        cx.t(session.state.i18n_key()),
-                        if dark {
-                            tw::EMERALD_300
-                        } else {
-                            tw::EMERALD_700
-                        }
-                        .hsla(),
-                        FontWeight::MEDIUM,
-                    )
-                } else {
-                    (
-                        cx.t(session.state.i18n_key()),
-                        colors.muted_foreground,
-                        FontWeight::NORMAL,
-                    )
-                };
-                let (task_id, session_id) =
-                    (session.workspace_id.clone(), session.session_id.clone());
-                div()
-                    .id(SharedString::from(format!("agent-session-{index}")))
-                    .debug_selector(move || format!("agent-session-{index}"))
-                    .flex()
-                    .w_full()
-                    .items_center()
-                    .gap(px(12.0))
-                    .px(px(16.0))
-                    .py(px(12.0))
-                    .cursor_pointer()
-                    .hover(|row| row.bg(colors.accent.opacity(0.5)))
-                    .when(index > 0, |row| {
-                        row.border_t_1().border_color(colors.border.opacity(0.6))
-                    })
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.emit(AgentPageEvent::OpenSession {
-                            task_id: task_id.clone(),
-                            session_id: session_id.clone(),
-                        })
-                    }))
-                    // A result already read shows the plain mascot.
-                    .child(AgentAvatarView::new(
-                        SharedString::from(format!("agent-session-avatar-{index}")),
-                        &agent.avatar,
-                        (!read).then_some(session.state),
-                        28.0,
-                    ))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(13.0))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(colors.foreground)
-                                    .child(name),
-                            )
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(11.0))
-                                    .text_color(colors.muted_foreground)
-                                    .child(line.join(" · ")),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_size(px(11.0))
-                            .font_weight(weight)
-                            .text_color(state_color)
-                            .child(state_text),
-                    )
-                    .into_any_element()
-            })
-            .collect();
-        let reviewer = agent.preset.as_deref() == Some(crate::data::agents::REVIEWER_PRESET);
-        let title = cx.t(if reviewer {
-            "agents.page.sessions"
-        } else {
-            "agents.page.agentSessions"
-        });
-        div()
-            .child(Self::section_title(title, cx))
-            .child(if rows.is_empty() {
-                div()
-                    .rounded(px(18.0))
-                    .border_1()
-                    .border_dashed()
-                    .border_color(colors.border.opacity(0.7))
-                    .px(px(20.0))
-                    .py(px(24.0))
-                    .text_size(px(13.0))
-                    .text_color(colors.muted_foreground)
-                    .child(cx.t(if reviewer {
-                        "agents.page.noSessions"
-                    } else {
-                        "agents.page.agentNoSessions"
-                    }))
-                    .into_any_element()
-            } else {
-                Self::card(cx)
-                    .debug_selector(|| "agent-sessions".into())
-                    .overflow_hidden()
-                    .children(rows)
-                    .into_any_element()
-            })
-            .into_any_element()
-    }
 }
 
 impl AgentPage {
@@ -540,7 +386,7 @@ impl AgentPage {
         self.settings_body(window, cx)
     }
 
-    /// "Configuração": the page as it is, or its editor.
+    /// "Perfil": the page as it is, or its editor.
     fn settings_body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let colors = cx.theme().colors.clone();
         let Some(data) = self.sidebar.read(cx).agent_page(&self.agent_id) else {
@@ -556,189 +402,17 @@ impl AgentPage {
                 .child(cx.t("agents.page.missing"))
                 .into_any_element();
         };
-        // "Editar" takes the page, with a way back to it.
-        if let Some((editor, _)) = &self.editor {
-            return div()
-                .id("agent-editor-page")
-                .size_full()
-                .min_h_0()
-                .overflow_y_scroll()
-                .bg(colors.background)
-                .child(
-                    div()
-                        .mx_auto()
-                        .max_w(px(640.0))
-                        .px(px(32.0))
-                        .py(px(32.0))
-                        .child(editor.clone()),
-                )
-                .into_any_element();
-        }
-        let agent = data.agent.clone();
-        let runs_on = runs_on(&agent, self.composer.read(cx), cx);
-        let mood = self
-            .sidebar
-            .read(cx)
-            .mood(&agent.id, cx)
-            .unwrap_or_else(|| crate::agent::Mood::of(data.state, false, false));
-        let header = div()
-            .flex()
-            .items_center()
-            .gap(px(20.0))
-            // On the room's clock, as the column's and the room's mascots.
-            .child(
-                crate::agent::MoodAvatarView::new("agent-page-avatar", &agent.avatar, mood, 88.0),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(px(22.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(colors.foreground)
-                            .child(agent.name.clone()),
-                    )
-                    .child(
-                        div()
-                            .mt(px(4.0))
-                            .text_size(px(12.0))
-                            .text_color(colors.muted_foreground)
-                            .debug_selector(|| "agent-page-mood".into())
-                            .child(format!("{} · {runs_on}", cx.t(mood.i18n_key()))),
-                    ),
-            )
-            .child(
-                crate::ui::Button::new("agent-page-edit")
-                    .variant(crate::ui::ButtonVariant::Outline)
-                    .size(crate::ui::ButtonSize::Default)
-                    .text_size(14.0)
-                    .on_click(cx.listener(|page, _, window, cx| page.open_editor(window, cx)))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.0))
-                            .child(Icon::new("pencil").size(16.0))
-                            .child(cx.t("agents.page.edit")),
-                    ),
-            )
-            // Another of the same on a different model, say.
-            .child(
-                crate::ui::Button::new("agent-page-duplicate")
-                    .variant(crate::ui::ButtonVariant::Ghost)
-                    .size(crate::ui::ButtonSize::Default)
-                    .text_size(14.0)
-                    .on_click(cx.listener(|page, _, window, cx| page.open_duplicate(window, cx)))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.0))
-                            .child(Icon::new("copy").size(16.0))
-                            .child(cx.t("agents.page.duplicate")),
-                    ),
-            );
-        // An agent works on a task's changes, so it is called from the task.
-        let reviewer = agent.preset.as_deref() == Some(crate::data::agents::REVIEWER_PRESET);
-        let how_to_call = Self::card(cx)
-            .p(px(20.0))
-            .child(
-                div()
-                    .text_size(px(14.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(cx.t("agents.page.howToCall")),
-            )
-            .child(
-                div()
-                    .mt(px(4.0))
-                    .text_size(px(12.0))
-                    .line_height(px(19.5))
-                    .text_color(colors.muted_foreground)
-                    .child(cx.t(if reviewer {
-                        "agents.page.howToCallReviewer"
-                    } else {
-                        "agents.page.howToCallAgent"
-                    })),
-            );
-        let triggers = self.triggers_card(&data, cx);
-        let auto_send = self.auto_send_card(&data, window, cx);
-        let spend = self.spend_card(agent.monthly_token_limit, cx);
-        let routines = self.routines_card(cx);
-        let sessions = self.sessions(&data, cx);
-        let pr_reviews = self.pr_reviews(&data, cx);
-        let memory = self.memory_card(window, cx);
-        let extra = (!agent.extra_instructions.is_empty()).then(|| {
-            div()
-                .child(Self::section_title(cx.t("agents.editor.extra"), cx))
-                .child(
-                    Self::card(cx)
-                        .px(px(20.0))
-                        .py(px(16.0))
-                        .text_size(px(13.0))
-                        .line_height(px(21.1))
-                        .text_color(colors.foreground)
-                        .child(agent.extra_instructions.clone()),
-                )
-        });
-        let open = self.role_open;
-        let role = div()
-            .child(
-                div()
-                    .id("agent-role-toggle")
-                    .debug_selector(|| "agent-role-toggle".into())
-                    .flex()
-                    .items_center()
-                    .gap(px(6.0))
-                    .cursor_pointer()
-                    .text_color(colors.muted_foreground)
-                    .hover(|toggle| toggle.text_color(colors.foreground))
-                    .on_click(cx.listener(|page, _, _, cx| {
-                        page.role_open = !page.role_open;
-                        cx.notify();
-                    }))
-                    .child(
-                        Icon::new(if open {
-                            "chevron-down"
-                        } else {
-                            "chevron-right"
-                        })
-                        .size(14.0),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(cx.t("agents.page.showRole")),
-                    ),
-            )
-            .when(open, |section| {
-                section
-                    .child(
-                        div()
-                            .mt(px(8.0))
-                            .text_size(px(11.0))
-                            .line_height(px(17.9))
-                            .text_color(colors.muted_foreground)
-                            .child(cx.t("agents.page.roleHint")),
-                    )
-                    .child(
-                        Self::card(cx)
-                            .debug_selector(|| "agent-role".into())
-                            .mt(px(8.0))
-                            .px(px(20.0))
-                            .py(px(16.0))
-                            .text_size(px(12.0))
-                            .line_height(px(19.5))
-                            .text_color(colors.foreground)
-                            .child(agent.role.clone()),
-                    )
-            });
+        let Some((editor, _)) = &self.editor else {
+            return self.profile_body(&data, window, cx);
+        };
+        // "Editar" takes the page, with a way back to it; on the agent
+        // itself, what changes at once (triggers, routines, memory) follows
+        // the form.
+        let editor = editor.clone();
+        let own = !editor.read(cx).is_new() && self.editing_proposal.is_none();
+        let live = own.then(|| self.live_settings(&data, window, cx));
         div()
-            .id("agent-page")
-            .debug_selector(|| "agent-page".into())
+            .id("agent-editor-page")
             .size_full()
             .min_h_0()
             .overflow_y_scroll()
@@ -749,21 +423,45 @@ impl AgentPage {
                     .flex()
                     .flex_col()
                     .gap(px(32.0))
-                    .max_w(px(768.0))
+                    .max_w(px(640.0))
                     .px(px(32.0))
                     .py(px(32.0))
-                    .child(header)
-                    .children(triggers)
-                    .children(auto_send)
-                    .children(spend)
-                    .child(routines)
-                    .child(how_to_call)
-                    .child(sessions)
-                    .children(pr_reviews)
-                    .child(memory)
-                    .children(extra)
-                    .child(role),
+                    .child(editor)
+                    .children(live),
             )
+            .into_any_element()
+    }
+
+    /// Under "Editar" on the agent: what takes effect at once.
+    fn live_settings(
+        &mut self,
+        data: &AgentPageData,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let colors = cx.theme().colors.clone();
+        let triggers = self.triggers_card(data, cx);
+        let auto_send = self.auto_send_card(data, window, cx);
+        let routines = self.routines_card(cx);
+        let memory = self.memory_card(window, cx);
+        div()
+            .debug_selector(|| "agent-live-settings".into())
+            .flex()
+            .flex_col()
+            .gap(px(32.0))
+            .pt(px(24.0))
+            .border_t_1()
+            .border_color(colors.border.opacity(0.7))
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(colors.muted_foreground)
+                    .child(cx.t("agents.page.liveHint")),
+            )
+            .children(triggers)
+            .children(auto_send)
+            .child(routines)
+            .child(memory)
             .into_any_element()
     }
 }

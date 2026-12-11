@@ -12,6 +12,13 @@ use crate::screens::composer::Composer;
 use crate::screens::sidebar::Sidebar;
 use crate::theme::{Theme, ThemePreference};
 
+/// "Editar" on the agent on screen: triggers, routines and memory live
+/// under its form.
+pub(super) fn open_edit(page: &gpui::Entity<AgentPage>, cx: &mut gpui::VisualTestContext) {
+    page.update_in(cx, |page, window, cx| page.open_editor(window, cx));
+    cx.run_until_parked();
+}
+
 fn session(id: &str, task: &str, state: AgentState) -> AgentSession {
     AgentSession {
         session_id: id.into(),
@@ -122,24 +129,25 @@ fn the_page_shows_the_agent_and_opens_its_conversations(cx: &mut TestAppContext)
     assert!(cx.debug_bounds("agent-page").is_some());
     assert!(cx.debug_bounds("agent-session-0").is_some());
     assert!(cx.debug_bounds("agent-session-1").is_some());
-    assert!(cx.debug_bounds("agent-role").is_none());
+    // The profile: its line "agora", how it is going and its recent work.
+    for selector in [
+        "agent-page-mood",
+        "agent-profile-going",
+        "agent-profile-day-13",
+        "agent-profile-recent",
+        "agent-profile-main",
+    ] {
+        assert!(cx.debug_bounds(selector).is_some(), "{selector}");
+    }
     let bounds = cx.debug_bounds("agent-session-0").unwrap();
     cx.simulate_click(bounds.center(), Modifiers::none());
     cx.run_until_parked();
     assert_eq!(events.borrow().as_slice(), ["w-1 s-1"]);
-    let bounds = cx.debug_bounds("agent-role-toggle").unwrap();
-    cx.simulate_click(bounds.center(), Modifiers::none());
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("agent-role").is_some());
     // A person's agent lists every task it was called in.
     page.update(cx, |page, cx| page.show("a-2".into(), cx));
     cx.run_until_parked();
     assert!(cx.debug_bounds("agent-session-0").is_some());
     assert!(cx.debug_bounds("agent-session-1").is_some());
-    assert!(
-        cx.debug_bounds("agent-role").is_none(),
-        "the role folds again"
-    );
     page.update(cx, |page, cx| page.show("gone".into(), cx));
     cx.run_until_parked();
     assert!(cx.debug_bounds("agent-page-missing").is_some());
@@ -487,7 +495,7 @@ fn the_agents_routines_list_and_open_a_new_one(cx: &mut TestAppContext) {
         let composer = cx.new(|cx| Composer::new(window, cx));
         AgentPage::new("a-1".into(), sidebar, composer, cx)
     });
-    cx.simulate_resize(gpui::size(gpui::px(1100.0), gpui::px(2600.0)));
+    cx.simulate_resize(gpui::size(gpui::px(1100.0), gpui::px(5000.0)));
     page.update(cx, |page, cx| {
         page.sidebar.update(cx, |sidebar, cx| {
             sidebar.apply_for_tests(
@@ -500,6 +508,7 @@ fn the_agents_routines_list_and_open_a_new_one(cx: &mut TestAppContext) {
         })
     });
     cx.run_until_parked();
+    open_edit(&page, cx);
     assert!(cx.debug_bounds("agent-routines").is_some());
     assert!(cx.debug_bounds("agent-routine-0").is_some());
     let new = cx.debug_bounds("agent-routine-new").unwrap();

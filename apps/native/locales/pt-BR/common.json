@@ -513,23 +513,14 @@
     "page": {
       "missing": "Este agente não existe mais.",
       "edit": "Editar",
-      "duplicate": "Duplicar",
-      "copyName": "{{name}} (cópia)",
       "runsOnCurrent": "usa o provider selecionado no composer",
-      "howToCall": "Como chamar",
-      "howToCallReviewer": "O Revisor trabalha sobre as mudanças de uma tarefa, então é chamado de dentro dela: pelo balão que aparece quando um turno termina com mudanças, ou no menu Ações git da tarefa, em “Pedir revisão ao Revisor”. Em Pull Requests, pelo balão ou pelo botão dele na aba de código.",
-      "sessions": "Revisões em tarefas",
       "noSessions": "Nenhuma revisão ainda. As revisões dele em qualquer projeto aparecem aqui.",
-      "pullRequests": "Revisões de Pull Requests",
-      "showRole": "Ver o papel deste agente",
-      "roleHint": "O papel é mantido pelo DCC e melhora a cada versão. Para ajustá-lo ao seu projeto, use as instruções extras em “Editar”.",
-      "howToCallAgent": "Este agente trabalha numa tarefa: no menu … da tarefa, na barra lateral, escolha “Passar para um agente…”, ou peça ao Coordenador. Para perguntar ou pedir algo, fale com ele na conversa da equipe ou na aba Conversa dele.",
-      "agentSessions": "Em tarefas",
-      "agentNoSessions": "Nenhuma tarefa ainda. Quando você o chamar numa tarefa, ela aparece aqui."
+      "agentNoSessions": "Nenhuma tarefa ainda. Quando você o chamar numa tarefa, ela aparece aqui.",
+      "liveHint": "Valem na hora, sem salvar: gatilhos, rotinas e memória."
     },
     "tabs": {
       "conversation": "Conversa",
-      "settings": "Configuração",
+      "profile": "Perfil",
       "whole": "Conversa completa"
     },
     "room": {
@@ -821,14 +812,13 @@
       }
     },
     "spend": {
-      "title": "Este mês",
+      "title": "Custo do mês",
       "tokens": "{{tokens}} tokens",
-      "turns_one": "{{count}} turno",
-      "turns_other": "{{count}} turnos",
       "ofLimit": "de {{limit}} no mês",
       "over": "Chegou ao limite: os turnos dele esperam você.",
       "continue": "Continuar mesmo assim",
-      "letThrough": "Liberado até o fim do mês."
+      "letThrough": "Liberado até o fim do mês.",
+      "nothing": "Nada gasto neste mês."
     },
     "routines": {
       "runNow": "Rodar agora",
@@ -902,6 +892,26 @@
       "doneMany": "{{names}} terminaram",
       "doneCount": "{{count}} agentes terminaram",
       "stoppedShort": "parou antes de terminar"
+    },
+    "profile": {
+      "everyProject": "Trabalha em todos os projetos",
+      "worksIn": "Trabalha em {{projects}}",
+      "seeNeeds": "Ver o que precisa",
+      "openConversation": "Abrir conversa",
+      "startsAlone": "Começa as tarefas sozinho",
+      "asksFirst": "Pergunta antes de começar",
+      "limit": "Limite de {{limit}} tokens no mês",
+      "going": "Como está indo",
+      "days_one": "{{count}} dia",
+      "days_other": "{{count}} dias",
+      "alone": "trabalhou sozinho",
+      "delivered": "entregou",
+      "neededYou": "precisou de você",
+      "recent": "Trabalho recente",
+      "now": "agora",
+      "ownConversation": "Conversa dele",
+      "quiet_one": "Nada no último dia.",
+      "quiet_other": "Nada nos últimos {{count}} dias."
     }
   },
   "sidebar": {
@@ -4725,7 +4735,7 @@
           "Abra [Agentes] na barra lateral: o [Coordenador] fica no topo da coluna e abre a conversa da equipe.",
           "Escreva o pedido. Sem @, o Coordenador decide quem faz; com @ você escolhe. Diga o projeto quando o pedido for de código.",
           "Quando o pedido vira trabalho em código, o agente abre uma tarefa no projeto. Ela aparece na sua lista de tarefas, e o resultado volta para a conversa em que você pediu.",
-          "Um pedido que chega sozinho (um gatilho, uma rotina ou passado por outro agente) só começa uma tarefa sem você num projeto marcado em [Projetos] na página do agente. Fora disso, a tarefa espera como cartão para você iniciar.",
+          "Um pedido que chega sozinho (um gatilho, uma rotina ou passado por outro agente) só começa uma tarefa sem você num projeto marcado em [Projetos], no [Editar] do agente. Fora disso, a tarefa espera como cartão para você iniciar.",
           "Para falar só com um agente, clique nele na coluna e use a aba [Conversa].",
           "[Pausar agentes], no topo da conversa, segura todos os gatilhos, rotinas e envios automáticos de uma vez."
         ],
@@ -4735,10 +4745,10 @@
       "agentRoutines": {
         "label": "Rotinas",
         "summary": "Um pedido que o agente recebe sozinho num horário.",
-        "whatIs": "Uma rotina é um pedido que o agente recebe nos dias e no horário que você escolhe, como um resumo dos PRs abertos toda manhã. Fica na página do agente, em [Rotinas]. O agente também pode propor uma rotina na conversa; ela só passa a valer quando você aceita o cartão.",
+        "whatIs": "Uma rotina é um pedido que o agente recebe nos dias e no horário que você escolhe, como um resumo dos PRs abertos toda manhã. Fica em [Editar], no perfil do agente, em [Rotinas]. O agente também pode propor uma rotina na conversa; ela só passa a valer quando você aceita o cartão.",
         "whenToUse": "Quando você quer o mesmo pedido feito sempre no mesmo horário, sem lembrar de pedir.",
         "steps": [
-          "Na página do agente, em [Rotinas], clique em [Nova rotina].",
+          "No perfil do agente, clique em [Editar] e, em [Rotinas], em [Nova rotina].",
           "Escolha os dias e o horário e escreva o pedido como escreveria na conversa.",
           "Na hora, o agente recebe o pedido na conversa dele, e a resposta aparece lá e na conversa da equipe.",
           "[Pausar agentes] e o horário de silêncio seguram as rotinas também."
@@ -4748,10 +4758,10 @@
       "agentAutoSend": {
         "label": "Enviar sem perguntar",
         "summary": "O que cada agente pode publicar sozinho, onde, e o que continua sendo seu.",
-        "whatIs": "Por padrão, tudo que um agente quer mandar para fora espera você: a revisão fica como rascunho, a resposta vira cartão, a tarefa espera o commit. Em [Enviar sem perguntar], na página do agente, você libera a revisão e a entrega separadamente e escolhe em que projetos valem. A resposta para fora (Slack, um comentário) sempre espera o seu [Enviar], e o merge nunca é automático.",
+        "whatIs": "Por padrão, tudo que um agente quer mandar para fora espera você: a revisão fica como rascunho, a resposta vira cartão, a tarefa espera o commit. Em [Enviar sem perguntar], no [Editar] do agente, você libera a revisão e a entrega separadamente e escolhe em que projetos valem. A resposta para fora (Slack, um comentário) sempre espera o seu [Enviar], e o merge nunca é automático.",
         "whenToUse": "Quando o fluxo já está confiável num projeto e você quer só revisar e aprovar no final.",
         "steps": [
-          "Abra o agente, aba [Configuração], cartão [Enviar sem perguntar].",
+          "Abra o agente, aba [Perfil], clique em [Editar] e vá ao cartão [Enviar sem perguntar].",
           "[Revisão de pull request]: [Só comentar] publica os comentários; [Comentar e decidir] também aprova ou pede mudanças. Marque os projetos em [Vale em].",
           "[Entrega da tarefa]: em [Entregar], a tarefa que o agente abriu é commitada, enviada e ganha o pull request quando termina com mudanças. Só vale para tarefa em worktree própria.",
           "[Ao abrir o PR]: escreva o que o agente deve fazer quando o PR abrir, por exemplo avisar num canal marcando quem revisa. A mensagem chega como cartão para você enviar.",
