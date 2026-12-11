@@ -311,12 +311,9 @@ impl TeamRoom {
                     .map(|agent| agent.name.clone())
                     .unwrap_or_default();
                 let state = self.pending_note(&sent, &name, cx);
-                let note: SharedString = if whole {
-                    format!(
-                        "{} · {state}",
-                        self.routed(&sent.agent_id, &sent.text, &name, cx),
-                    )
-                    .into()
+                let routed = self.routed(&sent.agent_id, &sent.text, &name, cx);
+                let note: SharedString = if whole && !routed.is_empty() {
+                    format!("{routed} · {state}").into()
                 } else {
                     state
                 };

@@ -1,18 +1,24 @@
-//! The Guide (`dcc_core::domain::agent_guide`) is made once, by the app
-//! when it starts, and never again, even after the person deletes it (its
-//! row stays, deleted). Not when the database opens: every reader beside
-//! the app opens it too, and a read should write nothing.
+//! The Coordinator (`dcc_core::domain::agent_guide`) is on every team: the
+//! app makes it when it starts, makes it again after a deletion, and turns
+//! the Guide it replaces into it once (its name and its face, when the
+//! person never renamed it). Not when the database opens: every reader
+//! beside the app opens it too, and a read should write nothing.
 
 use super::*;
-use dcc_core::domain::agent_guide::{guide_draft, GUIDE_PRESET};
+use dcc_core::domain::agent_guide::{GUIDE_NAME, GUIDE_PRESET, OLD_GUIDE_NAME, guide_draft};
 
 /// Its row's id: the same everywhere, so two processes opening the database
-/// at once make one Guide.
+/// at once make one Coordinator.
 const GUIDE_ID: &str = "dcc-guide";
 
-/// Makes the Guide when no row of it exists, live or deleted.
+/// Makes the Coordinator when no row of it exists, brings a deleted one
+/// back, and renames the Guide it replaces.
 fn seed_guide(conn: &rusqlite::Connection) -> Result<()> {
     let repository = |error: rusqlite::Error| dcc_core::CoreError::Repository(error.to_string());
+    let draft = guide_draft()
+        .normalized()
+        .map_err(dcc_core::CoreError::InvalidInput)?;
+    let now = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
     let seeded: bool = conn
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM dcc_agents WHERE preset = ?1)",
@@ -21,14 +27,31 @@ fn seed_guide(conn: &rusqlite::Connection) -> Result<()> {
         )
         .map_err(repository)?;
     if seeded {
+        conn.execute(
+            "UPDATE dcc_agents SET deleted_at = NULL, updated_at = ?2 WHERE preset = ?1 AND deleted_at IS NOT NULL",
+            params![GUIDE_PRESET, now],
+        )
+        .map_err(repository)?;
+        // The Guide still as DCC named it becomes the Coordinator whole:
+        // its name and the ink octopus. One the person renamed keeps theirs.
+        conn.execute(
+            "UPDATE dcc_agents SET name = ?2, avatar_color = ?4, avatar_shape = ?5, avatar_accessory = ?6, avatar_eyes = ?7, updated_at = ?8 WHERE preset = ?1 AND name = ?3",
+            params![
+                GUIDE_PRESET,
+                GUIDE_NAME,
+                OLD_GUIDE_NAME,
+                draft.avatar.color,
+                draft.avatar.shape,
+                draft.avatar.accessory,
+                draft.avatar.eyes,
+                now,
+            ],
+        )
+        .map_err(repository)?;
         return Ok(());
     }
-    let draft = guide_draft()
-        .normalized()
-        .map_err(dcc_core::CoreError::InvalidInput)?;
     let access = serde_json::to_string(&draft.tool_access)
         .map_err(|error| dcc_core::CoreError::Repository(error.to_string()))?;
-    let now = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
     conn.execute(
         "INSERT OR IGNORE INTO dcc_agents (id, name, role, kickoff_prompt, provider_id, model, avatar_color, avatar_arms, avatar_eyes, preset, created_at, updated_at, offer_prompt, avatar_shape, avatar_accessory, tool_access_json) VALUES (?1, ?2, ?3, '', NULL, NULL, ?4, ?5, ?6, ?7, ?8, ?8, '', ?9, ?10, ?11)",
         params![
@@ -50,7 +73,7 @@ fn seed_guide(conn: &rusqlite::Connection) -> Result<()> {
 }
 
 impl SqliteSessionRepo {
-    /// The app starting: the Guide is on the team, unless it was ever made.
+    /// The app starting: the Coordinator is on the team.
     pub fn ensure_guide(&self) -> Result<()> {
         let conn = self
             .conn
@@ -67,7 +90,7 @@ mod tests {
     use dcc_core::domain::agent_guide::GUIDE_ROLE;
 
     #[test]
-    fn the_guide_is_made_once_and_stays_gone_when_deleted() {
+    fn the_coordinator_is_always_on_the_team() {
         let repo = SqliteSessionRepo::from_connection(Arc::new(Mutex::new(
             Connection::open_in_memory().unwrap(),
         )))
@@ -79,22 +102,57 @@ mod tests {
         repo.ensure_guide().unwrap();
         let agents = repo.list_resident_agents(&text).unwrap();
         let presets: Vec<_> = agents.iter().map(|agent| agent.preset.as_deref()).collect();
-        // The house's agents first: the Reviewer, then the Guide.
-        assert_eq!(presets, [Some("reviewer"), Some("guide")]);
-        let guide = agents[1].clone();
-        assert_eq!((guide.id.as_str(), guide.name.as_str()), (GUIDE_ID, "Guia"));
-        assert_eq!(guide.role, GUIDE_ROLE);
-        assert_eq!(guide.avatar.shape, "cat");
-        // Renamed by the person, its role stays DCC's.
+        // The house's agents first: the Coordinator, then the Reviewer.
+        assert_eq!(presets, [Some("guide"), Some("reviewer")]);
+        let coordinator = agents[0].clone();
+        assert_eq!(
+            (coordinator.id.as_str(), coordinator.name.as_str()),
+            (GUIDE_ID, "Coordenador")
+        );
+        assert_eq!(coordinator.role, GUIDE_ROLE);
+        assert_eq!(
+            (
+                coordinator.avatar.shape.as_str(),
+                coordinator.avatar.color.as_str()
+            ),
+            ("octopus", "ink")
+        );
+        // Renamed by the person, its role stays DCC's and the name theirs.
         let mut draft = dcc_core::domain::agent_guide::guide_draft();
         draft.name = "Tuca".to_string();
         draft.role = "anything".to_string();
-        repo.save_resident_agent(Some(&guide.id), draft).unwrap();
-        let saved = repo.load_resident_agent(&guide.id).unwrap().unwrap();
-        assert_eq!(saved.name, "Tuca");
-        // Deleted, it is not made again.
-        assert!(repo.delete_resident_agent(&guide.id).unwrap());
+        repo.save_resident_agent(Some(&coordinator.id), draft)
+            .unwrap();
         repo.ensure_guide().unwrap();
-        assert_eq!(repo.list_resident_agents(&text).unwrap().len(), 1);
+        let saved = repo.load_resident_agent(&coordinator.id).unwrap().unwrap();
+        assert_eq!(saved.name, "Tuca");
+        // Deleted, it comes back.
+        assert!(repo.delete_resident_agent(&coordinator.id).unwrap());
+        repo.ensure_guide().unwrap();
+        assert!(repo.load_resident_agent(&coordinator.id).unwrap().is_some());
+    }
+
+    #[test]
+    fn the_guide_becomes_the_coordinator_once() {
+        let repo = SqliteSessionRepo::from_connection(Arc::new(Mutex::new(
+            Connection::open_in_memory().unwrap(),
+        )))
+        .unwrap();
+        repo.ensure_guide().unwrap();
+        {
+            let conn = repo.conn.lock().unwrap();
+            conn.execute(
+                "UPDATE dcc_agents SET name = 'Guia', avatar_color = 'cyan', avatar_shape = 'cloud', avatar_accessory = 'none' WHERE id = ?1",
+                params![GUIDE_ID],
+            )
+            .unwrap();
+        }
+        repo.ensure_guide().unwrap();
+        let agent = repo.load_resident_agent(GUIDE_ID).unwrap().unwrap();
+        assert_eq!(agent.name, "Coordenador");
+        assert_eq!(
+            (agent.avatar.shape.as_str(), agent.avatar.color.as_str()),
+            ("octopus", "ink")
+        );
     }
 }

@@ -26,6 +26,8 @@ pub const AGENT_AVATAR_COLORS: &[&str] = &[
 /// Colors offered before the clay mascot: still accepted (agents keep
 /// them), drawn as the closest of the eight.
 pub const AGENT_AVATAR_LEGACY_COLORS: &[&str] = &["cyan", "amber", "pink"];
+/// The Coordinator's ink: dark in light, light in dark. Not offered.
+pub const AGENT_AVATAR_INK: &str = "ink";
 pub const AGENT_AVATAR_EYES: &[&str] = &["round", "smile", "visor"];
 pub const AGENT_AVATAR_MIN_ARMS: u8 = 3;
 pub const AGENT_AVATAR_MAX_ARMS: u8 = 5;
@@ -153,7 +155,7 @@ fn default_accessory() -> String {
 pub fn default_look(preset: Option<&str>) -> (&'static str, &'static str) {
     match preset {
         Some(REVIEWER_PRESET) => ("octopus", "glasses"),
-        Some(super::agent_guide::GUIDE_PRESET) => ("cat", "cap"),
+        Some(super::agent_guide::GUIDE_PRESET) => ("octopus", "none"),
         _ => ("octopus", "none"),
     }
 }
@@ -297,7 +299,9 @@ impl ResidentAgentDraft {
             ));
         }
         let color = self.avatar.color.as_str();
-        if !(AGENT_AVATAR_COLORS.contains(&color) || AGENT_AVATAR_LEGACY_COLORS.contains(&color))
+        if !(AGENT_AVATAR_COLORS.contains(&color)
+            || AGENT_AVATAR_LEGACY_COLORS.contains(&color)
+            || color == AGENT_AVATAR_INK)
             || !AGENT_AVATAR_EYES.contains(&self.avatar.eyes.as_str())
             || !(AGENT_AVATAR_MIN_ARMS..=AGENT_AVATAR_MAX_ARMS).contains(&self.avatar.arms)
             || !AGENT_AVATAR_SHAPES.contains(&self.avatar.shape.as_str())
@@ -396,7 +400,7 @@ impl ResidentAgent {
                     self.offer_prompt = text.offer_prompt();
                 }
             }
-            // The Guide's role is DCC's too; it is called by talking to it.
+            // The Coordinator's role is DCC's too; it is called by talking to it.
             Some(super::agent_guide::GUIDE_PRESET) => {
                 self.role = super::agent_guide::GUIDE_ROLE.to_string();
                 self.kickoff_prompt = String::new();

@@ -67,7 +67,7 @@ fn project() -> Project {
 }
 
 #[gpui::test]
-fn a_working_agent_shows_its_task_and_its_room_the_dot(cx: &mut TestAppContext) {
+fn a_working_agent_shows_its_task(cx: &mut TestAppContext) {
     cx.update(|cx| {
         cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
         crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
@@ -108,8 +108,5 @@ fn a_working_agent_shows_its_task_and_its_room_the_dot(cx: &mut TestAppContext) 
     });
     assert_eq!(line.0.as_ref(), "Corrigir domínio principal");
     assert!(line.1 == Tone::Active);
-    // The project's room has the dot (it is the first listed); Geral none.
     assert!(cx.debug_bounds("team-agent-0").is_some());
-    assert!(cx.debug_bounds("team-room-0-running").is_some());
-    assert!(cx.debug_bounds("team-room-row-running").is_none());
 }

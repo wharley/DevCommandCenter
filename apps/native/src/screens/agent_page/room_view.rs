@@ -10,7 +10,7 @@ use gpui::{
 
 use super::agent_card::card_trigger;
 use super::room::TeamRoom;
-use crate::agent::AgentAvatarView;
+use crate::agent::{AgentAvatarView, MoodAvatarView};
 use crate::data::agents::AgentRecord;
 use crate::data::team_room::RoomLine;
 use crate::i18n::{Args, I18n, Locale, Translate};
@@ -26,7 +26,8 @@ pub(super) fn english(cx: &gpui::App) -> bool {
 }
 
 impl TeamRoom {
-    /// "→ Revisor · pelo papel".
+    /// "→ Revisor · pelo papel"; nothing for the Coordinator, who takes
+    /// whatever names nobody.
     pub(super) fn routed(
         &self,
         agent: &str,
@@ -34,6 +35,9 @@ impl TeamRoom {
         name: &str,
         cx: &gpui::App,
     ) -> SharedString {
+        if self.is_coordinator(agent, cx) {
+            return SharedString::default();
+        }
         let to = cx.t_with(
             "agents.room.to",
             &Args::default().with("agent", name.to_string()),
@@ -175,8 +179,7 @@ impl Render for TeamRoom {
             self.list.take(model);
         }
         self.sync_find(rebuilt, cx);
-        self.sync_lead();
-        let lead_menu = self.lead_menu(cx);
+        let coordinator = self.coordinator(cx);
         let find_bar = self.find_bar(cx);
         let find_button = self.find_button(cx);
         // The questions and approvals wait on the field, not in the list.
@@ -201,17 +204,26 @@ impl Render for TeamRoom {
                         .justify_between()
                         .child(
                             div()
-                                .text_size(px(16.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(colors.foreground)
-                                .debug_selector(|| "room-title".into())
-                                .child(match self.room_name(cx) {
-                                    Some(project) => cx.t_with(
-                                        "agents.room.projectTitle",
-                                        &Args::default().with("project", project),
-                                    ),
-                                    None => cx.t("agents.room.title"),
-                                }),
+                                .flex()
+                                .items_center()
+                                .gap(px(10.0))
+                                .children(coordinator.as_ref().map(|(agent, mood)| {
+                                    MoodAvatarView::new("room-coordinator-face", agent, *mood, 24.0)
+                                }))
+                                .child(
+                                    div()
+                                        .text_size(px(16.0))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(colors.foreground)
+                                        .debug_selector(|| "room-title".into())
+                                        .child(match self.room_name(cx) {
+                                            Some(project) => cx.t_with(
+                                                "agents.room.projectTitle",
+                                                &Args::default().with("project", project),
+                                            ),
+                                            None => self.coordinator_name(cx),
+                                        }),
+                                ),
                         )
                         .child(
                             div()
@@ -219,7 +231,6 @@ impl Render for TeamRoom {
                                 .items_center()
                                 .gap(px(8.0))
                                 .children(self.status_chips(cx))
-                                .children(lead_menu)
                                 .child(find_button)
                                 .children(self.pause_button(cx)),
                         ),

@@ -80,6 +80,7 @@ mod room_checkin_tests;
 mod room_checkins;
 mod room_cleanup;
 mod room_composer;
+mod room_coordinator;
 mod room_copy;
 mod room_find;
 mod room_day;
@@ -94,7 +95,6 @@ mod room_flat_tests;
 mod room_flow;
 mod room_focus;
 mod room_handoff;
-mod room_lead;
 mod room_images;
 #[cfg(test)]
 mod room_images_tests;
@@ -174,8 +174,7 @@ mod sources;
 mod sources_tests;
 mod spend;
 mod team;
-mod team_presence;
-mod team_rooms;
+mod team_order;
 mod team_state;
 #[cfg(test)]
 mod team_state_tests;
@@ -238,7 +237,6 @@ pub struct AgentPage {
     /// The project rooms made with "Nova sala" (`data::agent_rooms`).
     pub(crate) rooms: Vec<String>,
     /// "Nova sala" lists the projects with no room.
-    pub(crate) room_picker: bool,
     /// The room the agent's "Conversa" tab shows when the person picked
     /// one; none: the room it talked in last (`agent_room_switch`).
     pub(crate) agent_room: Option<Option<String>>,
@@ -322,7 +320,6 @@ impl AgentPage {
             room_open: false,
             room_project: None,
             rooms: crate::data::agent_rooms::load(),
-            room_picker: false,
             agent_room: None,
             room_find: None,
             tab: Default::default(),

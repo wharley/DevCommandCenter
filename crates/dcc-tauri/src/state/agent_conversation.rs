@@ -32,10 +32,11 @@ impl SessionCommandState {
         let agents = self
             .session_repo
             .list_stored_resident_agents(&Default::default())?;
+        // The Coordinator may pass to every teammate but the Reviewer.
         let may_call: Vec<String> = agents
             .iter()
             .find(|agent| agent.id == agent_id)
-            .map(|agent| agent.may_call.clone())
+            .map(|agent| dcc_core::domain::agent_guide::may_call(agent, &agents))
             .unwrap_or_default();
         let teammates: Vec<&dcc_core::domain::agent::ResidentAgent> =
             agents.iter().filter(|agent| agent.id != agent_id).collect();

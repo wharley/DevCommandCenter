@@ -120,9 +120,6 @@ impl AgentPage {
         let Some(head) = self.tab_head(cx) else {
             return self.settings_body(window, cx);
         };
-        let chips = (self.tab == AgentTab::Conversation)
-            .then(|| self.agent_room_chips(cx))
-            .flatten();
         let body = match self.tab {
             AgentTab::Conversation => self.room_element(Some(self.agent_id.clone()), window, cx),
             AgentTab::Settings => self.settings_body(window, cx),
@@ -134,7 +131,6 @@ impl AgentPage {
             .min_h_0()
             .bg(cx.theme().colors.background)
             .child(head)
-            .children(chips)
             .child(div().flex_1().min_h_0().child(body))
             .into_any_element()
     }

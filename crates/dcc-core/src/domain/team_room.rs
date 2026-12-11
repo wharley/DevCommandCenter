@@ -6,6 +6,7 @@
 //! memory and tools; the room shows them together.
 
 use crate::domain::agent::REVIEWER_PRESET;
+use crate::domain::agent_guide::GUIDE_PRESET;
 
 /// How long the last agent keeps the subject.
 pub const SUBJECT_MINUTES: i64 = 30;
@@ -113,6 +114,11 @@ pub fn route<'a>(
     if let Some(mate) = reviewer.filter(|_| reviewer_job(text)) {
         return Some((*mate, RouteReason::Role));
     }
+    // With a Coordinator on the team, it takes everything else: the person
+    // talks to it and it passes the work on.
+    if let Some(mate) = team.iter().find(|mate| mate.preset == Some(GUIDE_PRESET)) {
+        return Some((*mate, RouteReason::Default));
+    }
     let continues = last
         .filter(|(_, minutes)| *minutes <= SUBJECT_MINUTES)
         .and_then(|(id, _)| team.iter().find(|mate| mate.id == id));
@@ -219,6 +225,27 @@ mod tests {
     }
 
     #[test]
+    fn the_coordinator_answers_what_names_nobody() {
+        let mut team = TEAM.to_vec();
+        team.push(Teammate {
+            id: "coord",
+            name: "Coordenador",
+            preset: Some(GUIDE_PRESET),
+        });
+        let who = |text: &str, last| {
+            let (mate, reason) = route(text, &team, last, Some("qa")).unwrap();
+            (mate.id, reason)
+        };
+        // Over the last one who answered and over the room's lead.
+        assert_eq!(
+            who("o botão some no iPhone", Some(("res", 2))),
+            ("coord", RouteReason::Default)
+        );
+        assert_eq!(who("@QA mobile roda isso", None).0, "qa");
+        assert_eq!(who("revisa o PR 12", None).0, "rev");
+    }
+
+    #[test]
     fn a_mention_wins_the_longest_name_first() {
         assert_eq!(
             who("@pesquisa olha a API", None),
@@ -290,9 +317,11 @@ mod tests {
         assert!(prompt.contains("Revisei o PR"));
         assert_eq!(handoff_heading("oi"), None);
         let block = handoff_block(&["Pesquisa", "QA"], &[]).unwrap();
-        assert!(handoff_block(&["Dev"], &["Dev"])
-            .unwrap()
-            .contains("pass to Dev yourself"));
+        assert!(
+            handoff_block(&["Dev"], &["Dev"])
+                .unwrap()
+                .contains("pass to Dev yourself")
+        );
         assert!(block.contains("Pesquisa, QA") && block.contains("never contact"));
         assert!(handoff_block(&[], &[]).is_none());
     }

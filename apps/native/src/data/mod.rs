@@ -132,7 +132,6 @@ pub mod room_inbox;
 pub mod room_notices_pref;
 pub mod room_of;
 pub mod room_opened;
-pub mod room_presence;
 pub mod room_watch;
 pub mod routines;
 pub mod seen;

@@ -1,6 +1,6 @@
 //! Rooms, headlessly: an agent's Geral conversation and its conversation in
-//! a project's room are shown each in its own room, and the column lists
-//! the project's room once it is made.
+//! a project's room are shown each in its own room; the column has the
+//! Coordinator on top, whose row opens the team's conversation.
 
 use gpui::{AppContext, Modifiers, TestAppContext, WindowAppearance};
 
@@ -95,7 +95,8 @@ fn each_room_shows_its_own_conversations(cx: &mut TestAppContext) {
     };
     // The Geral room: only the Geral conversation.
     assert_eq!(shown(cx), ["s-geral"]);
-    assert!(cx.debug_bounds("team-room-row").is_some());
+    // The column lists no rooms any more.
+    assert!(cx.debug_bounds("team-room-row").is_none());
     // The project the agent talks in is listed once its project exists;
     // here the room opens by its id.
     page.update(cx, |page, cx| {
@@ -108,19 +109,13 @@ fn each_room_shows_its_own_conversations(cx: &mut TestAppContext) {
         assert!(room.placeholder_text(cx).contains("checkout"));
     });
     // Back on Geral.
-    let geral = cx.debug_bounds("team-room-row").unwrap();
-    cx.simulate_click(geral.center(), Modifiers::none());
+    page.update(cx, |page, cx| page.open_room_of(None, cx));
     cx.run_until_parked();
     assert_eq!(shown(cx), ["s-geral"]);
-    // "Nova sala" opens the projects' list.
-    let new_room = cx.debug_bounds("team-new-room").unwrap();
-    cx.simulate_click(new_room.center(), Modifiers::none());
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("team-room-picker").is_some());
 }
 
 #[gpui::test]
-fn the_agents_conversation_tab_switches_rooms(cx: &mut TestAppContext) {
+fn the_agents_conversation_tab_shows_where_it_talked_last(cx: &mut TestAppContext) {
     cx.update(|cx| {
         cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
         crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
@@ -159,10 +154,52 @@ fn the_agents_conversation_tab_switches_rooms(cx: &mut TestAppContext) {
                 .collect::<Vec<_>>()
         })
     };
-    assert!(cx.debug_bounds("agent-room-chips").is_some());
+    assert!(cx.debug_bounds("agent-room-chips").is_none());
     assert_eq!(shown(cx), ["s-checkout"]);
-    let geral = cx.debug_bounds("agent-room-0").unwrap();
-    cx.simulate_click(geral.center(), Modifiers::none());
+}
+
+#[gpui::test]
+fn the_coordinator_leads_the_column_and_opens_the_teams_conversation(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
+        crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
+        crate::ui::text_input::bind_keys(cx);
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let seen = dir.path().join("seen.json");
+    let (page, cx) = cx.add_window_view(move |window, cx| {
+        let sidebar = cx.new(|cx| Sidebar::new(false, false, false, seen, cx));
+        let composer = cx.new(|cx| Composer::new(window, cx));
+        AgentPage::new("dev".into(), sidebar, composer, cx)
+    });
+    cx.simulate_resize(gpui::size(gpui::px(1200.0), gpui::px(1400.0)));
+    let mut coordinator = super::editor_role::blank_agent();
+    coordinator.id = "dcc-guide".into();
+    coordinator.name = "Coordenador".into();
+    coordinator.preset = Some(dcc_core::domain::agent_guide::GUIDE_PRESET.into());
+    page.update(cx, |page, cx| {
+        page.sidebar.update(cx, |sidebar, cx| {
+            sidebar.apply_for_tests(
+                SidebarData {
+                    // Listed after Dev; drawn first.
+                    agents: vec![dev(), coordinator],
+                    ..SidebarData::default()
+                },
+                cx,
+            )
+        });
+        page.show_conversation("dev".into(), cx);
+    });
     cx.run_until_parked();
-    assert_eq!(shown(cx), ["s-geral"]);
+    let dev_row = cx.debug_bounds("team-agent-0").unwrap();
+    let coordinator_row = cx.debug_bounds("team-agent-1").unwrap();
+    assert!(coordinator_row.origin.y < dev_row.origin.y);
+    cx.simulate_click(coordinator_row.center(), Modifiers::none());
+    cx.run_until_parked();
+    page.update(cx, |page, cx| {
+        assert!(page.room_open && page.room_project.is_none());
+        let room = page.room.as_ref().unwrap().0.read(cx);
+        assert_eq!(room.coordinator_name(cx).as_ref(), "Coordenador");
+    });
+    assert!(cx.debug_bounds("room-title").is_some());
 }

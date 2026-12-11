@@ -104,8 +104,6 @@ pub struct TeamRoom {
     pub(crate) copy: super::room_copy::RoomCopy,
     /// "Buscar na sala", while open (`room_find`).
     pub(crate) find: Option<super::room_find::RoomFind>,
-    /// Who answers here by default, as the person set it (`room_lead`).
-    pub(crate) lead: super::room_lead::RoomLead,
     /// The answer the next message replies to (`room_reply`).
     pub(crate) reply: Option<super::room_reply::ReplyTo>,
     /// The subjects the person opened or closed, by key (`room_subjects`).
@@ -250,7 +248,6 @@ impl TeamRoom {
             cleanup_path: (!cfg!(test)).then(|| crate::prefs::native_file("cleanup-alert.json")),
             copy: super::room_copy::RoomCopy::new(cx),
             find: None,
-            lead: Default::default(),
             reply: None,
             subjects_open: HashMap::new(),
             focus: None,
@@ -408,7 +405,7 @@ impl TeamRoom {
             text,
             &team,
             last.as_ref().map(|(id, minutes)| (id.as_str(), *minutes)),
-            self.lead.agent_id.as_deref(),
+            None,
         )?;
         let agent = agents.iter().find(|agent| agent.id == mate.id)?.clone();
         Some((agent, reason))
@@ -455,9 +452,9 @@ impl TeamRoom {
         // A reply goes to the agent whose answer it replies to, opening
         // with the quote (`room_reply`).
         let reply = self.current_reply();
-        let replied = reply.as_ref().and_then(|reply| {
-            super::agent_card::agent_of(&self.sidebar, &reply.agent_id, cx)
-        });
+        let replied = reply
+            .as_ref()
+            .and_then(|reply| super::agent_card::agent_of(&self.sidebar, &reply.agent_id, cx));
         let text = match (&reply, &replied) {
             (Some(reply), Some(_)) => super::room_reply::quoted_message(&reply.quote, &text),
             _ => text,

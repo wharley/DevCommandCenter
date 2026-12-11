@@ -110,8 +110,9 @@ async fn pass_if_allowed(
         .collect();
     // A pass the agent may make itself; none: the chain ends here, and
     // its result goes back to who started it.
+    let may_call = dcc_core::domain::agent_guide::may_call(&agent, &team);
     let handed = handoff(&answer, &mates, &agent.id).and_then(|(mate, request)| {
-        next_step(&prompt, &agent.may_call, mate.id, mate.preset).map(|step| (mate, request, step))
+        next_step(&prompt, &may_call, mate.id, mate.preset).map(|step| (mate, request, step))
     });
     let Some((mate, request, step)) = handed else {
         return return_if_owed(state, session_id, &agent, &prompt, &answer, &key, &team).await;

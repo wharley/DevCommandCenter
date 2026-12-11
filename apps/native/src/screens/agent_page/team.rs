@@ -1,19 +1,23 @@
 //! The team's screen ("Agentes" in the sidebar): the agents down the left,
-//! each with its mascot as it is and its mood, and "Novo agente"; the page
-//! of the one picked in the center, or the team room (`room`) on top.
+//! the Coordinator on top and then who needs the person (`team_order`),
+//! each with its mascot as it is and its mood, and "Novo agente"; in the
+//! center the Coordinator's conversation (the room on the whole team,
+//! `room`) or the page of the agent picked.
 
 use gpui::{
     AnyElement, AppContext, Context, IntoElement, Render, SharedString, Window, div, prelude::*, px,
 };
 
 use super::agent_card::card_trigger;
+use super::team_order::{Place, arrange};
 use super::team_state::{TeamFacts, Tone, state_line};
 use super::{AgentPage, AgentPageEvent, room};
 use crate::agent::{Mood, MoodAvatarView};
 use crate::data::agents::AgentState;
-use crate::i18n::Translate;
+use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
 use crate::ui::Icon;
+use dcc_core::domain::agent_guide::GUIDE_PRESET;
 
 /// The column's width.
 const TEAM_WIDTH: f32 = 224.0;
@@ -33,6 +37,13 @@ impl AgentPage {
                 room.read_limits(cx);
             });
         }
+        cx.notify();
+    }
+
+    /// Opens `project`'s room (none: the Geral room), as a notice does.
+    pub(crate) fn open_room_of(&mut self, project: Option<String>, cx: &mut Context<Self>) {
+        self.open_room(None, cx);
+        self.room_project = project;
         cx.notify();
     }
 
@@ -95,7 +106,8 @@ impl AgentPage {
                 room
             }
         };
-        // One agent's "Conversa" shows the room picked for it (slice 5).
+        // One agent's "Conversa" shows the room it last talked in; the
+        // project rooms leave with slice 3.
         let project = if focus.is_some() {
             self.agent_room(cx)
         } else {
@@ -136,12 +148,18 @@ impl AgentPage {
         avatar: &dcc_core::domain::agent::AgentAvatar,
         mood: Mood,
         line: (SharedString, Tone),
+        coordinator: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let colors = cx.theme().colors.clone();
         let agent_id = id.clone();
-        let current = !self.room_open && self.agent_id == id && self.editor_is_for_agent(cx);
+        // The Coordinator's row is its conversation, the room on the team.
+        let current = if coordinator {
+            self.room_open && self.editor.is_none()
+        } else {
+            !self.room_open && self.agent_id == id && self.editor_is_for_agent(cx)
+        };
         let (line, tone) = line;
         div()
             .id(SharedString::from(format!("team-agent-{index}")))
@@ -157,7 +175,13 @@ impl AgentPage {
             .when(!current, |row| {
                 row.hover(move |style| style.bg(colors.accent.opacity(0.5)))
             })
-            .on_click(cx.listener(move |page, _, _, cx| page.show_conversation(id.clone(), cx)))
+            .on_click(cx.listener(move |page, _, _, cx| {
+                if coordinator {
+                    page.open_room(None, cx);
+                } else {
+                    page.show_conversation(id.clone(), cx);
+                }
+            }))
             // On the room's clock: the column's bob and the room's land in
             // one frame.
             .child(card_trigger(
@@ -167,14 +191,12 @@ impl AgentPage {
                 true,
                 div()
                     .debug_selector(move || format!("team-face-{index}"))
-                    .child(
-                        MoodAvatarView::new(
-                            SharedString::from(format!("team-face-{index}")),
-                            avatar,
-                            mood,
-                            30.0,
-                        ),
-                    ),
+                    .child(MoodAvatarView::new(
+                        SharedString::from(format!("team-face-{index}")),
+                        avatar,
+                        mood,
+                        30.0,
+                    )),
                 window,
                 cx,
             ))
@@ -225,22 +247,72 @@ impl AgentPage {
                     .mood(&agent.id, cx)
                     .unwrap_or_else(|| Mood::of(AgentState::Idle, false, false));
                 let line = state_line(agent, mood, &facts, cx);
+                let coordinator = agent.preset.as_deref() == Some(GUIDE_PRESET);
                 (
                     agent.id.clone(),
                     agent.name.clone(),
                     agent.avatar.clone(),
                     mood,
                     line,
+                    coordinator,
                 )
             })
             .collect();
-        let rows: Vec<AnyElement> = agents
-            .into_iter()
-            .enumerate()
-            .map(|(index, (id, name, avatar, mood, line))| {
-                self.team_row(index, id, name, &avatar, mood, line, window, cx)
-            })
-            .collect();
+        let order = arrange(
+            &agents
+                .iter()
+                .map(|agent| (agent.5, agent.3))
+                .collect::<Vec<_>>(),
+        );
+        let waiting = order
+            .iter()
+            .filter(|(_, place)| *place == Place::NeedsYou)
+            .count();
+        let group = |text: SharedString, attention: bool| {
+            div()
+                .px(px(8.0))
+                .pt(px(14.0))
+                .pb(px(4.0))
+                .text_size(px(11.0))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(if attention {
+                    crate::theme::tailwind::AMBER_600.hsla()
+                } else {
+                    colors.muted_foreground
+                })
+                .child(text)
+                .into_any_element()
+        };
+        let mut rows: Vec<AnyElement> = Vec::new();
+        let mut last: Option<Place> = None;
+        for (index, place) in order {
+            if last != Some(place) {
+                match place {
+                    Place::Coordinator => {}
+                    Place::NeedsYou => rows.push(group(
+                        cx.t_with(
+                            "agents.team.needsYou",
+                            &Args::default().with("count", waiting.to_string()),
+                        ),
+                        true,
+                    )),
+                    Place::Team => rows.push(group(cx.t("agents.team.title"), false)),
+                }
+                last = Some(place);
+            }
+            let (id, name, avatar, mood, line, coordinator) = agents[index].clone();
+            rows.push(self.team_row(
+                index,
+                id,
+                name,
+                &avatar,
+                mood,
+                line,
+                coordinator,
+                window,
+                cx,
+            ));
+        }
         let creating = !self.editor_is_for_agent(cx);
         let new_agent = div()
             .id("team-new-agent")
@@ -289,13 +361,6 @@ impl AgentPage {
             .py(px(16.0))
             .border_r_1()
             .border_color(colors.border.opacity(0.7))
-            .children(self.rooms_section(cx))
-            .child(
-                div()
-                    .px(px(8.0))
-                    .pt(px(16.0))
-                    .child(AgentPage::section_title(cx.t("agents.team.title"), cx)),
-            )
             .children(rows)
             .child(new_agent)
             .into_any_element()

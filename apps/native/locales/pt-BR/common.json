@@ -687,8 +687,8 @@
           "routine": "Gatilho · rotina"
         }
       },
-      "title": "Sala da equipe",
-      "subtitle": "Escreva para a equipe. Com @ você escolhe quem responde; sem @, o DCC escolhe pela regra.",
+      "title": "Coordenador",
+      "subtitle": "Recebe seus pedidos e passa para quem sabe. Com @ você chama alguém direto.",
       "projectTitle": "Sala · {{project}}",
       "projectSubtitle": "Aqui os agentes já sabem que é o {{project}}: peça sem dizer o projeto. Com @ você escolhe quem responde.",
       "placeholderProject": "Escreva para a equipe do {{project}} · @ para chamar alguém",
@@ -725,9 +725,9 @@
       },
       "placeholderAgent": "Escreva para o {{agent}}",
       "emptyAgent": "Escreva para o {{agent}}. A resposta chega aqui; a conversa completa, com as ferramentas, abre em \"Conversa completa\".",
-      "placeholder": "Escreva para a equipe · @ para chamar alguém",
+      "placeholder": "Escreva para o Coordenador · @ para chamar alguém direto",
       "send": "Enviar",
-      "hint": "Sem @, o DCC escolhe quem responde",
+      "hint": "Sem @, o Coordenador responde",
       "sendTip": "Enviar (Enter)",
       "attach": "Anexar arquivo ou imagem (ou arraste, ou cole)",
       "call": "Chamar um agente (@)",
@@ -803,6 +803,7 @@
     },
     "team": {
       "title": "Equipe",
+      "needsYou": "Precisa de você · {{count}}",
       "new": "Novo agente",
       "line": {
         "needsYou": "Precisa de você",

@@ -687,8 +687,8 @@
           "routine": "Trigger · routine"
         }
       },
-      "title": "Team room",
-      "subtitle": "Write to the team. With @ you pick who answers; without it, DCC picks by rule.",
+      "title": "Coordinator",
+      "subtitle": "Takes your requests and passes them to who knows. With @ you call someone directly.",
       "projectTitle": "Room · {{project}}",
       "projectSubtitle": "Here the agents know it is {{project}}: ask without naming the project. With @ you pick who answers.",
       "placeholderProject": "Write to the {{project}} team · @ to call someone",
@@ -725,9 +725,9 @@
       },
       "placeholderAgent": "Write to {{agent}}",
       "emptyAgent": "Write to {{agent}}. The answer comes here; the whole conversation, with its tools, opens in \"Whole conversation\".",
-      "placeholder": "Write to the team · @ to call someone",
+      "placeholder": "Write to the Coordinator · @ to call someone directly",
       "send": "Send",
-      "hint": "With no @, DCC picks who answers",
+      "hint": "With no @, the Coordinator answers",
       "sendTip": "Send (Enter)",
       "attach": "Attach a file or an image (or drop, or paste)",
       "call": "Call an agent (@)",
@@ -803,6 +803,7 @@
     },
     "team": {
       "title": "Team",
+      "needsYou": "Needs you · {{count}}",
       "new": "New agent",
       "line": {
         "needsYou": "Needs you",
