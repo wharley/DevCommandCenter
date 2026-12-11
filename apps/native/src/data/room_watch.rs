@@ -1,10 +1,10 @@
-//! Which resident agents' room conversations moved between two sidebar
+//! Which resident agents' conversations moved between two sidebar
 //! reads in a way the person may want to hear about (`room_notices`): one
 //! that now waits on them, one whose turn just ended. The first read only
 //! records what is already there; nothing is read while agents are paused or
 //! the notices are off. What a moved conversation holds is read afterwards,
 //! off the UI thread (`dcc_core::domain::room_notice`); here it is only
-//! told once per request or turn, and at most once per agent and room every
+//! told once per request or turn, and at most once per agent every
 //! `WINDOW`, the newest held back until the window passes.
 
 use std::collections::HashMap;
@@ -15,10 +15,10 @@ use dcc_core::domain::room_notice::RoomNotice;
 
 use super::agents::{AgentRecord, AgentState};
 
-/// One notice per agent and room within this.
+/// One notice per agent within this.
 pub const WINDOW: Duration = Duration::from_secs(30);
 
-/// A room conversation as one read saw it.
+/// A conversation as one read saw it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Seen {
     state: Option<AgentState>,
@@ -41,8 +41,6 @@ pub struct Probe {
     pub agent_id: String,
     pub agent_name: String,
     pub session_id: String,
-    /// The room's project; none: Geral.
-    pub room: Option<String>,
     /// It waits on the person: read its request, not how it ended.
     pub waiting: bool,
 }
@@ -54,7 +52,8 @@ pub struct Notice {
     pub notice: RoomNotice,
 }
 
-type RoomKey = (String, Option<String>);
+/// The agent a notice is about.
+type RoomKey = String;
 
 #[derive(Default)]
 pub struct RoomWatch {
@@ -78,7 +77,7 @@ fn moved(before: &Seen, now: &Seen) -> Option<bool> {
 }
 
 impl RoomWatch {
-    /// Records the agents' room conversations as read now and returns the
+    /// Records the agents' conversations as read now and returns the
     /// ones to read; nothing on the first read or while `muted`.
     pub fn observe(&mut self, agents: &[AgentRecord], muted: bool) -> Vec<Probe> {
         let mut now: HashMap<String, Seen> = HashMap::new();
@@ -98,7 +97,6 @@ impl RoomWatch {
                             agent_id: agent.id.clone(),
                             agent_name: agent.name.clone(),
                             session_id: session.session_id.clone(),
-                            room: session.room.clone(),
                             waiting,
                         });
                     }
@@ -114,7 +112,7 @@ impl RoomWatch {
     }
 
     /// The notice to deliver now, if any: once per request or turn, and the
-    /// first in `WINDOW` for its agent and room (a later one waits, the
+    /// first in `WINDOW` for its agent (a later one waits, the
     /// newest winning, for `flush`).
     pub fn offer(&mut self, notice: Notice, now: Instant) -> Option<Notice> {
         let session = &notice.probe.session_id;
@@ -123,7 +121,7 @@ impl RoomWatch {
         }
         self.told
             .insert(session.clone(), notice.notice.key().to_string());
-        let key = (notice.probe.agent_id.clone(), notice.probe.room.clone());
+        let key = notice.probe.agent_id.clone();
         match self.sent_at.get(&key) {
             Some(at) if now.duration_since(*at) < WINDOW => {
                 self.held.insert(key, notice);
@@ -207,7 +205,6 @@ mod tests {
                 project_id: home_project_id("dev"),
                 title: None,
                 updated_at: at.into(),
-                room: Some("checkout".into()),
             }],
         }
     }
@@ -246,7 +243,6 @@ mod tests {
         let probes = watch.observe(&[agent(AgentState::NeedsYou, None, "2")], false);
         assert_eq!(probes.len(), 1);
         assert!(probes[0].waiting);
-        assert_eq!(probes[0].room.as_deref(), Some("checkout"));
         // A second request moves the conversation again.
         assert_eq!(
             watch
@@ -275,7 +271,7 @@ mod tests {
     }
 
     #[test]
-    fn one_notice_per_agent_and_room_every_window_the_newest_held() {
+    fn one_notice_per_agent_every_window_the_newest_held() {
         let mut watch = RoomWatch::default();
         watch.observe(&[agent(AgentState::Idle, None, "1")], false);
         let probe = watch.observe(&[agent(AgentState::Working, None, "2")], false);
@@ -308,7 +304,6 @@ mod tests {
             agent_id: "dev".into(),
             agent_name: "Dev".into(),
             session_id: "s".into(),
-            room: None,
             waiting: true,
         };
         let start = Instant::now();

@@ -1,5 +1,5 @@
-//! "Geral" › "Avisos das salas": whether an agent asking, done or stopped in
-//! a room is told while the person looks elsewhere (`shell::room_notices`).
+//! "Geral" › "Avisos dos agentes": whether an agent asking, done or stopped
+//! is told while the person looks elsewhere (`shell::room_notices`).
 
 use gpui::{AnyElement, Context, div, prelude::*, px};
 

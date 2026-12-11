@@ -1,10 +1,9 @@
-//! A room on the phone (`dcc_core::domain::team_room`): Geral, or with
-//! `room` a project's room — the latest lines of every agent's own
-//! conversation held there together in time, read from DCC's database like
-//! the desktop's room, with the approvals and the questions its
-//! conversations wait on and who works there now. A phone that sends back the `snapshotId` it holds as
-//! `after` gets `{unchanged, snapshotId}` without a single event read while
-//! no conversation of the room moved. The message the phone writes goes
+//! The team's conversation on the phone (`dcc_core::domain::team_room`):
+//! the latest lines of every agent's own conversation together in time,
+//! read from DCC's database like the desktop's, with the approvals and the
+//! questions its conversations wait on and who works now. A phone that
+//! sends back the `snapshotId` it holds as `after` gets `{unchanged,
+//! snapshotId}` without a single event read while no conversation moved. The message the phone writes goes
 //! through `mobile_room_send`.
 //!
 //! While an agent works the room also carries `live` (each turn at work in
@@ -40,16 +39,8 @@ use super::*;
 pub(super) struct RoomQuery {
     /// The `snapshotId` the phone already holds.
     after: Option<String>,
-    /// The project whose room it is; none: Geral.
-    room: Option<String>,
     /// The `linesId` whose lines the phone already holds.
     lines: Option<String>,
-}
-
-/// The room a phone names: a project, or Geral when blank or absent.
-pub(super) fn room_param(room: Option<String>) -> Option<String> {
-    room.map(|room| room.trim().to_string())
-        .filter(|room| !room.is_empty())
 }
 
 /// The conversations waiting on a permission or a question, which are read
@@ -253,13 +244,12 @@ fn reactions(
 fn read_room(
     db_path: &Path,
     app_data: &Path,
-    room: Option<&str>,
     after: Option<&str>,
     lines_after: Option<&str>,
 ) -> Result<Value, String> {
     let repo = SqliteSessionRepo::open_read_only(db_path).map_err(|error| error.to_string())?;
     let team = read_team(&repo)?;
-    let homes = team.room_homes(room);
+    let homes = team.homes();
     let handled = super::room_handoffs::load(app_data);
     let lines_id = lines_id(&repo, &team, &homes, &handled)?;
     let tasks = room_turns::running_tasks(&repo, &homes)?;
@@ -270,7 +260,7 @@ fn read_room(
         .chain(tasks.iter().map(|task| task.session_id.as_str()))
         .collect();
     let sources = super::room_cards::read_sources(db_path, app_data, &repo, &team)?;
-    let cards = super::room_cards::cards(&team, &sources, room);
+    let cards = super::room_cards::cards(&team, &sources);
     let snapshot = snapshot_id(&repo, &lines_id, &running, &cards)?;
     if after == Some(snapshot.as_str()) {
         return Ok(json!({ "unchanged": true, "snapshotId": snapshot }));
@@ -280,7 +270,6 @@ fn read_room(
     let mut value = json!({
         "snapshotId": snapshot,
         "linesId": lines_id,
-        "room": room,
         "approvals": approvals,
         "questions": questions,
         "working": team.working(&homes),
@@ -315,19 +304,17 @@ fn read_room(
     Ok(value)
 }
 
-/// `GET /api/v1/mobile/room[?room=<projectId>]`
+/// `GET /api/v1/mobile/room` (a `room` an older phone sends is ignored).
 pub(super) async fn room(
     State(backend): State<Arc<HttpBackend>>,
     Query(query): Query<RoomQuery>,
 ) -> Result<Json<Value>, HttpApiError> {
     let db_path = backend.workspace.db_path.clone();
     let app_data = db_path.parent().map(Path::to_path_buf).unwrap_or_default();
-    let room = room_param(query.room);
     let value = tokio::task::spawn_blocking(move || {
         read_room(
             &db_path,
             &app_data,
-            room.as_deref(),
             query.after.as_deref(),
             query.lines.as_deref(),
         )
@@ -343,23 +330,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_blank_room_is_geral() {
-        assert_eq!(room_param(None), None);
-        assert_eq!(room_param(Some("  ".into())), None);
-        assert_eq!(
-            room_param(Some(" checkout ".into())).as_deref(),
-            Some("checkout")
-        );
-    }
-
-    #[test]
     fn only_the_conversations_asking_the_person_are_read_for_it() {
         let mut team = super::super::room_feed::tests::team();
         team.activity.insert(
             "s-new".into(),
             super::super::room_feed::tests::input(true, Some("input")),
         );
-        let homes = team.room_homes(Some("checkout"));
+        let homes = team.homes();
         let read: Vec<&str> = asking(&team, &homes)
             .iter()
             .map(|home| home.session_id.as_str())
@@ -370,7 +347,7 @@ mod tests {
             "s-new".into(),
             super::super::room_feed::tests::input(true, None),
         );
-        let homes = team.room_homes(Some("checkout"));
+        let homes = team.homes();
         assert_eq!(asking(&team, &homes).len(), 1);
     }
 }

@@ -221,7 +221,7 @@ impl Shell {
         }
         let pull_request = format!("#{}", task.number);
         let prompt = shipped_prompt(&task.name, &pull_request, &outcome, &origin.origin);
-        let Some(send) = self.home_send(&agent, first.room.as_deref(), prompt, cx) else {
+        let Some(send) = self.home_send(&agent, prompt, cx) else {
             return;
         };
         // Marked before it is sent: a send that fails is not repeated

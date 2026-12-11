@@ -88,7 +88,6 @@ fn a_face_shows_the_agents_card_after_half_a_second_of_hover(cx: &mut TestAppCon
     assert!(cx.debug_bounds("agent-card").is_some());
     assert!(cx.debug_bounds("agent-card-name").is_some());
     assert!(cx.debug_bounds("agent-card-status").is_some());
-    assert!(cx.debug_bounds("agent-card-rooms").is_some());
     assert!(cx.debug_bounds("agent-card-profile").is_some());
     cx.update(|_, cx| {
         assert_eq!(cx.t("agents.team.line.idle"), "Disponível");

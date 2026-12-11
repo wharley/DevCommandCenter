@@ -24,8 +24,8 @@ pub(crate) struct ReplyTo {
     pub(crate) agent_id: String,
     pub(crate) agent_name: String,
     pub(crate) quote: String,
-    /// The room and agent it was picked in.
-    place: (Option<String>, Option<String>),
+    /// The agent it was picked on; none: the team.
+    place: Option<String>,
 }
 
 /// The start of `answer` as one line: what the quote holds.
@@ -62,7 +62,7 @@ impl TeamRoom {
             agent_id: agent.id.clone(),
             agent_name: agent.name.clone(),
             quote: quote_of(&line.text),
-            place: (self.room.clone(), self.focus.clone()),
+            place: self.focus.clone(),
         });
         let field = self.input.read(cx).focus_handle(cx);
         window.focus(&field, cx);
@@ -77,10 +77,10 @@ impl TeamRoom {
         }
     }
 
-    /// The reply in effect here: one picked in another room or on another
-    /// agent is dropped.
+    /// The reply in effect here: one picked on another agent (or the team)
+    /// is dropped.
     pub(crate) fn current_reply(&mut self) -> Option<ReplyTo> {
-        let here = (self.room.clone(), self.focus.clone());
+        let here = self.focus.clone();
         if self.reply.as_ref().is_some_and(|reply| reply.place != here) {
             self.reply = None;
         }

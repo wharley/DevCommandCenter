@@ -1,14 +1,15 @@
 //! What an agent may send without asking the person first (Compozy's
 //! `auto_accept`: an explicit grant for one kind of action, with a ceiling
 //! a day): the review the Reviewer writes of a pull request, per project,
-//! the reply an agent proposes through a connector, per room, and the
-//! delivery of a task it opened (commit, push, pull request), per project. Off
+//! and the delivery of a task it opened (commit, push, pull request), per
+//! project. A reply an agent proposes always waits for the person's
+//! "Enviar". Off
 //! everywhere until the person turns it on, on the agent's page; "Pausar
 //! todos" holds it too. Kept with the triggers (`agent-triggers.json`).
 //!
 //! The merge is never here: it stays the person's.
 
-use chrono::{DateTime, Local, Utc};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::AgentTriggers;
@@ -47,13 +48,6 @@ pub struct AutoSend {
     pub review: ReviewSend,
     /// The projects the review grant holds in; none: nowhere.
     pub review_projects: Vec<String>,
-    /// Its proposed replies go without the person pressing "Enviar".
-    pub reply: bool,
-    /// The rooms that holds in, a project's id each and `GENERAL_ROOM` for
-    /// Geral; none: nowhere.
-    pub reply_rooms: Vec<String>,
-    /// When each reply went by itself today, for the ceiling.
-    pub replies_sent: Vec<String>,
     /// A task it opened is committed, pushed and gets its pull request
     /// when it ends a turn with changes.
     pub deliver: bool,
@@ -80,18 +74,6 @@ impl AutoSend {
 
 /// The longest `AutoSend::deliver_note`.
 pub const MAX_DELIVER_NOTE: usize = 400;
-
-/// Geral among `AutoSend::reply_rooms`.
-pub const GENERAL_ROOM: &str = "";
-/// Replies an agent sends by itself in a day (Compozy's ceiling); past it
-/// they wait as cards.
-pub const REPLIES_A_DAY: usize = 20;
-
-fn is_today(at: &str, now: DateTime<Utc>) -> bool {
-    DateTime::parse_from_rfc3339(at).is_ok_and(|at| {
-        at.with_timezone(&Local).date_naive() == now.with_timezone(&Local).date_naive()
-    })
-}
 
 impl AgentTriggers {
     /// What the person set for the agent, whatever the project.
@@ -140,78 +122,6 @@ impl AgentTriggers {
         if on {
             grants.review_projects.push(project_id.to_string());
             grants.review_projects.sort();
-        }
-        self.forget_empty_grants(agent_id);
-        self.save();
-    }
-
-    pub fn reply_send_on(&self, agent_id: &str) -> bool {
-        self.stored
-            .auto_send
-            .get(agent_id)
-            .is_some_and(|grants| grants.reply)
-    }
-
-    /// `room`: a project's id, or `GENERAL_ROOM`.
-    pub fn reply_send_in(&self, agent_id: &str, room: &str) -> bool {
-        self.stored
-            .auto_send
-            .get(agent_id)
-            .is_some_and(|grants| grants.reply_rooms.iter().any(|id| id == room))
-    }
-
-    /// Whether a reply the agent proposed in `room` (none: Geral) goes by
-    /// itself now.
-    pub fn may_send_reply(&self, agent_id: &str, room: Option<&str>, now: DateTime<Utc>) -> bool {
-        let Some(grants) = self.stored.auto_send.get(agent_id) else {
-            return false;
-        };
-        let today = grants
-            .replies_sent
-            .iter()
-            .filter(|at| is_today(at, now))
-            .count();
-        !self.stored.paused
-            && grants.reply
-            && self.reply_send_in(agent_id, room.unwrap_or(GENERAL_ROOM))
-            && today < REPLIES_A_DAY
-    }
-
-    /// A reply went by itself; only today's are kept.
-    pub fn record_reply_sent(&mut self, agent_id: &str, now: DateTime<Utc>) {
-        let _lock = self.begin();
-        let grants = self
-            .stored
-            .auto_send
-            .entry(agent_id.to_string())
-            .or_default();
-        grants.replies_sent.retain(|at| is_today(at, now));
-        grants.replies_sent.push(now.to_rfc3339());
-        self.save();
-    }
-
-    pub fn set_reply_send(&mut self, agent_id: &str, on: bool) {
-        let _lock = self.begin();
-        self.stored
-            .auto_send
-            .entry(agent_id.to_string())
-            .or_default()
-            .reply = on;
-        self.forget_empty_grants(agent_id);
-        self.save();
-    }
-
-    pub fn set_reply_send_in(&mut self, agent_id: &str, room: &str, on: bool) {
-        let _lock = self.begin();
-        let grants = self
-            .stored
-            .auto_send
-            .entry(agent_id.to_string())
-            .or_default();
-        grants.reply_rooms.retain(|id| id != room);
-        if on {
-            grants.reply_rooms.push(room.to_string());
-            grants.reply_rooms.sort();
         }
         self.forget_empty_grants(agent_id);
         self.save();
@@ -370,31 +280,6 @@ mod tests {
         read.set_review_send("rev", ReviewSend::Ask);
         read.set_review_send_in("rev", "app", false);
         assert!(read.stored.auto_send.is_empty());
-    }
-
-    #[test]
-    fn a_reply_goes_only_in_a_granted_room_and_under_the_ceiling() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut triggers = AgentTriggers::load(dir.path().join("agent-triggers.json"));
-        let now = Utc::now();
-        assert!(!triggers.may_send_reply("sup", None, now));
-        triggers.set_reply_send("sup", true);
-        assert!(!triggers.may_send_reply("sup", None, now), "no room yet");
-        triggers.set_reply_send_in("sup", GENERAL_ROOM, true);
-        assert!(triggers.may_send_reply("sup", None, now));
-        assert!(!triggers.may_send_reply("sup", Some("app"), now));
-        assert!(!triggers.may_send_reply("dev", None, now));
-        triggers.stored.paused = true;
-        assert!(!triggers.may_send_reply("sup", None, now));
-        triggers.stored.paused = false;
-        for _ in 0..REPLIES_A_DAY {
-            triggers.record_reply_sent("sup", now);
-        }
-        assert!(!triggers.may_send_reply("sup", None, now), "at the ceiling");
-        // Another day starts from none.
-        assert!(triggers.may_send_reply("sup", None, now + chrono::Duration::days(2)));
-        triggers.set_reply_send("sup", false);
-        assert!(!triggers.may_send_reply("sup", None, now + chrono::Duration::days(2)));
     }
 
     #[test]

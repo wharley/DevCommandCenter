@@ -12,13 +12,11 @@ use super::agent_change::{Change, TriggerSwitch, REVIEW_SENDS};
 use super::agent_grants_check::{stored_grants, stored_review_send};
 use super::agent_trigger::Trigger;
 
-/// What is asked, with projects and rooms already by id ("" is Geral).
+/// What is asked, with projects already by id.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WantedGrants {
     pub review: Option<String>,
     pub review_projects: Option<Vec<String>>,
-    pub reply: Option<bool>,
-    pub reply_rooms: Option<Vec<String>>,
     pub deliver: Option<bool>,
     pub deliver_projects: Option<Vec<String>>,
     pub fix_in_task: Option<bool>,
@@ -75,8 +73,6 @@ pub fn grants_change(
         sorted(wanted.clone().unwrap_or_else(|| now.to_vec()))
     };
     let review_projects = places(&wanted.review_projects, &now.review_projects);
-    let reply_after = wanted.reply.unwrap_or(now.reply);
-    let reply_rooms = places(&wanted.reply_rooms, &now.reply_rooms);
     let deliver_after = wanted.deliver.unwrap_or(now.deliver);
     let deliver_projects = places(&wanted.deliver_projects, &now.deliver_projects);
     let fix_after = wanted.fix_in_task.unwrap_or(now.fix_in_task);
@@ -92,11 +88,6 @@ pub fn grants_change(
     if review_after != "ask" && review_projects.is_empty() {
         return Err(
             "a review grant holds in the projects picked: say which (reviewProjects)".to_string(),
-        );
-    }
-    if reply_after && reply_rooms.is_empty() {
-        return Err(
-            "replies go without asking in the rooms picked: say which (replyRooms)".to_string(),
         );
     }
     if deliver_after && deliver_projects.is_empty() {
@@ -129,8 +120,6 @@ pub fn grants_change(
             &now.review_projects,
             review_projects,
         ),
-        reply: pair(wanted.reply.is_some(), now.reply, reply_after),
-        reply_rooms: listed(wanted.reply_rooms.is_some(), &now.reply_rooms, reply_rooms),
         deliver: pair(wanted.deliver.is_some(), now.deliver, deliver_after),
         deliver_projects: listed(
             wanted.deliver_projects.is_some(),
@@ -154,7 +143,7 @@ mod tests {
     fn file() -> Value {
         json!({
             "on": {"rev": ["reviewRequested"]},
-            "autoSend": {"dev": {"reply": true, "replyRooms": [""]}}
+            "autoSend": {"dev": {"deliver": true, "deliverProjects": ["app"]}}
         })
     }
 
@@ -168,9 +157,8 @@ mod tests {
         let Change::Grants {
             deliver: Some(switch),
             deliver_projects: Some((before, after)),
-            reply: None,
             ..
-        } = grants_change("dev", false, deliver.clone(), &file()).unwrap()
+        } = grants_change("sup", false, deliver.clone(), &file()).unwrap()
         else {
             panic!("a delivery grant");
         };
@@ -182,7 +170,7 @@ mod tests {
             deliver: Some(true),
             ..Default::default()
         };
-        assert!(grants_change("dev", false, nowhere, &file())
+        assert!(grants_change("sup", false, nowhere, &file())
             .unwrap_err()
             .contains("deliverProjects"));
         // Reviewing is the Reviewer's.
@@ -219,12 +207,7 @@ mod tests {
         assert_eq!(triggers[0].trigger, Trigger::ReviewReceived);
         assert!(!triggers[0].before && triggers[0].after);
         // Already as asked: nothing to propose; not a switch: refused.
-        let same = WantedGrants {
-            reply: Some(true),
-            reply_rooms: Some(vec!["".into()]),
-            ..Default::default()
-        };
-        assert!(grants_change("dev", false, same, &file())
+        assert!(grants_change("dev", false, deliver, &file())
             .unwrap_err()
             .contains("already"));
         let routine = WantedGrants {

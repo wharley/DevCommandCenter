@@ -39,7 +39,7 @@ pub(super) async fn request(
     } else {
         input.params
     };
-    dcc_tauri::source_read::request_once(
+    dcc_tauri::connector_request::request_once(
         &gateway,
         &McpDefinitionId(input.definition_id),
         &input.method,

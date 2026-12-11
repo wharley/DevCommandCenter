@@ -31,10 +31,6 @@ pub(super) fn lines(
     project: &dyn Fn(&str) -> String,
     word: &dyn Fn(&str) -> String,
 ) -> Vec<Line> {
-    let room = |room: &Option<String>| match room {
-        Some(id) => project(id),
-        None => word("agents.change.general"),
-    };
     let listed = |ids: &[String]| {
         if ids.is_empty() {
             word("agents.change.all")
@@ -47,41 +43,6 @@ pub(super) fn lines(
     };
     let mut lines = Vec::new();
     match change {
-        Change::Source {
-            room: moved,
-            every_minutes,
-            enabled,
-            ..
-        } => {
-            if let Some((before, after)) = moved {
-                lines.push(Line {
-                    label: "agents.change.room".to_string(),
-                    before: room(before),
-                    after: room(after),
-                });
-            }
-            if let Some((before, after)) = every_minutes {
-                lines.push(Line {
-                    label: "agents.change.every".to_string(),
-                    before: format!("{before} min"),
-                    after: format!("{after} min"),
-                });
-            }
-            if let Some((before, after)) = enabled {
-                let state = |on: bool| {
-                    word(if on {
-                        "agents.change.on"
-                    } else {
-                        "agents.change.off"
-                    })
-                };
-                lines.push(Line {
-                    label: "agents.change.reads".to_string(),
-                    before: state(*before),
-                    after: state(*after),
-                });
-            }
-        }
         Change::Projects { before, after, .. } => lines.push(Line {
             label: "agents.change.projects".to_string(),
             before: listed(before),
@@ -221,15 +182,6 @@ impl TeamRoom {
                 .find(|agent| agent.id == waiting.change.about());
             let about_name = about.map_or_else(String::new, |agent| agent.name.clone());
             let title = match &waiting.change {
-                Change::Source {
-                    connector, watch, ..
-                } => cx.t_with(
-                    "agents.change.source",
-                    &Args::default()
-                        .with("agent", about_name.clone())
-                        .with("connector", connector.clone())
-                        .with("watch", watch.clone()),
-                ),
                 Change::Projects { .. } => cx.t_with(
                     "agents.change.projectsOf",
                     &Args::default().with("agent", about_name.clone()),
@@ -394,34 +346,6 @@ mod tests {
             other => other.to_string(),
         };
         let word = |key: &str| key.rsplit('.').next().unwrap_or(key).to_string();
-        let moved = Change::Source {
-            source_id: "s".into(),
-            agent_id: "sup".into(),
-            connector: "Slack".into(),
-            watch: "menções".into(),
-            room: Some((None, Some("app".into()))),
-            every_minutes: Some((15, 15)),
-            enabled: Some((true, false)),
-        };
-        let listed = lines(&moved, &project, &word);
-        let shown: Vec<(&str, &str, &str)> = listed
-            .iter()
-            .map(|line| {
-                (
-                    line.label.as_str(),
-                    line.before.as_str(),
-                    line.after.as_str(),
-                )
-            })
-            .collect();
-        // The interval is the same: it is not on the card.
-        assert_eq!(
-            shown,
-            [
-                ("agents.change.room", "general", "Checkout"),
-                ("agents.change.reads", "on", "off")
-            ]
-        );
         let projects = Change::Projects {
             agent_id: "dev".into(),
             before: Vec::new(),
@@ -430,5 +354,12 @@ mod tests {
         let listed = lines(&projects, &project, &word);
         assert_eq!(listed[0].before, "all");
         assert_eq!(listed[0].after, "Checkout, zapp");
+        // The same before and after: nothing on the card.
+        let same = Change::Projects {
+            agent_id: "dev".into(),
+            before: vec!["app".into()],
+            after: vec!["app".into()],
+        };
+        assert!(lines(&same, &project, &word).is_empty());
     }
 }

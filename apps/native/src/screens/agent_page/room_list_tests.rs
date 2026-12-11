@@ -17,7 +17,7 @@ use crate::theme::{Theme, ThemePreference};
 /// Lines in the long room.
 const LINES: usize = 500;
 
-fn session(id: &str, room: Option<&str>, state: AgentState) -> AgentSession {
+fn session(id: &str, state: AgentState) -> AgentSession {
     AgentSession {
         session_id: id.into(),
         workspace_id: "w-home".into(),
@@ -26,7 +26,6 @@ fn session(id: &str, room: Option<&str>, state: AgentState) -> AgentSession {
         project_id: "dcc-agent-dev".into(),
         title: None,
         updated_at: "2026-11-10T10:00:00Z".into(),
-        room: room.map(str::to_string),
     }
 }
 
@@ -55,10 +54,7 @@ pub(super) fn dev(state: AgentState) -> AgentRecord {
         auto_start_tasks: false,
         may_call: Vec::new(),
         account_id: None,
-        sessions: vec![
-            session("s-geral", None, state),
-            session("s-checkout", Some("checkout"), AgentState::Idle),
-        ],
+        sessions: vec![session("s-geral", state)],
     }
 }
 
@@ -233,23 +229,14 @@ fn it_keeps_to_the_bottom_until_scrolled_up_and_a_switch_starts_over(cx: &mut Te
     add(201, cx);
     assert!(cx.debug_bounds("room-answer-201").is_none());
 
-    // Another room opens at its bottom, and so does Geral again.
-    page.update(cx, |page, cx| {
-        page.open_room_of(Some("checkout".into()), cx)
-    });
-    cx.run_until_parked();
-    assert!(following(cx));
-    page.update(cx, |page, cx| page.open_room_of(None, cx));
-    cx.run_until_parked();
-    assert!(following(cx));
-
-    // On the agent alone (`room_focus`) too.
+    // The agent's own "Conversa" opens at its bottom too.
     room.update(cx, |room, cx| {
         room.list.state.scroll_by(px(-3000.0));
         cx.notify();
     });
     cx.run_until_parked();
-    room.update(cx, |room, cx| room.set_focus(Some("dev".into()), cx));
+    page.update(cx, |page, cx| page.show_conversation("dev".into(), cx));
     cx.run_until_parked();
+    assert!(room.read_with(cx, |room, _| room.focus.is_some()));
     assert!(following(cx));
 }

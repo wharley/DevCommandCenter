@@ -1,8 +1,8 @@
 //! What an agent may send without asking the person first (Compozy's
 //! `auto_accept`: an explicit grant for one kind of action, with a ceiling
 //! a day): the review the Reviewer writes of a pull request, per project,
-//! the reply an agent proposes through a connector, per room, and the
-//! delivery of a task it opened (commit, push, pull request), per project. Off
+//! and the delivery of a task it opened (commit, push, pull request), per
+//! project. A reply an agent proposes always waits for "Enviar". Off
 //! everywhere until the person turns it on, on the agent's page; "Pausar
 //! todos" holds it too. The grants and their rules live with the triggers
 //! (`dcc_tauri::agent_triggers::auto_send`); here, what the screen says.
@@ -13,9 +13,7 @@ use super::pr_review::{ReviewEvent, can_submit};
 use super::pr_review_verdict::Verdict;
 use crate::i18n::{Args, Translate};
 
-pub use dcc_tauri::agent_triggers::auto_send::{
-    AutoSend, GENERAL_ROOM, MAX_DELIVER_NOTE, REPLIES_A_DAY, ReviewSend,
-};
+pub use dcc_tauri::agent_triggers::auto_send::{AutoSend, MAX_DELIVER_NOTE, ReviewSend};
 
 /// A review DCC sent for the agent.
 #[derive(Clone, Debug, PartialEq, Eq)]

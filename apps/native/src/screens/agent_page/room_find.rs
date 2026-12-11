@@ -21,7 +21,7 @@ use crate::ui::find_strip::{FindIds, FindStrip, find_strip};
 use crate::ui::text_input::{TextInput, TextInputEvent};
 use crate::ui::{Button, ButtonSize, ButtonVariant, Icon, Tooltip};
 use dcc_core::domain::agent_routine::routine_request;
-use dcc_core::domain::agent_source::source_request;
+use dcc_core::domain::old_source_line::source_request;
 use dcc_core::domain::team_room::handoff_heading;
 
 const IDS: FindIds = FindIds {
@@ -37,8 +37,8 @@ pub(crate) struct RoomFind {
     input: gpui::Entity<TextInput>,
     active: usize,
     matches: Vec<FindMatch>,
-    /// The room and the agent it was opened on.
-    place: (Option<String>, Option<String>),
+    /// The agent it was opened on; none: the team.
+    place: Option<String>,
     _events: Subscription,
 }
 
@@ -47,10 +47,8 @@ pub(crate) struct RoomFind {
 pub(crate) fn row_has(row: &Row, id: &str) -> bool {
     match row {
         Row::Line { line, .. } => line.key == id,
-        Row::Sources { lines, .. } => lines.iter().any(|(_, line)| line.key == id),
         Row::Card { card, .. } => card.key == id,
         Row::CheckIn { index, .. } => check_in_id(*index) == id,
-        Row::Subject { rows, .. } => rows.iter().any(|row| row_has(row, id)),
         Row::Recap | Row::Bulletin | Row::Day { .. } => false,
     }
 }
@@ -61,7 +59,7 @@ fn check_in_id(index: usize) -> String {
 
 /// A line's words as the room shows them: the person's message as written,
 /// an agent's answer, and for the lines DCC wrote (a turn passed, a
-/// routine's, a source's) what their row says.
+/// routine's, an old source's) what their row says.
 fn line_text(line: &RoomLine, said: Option<&Said>) -> Option<String> {
     if let Some(said) = said {
         return Some(said.words.clone());
@@ -87,18 +85,11 @@ fn line_text(line: &RoomLine, said: Option<&Said>) -> Option<String> {
 /// are not searched.
 pub(crate) fn texts(model: &RoomModel) -> Vec<(String, String)> {
     let mut found = Vec::new();
-    for row in model.line_rows() {
+    for row in &model.rows {
         match row {
             Row::Line { line, said, .. } if model.agent(&line.agent_id).is_some() => {
                 if let Some(text) = line_text(line, said.as_deref()) {
                     found.push((line.key.clone(), text));
-                }
-            }
-            Row::Sources { lines, .. } => {
-                for (_, line) in lines {
-                    if let Some(text) = line_text(line, None) {
-                        found.push((line.key.clone(), text));
-                    }
                 }
             }
             Row::Card { card, .. } => found.push((card.key.clone(), card.title.clone())),
@@ -125,7 +116,7 @@ impl TeamRoom {
                 input,
                 active: 0,
                 matches: Vec::new(),
-                place: (self.room.clone(), self.focus.clone()),
+                place: self.focus.clone(),
                 _events: events,
             });
         }
@@ -175,8 +166,10 @@ impl TeamRoom {
     fn search(&mut self, restart: bool, cx: &mut Context<Self>) {
         let before = self.find_focus().map(str::to_string);
         self.read_hits(restart, cx);
-        let opened = self.find_focus() != before.as_deref() && self.reveal_find();
-        self.redraw_find(opened, cx);
+        if self.find_focus() != before.as_deref() {
+            self.reveal_find();
+        }
+        self.keep_rows(cx);
     }
 
     fn read_hits(&mut self, restart: bool, cx: &gpui::App) {
@@ -197,10 +190,10 @@ impl TeamRoom {
         };
     }
 
-    /// While the room draws: the bar of another room or agent goes away,
+    /// While the room draws: the bar of another agent goes away,
     /// and rows read again are searched again (the view stays put).
     pub(super) fn sync_find(&mut self, rebuilt: bool, cx: &gpui::App) {
-        let here = (self.room.clone(), self.focus.clone());
+        let here = self.focus.clone();
         if self.find.as_ref().is_some_and(|find| find.place != here) {
             self.find = None;
         } else if rebuilt {
@@ -219,8 +212,8 @@ impl TeamRoom {
             return;
         };
         find.active = step(find.active, find.matches.len(), forward);
-        let opened = self.reveal_find();
-        self.redraw_find(opened, cx);
+        self.reveal_find();
+        self.keep_rows(cx);
     }
 
     /// The key of the current hit's line, if the bar has one.
@@ -231,37 +224,18 @@ impl TeamRoom {
             .map(|found| found.message_id.as_str())
     }
 
-    /// Brings the current hit's row into view; true when its subject's
-    /// block had to open for it (the rows are then read again).
-    fn reveal_find(&mut self) -> bool {
+    /// Brings the current hit's row into view.
+    fn reveal_find(&mut self) {
         let Some(key) = self.find_focus().map(str::to_string) else {
-            return false;
+            return;
         };
         let model = self.list.model();
         let Some(index) = model.rows.iter().position(|row| row_has(row, &key)) else {
-            return false;
+            return;
         };
         // Following the end would pull the view back from the hit.
         self.list.state.pause_following_tail();
         self.list.state.scroll_to_reveal_item(index);
-        match &model.rows[index] {
-            Row::Subject {
-                key, open: false, ..
-            } => {
-                self.subjects_open.insert(key.clone(), true);
-                true
-            }
-            _ => false,
-        }
-    }
-
-    /// Draws again after the hit moved: the rows kept, unless a block opened.
-    fn redraw_find(&mut self, opened: bool, cx: &mut Context<Self>) {
-        if opened {
-            cx.notify();
-        } else {
-            self.keep_rows(cx);
-        }
     }
 
     pub(super) fn find_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -366,15 +340,9 @@ impl super::AgentPage {
 }
 
 impl super::AgentPage {
-    /// The agent's "Conversa" in `room`, with `query` in its find bar (a
-    /// result of "Sessões passadas"). The page is on the agent already.
-    pub(crate) fn find_in_room(
-        &mut self,
-        room: Option<String>,
-        query: &str,
-        cx: &mut Context<Self>,
-    ) {
-        self.agent_room = Some(room);
+    /// The agent's "Conversa", with `query` in its find bar (a result of
+    /// "Sessões passadas"). The page is on the agent already.
+    pub(crate) fn find_in_room(&mut self, query: &str, cx: &mut Context<Self>) {
         self.room_find = (query.chars().count() >= MIN_QUERY_CHARS).then(|| query.to_string());
         cx.notify();
     }
@@ -486,7 +454,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_rooms_result_of_the_sessions_search_opens_in_the_room(cx: &mut TestAppContext) {
+    fn a_conversations_result_of_the_sessions_search_opens_in_it(cx: &mut TestAppContext) {
         use crate::data::session_search_rooms::room_hit;
         use dcc_core::domain::agent_conversation::home_project_id;
         use dcc_core::domain::session::SessionSearchResult;
@@ -507,11 +475,9 @@ mod tests {
         };
         let agents = [super::super::room_list_tests::dev(AgentState::Idle)];
         let hit = room_hit(&result("s-geral", home_project_id("dev")), &agents).unwrap();
-        assert_eq!((hit.agent_name.as_str(), &hit.room), ("Dev", &None));
+        assert_eq!(hit.agent_name, "Dev");
         assert!(hit.shown);
-        let checkout = room_hit(&result("s-checkout", home_project_id("dev")), &agents).unwrap();
-        assert_eq!(checkout.room.as_deref(), Some("checkout"));
-        // A task's session, and a room session the team does not have.
+        // A task's session, and a conversation the team does not have.
         assert_eq!(room_hit(&result("s-geral", "p-app".into()), &agents), None);
         assert_eq!(
             room_hit(&result("gone", home_project_id("dev")), &agents),
@@ -522,7 +488,7 @@ mod tests {
         let (page, room, cx) = room_with_lines(cx, lines(), AgentState::Idle);
         page.update(cx, |page, cx| {
             page.show_conversation("dev".into(), cx);
-            page.find_in_room(None, "slack", cx);
+            page.find_in_room("slack", cx);
         });
         cx.run_until_parked();
         assert!(cx.debug_bounds("room-find-bar").is_some());
@@ -532,7 +498,7 @@ mod tests {
             Some("l-0")
         );
         // One letter is no search: the room opens with no bar.
-        page.update(cx, |page, cx| page.find_in_room(None, "s", cx));
+        page.update(cx, |page, cx| page.find_in_room("s", cx));
         assert!(page.read_with(cx, |page, _| page.room_find.is_none()));
     }
 

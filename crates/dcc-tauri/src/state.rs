@@ -10,10 +10,8 @@ mod agent_proposals;
 mod agent_recent_work;
 mod agent_reactions;
 mod agent_reads;
-mod agent_rooms;
+mod agent_home;
 mod agent_routines;
-mod agent_source_form;
-mod agent_sources;
 mod agent_replies;
 mod agent_tools_refresh;
 mod claude_turn_usage;
@@ -22,8 +20,6 @@ mod side_questions;
 pub use agent_changes::ProposedChange;
 pub use agent_grant_proposals::ProposedGrants;
 pub use agent_proposals::ProposedAgent;
-pub use agent_source_form::SourceInput;
-pub use agent_sources::ProposedSource;
 pub use agent_replies::ProposedReply;
 use std::{
     collections::{hash_map::Entry, HashMap, HashSet},

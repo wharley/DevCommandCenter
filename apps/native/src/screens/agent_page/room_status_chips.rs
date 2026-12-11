@@ -32,7 +32,7 @@ impl TeamRoom {
             .count();
         let replies = cx
             .try_global::<crate::data::agent_replies::Replies>()
-            .map_or(0, |replies| replies.in_room(&self.room).count());
+            .map_or(0, |replies| replies.list.len());
         let waiting = self.approvals(&model.agents).len()
             + self.questions(&model.agents).len()
             + tasks

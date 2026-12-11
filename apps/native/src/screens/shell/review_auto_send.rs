@@ -130,19 +130,18 @@ pub(super) fn sent_prompt(label: &str, url: &str, sent: &SentReview) -> String {
         ReviewEvent::Comment => "commented, with no decision",
     };
     format!(
-        "[DCC] Review sent: {label} — {decision}, {} comment(s).\n\nThis is DCC, not a message from the person. The review of {url} you asked for is written and DCC published it on the pull request in the person's name: {decision}, {} comment(s). If someone asked for this review through a connector (the message a source brought you), propose the reply there with dcc_propose_reply: one or two sentences in their language, in the same thread, saying it was reviewed and how it stands, with the pull request's link; no more than DCC told you here. If nobody is waiting for an answer, answer exactly NOTHING_TO_REPORT and nothing else. Do not ask for the review again, do not open a task and do not pass this on.",
+        "[DCC] Review sent: {label} — {decision}, {} comment(s).\n\nThis is DCC, not a message from the person. The review of {url} you asked for is written and DCC published it on the pull request in the person's name: {decision}, {} comment(s). If someone asked for this review through a connector (a message the person passed you, or one you read there), propose the reply there with dcc_propose_reply: one or two sentences in their language, in the same thread, saying it was reviewed and how it stands, with the pull request's link; no more than DCC told you here. If nobody is waiting for an answer, answer exactly NOTHING_TO_REPORT and nothing else. Do not ask for the review again, do not open a task and do not pass this on.",
         sent.comments, sent.comments
     )
 }
 
 impl Shell {
-    /// Tells `agent` something DCC did for it, in the room's conversation
-    /// it asked from (its review went, its pull request opened), unless
+    /// Tells `agent` something DCC did for it, in its own conversation
+    /// (its review went, its pull request opened), unless
     /// something holds it (the quiet hours, its brake).
     pub(super) fn tell_agent(
         &mut self,
         agent: &AgentRecord,
-        room: Option<&str>,
         prompt: String,
         cx: &mut Context<Self>,
     ) {
@@ -156,7 +155,7 @@ impl Shell {
         {
             return;
         }
-        let Some(send) = self.home_send(agent, room, prompt, cx) else {
+        let Some(send) = self.home_send(agent, prompt, cx) else {
             return;
         };
         let name = agent.name.clone();

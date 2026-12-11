@@ -3,7 +3,7 @@
 //! `/api/v1/agents/`, so the phone has these under `/api/v1/mobile/room/`:
 //! 👍 / 👎 on an answer (`reactions`), "Guardar como regra?" after a 👎
 //! (`rules`, the person's note in the agent's memory), "Criar" /
-//! "Descartar" on a proposed agent, routine or source (`proposals`) and
+//! "Descartar" on a proposed agent or routine (`proposals`) and
 //! "Continuar mesmo assim" on an agent past its monthly limit (`limit`).
 
 use dcc_core::domain::agent_reaction::Reaction;
@@ -99,7 +99,6 @@ pub(super) async fn keep_rule(
 pub(super) enum ProposalKind {
     Agent,
     Routine,
-    Source,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -114,7 +113,7 @@ pub(super) enum ProposalAction {
 pub(super) struct ProposalInput {
     kind: ProposalKind,
     id: String,
-    /// The agent that proposed it (a routine's or a source's).
+    /// The agent that proposed it (a routine's).
     #[serde(default)]
     agent_id: String,
     action: ProposalAction,
@@ -145,18 +144,6 @@ pub(super) async fn answer_proposal(
         (ProposalKind::Routine, ProposalAction::Discard) => (
             sessions
                 .delete_agent_routine(agent, id)
-                .map_err(bad_request)?,
-            None,
-        ),
-        (ProposalKind::Source, ProposalAction::Create) => (
-            sessions
-                .set_agent_source(agent, id, true)
-                .map_err(bad_request)?,
-            None,
-        ),
-        (ProposalKind::Source, ProposalAction::Discard) => (
-            sessions
-                .delete_agent_source(agent, id)
                 .map_err(bad_request)?,
             None,
         ),

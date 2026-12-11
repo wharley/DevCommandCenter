@@ -27,7 +27,6 @@ mod agent_proposals;
 mod guide_agent;
 mod agent_reactions;
 mod agent_routines;
-mod agent_sources;
 mod agent_replies;
 mod agent_spend;
 mod agent_week;
@@ -39,21 +38,20 @@ mod usage_marks;
 mod side_questions;
 mod task_issues;
 mod setup_report_update;
-mod agent_rooms;
+mod session_reads;
 mod task_origin;
 use agent_memory::AGENT_MEMORY_TABLE_SQL;
 use agent_changes::AGENT_CHANGE_TABLE_SQL;
 use agent_proposals::AGENT_PROPOSAL_TABLE_SQL;
 use agent_reactions::AGENT_REACTION_TABLE_SQL;
 use agent_routines::AGENT_ROUTINE_TABLE_SQL;
-use agent_sources::AGENT_SOURCE_TABLE_SQL;
 use agent_replies::AGENT_REPLY_TABLE_SQL;
 use usage_marks::USAGE_MARK_TABLE_SQL;
 use side_questions::SIDE_QUESTION_TABLE_SQL;
 pub use side_questions::SideQuestion;
 use task_issues::TASK_ISSUE_TABLE_SQL;
 pub use task_issues::TaskIssue;
-use agent_rooms::AGENT_ROOM_TABLE_SQL;
+use session_reads::LEFT_WITH_SLICE_3_SQL;
 use pr_review_requests::PR_REVIEW_REQUEST_TABLE_SQL;
 pub use workspace_ports::{port_block_is_free, PORT_BLOCK_SIZE, PORT_BLOCK_START};
 
@@ -572,9 +570,6 @@ pub struct AgentSessionBinding {
     pub project_id: String,
     pub title: Option<String>,
     pub updated_at: String,
-    /// The project whose room the conversation is in; none: the Geral room.
-    #[serde(default)]
-    pub room: Option<String>,
 }
 
 /// What moved in the person's tasks during a window, for the daily
@@ -2689,9 +2684,11 @@ impl SqliteSessionRepo {
             .lock()
             .map_err(|error| dcc_core::CoreError::Repository(error.to_string()))?;
         conn.execute_batch(&format!(
-            "PRAGMA foreign_keys = ON;\n{WORKSPACE_TABLE_SQL}\n{SESSION_TABLE_SQL}\n{BROWSER_LOCATION_TABLE_SQL}\n{PROVIDER_AVAILABILITY_TABLE_SQL}\n{SESSION_OBJECTIVE_TABLE_SQL}\n{PROVIDER_NATIVE_SESSION_TABLE_SQL}\n{PROVIDER_NATIVE_REWIND_TABLE_SQL}\n{RESIDENT_AGENT_TABLE_SQL}\n{AGENT_MEMORY_TABLE_SQL}\n{AGENT_ROUTINE_TABLE_SQL}\n{AGENT_SOURCE_TABLE_SQL}\n{AGENT_REPLY_TABLE_SQL}\n{PR_REVIEW_REQUEST_TABLE_SQL}\n{AGENT_PROPOSAL_TABLE_SQL}\n{AGENT_CHANGE_TABLE_SQL}\n{AGENT_REACTION_TABLE_SQL}\n{USAGE_TABLE_SQL}\n{USAGE_MARK_TABLE_SQL}\n{SIDE_QUESTION_TABLE_SQL}\n{TASK_ISSUE_TABLE_SQL}\n{AGENT_ROOM_TABLE_SQL}\n{TURN_CHANGE_SET_TABLE_SQL}\n{GUARDED_UNDO_TABLE_SQL}\n{DELEGATION_TABLE_SQL}\n{DELEGATION_WORKTREE_OPERATION_TABLE_SQL}\n{DELEGATION_APPLY_TRANSACTION_TABLE_SQL}\n{SCHEMA_MARKER_TABLE_SQL}\n{DELTA_COMPACTION_TABLE_SQL}"
+            "PRAGMA foreign_keys = ON;\n{WORKSPACE_TABLE_SQL}\n{SESSION_TABLE_SQL}\n{BROWSER_LOCATION_TABLE_SQL}\n{PROVIDER_AVAILABILITY_TABLE_SQL}\n{SESSION_OBJECTIVE_TABLE_SQL}\n{PROVIDER_NATIVE_SESSION_TABLE_SQL}\n{PROVIDER_NATIVE_REWIND_TABLE_SQL}\n{RESIDENT_AGENT_TABLE_SQL}\n{AGENT_MEMORY_TABLE_SQL}\n{AGENT_ROUTINE_TABLE_SQL}\n{AGENT_REPLY_TABLE_SQL}\n{PR_REVIEW_REQUEST_TABLE_SQL}\n{AGENT_PROPOSAL_TABLE_SQL}\n{AGENT_CHANGE_TABLE_SQL}\n{AGENT_REACTION_TABLE_SQL}\n{USAGE_TABLE_SQL}\n{USAGE_MARK_TABLE_SQL}\n{SIDE_QUESTION_TABLE_SQL}\n{TASK_ISSUE_TABLE_SQL}\n{TURN_CHANGE_SET_TABLE_SQL}\n{GUARDED_UNDO_TABLE_SQL}\n{DELEGATION_TABLE_SQL}\n{DELEGATION_WORKTREE_OPERATION_TABLE_SQL}\n{DELEGATION_APPLY_TRANSACTION_TABLE_SQL}\n{SCHEMA_MARKER_TABLE_SQL}\n{DELTA_COMPACTION_TABLE_SQL}"
         ))
         .map_err(|error| dcc_core::CoreError::Repository(error.to_string()))?;
+        conn.execute_batch(LEFT_WITH_SLICE_3_SQL)
+            .map_err(|error| dcc_core::CoreError::Repository(error.to_string()))?;
         Self::drop_redundant_event_sequence_index(&conn)?;
         Self::migrate_ai_memory_export_history(&mut conn)?;
         agent_memory::migrate_agent_memory(&conn)?;
@@ -2721,12 +2718,6 @@ impl SqliteSessionRepo {
         )?;
         SqliteWorkspaceRepo::ensure_column(&conn, "dcc_agents", "may_call_json", "TEXT NULL")?;
         SqliteWorkspaceRepo::ensure_column(&conn, "dcc_agents", "account_id", "TEXT NULL")?;
-        SqliteWorkspaceRepo::ensure_column(
-            &conn,
-            "dcc_agent_sources",
-            "room_project_id",
-            "TEXT NULL",
-        )?;
         Self::retire_presets(&conn)?;
         Self::reviewer_without_tasks(&conn)?;
         SqliteWorkspaceRepo::ensure_column(
@@ -8102,7 +8093,7 @@ impl SqliteSessionRepo {
             .lock()
             .map_err(|error| dcc_core::CoreError::Repository(error.to_string()))?;
         let mut statement = conn
-            .prepare("SELECT b.session_id, b.agent_id, s.workspace_id, s.project_id, t.title, s.updated_at, r.project_id FROM dcc_session_agents b JOIN dcc_agents a ON a.id = b.agent_id AND a.deleted_at IS NULL JOIN dcc_sessions s ON s.id = b.session_id LEFT JOIN dcc_threads t ON t.session_id = s.id LEFT JOIN dcc_agent_rooms r ON r.session_id = b.session_id WHERE t.archived_at IS NULL ORDER BY s.updated_at DESC, b.session_id")
+            .prepare("SELECT b.session_id, b.agent_id, s.workspace_id, s.project_id, t.title, s.updated_at FROM dcc_session_agents b JOIN dcc_agents a ON a.id = b.agent_id AND a.deleted_at IS NULL JOIN dcc_sessions s ON s.id = b.session_id LEFT JOIN dcc_threads t ON t.session_id = s.id WHERE t.archived_at IS NULL ORDER BY s.updated_at DESC, b.session_id")
             .map_err(|error| dcc_core::CoreError::Repository(error.to_string()))?;
         let bindings = statement
             .query_map([], |row| {
@@ -8113,7 +8104,6 @@ impl SqliteSessionRepo {
                     project_id: row.get(3)?,
                     title: row.get(4)?,
                     updated_at: row.get(5)?,
-                    room: row.get(6)?,
                 })
             })
             .and_then(|rows| rows.collect::<rusqlite::Result<Vec<_>>>())

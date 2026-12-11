@@ -2083,20 +2083,16 @@ pub async fn propose_task(
     // task's [DCC] status opens none (`task_gate`).
     // ...and only in a project the person placed it in (`starts_alone`).
     let starts_itself = match &input.new_task {
-        Some(target) => {
-            let room = state.session_room(&parent.id).ok().flatten();
-            state
-                .session_agent(&parent.id)
-                .map_err(|error| error.to_string())?
-                .is_some_and(|agent| {
-                    agent.auto_start_tasks
-                        && dcc_core::domain::agent_projects::starts_alone(
-                            &agent.projects,
-                            room.as_deref(),
-                            &target.project_id,
-                        )
-                })
-        }
+        Some(target) => state
+            .session_agent(&parent.id)
+            .map_err(|error| error.to_string())?
+            .is_some_and(|agent| {
+                agent.auto_start_tasks
+                    && dcc_core::domain::agent_projects::starts_alone(
+                        &agent.projects,
+                        &target.project_id,
+                    )
+            }),
         None => false,
     };
     let gate = crate::task_gate::task_gate(
@@ -3978,7 +3974,7 @@ mod tests {
         }
 
         #[tokio::test(flavor = "current_thread")]
-        async fn an_agent_continues_its_task_from_another_room() {
+        async fn an_agent_continues_its_task_from_another_conversation() {
             use dcc_core::domain::agent::{ResidentAgentDraft, ReviewerPresetText};
             use dcc_core::domain::agent_conversation::home_project_id;
             let fixture = fixture().await;
@@ -3990,12 +3986,12 @@ mod tests {
             };
             let dev = state.save_resident_agent(None, draft("Dev")).unwrap();
             let other = state.save_resident_agent(None, draft("Suporte")).unwrap();
-            // The Dev's Geral conversation ("parent") opened the task; it
-            // also talks in the Checkout's room.
-            for (id, agent, room) in [
-                ("parent", &dev, None),
-                ("dev-checkout", &dev, Some("checkout")),
-                ("sup-geral", &other, None),
+            // The Dev's conversation ("parent") opened the task; it has an
+            // older one too.
+            for (id, agent) in [
+                ("parent", &dev),
+                ("dev-checkout", &dev),
+                ("sup-geral", &other),
             ] {
                 let mut home = session(id, "codex");
                 home.project_id = ProjectId(home_project_id(&agent.id));
@@ -4003,9 +3999,6 @@ mod tests {
                     .await
                     .expect("save home");
                 state.bind_session_agent(&home.id, &agent.id).unwrap();
-                if let Some(room) = room {
-                    state.set_session_room(&home.id, room).unwrap();
-                }
             }
             let task = open_task(state).await;
             // The task is mid-turn: the message waits as a turn of its own.
@@ -4028,8 +4021,8 @@ mod tests {
                 "confere o cache também",
             )
             .await
-            .expect("its own task, from another room");
-            // It moved: its statuses come to the Checkout's room now.
+            .expect("its own task, from another conversation");
+            // It moved: its statuses come to that conversation now.
             assert_eq!(
                 load(state, &task.id).await.parent_session_id,
                 SessionId("dev-checkout".to_string())

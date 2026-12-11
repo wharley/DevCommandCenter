@@ -13,7 +13,7 @@ pub mod ceiling;
 pub mod grants_check;
 pub mod quiet;
 
-pub use auto_send::{AutoSend, ReviewSend, GENERAL_ROOM, MAX_DELIVER_NOTE, REPLIES_A_DAY};
+pub use auto_send::{AutoSend, ReviewSend, MAX_DELIVER_NOTE};
 pub use brake::UNATTENDED_LIMIT;
 pub use ceiling::CEILING_CHOICES;
 pub use quiet::{QuietHours, QUIET_CHOICES};
@@ -41,6 +41,7 @@ pub use dcc_core::domain::agent_trigger::{Trigger, TriggerRun as Run};
 pub(crate) struct Stored {
     /// The triggers turned on, by agent.
     on: BTreeMap<String, Vec<Trigger>>,
+    #[serde(deserialize_with = "known_runs")]
     runs: Vec<Run>,
     /// The failing commit each pull request was last looked at for, by
     /// `<agent>|<url>`: one failure wakes the agent once, a new push again.
@@ -63,6 +64,16 @@ pub(crate) struct Stored {
     pub(crate) attended: BTreeMap<String, String>,
     /// What each agent may send without asking (`agent_auto_send`).
     pub(crate) auto_send: BTreeMap<String, auto_send::AutoSend>,
+}
+
+/// The runs this version knows: one of a trigger that is gone (a source's,
+/// before they left) is dropped, not the whole file with the switches.
+fn known_runs<'de, D: serde::Deserializer<'de>>(reader: D) -> Result<Vec<Run>, D::Error> {
+    let runs = Vec::<serde_json::Value>::deserialize(reader)?;
+    Ok(runs
+        .into_iter()
+        .filter_map(|run| serde_json::from_value(run).ok())
+        .collect())
 }
 
 /// One copy of the file in memory. The file is what counts: the server and
@@ -228,7 +239,7 @@ impl AgentTriggers {
             .runs
             .iter()
             .filter(|run| run.agent_id == agent_id && local_day(&run.at) == Some(today))
-            .filter(|run| !matches!(run.trigger, Trigger::Routine | Trigger::Source))
+            .filter(|run| run.trigger != Trigger::Routine)
             .count()
     }
 
@@ -458,6 +469,24 @@ mod tests {
     }
 
     #[test]
+    fn a_run_of_a_trigger_that_left_does_not_lose_the_switches() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("agent-triggers.json");
+        std::fs::write(
+            &path,
+            r#"{"on":{"rev":["reviewRequested"]},"runs":[
+                {"agentId":"sup","trigger":"source","target":"slack","at":"2026-12-09T10:00:00Z"},
+                {"agentId":"rev","trigger":"ciFailed","target":"w-1","at":"2026-12-09T11:00:00Z"}
+            ]}"#,
+        )
+        .unwrap();
+        let read = AgentTriggers::load(path);
+        assert!(read.is_on("rev", Trigger::ReviewRequested));
+        assert_eq!(read.runs().len(), 1);
+        assert_eq!(read.runs()[0].trigger, Trigger::CiFailed);
+    }
+
+    #[test]
     fn two_copies_of_the_file_never_write_over_each_other() {
         use super::quiet::QuietHours;
         let dir = tempfile::tempdir().unwrap();
@@ -467,7 +496,7 @@ mod tests {
         let mut server = AgentTriggers::load(path.clone());
         app.set("dev", Trigger::ReviewRequested, true);
         server.set_paused(true);
-        server.record("dev", Trigger::Source, "slack", chrono::Utc::now());
+        server.record("dev", Trigger::Routine, "r-1", chrono::Utc::now());
         app.set_quiet(Some(QuietHours { from: 22, to: 8 }));
         let read = AgentTriggers::load(path);
         assert!(read.is_on("dev", Trigger::ReviewRequested));

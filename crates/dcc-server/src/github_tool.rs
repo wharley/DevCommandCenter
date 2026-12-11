@@ -6,7 +6,6 @@
 
 use std::time::Duration;
 
-use dcc_core::domain::session::SessionId;
 use dcc_infra::forge::github_read::{GithubReadArgs, GITHUB_TOOL, MAX_LIMIT};
 use dcc_infra::forge::github_read_run::run_github_read;
 use dcc_tauri::state::SessionCommandState;
@@ -32,7 +31,7 @@ pub fn rpc_timeout(request: &Value) -> Option<Duration> {
 pub fn definition() -> Value {
     json!({
         "name": GITHUB_TOOL,
-        "description": "Read GitHub through DCC, with the gh account the person uses in DCC for that repository; it never writes to GitHub. operation pull_requests lists a repository's pull requests (state open, merged, closed or all; since/until filter on mergedAt for merged, closedAt for closed, else updatedAt; author, base branch, search words; approvedByMe keeps those the person approved). pull_request shows one (number): state, mergeable, review decision and each reviewer's latest review, checks with a summary, files changed, merge commit. deployments reads GitHub deployments and commit statuses (where Vercel and others report): for a pull request (number) its merge commit's deployments and, under reached, whether each environment's newest successful deployment holds the merge commit; or for a sha; or the repository's latest (environment narrows). Times: a date (2026-11-09) or a moment with the person's UTC offset (2026-11-09T11:00:00-03:00). repo is owner/name or a DCC project's name; left out in a project's room, that project's repository.",
+        "description": "Read GitHub through DCC, with the gh account the person uses in DCC for that repository; it never writes to GitHub. operation pull_requests lists a repository's pull requests (state open, merged, closed or all; since/until filter on mergedAt for merged, closedAt for closed, else updatedAt; author, base branch, search words; approvedByMe keeps those the person approved). pull_request shows one (number): state, mergeable, review decision and each reviewer's latest review, checks with a summary, files changed, merge commit. deployments reads GitHub deployments and commit statuses (where Vercel and others report): for a pull request (number) its merge commit's deployments and, under reached, whether each environment's newest successful deployment holds the merge commit; or for a sha; or the repository's latest (environment narrows). Times: a date (2026-11-09) or a moment with the person's UTC offset (2026-11-09T11:00:00-03:00). repo is owner/name or a DCC project's name.",
         "inputSchema": {
             "type": "object",
             "additionalProperties": false,
@@ -70,11 +69,7 @@ fn text(message: String, is_error: bool) -> Value {
     json!({"content": [{"type": "text", "text": message}], "isError": is_error})
 }
 
-pub async fn dispatch(
-    sessions: &SessionCommandState,
-    session_id: &str,
-    arguments: Option<Value>,
-) -> Value {
+pub async fn dispatch(sessions: &SessionCommandState, arguments: Option<Value>) -> Value {
     let args = match parse(arguments) {
         Ok(args) => args,
         Err(error) => return text(error, true),
@@ -83,15 +78,10 @@ pub async fn dispatch(
         Ok(read) => read,
         Err(error) => return text(error, true),
     };
-    // In a project's room, that project's repository by default.
-    let room = sessions
-        .session_room(&SessionId(session_id.to_string()))
-        .ok()
-        .flatten();
     let db_path = sessions.database_file().to_path_buf();
     let repo = args.repo.clone();
     let answer = tokio::task::spawn_blocking(move || {
-        let target = resolve_target(&db_path, repo.as_deref(), room.as_deref())?;
+        let target = resolve_target(&db_path, repo.as_deref())?;
         run_github_read(&target, &read)
     })
     .await

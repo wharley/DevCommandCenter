@@ -9,7 +9,6 @@ use gpui::{App, SharedString};
 use super::room_running::elapsed;
 use crate::agent::Mood;
 use crate::data::agent_line::{AgentFacts, AgentLine, line};
-use crate::data::agent_sources::Sources;
 use crate::data::agent_triggers::AgentTriggers;
 use crate::data::agents::{AgentRecord, AgentState};
 use crate::data::pr_review_jobs::{JobStatus, PrReviewJobs};
@@ -91,9 +90,6 @@ pub(super) fn state_line(
         // The ceiling only matters with a trigger on.
         at_ceiling: triggers_on
             && triggers.is_some_and(|triggers| triggers.at_ceiling(&agent.id, chrono::Utc::now())),
-        sources: cx.try_global::<Sources>().map_or(0, |sources| {
-            sources.of(&agent.id).filter(|s| s.enabled).count()
-        }),
         triggers_on,
     };
     let text = |key: &str| cx.t(key);
@@ -120,10 +116,6 @@ pub(super) fn state_line(
         ),
         AgentLine::Replying => (text("agents.team.line.replying"), Tone::Active),
         AgentLine::AtCeiling => (text("agents.team.line.ceiling"), Tone::Quiet),
-        AgentLine::Sources(count) => (
-            cx.t_with("agents.team.line.sources", &Args::count(count as i64)),
-            Tone::Quiet,
-        ),
         AgentLine::Triggers => (text("agents.team.line.triggers"), Tone::Quiet),
         AgentLine::NewResult => (text("agents.team.line.newResult"), Tone::Quiet),
         AgentLine::Idle => (text("agents.team.line.idle"), Tone::Quiet),

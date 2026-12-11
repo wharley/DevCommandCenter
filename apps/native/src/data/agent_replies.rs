@@ -17,13 +17,6 @@ pub struct Replies {
 
 impl Global for Replies {}
 
-impl Replies {
-    /// The replies waiting in `room` (none: Geral).
-    pub fn in_room<'a>(&'a self, room: &'a Option<String>) -> impl Iterator<Item = &'a AgentReply> {
-        self.list.iter().filter(move |reply| &reply.room == room)
-    }
-}
-
 /// The replies waiting for the person, from DCC's database.
 pub fn read() -> Vec<AgentReply> {
     let db = crate::data::loader::database_path();

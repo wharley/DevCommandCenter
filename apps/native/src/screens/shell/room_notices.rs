@@ -1,13 +1,13 @@
-//! Tucano's notices for the team rooms: a resident agent asking for an
-//! approval, asking a question, finishing or stopping in its room
-//! conversation is told while the person looks elsewhere. It rides on the
+//! Tucano's notices for the team: a resident agent asking for an approval,
+//! asking a question, finishing or stopping in its conversation is told while the person looks elsewhere. It rides on the
 //! sidebar's own reads (`RoomWatch`), reads only a moved conversation's last
 //! turn, off the UI thread, and delivers:
 //! - DCC in the back: a system notification (approvals and questions bounce
 //!   the Dock once); coming back to DCC within `RETURN_WINDOW`, without having
-//!   moved elsewhere since, opens that room;
-//! - DCC in front, the room not in sight: a toast with "Abrir sala";
-//! - the room, the agent's "Conversa" or the conversation itself on screen:
+//!   moved elsewhere since, opens the team's conversation;
+//! - DCC in front, it not in sight: a toast with "Abrir sala";
+//! - the team's conversation, the agent's "Conversa" or the conversation
+//!   itself on screen:
 //!   nothing.
 
 use std::path::PathBuf;
@@ -45,7 +45,6 @@ pub(super) struct View {
 
 /// The last notice posted to the system.
 struct Away {
-    room: Option<String>,
     at: Instant,
     view: View,
 }
@@ -139,7 +138,7 @@ impl Shell {
     }
 
     fn deliver_room_notice(&mut self, notice: Notice, cx: &mut Context<Self>) {
-        let (title, body) = notice_text(&notice, self.room_name(&notice.probe.room, cx), cx);
+        let (title, body) = notice_text(&notice, cx);
         if !crate::data::foreground::is_foreground(cx) {
             if notice.notice.asks() {
                 crate::ui::attention::request_attention(&title, &body);
@@ -147,7 +146,6 @@ impl Shell {
                 crate::ui::attention::notify_away(&title, &body);
             }
             self.room_notices.away = Some(Away {
-                room: notice.probe.room.clone(),
                 at: Instant::now(),
                 view: self.view(cx),
             });
@@ -157,19 +155,15 @@ impl Shell {
             return;
         }
         let (shell, window) = (cx.entity().downgrade(), self.room_notices.window);
-        let room = notice.probe.room.clone();
         Toaster::info_action(
             title,
             body,
             cx.t("agents.notices.openRoom"),
             TOAST_LIFETIME,
             move |cx: &mut App| {
-                let room = room.clone();
                 let shell = shell.clone();
                 let _ = window.update(cx, |_, window, cx| {
-                    let _ = shell.update(cx, |shell, cx| {
-                        shell.open_room_from_notice(room, window, cx)
-                    });
+                    let _ = shell.update(cx, |shell, cx| shell.open_room_from_notice(window, cx));
                 });
             },
             cx,
@@ -183,20 +177,15 @@ impl Shell {
             return;
         };
         if opens_on_return(away.at, &away.view, Instant::now(), &self.view(cx)) {
-            self.open_room_from_notice(away.room, window, cx);
+            self.open_room_from_notice(window, cx);
         }
     }
 
-    /// The team's screen on `room` (none: Geral).
-    fn open_room_from_notice(
-        &mut self,
-        room: Option<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// The team's conversation.
+    fn open_room_from_notice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open_agents(window, cx);
         if let Some((page, _)) = &self.agent_page {
-            page.update(cx, |page, cx| page.open_room_of(room, cx));
+            page.update(cx, |page, cx| page.open_room(None, cx));
         }
     }
 
@@ -217,22 +206,7 @@ impl Shell {
     fn in_sight(&self, probe: &Probe, cx: &App) -> bool {
         let view = self.view(cx);
         view.session.as_deref() == Some(probe.session_id.as_str())
-            || view
-                .room
-                .is_some_and(|room| room.shows(&probe.agent_id, probe.room.as_deref()))
-    }
-
-    fn room_name(&self, room: &Option<String>, cx: &App) -> Option<String> {
-        let id = room.as_deref()?;
-        Some(
-            self.sidebar
-                .read(cx)
-                .projects()
-                .iter()
-                .find(|project| project.project_id == id)
-                .map(|project| project.display_name.clone())
-                .unwrap_or_else(|| id.to_string()),
-        )
+            || view.room.is_some_and(|room| room.shows(&probe.agent_id))
     }
 
     #[cfg(test)]
@@ -242,13 +216,8 @@ impl Shell {
 }
 
 /// The notice's title and body, in the person's language.
-fn notice_text(notice: &Notice, room_name: Option<String>, cx: &App) -> (String, String) {
+fn notice_text(notice: &Notice, cx: &App) -> (String, String) {
     let agent = Args::default().with("agent", notice.probe.agent_name.clone());
-    let place = match room_name {
-        Some(room) => cx.t_with("agents.notices.inRoom", &Args::default().with("room", room)),
-        None => cx.t("agents.notices.inGeral"),
-    }
-    .to_string();
     match &notice.notice {
         RoomNotice::Approval { tool, detail, .. } => (
             cx.t_with("agents.notices.approval", &agent).to_string(),
@@ -262,16 +231,12 @@ fn notice_text(notice: &Notice, room_name: Option<String>, cx: &App) -> (String,
             text.clone(),
         ),
         RoomNotice::Done { first_line, .. } => (
-            cx.t_with("agents.notices.done", &agent.with("where", place))
-                .to_string(),
+            cx.t_with("agents.notices.done", &agent).to_string(),
             first_line.clone(),
         ),
         RoomNotice::Stopped { reason, .. } => (
             cx.t_with("agents.notices.stopped", &agent).to_string(),
-            match reason {
-                Some(reason) => format!("{place} · {reason}"),
-                None => place,
-            },
+            reason.clone().unwrap_or_default(),
         ),
     }
 }

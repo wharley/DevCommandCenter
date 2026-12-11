@@ -52,7 +52,7 @@ impl ConversationView {
                 view.origin.open = !view.origin.open;
                 cx.notify();
             },
-            |_, agent_id, room, cx| cx.emit(ConversationEvent::OpenAgentRoom { agent_id, room }),
+            |_, agent_id, cx| cx.emit(ConversationEvent::OpenAgentRoom { agent_id }),
             cx,
         )?;
         Some(

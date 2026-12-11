@@ -40,7 +40,7 @@ pub async fn send_reply(
         ));
     }
     let arguments = arguments_with_text(&reply.arguments, &reply.text_argument, text)?;
-    let sent = crate::source_read::call_once(
+    let sent = crate::connector_request::call_once(
         gateway,
         &McpDefinitionId(reply.connector_id.clone()),
         &reply.tool,

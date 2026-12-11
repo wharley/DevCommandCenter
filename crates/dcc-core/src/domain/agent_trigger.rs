@@ -24,9 +24,6 @@ pub enum Trigger {
     /// A routine's time came; not a switch, and not counted in the daily
     /// ceiling, only in the brake.
     Routine,
-    /// A source the agent watches brought news; like a routine, counted
-    /// only in the brake.
-    Source,
 }
 
 impl Trigger {
@@ -49,7 +46,6 @@ impl Trigger {
             Self::IssueAssigned => "issueAssigned",
             Self::TaskStalled => "taskStalled",
             Self::Routine => "routine",
-            Self::Source => "source",
         }
     }
 

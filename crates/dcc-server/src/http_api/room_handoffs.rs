@@ -14,8 +14,7 @@ use dcc_core::domain::team_room::{handoff, handoff_prompt, RouteReason, Teammate
 use dcc_core::domain::team_room_lines::{RoomLine, Speaker};
 use dcc_infra::db::SqliteSessionRepo;
 
-use super::mobile_room::room_param;
-use super::mobile_room_send::{deliver, destination_of, room_name, sent_json, Destination};
+use super::mobile_room_send::{deliver, destination_of, sent_json, Destination};
 use super::room_feed::{read_team, room_lines};
 use super::*;
 
@@ -118,23 +117,16 @@ pub(super) struct HandoffBody {
     key: String,
     /// `pass` or `ignore`.
     action: String,
-    #[serde(default)]
-    room: Option<String>,
 }
 
 /// Where the suggestion of the answer `key` goes, and its message.
 fn passing(
     db_path: &Path,
-    room: Option<&str>,
     key: &str,
 ) -> Result<Result<(Destination, String), HttpApiError>, String> {
-    let room_name = match room_name(db_path, room)? {
-        Ok(name) => name,
-        Err(refused) => return Ok(Err(refused)),
-    };
     let repo = SqliteSessionRepo::open_read_only(db_path).map_err(|error| error.to_string())?;
     let team = read_team(&repo)?;
-    let lines = room_lines(&repo, &team.room_homes(room))?;
+    let lines = room_lines(&repo, &team.homes())?;
     let found = lines.iter().find(|line| line.key == key).and_then(|line| {
         let (to, request) = suggestion(line, &team.agents)?;
         let from = team.agents.iter().find(|agent| agent.id == line.agent_id)?;
@@ -150,15 +142,15 @@ fn passing(
             json!({ "key": key }),
         )));
     };
-    let session = team.conversation(&to.id, room);
+    let session = team.conversation(&to.id);
     Ok(Ok((
-        destination_of(&team, to, RouteReason::Mention, session, room_name),
+        destination_of(&team, to, RouteReason::Mention, session),
         prompt,
     )))
 }
 
-/// `POST /api/v1/mobile/room/handoff`: `{key, action, room?}` — `pass`
-/// sends the suggestion to the teammate's conversation in that room
+/// `POST /api/v1/mobile/room/handoff`: `{key, action}` — `pass` sends the
+/// suggestion to the teammate's own conversation
 /// (started the first time, queued while it works) with what the first
 /// agent said; `ignore` only keeps the choice.
 pub(super) async fn act(
@@ -168,7 +160,6 @@ pub(super) async fn act(
 ) -> Result<Json<Value>, HttpApiError> {
     let db_path = backend.workspace.db_path.clone();
     let app_data = db_path.parent().map(Path::to_path_buf).unwrap_or_default();
-    let room = room_param(body.room);
     let key = body.key.trim().to_string();
     if key.is_empty() {
         return Err(HttpApiError::bad_request("no answer named".to_string()));
@@ -180,15 +171,15 @@ pub(super) async fn act(
         }
         "pass" => {
             let (to, prompt) = {
-                let (room, key) = (room.clone(), key.clone());
-                tokio::task::spawn_blocking(move || passing(&db_path, room.as_deref(), &key))
+                let key = key.clone();
+                tokio::task::spawn_blocking(move || passing(&db_path, &key))
                     .await
                     .map_err(|error| HttpApiError::internal(error.to_string()))?
                     .map_err(HttpApiError::internal)??
             };
-            let delivered = deliver(config, &backend, &to, room.as_deref(), &prompt, None).await?;
+            let delivered = deliver(config, &backend, &to, &prompt, None).await?;
             save(&app_data, &key, Handled::Passed).map_err(HttpApiError::internal)?;
-            Ok(Json(sent_json(&to, &delivered, room.as_deref())))
+            Ok(Json(sent_json(&to, &delivered)))
         }
         other => Err(HttpApiError::bad_request(format!(
             "unknown handoff action {other}"

@@ -135,7 +135,6 @@ impl SessionCommandState {
             error: None,
             created_at: String::new(),
             sent_at: None,
-            room: self.session_room(session_id)?,
         };
         self.session_repo.propose_agent_reply(&reply)
     }

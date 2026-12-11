@@ -141,24 +141,22 @@ fn the_reviewers_trigger_is_off_until_turned_on(cx: &mut TestAppContext) {
     // Any agent has triggers; the hub's reviews stay the Reviewer's.
     page.update(cx, |page, cx| page.show("a-2".into(), cx));
     cx.run_until_parked();
-    // Another agent has no review to send, only its replies: asking, and
-    // once sending is picked, Geral is among the rooms to grant.
+    // Another agent has no review to send, only the delivery of the tasks
+    // it opens: asking, and no reply grant (a reply always waits).
     assert!(cx.debug_bounds("agent-auto-send").is_some());
     assert!(cx.debug_bounds("agent-auto-send-review-0").is_none());
-    assert!(cx.debug_bounds("agent-auto-send-reply-1").is_some());
-    assert!(cx.debug_bounds("agent-auto-send-reply-places").is_none());
-    // And the delivery of the tasks it opens, asking too.
+    assert!(cx.debug_bounds("agent-auto-send-reply-1").is_none());
     assert!(cx.debug_bounds("agent-auto-send-deliver-1").is_some());
     assert!(cx.debug_bounds("agent-auto-send-deliver-places").is_none());
     cx.update(|_, cx| {
-        cx.update_global::<AgentTriggers, _>(|triggers, _| triggers.set_reply_send("a-2", true))
+        cx.update_global::<AgentTriggers, _>(|triggers, _| triggers.set_deliver("a-2", true))
     });
     page.update(cx, |_, cx| cx.notify());
     cx.run_until_parked();
-    assert!(cx.debug_bounds("agent-auto-send-reply-place-0").is_some());
-    // "Conferir" says it: sending with no room holds nowhere.
+    assert!(cx.debug_bounds("agent-auto-send-deliver-places").is_some());
+    // "Conferir" says it: delivering with no project holds nowhere.
     assert!(cx.debug_bounds("agent-auto-send-gaps").is_some());
-    assert!(cx.debug_bounds("agent-auto-send-reply-nowhere").is_some());
+    assert!(cx.debug_bounds("agent-auto-send-deliver-nowhere").is_some());
     assert!(cx.debug_bounds("agent-triggers").is_some());
     assert!(cx.debug_bounds("agent-trigger-prUpdated").is_none());
     assert!(cx.debug_bounds("agent-trigger-ciFailed").is_some());

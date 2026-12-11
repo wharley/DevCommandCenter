@@ -28,7 +28,6 @@ mod agent_card_hosts;
 mod agent_card_tests;
 mod agent_card_view;
 mod agent_duplicate;
-mod agent_room_switch;
 mod auto_send;
 #[cfg(test)]
 mod chain_tests;
@@ -143,15 +142,12 @@ mod room_running_tests;
 mod room_reply;
 mod room_said;
 mod room_steer;
-mod room_subjects;
 mod room_shipped;
-mod room_source_group;
 mod room_status_chips;
-mod room_trail;
 mod room_select;
 #[cfg(test)]
 mod room_select_tests;
-mod room_sources;
+mod room_old_source;
 mod room_steps;
 #[cfg(test)]
 mod room_steps_tests;
@@ -168,10 +164,6 @@ mod routines;
 mod runs_on;
 #[cfg(test)]
 mod runs_on_tests;
-mod source_form;
-mod sources;
-#[cfg(test)]
-mod sources_tests;
 mod spend;
 mod team;
 mod team_order;
@@ -201,9 +193,6 @@ pub enum AgentPageEvent {
         task_id: String,
         step: crate::data::task_delivery::DeliveryStep,
     },
-    /// "Ler agora" on a source: read by the sources' clock's own path, so
-    /// its news wakes the agent and the holds apply (`shell::sources`).
-    ReadSource(Box<dcc_core::domain::agent_source::AgentSource>),
     /// "Rodar agora" on a routine: sent by the routines' clock's own path
     /// (`shell::routines`).
     RunRoutine(Box<dcc_core::domain::agent_routine::Routine>),
@@ -220,8 +209,6 @@ pub struct AgentPage {
     pub(crate) spend: spend::SpendRead,
     /// "Nova rotina", while open (`routines`).
     pub(crate) routine_form: Option<routines::RoutineForm>,
-    /// "Nova fonte", while open (`source_form`).
-    pub(crate) source_form: Option<source_form::SourceForm>,
     /// The desktop the memory goes through (tests point it elsewhere).
     pub(crate) api: Option<crate::data::desktop_api::DesktopApi>,
     /// "Memória", made on the first render (its fields need the window).
@@ -232,14 +219,6 @@ pub struct AgentPage {
     pub(crate) room: Option<(Entity<room::TeamRoom>, Subscription)>,
     /// The room is on screen instead of an agent's page.
     pub(crate) room_open: bool,
-    /// The project whose room is open; none: the Geral room.
-    pub(crate) room_project: Option<String>,
-    /// The project rooms made with "Nova sala" (`data::agent_rooms`).
-    pub(crate) rooms: Vec<String>,
-    /// "Nova sala" lists the projects with no room.
-    /// The room the agent's "Conversa" tab shows when the person picked
-    /// one; none: the room it talked in last (`agent_room_switch`).
-    pub(crate) agent_room: Option<Option<String>>,
     /// What the room's find bar opens on, once the room draws (`room_find`).
     pub(crate) room_find: Option<String>,
     /// The agent's page on its conversation or its settings (`page_tabs`).
@@ -251,9 +230,8 @@ pub struct AgentPage {
     /// The agent card open on a face in the team's column (`agent_card`).
     pub(crate) card: agent_card::AgentCards,
     _sidebar: Subscription,
-    /// Its mascot follows the blink and the triggers; its sources follow
-    /// their clock.
-    _mascot: [Subscription; 3],
+    /// Its mascot follows the blink and the triggers.
+    _mascot: [Subscription; 2],
 }
 
 impl EventEmitter<AgentPageEvent> for AgentPage {}
@@ -313,14 +291,10 @@ impl AgentPage {
             },
             spend: Default::default(),
             routine_form: None,
-            source_form: None,
             memory: None,
             deliver_note: None,
             room: None,
             room_open: false,
-            room_project: None,
-            rooms: crate::data::agent_rooms::load(),
-            agent_room: None,
             room_find: None,
             tab: Default::default(),
             editing_proposal: None,
@@ -332,7 +306,6 @@ impl AgentPage {
                 cx.observe_global::<crate::data::agent_triggers::AgentTriggers>(|_, cx| {
                     cx.notify()
                 }),
-                cx.observe_global::<crate::data::agent_sources::Sources>(|_, cx| cx.notify()),
             ],
         }
     }
@@ -343,12 +316,10 @@ impl AgentPage {
         // Read again: the month moves while the page is away.
         self.spend = Default::default();
         self.routine_form = None;
-        self.source_form = None;
         if self.agent_id != agent_id {
             self.agent_id = agent_id;
             self.role_open = false;
             self.editor = None;
-            self.agent_room = None;
         }
         if let Some(memory) = &self.memory {
             let agent_id = self.agent_id.clone();
@@ -692,7 +663,6 @@ impl AgentPage {
         let auto_send = self.auto_send_card(&data, window, cx);
         let spend = self.spend_card(agent.monthly_token_limit, cx);
         let routines = self.routines_card(cx);
-        let sources = self.sources_card(cx);
         let sessions = self.sessions(&data, cx);
         let pr_reviews = self.pr_reviews(&data, cx);
         let memory = self.memory_card(window, cx);
@@ -783,7 +753,6 @@ impl AgentPage {
                     .children(auto_send)
                     .children(spend)
                     .child(routines)
-                    .child(sources)
                     .child(how_to_call)
                     .child(sessions)
                     .children(pr_reviews)

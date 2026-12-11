@@ -1,5 +1,5 @@
-//! "Avisos das salas" (Settings › General): whether an agent asking, done
-//! or stopped in a room is told while the person looks elsewhere
+//! "Avisos dos agentes" (Settings › General): whether an agent asking, done
+//! or stopped is told while the person looks elsewhere
 //! (`room_notices`). On unless turned off; kept in the native app's own
 //! `room-notices.json`, like the cleanup notice's switch.
 

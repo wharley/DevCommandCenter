@@ -1,8 +1,8 @@
 //! What an agent did in tasks since its conversation's last turn
-//! (`dcc_core::domain::recent_work`): its conversations in tasks — of the
-//! room's project in a project's room, any in Geral — whose last turn ended
-//! after that, with what started the turn and its final answer. Each task
-//! conversation is read only when its last turn is new.
+//! (`dcc_core::domain::recent_work`): its conversations in tasks of any
+//! project whose last turn ended after that, with what started the turn and
+//! its final answer. Each task conversation is read only when its last turn
+//! is new.
 
 use std::collections::HashMap;
 
@@ -41,16 +41,10 @@ impl SessionCommandState {
             .and_then(parse)
             .unwrap_or(now - Duration::hours(FIRST_TURN_WINDOW_HOURS))
             .max(now - Duration::days(MAX_WINDOW_DAYS));
-        let room = self.session_room(session_id)?;
         let home = home_project_id(agent_id);
         let mut work = Vec::new();
         for binding in self.list_agent_session_bindings()? {
-            if binding.agent_id != agent_id
-                || binding.project_id == home
-                || room
-                    .as_ref()
-                    .is_some_and(|project| *project != binding.project_id)
-            {
+            if binding.agent_id != agent_id || binding.project_id == home {
                 continue;
             }
             let id = SessionId(binding.session_id.clone());
@@ -143,7 +137,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn a_rooms_conversation_hears_what_its_agent_did_in_the_projects_tasks() {
+    async fn the_conversation_hears_what_its_agent_did_in_tasks() {
         let root = tempfile::tempdir().unwrap();
         let physical = std::fs::canonicalize(root.path()).unwrap();
         let state = SessionCommandState::new_headless(
@@ -160,10 +154,9 @@ mod tests {
             SessionRepo::save_session(&state, each).await.unwrap();
             state.bind_session_agent(&each.id, &agent.id).unwrap();
         }
-        state.set_session_room(&room.id, "checkout").unwrap();
         let now = Utc::now();
-        // The room's last turn, then a trigger's review in a Checkout task
-        // and another in a task of another project.
+        // The conversation's last turn, then a trigger's review in a
+        // Checkout task and a turn in a task of another project.
         turn(&state, "room", 1, "oi", "Olá.", now - Duration::hours(3)).await;
         turn(
             &state,
@@ -186,8 +179,8 @@ mod tests {
         let block = state.recent_work(&room.id, &agent.id).unwrap().unwrap();
         assert!(block.contains("O comentário do @keppelen procede."));
         assert!(block.contains("acme/app#1049 from @keppelen."));
-        assert!(!block.contains("Outro projeto."));
-        // Once the room's conversation answered after it, it is not new.
+        assert!(block.contains("Outro projeto."));
+        // Once the conversation answered after it, it is not new.
         turn(&state, "room", 4, "e aí?", "Tudo certo.", now).await;
         assert!(state.recent_work(&room.id, &agent.id).unwrap().is_none());
     }

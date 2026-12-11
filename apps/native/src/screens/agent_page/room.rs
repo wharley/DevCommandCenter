@@ -106,16 +106,8 @@ pub struct TeamRoom {
     pub(crate) find: Option<super::room_find::RoomFind>,
     /// The answer the next message replies to (`room_reply`).
     pub(crate) reply: Option<super::room_reply::ReplyTo>,
-    /// The subjects the person opened or closed, by key (`room_subjects`).
-    pub(crate) subjects_open: HashMap<String, bool>,
     /// The one agent shown, on its page's "Conversa" (`room_focus`).
     pub(crate) focus: Option<String>,
-    /// The project whose room this is; none: the Geral room.
-    pub(crate) room: Option<String>,
-    /// Bumped on each switch of room, so a read of the room before is dropped.
-    pub(crate) room_generation: u64,
-    /// The projects that have a room, for where each card shows.
-    pub(crate) rooms: Vec<String>,
     /// Approvals being answered from the room (`room_approvals`).
     pub(crate) answering: std::collections::HashSet<String>,
     /// "Recusar com motivo" open on a request, with its field.
@@ -128,14 +120,8 @@ pub struct TeamRoom {
     /// they opened (`room_steps`).
     pub(crate) steps_open:
         HashMap<String, std::rc::Rc<Vec<dcc_core::domain::team_room_steps::Step>>>,
-    /// The trail down the left margin (`room_trail`), and the room's width
-    /// as it last painted, which decides whether the margin holds it.
-    pub(crate) trail: crate::ui::trail::TrailState,
-    pub(crate) width: std::rc::Rc<std::cell::Cell<f32>>,
     /// Long answers opened past their opening (`room_answer_fold`).
     pub(crate) answers_open: std::collections::HashSet<String>,
-    /// Runs of source news opened to list them (`room_source_group`).
-    pub(crate) sources_open: std::collections::HashSet<String>,
     /// Agents proposed that the person answered here, gone at once.
     pub(crate) answered_proposals: Vec<String>,
     /// 👍 / 👎 changed here, by answer, before the feed reads them again.
@@ -150,21 +136,19 @@ pub struct TeamRoom {
     pub(crate) jump: super::room_jump::Jump,
     /// The agent card open on a face or a name (`agent_card`).
     pub(crate) card: super::agent_card::AgentCards,
-    _subscriptions: [Subscription; 8],
+    _subscriptions: [Subscription; 7],
 }
 
 impl EventEmitter<RoomEvent> for TeamRoom {}
 
-/// Every conversation an agent has in `room` (none: the Geral room).
-fn home_sessions<'a>(
-    agent: &'a AgentRecord,
-    room: Option<&'a str>,
-) -> impl Iterator<Item = &'a AgentSession> {
+/// Every conversation an agent has in its home: the team's conversation
+/// reads them all.
+fn home_sessions(agent: &AgentRecord) -> impl Iterator<Item = &AgentSession> {
     let home = home_project_id(&agent.id);
     agent
         .sessions
         .iter()
-        .filter(move |session| session.project_id == home && session.room.as_deref() == room)
+        .filter(move |session| session.project_id == home)
 }
 
 impl TeamRoom {
@@ -186,8 +170,6 @@ impl TeamRoom {
             cx.observe_global::<crate::data::check_ins::CheckIns>(|_, cx| cx.notify()),
             // The routines proposed, as the clock reads them.
             cx.observe_global::<crate::data::routines::Routines>(|_, cx| cx.notify()),
-            // The sources proposed, as their clock reads them.
-            cx.observe_global::<crate::data::agent_sources::Sources>(|_, cx| cx.notify()),
             // A frame the shared clock alone asked for keeps the rows.
             // So does one the live poll asked for when only a turn at work
             // moved (`room_live_poll`): the tail is drawn fresh anyway.
@@ -249,20 +231,13 @@ impl TeamRoom {
             copy: super::room_copy::RoomCopy::new(cx),
             find: None,
             reply: None,
-            subjects_open: HashMap::new(),
             focus: None,
-            room: None,
-            room_generation: 0,
-            rooms: Vec::new(),
             answering: Default::default(),
             approval_reason: None,
             questions: Default::default(),
             replies: Default::default(),
             steps_open: HashMap::new(),
-            sources_open: Default::default(),
             answers_open: Default::default(),
-            trail: Default::default(),
-            width: Default::default(),
             answered_proposals: Vec::new(),
             reacted: HashMap::new(),
             rule: None,
@@ -289,7 +264,7 @@ impl TeamRoom {
             .agents()
             .iter()
             .flat_map(|agent| {
-                home_sessions(agent, self.room.as_deref()).map(|session| {
+                home_sessions(agent).map(|session| {
                     (
                         agent.id.clone(),
                         session.session_id.clone(),
@@ -319,7 +294,6 @@ impl TeamRoom {
         }
         self.reading = true;
         let db = self.db_path.clone();
-        let generation = self.room_generation;
         cx.spawn(async move |this, cx| {
             let read: Vec<HomeFeed> = cx
                 .background_executor()
@@ -338,11 +312,6 @@ impl TeamRoom {
                 .await;
             let _ = this.update(cx, |room, cx| {
                 room.reading = false;
-                // Read for the room before a switch: the new one reads its own.
-                if room.room_generation != generation {
-                    room.sync(cx);
-                    return;
-                }
                 // A turn moved: the cards it may have proposed show now.
                 if !read.is_empty() {
                     room.refresh_proposed(cx);
@@ -405,7 +374,6 @@ impl TeamRoom {
             text,
             &team,
             last.as_ref().map(|(id, minutes)| (id.as_str(), *minutes)),
-            None,
         )?;
         let agent = agents.iter().find(|agent| agent.id == mate.id)?.clone();
         Some((agent, reason))
@@ -418,7 +386,7 @@ impl TeamRoom {
             .agents()
             .iter()
             .filter_map(|agent| {
-                let state = home_sessions(agent, self.room.as_deref())
+                let state = home_sessions(agent)
                     .map(|session| session.state)
                     .find(|state| matches!(state, AgentState::Working | AgentState::NeedsYou))?;
                 Some((agent.clone(), state))
@@ -433,7 +401,7 @@ impl TeamRoom {
             .agents()
             .iter()
             .find(|agent| agent.id == agent_id)
-            .and_then(|agent| super::conversation::room_session(agent, self.room.as_deref()))
+            .and_then(|agent| super::conversation::room_session(agent))
         else {
             return;
         };
@@ -500,8 +468,8 @@ impl TeamRoom {
             Toaster::error(cx.t("native.desktopClosed"), cx);
             return false;
         };
-        let existing = super::conversation::room_session(&agent, self.room.as_deref())
-            .map(|session| session.session_id.clone());
+        let existing =
+            super::conversation::room_session(&agent).map(|session| session.session_id.clone());
         // A turn at work there: it waits for it (`room_queue`).
         let queued = existing
             .clone()
@@ -511,7 +479,6 @@ impl TeamRoom {
                 id: None,
             });
         let queue = queued.is_some();
-        let room = self.room.clone();
         let home_task = self
             .sidebar
             .read(cx)
@@ -523,11 +490,6 @@ impl TeamRoom {
                 &Args::default().with("agent", agent.name.clone()),
             )
             .to_string();
-        // A project's room names its conversations after the project too.
-        let title = match self.room_name(cx) {
-            Some(project) => format!("{title} · {project}"),
-            None => title,
-        };
         let at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
         if let Some(reason) = reason {
             self.reasons
@@ -568,7 +530,6 @@ impl TeamRoom {
                                     provider: &provider,
                                     model: model.as_deref(),
                                     runtime: runtime.clone(),
-                                    room: room.as_deref(),
                                 })?
                                 .1
                             }

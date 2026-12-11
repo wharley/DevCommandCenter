@@ -1,6 +1,6 @@
 //! A reply an agent proposes for the person (the "agent drafts, the person
 //! sends" of support copilots): what it found to answer someone — a
-//! question in a Slack thread a source brought, a comment on a task — as
+//! question in a Slack thread, a comment on a task — as
 //! the text, where it goes, and the connector's tool that sends it with its
 //! arguments, chosen by the agent. It waits as a card in the room; nothing
 //! leaves until the person presses "Enviar", and then DCC calls that tool
@@ -13,6 +13,8 @@ pub const PROPOSE_REPLY_TOOL: &str = "dcc_propose_reply";
 /// The access group the person switches it with (`agent_access`).
 pub const REPLY_GROUP: &str = "replies";
 pub const MAX_REPLY_CHARS: usize = 4_000;
+/// The connector call's arguments, as JSON.
+pub const MAX_ARGUMENTS_CHARS: usize = 4_000;
 pub const MAX_DESTINATION_CHARS: usize = 120;
 /// Replies waiting at once per agent; an older one is set aside.
 pub const MAX_PENDING_PER_AGENT: usize = 5;
@@ -67,9 +69,6 @@ pub struct AgentReply {
     pub error: Option<String>,
     pub created_at: String,
     pub sent_at: Option<String>,
-    /// The room it shows in: its project's, none for Geral.
-    #[serde(default)]
-    pub room: Option<String>,
 }
 
 /// The tool's arguments with the person's text in place.

@@ -27,7 +27,7 @@ fn change(id: &str, change: Change) -> AgentChange {
         agent_id: "guia".into(),
         session_id: "s-home".into(),
         change,
-        reason: "A fonte está na Geral, que não tem projeto.".into(),
+        reason: "O Suporte só responde sobre o app.".into(),
         created_at: "2026-11-17T12:00:00.000Z".into(),
     }
 }
@@ -53,14 +53,10 @@ fn a_change_proposed_is_applied_from_its_card_one_or_all(cx: &mut TestAppContext
         AgentPage::new("guia".into(), sidebar, composer, cx)
     });
     cx.simulate_resize(gpui::size(gpui::px(1200.0), gpui::px(1400.0)));
-    let moved = Change::Source {
-        source_id: "src".into(),
-        agent_id: "sup".into(),
-        connector: "Slack".into(),
-        watch: "menções a mim".into(),
-        room: Some((None, Some("app".into()))),
-        every_minutes: None,
-        enabled: None,
+    let moved = Change::Projects {
+        agent_id: "guia".into(),
+        before: vec!["app".into()],
+        after: Vec::new(),
     };
     let projects = Change::Projects {
         agent_id: "sup".into(),
@@ -136,14 +132,10 @@ fn a_grant_takes_its_own_click_and_the_app_writes_it(cx: &mut TestAppContext) {
         AgentPage::new("guia".into(), sidebar, composer, cx)
     });
     cx.simulate_resize(gpui::size(gpui::px(1200.0), gpui::px(1600.0)));
-    let every = Change::Source {
-        source_id: "src".into(),
-        agent_id: "sup".into(),
-        connector: "Slack".into(),
-        watch: "menções a mim".into(),
-        room: None,
-        every_minutes: Some((15, 30)),
-        enabled: None,
+    let every = Change::Projects {
+        agent_id: "guia".into(),
+        before: vec!["app".into()],
+        after: Vec::new(),
     };
     let projects = Change::Projects {
         agent_id: "sup".into(),
@@ -154,10 +146,8 @@ fn a_grant_takes_its_own_click_and_the_app_writes_it(cx: &mut TestAppContext) {
         agent_id: "sup".into(),
         review: None,
         review_projects: None,
-        reply: Some((false, true)),
-        reply_rooms: Some((Vec::new(), vec!["app".into()])),
-        deliver: None,
-        deliver_projects: None,
+        deliver: Some((false, true)),
+        deliver_projects: Some((Vec::new(), vec!["app".into()])),
         fix_in_task: None,
         triggers: Vec::new(),
     };
@@ -195,7 +185,7 @@ fn a_grant_takes_its_own_click_and_the_app_writes_it(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("room-agent-change-0").is_some());
     assert!(cx.debug_bounds("room-agent-change-1").is_none());
     cx.update(|_, cx| {
-        assert!(!cx.global::<AgentTriggers>().reply_send_on("sup"));
+        assert!(!cx.global::<AgentTriggers>().deliver_on("sup"));
     });
 
     // Its own click: the app writes it, and the desktop only hears the
@@ -206,8 +196,8 @@ fn a_grant_takes_its_own_click_and_the_app_writes_it(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("room-agent-change-0").is_none());
     cx.update(|_, cx| {
         let triggers = cx.global::<AgentTriggers>();
-        assert!(triggers.reply_send_on("sup") && triggers.reply_send_in("sup", "app"));
-        assert!(!triggers.deliver_on("sup"));
+        assert!(triggers.deliver_on("sup") && triggers.deliver_in("sup", "app"));
+        assert!(!triggers.fix_in_task("sup"));
     });
     assert!(
         crate::test_support::desktop_done(&desktop, || cx.run_until_parked()),

@@ -6,8 +6,8 @@
 use std::collections::HashMap;
 
 use dcc_core::domain::agent_routine::{is_quiet, routine_request, ROUTINE_MARK};
-use dcc_core::domain::agent_source::{source_request, SOURCE_MARK};
 use dcc_core::domain::delegation::Delegation;
+use dcc_core::domain::old_source_line::{source_request, SOURCE_MARK};
 use dcc_core::domain::room_approval::{may_always_allow, short_tool, PendingApproval};
 use dcc_core::domain::room_question::PendingQuestion;
 use dcc_core::domain::task_report::{lines_changed, report_state, report_task_id, report_title};

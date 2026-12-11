@@ -118,8 +118,7 @@ fn a_turn_at_work_shows_live_and_its_answer_takes_its_place(cx: &mut TestAppCont
             }),
         ));
         let poll = LivePoll::for_tests(&room.feeds[0], feed(events), Polled::Turn);
-        let generation = room.room_generation;
-        room.take_live(vec![poll], generation, cx);
+        room.take_live(vec![poll], cx);
         let turn = room.feeds[0].now.live().unwrap().clone();
         // The answer is coming in: it writes.
         assert_eq!(room.doing_label(&turn, 5, cx).to_string(), "Escrevendo…");
@@ -183,8 +182,7 @@ fn a_turn_at_work_shows_live_and_its_answer_takes_its_place(cx: &mut TestAppCont
             serde_json::json!({ "type": "turn_completed", "turnId": "t1" }),
         ));
         let poll = LivePoll::for_tests(&room.feeds[0], feed(events), Polled::Lines);
-        let generation = room.room_generation;
-        room.take_live(vec![poll], generation, cx);
+        room.take_live(vec![poll], cx);
     });
     cx.run_until_parked();
     assert!(cx.debug_bounds("room-live-0").is_none());

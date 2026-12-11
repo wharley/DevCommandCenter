@@ -226,57 +226,7 @@
       "failed": "Not sent: {{error}}"
     },
     "sources": {
-      "edit": "Edit",
-      "readNow": "Read now",
-      "reading": "Reading the source; if there is news, the agent says so in the room.",
-      "form": {
-        "new": "New source",
-        "name": "What to watch",
-        "namePlaceholder": "mentions of me",
-        "fill": "Fill in",
-        "filling": "Filling in…",
-        "fillTip": "The agent picks the tool and the arguments for what you wrote",
-        "connector": "Connector",
-        "tool": "What to read",
-        "every": "Read every",
-        "room": "Notify in room",
-        "roomGeneral": "General",
-        "more_one": "{{count}} more option",
-        "more_other": "{{count}} more options",
-        "less": "Fewer options",
-        "test": "Test read",
-        "testing": "Reading…",
-        "create": "Create source",
-        "save": "Save",
-        "creating": "Creating…",
-        "cancel": "Cancel",
-        "loading": "Reading your connectors…",
-        "loadingTools": "Reading what the connector offers…",
-        "noConnectors": "This agent may not read any connector. Connect one in Connectors or allow reading under Access.",
-        "noTools": "This connector offers no read-only tool.",
-        "testOk_one": "The read worked: {{count}} item",
-        "testOk_other": "The read worked: {{count}} items",
-        "testEmpty": "The read worked, but brought no items.",
-        "testFailed": "The read failed",
-        "needName": "Write what to watch.",
-        "missing": "Fill in {{field}}.",
-        "notNumber": "{{field}} must be a number.",
-        "notJson": "{{field}} must be JSON, for example [\"a\", \"b\"]."
-      },
-      "title": "Sources",
-      "hint": "What it watches in your connectors. DCC reads them itself, with no model, and wakes the agent only with what is new. Make one with \"New source\" or ask in its Conversation: \"watch my mentions in Slack\".",
-      "line": "Source · {{connector}} — {{watch}}",
-      "proposal": "{{agent}} wants to watch",
-      "what": "{{connector}} — {{watch}} · every {{every}} min",
-      "create": "Create",
-      "discard": "Discard",
-      "every": "every {{minutes}} min",
-      "inRoom": "{{room}} room",
-      "lastRead": "last read {{when}}",
-      "delete": "Remove",
-      "grouped_one": "{{count}} source notice · {{connectors}}",
-      "grouped_other": "{{count}} source notices · {{connectors}}",
-      "held": "Didn't read now: the pause, the quiet hours or the agent's brake hold it."
+      "line": "Source · {{connector}} — {{watch}}"
     },
     "report": {
       "readAll": "Read all",
@@ -329,22 +279,14 @@
       "grantNote": "Once applied, {{agent}} does this by itself, without asking you. Only your click grants it.",
       "applyGrant": "Grant",
       "reviewIn": "Review holds in",
-      "replyIn": "Reply holds in the rooms",
       "deliverIn": "Delivery holds in",
       "nowhere": "none",
       "triggerOn": "on",
       "triggerOff": "off",
       "by": "{{agent}} proposes a change",
-      "source": "{{agent}}'s source · {{connector}} — {{watch}}",
       "projectsOf": "{{agent}}'s projects",
-      "room": "Notify in room",
-      "every": "Read every",
-      "reads": "Reading",
       "projects": "Projects",
-      "general": "General",
       "all": "All",
-      "on": "on",
-      "off": "off",
       "startsThere": "This agent may start tasks itself: with this, it starts them in these projects too.",
       "apply": "Apply",
       "applyAll": "Apply all",
@@ -366,7 +308,7 @@
     },
     "autoSend": {
       "title": "Send without asking",
-      "hint": "What this agent may publish by itself. Off until you turn it on, in each place. The merge is always yours, and \"Pause all\" holds this too.",
+      "hint": "What this agent may publish by itself. Off until you turn it on, in each project. A reply outside always waits for your \"Send\"; the merge is always yours, and \"Pause all\" holds this too.",
       "review": {
         "title": "Pull request review",
         "ask": "Ask",
@@ -378,25 +320,13 @@
         "projects": "Holds in",
         "noProjects": "Pick at least one project for it to hold."
       },
-      "reply": {
-        "title": "Reply to the outside",
-        "ask": "Ask",
-        "send": "Send",
-        "askHint": "The reply waits as a card in the room until you send it.",
-        "sendHint": "The reply the agent proposes (Slack and other connectors) goes with no card, up to {{count}} a day; past that it waits for you again. What fails stays as a card with why.",
-        "rooms": "Holds in the rooms",
-        "general": "Geral",
-        "noRooms": "Pick at least one room for it to hold."
-      },
       "check": {
         "title": "Check",
         "ok": "Nothing missing: what is on has somewhere to hold and something that starts it.",
         "paused": "\"Pause all\" is on: nothing goes by itself while it is.",
-        "announceWaits": "\"When the pull request opens\" is written, but Reply to the outside is not on \"Send\" with a room: the announcement will wait as a card.",
-        "sourceRoom": "A source of this agent is in a room where Reply to the outside does not hold (usually Geral): the replies it leads to will wait as cards.",
         "fixWithoutTrigger": "\"Fix in the task\" is picked, but the trigger \"A review came on a task's pull request\" is off: it will never happen.",
-        "reviewNeverStarts": "The review is granted, but no review trigger is on and there is no source: nothing starts a review by itself.",
-        "holdsNowhere": "A grant is on with no project or room picked: it holds nowhere."
+        "reviewNeverStarts": "The review is granted, but no review trigger is on: nothing starts a review by itself.",
+        "holdsNowhere": "A grant is on with no project picked: it holds nowhere."
       },
       "fix": {
         "title": "Comments on your pull request",
@@ -420,7 +350,6 @@
         "pushed": "{{agent}} delivered {{task}}: sent to the pull request",
         "failed": "Could not deliver {{task}} ({{agent}}): {{error}}"
       },
-      "replySent": "{{agent}} replied in {{destination}}",
       "notSent": {
         "nothing": "not sent: the review brought no comment and no summary to publish",
         "unreadable": "not sent: the agent's answer could not be read as a review ({{error}}); the drafts may not show in Pull Requests",
@@ -484,7 +413,7 @@
         "failed": "could not ask for the diagnosis"
       },
       "next": {
-        "paused": "Paused in the room: no trigger wakes the agents.",
+        "paused": "Paused in Agents: no trigger wakes the agents.",
         "quiet": "In quiet hours: back at {{hour}}:00.",
         "ceiling": "Reached today's ceiling: back tomorrow.",
         "check": "Next check within 5 min, with no model until something new shows up."
@@ -603,7 +532,7 @@
       "pullRequests": "Pull request reviews",
       "showRole": "See this agent's role",
       "roleHint": "The role is maintained by DCC and improves with each version. To adapt it to your project, use the extra instructions under “Edit”.",
-      "howToCallAgent": "This agent works in a task: call it from its icon in the task header. To ask or request something, talk to it in a room (General or the project's).",
+      "howToCallAgent": "This agent works in a task: call it from its icon in the task header. To ask or request something, talk to it in the team's conversation or in its Conversation tab.",
       "agentSessions": "In tasks",
       "agentNoSessions": "No tasks yet. When you call it in a task, it shows here."
     },
@@ -648,16 +577,6 @@
         "action": "Reply",
         "to": "Replying to {{agent}}:"
       },
-      "subject": {
-        "waiting": "waiting on you",
-        "working": "in progress",
-        "answered": "answered",
-        "merged": "merged",
-        "live": "in production",
-        "deployFailed": "deploy failed",
-        "lines_one": "{{count}} line",
-        "lines_other": "{{count}} lines"
-      },
       "handoff": {
         "suggests": "{{agent}} suggests passing to {{teammate}}",
         "autoPassed": "Passed on to {{teammate}} automatically",
@@ -689,9 +608,6 @@
       },
       "title": "Coordinator",
       "subtitle": "Takes your requests and passes them to who knows. With @ you call someone directly.",
-      "projectTitle": "Room · {{project}}",
-      "projectSubtitle": "Here the agents know it is {{project}}: ask without naming the project. With @ you pick who answers.",
-      "placeholderProject": "Write to the {{project}} team · @ to call someone",
       "task": {
         "title": "{{agent}} · “{{task}}”",
         "open": "Open task"
@@ -728,6 +644,7 @@
       "placeholder": "Write to the Coordinator · @ to call someone directly",
       "send": "Send",
       "hint": "With no @, the Coordinator answers",
+      "hintAgent": "Goes straight to {{agent}}",
       "sendTip": "Send (Enter)",
       "attach": "Attach a file or an image (or drop, or paste)",
       "call": "Call an agent (@)",
@@ -787,8 +704,8 @@
       "unqueueFailed": "Could not remove it from the queue: {{error}}",
       "jumpTip": "Jump to the end",
       "find": {
-        "placeholder": "Find in this room…",
-        "open": "Find in the room (⌘F)"
+        "placeholder": "Find in this conversation…",
+        "open": "Find in the conversation (⌘F)"
       },
       "newLines_one": "{{count}} new",
       "newLines_other": "{{count}} new",
@@ -812,8 +729,6 @@
         "reviewing": "Reviewing {{label}}",
         "replying": "Replying…",
         "ceiling": "At today's trigger ceiling",
-        "sources_one": "Watching {{count}} source",
-        "sources_other": "Watching {{count}} sources",
         "triggers": "Keeping an eye on triggers",
         "newResult": "New result",
         "idle": "Available"
@@ -821,18 +736,8 @@
     },
     "card": {
       "runsOn": "Runs on",
-      "rooms": "Rooms",
       "message": "Message",
       "profile": "View profile"
-    },
-    "rooms": {
-      "running": "Running in this room",
-      "waiting": "Waiting on you in this room",
-      "title": "Rooms",
-      "geral": "General",
-      "new": "New room",
-      "pick": "A room for which project?",
-      "none": "Every project has a room already."
     },
     "editor": {
       "extra": "Extra instructions",
@@ -997,11 +902,9 @@
     "notices": {
       "approval": "{{agent}} asks for approval",
       "question": "{{agent}} asks",
-      "done": "{{agent}} finished {{where}}",
+      "done": "{{agent}} finished",
       "stopped": "{{agent}} stopped before finishing",
-      "inRoom": "in {{room}}",
-      "inGeral": "in General",
-      "openRoom": "Open room"
+      "openRoom": "Open conversation"
     }
   },
   "sidebar": {
@@ -1418,20 +1321,14 @@
   },
   "origin": {
     "label": "Origin:",
-    "who": "{{agent}} in the {{room}} room",
-    "roomGeneral": "General",
-    "inRoom": "{{room}} room",
     "open": "open",
     "from": {
-      "source": "{{connector}} source · {{watch}}",
       "person": "your request",
       "routine": "routine",
       "event": "a DCC event",
       "passed": "{{from}}"
     },
     "row": {
-      "message": "Message in {{connector}}",
-      "source": "Source \"{{watch}}\" woke {{agent}}",
       "person": "You asked {{agent}}",
       "routine": "{{agent}}'s routine",
       "event": "An event woke {{agent}}",
@@ -3374,12 +3271,12 @@
       },
       "cleanup": {
         "title": "Completed tasks' space",
-        "body": "Tells you in the team room when completed tasks go past the limit, with a shortcut to free up space. Nothing is deleted without your click, and only what is already committed and pushed.",
+        "body": "Tells you in the team's conversation when completed tasks go past the limit, with a shortcut to free up space. Nothing is deleted without your click, and only what is already committed and pushed.",
         "limit": "Tell me from"
       },
       "roomNotices": {
-        "title": "Room notices",
-        "body": "Tells you when an agent asks for approval, asks a question, finishes or stops in a room: through the system while DCC is in the background, with an in-app notice when you are on another screen. Nothing when the room is already open."
+        "title": "Agent notices",
+        "body": "Tells you when an agent asks for approval, asks a question, finishes or stops: through the system while DCC is in the background, with an in-app notice when you are on another screen. Nothing when its conversation is already open."
       }
     },
     "appearance": {
@@ -4442,7 +4339,7 @@
       "agents": {
         "label": "Reviewer agent",
         "summary": "Checks the task's changes and hands you findings ready to fix.",
-        "whatIs": "The agents live in [Agents] in the sidebar. DCC ships the [Reviewer], and you build the rest of the team in [New agent], blank or from a template (Research, QA). In the [Team room] you write once: with @ you pick who answers, without it DCC picks by rule. The Reviewer reads the task's changes, lists findings by file and line, and lets you send them to the agent that wrote the code. It does not edit files.",
+        "whatIs": "The agents live in [Agents] in the sidebar. DCC ships the [Reviewer], and you build the rest of the team in [New agent], blank or from a template (Research, QA). DCC also ships the [Coordinator], who leads the team's conversation: with @ you pick who answers, without it the Coordinator answers and passes it on. The Reviewer reads the task's changes, lists findings by file and line, and lets you send them to the agent that wrote the code. It does not edit files.",
         "whenToUse": "When a turn ends with changes and you want a second read before committing, or when your review was requested on a PR.",
         "steps": [
           "When a turn ends with changes, the mascot appears above the composer asking whether it may review. Select [Yes, go ahead]. You can also call it from its icon in the task header.",
@@ -4811,56 +4708,51 @@
         ],
         "keywords": "editor ide cursor zed vscode open file edit save preferred"
       },
-      "agentRooms": {
-        "label": "Agent rooms",
-        "summary": "Where you talk to the team, and how the room says which project the work is for.",
-        "whatIs": "In [Agents] there is the [General] room and one room per project, made with [New room]. The same agent serves all of them: in each room it has its own conversation, with that project's context. The room is what says which project a request is for: in a project's room, the task an agent opens goes to that project. [General] has no project.",
-        "whenToUse": "Use the project's room for anything that becomes work on code. Keep [General] for questions across projects and for talking to the team.",
+      "agentTeam": {
+        "label": "Talking to the team",
+        "summary": "Where you talk to every agent at once, and how a request reaches the right project.",
+        "whatIs": "In [Agents] there is one conversation with the team, led by the [Coordinator]: it covers every project. Without @, the Coordinator answers and passes the request to whoever does it; with @ you call someone directly. Each agent also has its own [Conversation] tab, to talk to it alone. A task's project comes from your request and from the agent's [Projects].",
+        "whenToUse": "To ask for work without picking who does it, ask something across projects, or follow what the team is doing.",
         "steps": [
-          "Open [Agents] in the sidebar and click [New room] to pick the project.",
-          "Write in the room: with @ you choose who answers; without it, whoever [Answers: automatic] picks, which you can change to a fixed agent.",
-          "When you ask for work on code, the agent opens a task in the room's project. It shows in your task list and the result comes back to the same room.",
-          "A request that arrives by itself (from a source, a trigger, a routine or passed by another agent) starts a task without you in two cases only: in the room's project, or in a project picked under [Projects] on the agent's page. Anywhere else the task waits as a card for you to start.",
-          "Under [Projects], in the agent's [Settings] tab, [All] lets it serve any project. Pick some for it to see and open tasks only in those.",
-          "[Pause agents], at the top of the room, holds every trigger, source and automatic send at once."
+          "Open [Agents] in the sidebar: the [Coordinator] sits at the top of the column and opens the team's conversation.",
+          "Write the request. Without @, the Coordinator decides who does it; with @ you choose. Name the project when the request is about code.",
+          "When the request becomes work on code, the agent opens a task in the project. It shows in your task list, and the result comes back to the conversation you asked in.",
+          "A request that arrives by itself (a trigger, a routine or passed by another agent) starts a task without you only in a project picked under [Projects] on the agent's page. Anywhere else the task waits as a card for you to start.",
+          "To talk to one agent alone, click it in the column and use the [Conversation] tab.",
+          "[Pause agents], at the top of the conversation, holds every trigger, routine and automatic send at once."
         ],
-        "tip": "If an agent opened a task in the wrong project, the request almost always came through [General]. Move the source to the project's room.",
-        "keywords": "room rooms general project team agents conversation who answers wrong project card task start by itself pause"
+        "tip": "If an agent opened a task in the wrong project, name the project in the request or pick only its projects under [Projects].",
+        "keywords": "team coordinator conversation agents who answers at mention wrong project card task start by itself pause"
       },
-      "agentSources": {
-        "label": "Sources and routines",
-        "summary": "What wakes an agent by itself: news in a connector, or a time of day.",
-        "whatIs": "A source watches something in a connector (mentions in Slack, tasks in ClickUp) and wakes the agent only when something new shows up. DCC does the reading, with no model; the agent comes in only when there is news. A routine is a request the agent gets at a set time. Both are on the agent's page, under [Sources] and [Routines].",
-        "whenToUse": "When you want outside questions and requests answered without you copying and pasting, or a summary every day at the same time.",
+      "agentRoutines": {
+        "label": "Routines",
+        "summary": "A request the agent gets by itself at a set time.",
+        "whatIs": "A routine is a request the agent gets on the days and at the time you pick, like a summary of the open pull requests every morning. It is on the agent's page, under [Routines]. The agent may also propose a routine in the conversation; it only holds once you accept the card.",
+        "whenToUse": "When you want the same request done at the same time, without remembering to ask.",
         "steps": [
-          "Connect the service first, in Settings, [Connectors].",
-          "On the agent's page, under [Sources], click [New source]. Fill in [What to watch], the [Connector], [What to read] and [Read every].",
-          "Pick [Notify in room]: the room of the project these requests come from. That choice is what makes the task land in the right project. Use [General] only for what belongs to no project.",
-          "Click [Test read] to see whether it brings what you expect, then [Create source].",
-          "To change the room or the interval later, use [Edit] on the source. [Read now] reads it right away.",
-          "A company's Slack is not a project: if one connector brings matters of two projects, make two sources, each with its own filter and room.",
-          "Under [Routines], click [New routine], pick the days and the time and write the request."
+          "On the agent's page, under [Routines], click [New routine].",
+          "Pick the days and the time and write the request as you would in the conversation.",
+          "At that time the agent gets the request in its conversation, and the answer shows there and in the team's conversation.",
+          "[Pause agents] and the quiet hours hold the routines too."
         ],
-        "tip": "The connector is generic: DCC does not know which project a Slack workspace belongs to. The source's room is what says it.",
-        "keywords": "source sources routine routines slack clickup jira mentions watch connector interval room notify read now schedule wake agent"
+        "keywords": "routine routines schedule time every day summary wake agent automatic"
       },
       "agentAutoSend": {
         "label": "Send without asking",
         "summary": "What each agent may publish by itself, where, and what stays yours.",
-        "whatIs": "By default, everything an agent wants to send out waits for you: a review stays a draft, a reply becomes a card, a task waits for its commit. Under [Send without asking], on the agent's page, you grant each thing separately and pick where it holds. The merge is never automatic.",
+        "whatIs": "By default, everything an agent wants to send out waits for you: a review stays a draft, a reply becomes a card, a task waits for its commit. Under [Send without asking], on the agent's page, you grant the review and the delivery separately and pick the projects they hold in. A reply to the outside (Slack, a comment) always waits for your [Send], and the merge is never automatic.",
         "whenToUse": "When the flow is already trusted in a project and you only want to review and approve at the end.",
         "steps": [
           "Open the agent, [Settings] tab, [Send without asking] card.",
           "[Pull request review]: [Comment only] publishes the comments; [Comment and decide] also approves or requests changes. Pick the projects under [Holds in].",
-          "[Reply to the outside]: on [Send], the reply the agent proposes (in Slack, on a task) goes by itself. Under [Holds in the rooms], pick the rooms its sources notify.",
           "[Task delivery]: on [Deliver], a task the agent opened is committed, pushed and gets its pull request when it ends with changes. Only for a task in its own worktree.",
-          "[When the pull request opens]: write what the agent should do when the pull request opens, for example announce it in a channel mentioning the reviewers. To go by itself, [Reply to the outside] must be granted.",
+          "[When the pull request opens]: write what the agent should do when the pull request opens, for example announce it in a channel mentioning the reviewers. The message comes as a card for you to send.",
           "[Comments on your pull request]: on [Fix in the task], the comments of whoever reviewed your pull request go straight to the task's agent. It needs the [A review came on a task's PR] trigger on.",
           "Click [Check] at the foot of the card: it says what is picked but will not work the way you expect.",
           "Under [Triggers], turn on what wakes the agent and set the [Ceiling a day]."
         ],
         "tip": "An agent never grants anything to itself or to another agent. The Guide may propose a grant as a card when you ask, but only your click on [Grant] turns it on. Each grant has its own card and is left out of [Apply all].",
-        "keywords": "send without asking automatic automate review reply delivery commit push pull request announcement fix in the task check triggers ceiling merge manual"
+        "keywords": "send without asking automatic automate review delivery commit push pull request announcement fix in the task check triggers ceiling merge manual"
       },
       "account": {
         "label": "GitHub and GitLab accounts",
@@ -5580,7 +5472,7 @@
     "newSessionAria": "New chat",
     "newSessionTooltip": "Create a new chat",
     "sessionSearch": {
-      "roomLabel": "Room · {{agent}}",
+      "roomLabel": "Conversation · {{agent}}",
       "title": "Past sessions",
       "description": "Search across previous conversations and reopen any thread.",
       "recentDescription": "Recent sessions across your workspaces.",

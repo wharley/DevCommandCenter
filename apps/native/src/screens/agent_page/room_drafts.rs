@@ -1,8 +1,8 @@
-//! A draft per room (Tucano's way): the words and chips left in the field
-//! stay with the room they were written in — Geral, a project's room, or
-//! one agent's "Conversa" in either — and come back when it opens again.
-//! Kept in memory for the session only; sending empties the field, so that
-//! room keeps nothing.
+//! A draft per conversation (Tucano's way): the words and chips left in the
+//! field stay with where they were written — the team's conversation or one
+//! agent's "Conversa" — and come back when it opens again. Kept in memory
+//! for the session only; sending empties the field, so that one keeps
+//! nothing.
 
 use std::collections::HashMap;
 
@@ -11,8 +11,8 @@ use gpui::Context;
 use super::room::TeamRoom;
 use crate::ui::text_area::{CHIP, Chip, Part};
 
-/// Where a draft belongs: the room (none: Geral) and the agent shown alone.
-pub(crate) type DraftKey = (Option<String>, Option<String>);
+/// Where a draft belongs: the agent shown alone; none: the team.
+pub(crate) type DraftKey = Option<String>;
 
 #[derive(Default)]
 pub(crate) struct RoomDrafts {
@@ -57,10 +57,10 @@ pub(crate) fn parts_of(text: &str, chips: &[Chip]) -> Vec<Part> {
 
 impl TeamRoom {
     pub(crate) fn draft_key(&self) -> DraftKey {
-        (self.room.clone(), self.focus.clone())
+        self.focus.clone()
     }
 
-    /// The room or agent shown changed from `before`: the field's content
+    /// The agent shown changed from `before`: the field's content
     /// stays there, and what was left here comes back.
     pub(crate) fn swap_draft(&mut self, before: DraftKey, cx: &mut Context<Self>) {
         let now = self.draft_key();
@@ -107,8 +107,8 @@ mod tests {
     #[test]
     fn each_place_keeps_its_own() {
         let mut drafts = RoomDrafts::default();
-        let geral: DraftKey = (None, None);
-        let dev: DraftKey = (None, Some("dev".into()));
+        let geral: DraftKey = None;
+        let dev: DraftKey = Some("dev".into());
         drafts.keep(geral.clone(), vec![Part::Text("oi".into())]);
         assert!(drafts.take(&dev).is_empty());
         assert_eq!(drafts.take(&geral), vec![Part::Text("oi".into())]);

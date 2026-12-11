@@ -1,7 +1,7 @@
-//! What is going on now, under the room's conversation, the way Slack shows
-//! who is typing: the tasks this room's agents opened that still run ("Dev ·
-//! “Investigar…” 2:14 · Editando checkout.tsx"), and every agent at work in
-//! a task of the room's project however it got there — a trigger included
+//! What is going on now, under the team's conversation, the way Slack shows
+//! who is typing: the tasks the agents opened from their conversations that
+//! still run ("Dev · “Investigar…” 2:14 · Editando checkout.tsx"), and every
+//! agent at work in a task however it got there — a trigger included
 //! ("Gatilho · CI falhou · Revisor · “Código de rastreio”").
 //! Each shows live until the turn ends (`room_task_live`), a click opening
 //! it; the result card takes its place.
@@ -12,7 +12,6 @@ use super::room::{RoomEvent, TeamRoom};
 use super::room_task_live::TaskRun;
 use crate::data::agent_triggers::AgentTriggers;
 use crate::data::agents::AgentRecord;
-use crate::data::room_of::room_for;
 use crate::i18n::Translate;
 use crate::screens::sidebar::{AgentAtWork, RunningTask};
 
@@ -28,10 +27,7 @@ pub(crate) fn elapsed(started_at: Option<&str>, now_ms: i64) -> Option<String> {
 }
 
 impl TeamRoom {
-    /// The running tasks opened from this room's conversations, and in a
-    /// project's room every task of the project an agent opened from any
-    /// room — the project's work shows in its room, as Tucano posts a
-    /// project's events in its channel.
+    /// The running tasks opened from the agents' conversations.
     pub(super) fn running_here(&self, cx: &gpui::App) -> Vec<RunningTask> {
         self.sidebar
             .read(cx)
@@ -42,9 +38,7 @@ impl TeamRoom {
                     .feeds
                     .iter()
                     .any(|feed| feed.session_id == task.session_id);
-                let of_this_project = self.room.is_some()
-                    && room_for(Some(task.project_id.clone()), &self.rooms) == self.room;
-                self.shows(&task.agent_id) && (asked_here || of_this_project)
+                self.shows(&task.agent_id) && asked_here
             })
             .collect()
     }
@@ -78,7 +72,7 @@ impl TeamRoom {
 }
 
 impl TeamRoom {
-    /// The agents at work in a task of this room's project.
+    /// The agents at work in a task, besides the ones opened here.
     pub(super) fn at_work_here(&self, cx: &gpui::App) -> Vec<AgentAtWork> {
         let opened: Vec<String> = self
             .running_here(cx)
@@ -89,11 +83,7 @@ impl TeamRoom {
             .read(cx)
             .agents_at_work()
             .into_iter()
-            .filter(|work| {
-                self.shows(&work.agent_id)
-                    && !opened.contains(&work.task_id)
-                    && room_for(Some(work.project_id.clone()), &self.rooms) == self.room
-            })
+            .filter(|work| self.shows(&work.agent_id) && !opened.contains(&work.task_id))
             .collect()
     }
 

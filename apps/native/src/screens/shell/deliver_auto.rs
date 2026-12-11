@@ -192,14 +192,8 @@ impl Shell {
             else {
                 continue;
             };
-            // The room of the conversation the task was opened from.
-            let room = agent
-                .sessions
-                .iter()
-                .find(|session| session.session_id == task.session_id)
-                .and_then(|session| session.room.clone());
             let prompt = opened_prompt(&task.name, &request, &note);
-            self.tell_agent(&agent, room.as_deref(), prompt, cx);
+            self.tell_agent(&agent, prompt, cx);
         }
     }
 }

@@ -20,7 +20,6 @@ CREATE TABLE IF NOT EXISTS dcc_agent_replies (
     error TEXT NULL,
     created_at TEXT NOT NULL,
     sent_at TEXT NULL,
-    room_project_id TEXT NULL,
     FOREIGN KEY (agent_id) REFERENCES dcc_agents(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_dcc_agent_replies_state ON dcc_agent_replies(state, created_at);
@@ -30,7 +29,7 @@ fn repository_error(error: impl ToString) -> dcc_core::CoreError {
     dcc_core::CoreError::Repository(error.to_string())
 }
 
-const COLUMNS: &str = "r.id, r.agent_id, r.session_id, r.connector_id, r.connector, r.tool, r.arguments, r.text_argument, r.destination, r.text, r.state, r.error, r.created_at, r.sent_at, r.room_project_id";
+const COLUMNS: &str = "r.id, r.agent_id, r.session_id, r.connector_id, r.connector, r.tool, r.arguments, r.text_argument, r.destination, r.text, r.state, r.error, r.created_at, r.sent_at";
 
 fn reply_from_row(row: &Row<'_>) -> rusqlite::Result<AgentReply> {
     Ok(AgentReply {
@@ -48,7 +47,6 @@ fn reply_from_row(row: &Row<'_>) -> rusqlite::Result<AgentReply> {
         error: row.get(11)?,
         created_at: row.get(12)?,
         sent_at: row.get(13)?,
-        room: row.get(14)?,
     })
 }
 
@@ -90,7 +88,7 @@ impl SqliteSessionRepo {
         stored.sent_at = None;
         stored.created_at = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
         conn.execute(
-            "INSERT INTO dcc_agent_replies (id, agent_id, session_id, connector_id, connector, tool, arguments, text_argument, destination, text, state, created_at, room_project_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'pending', ?11, ?12)",
+            "INSERT INTO dcc_agent_replies (id, agent_id, session_id, connector_id, connector, tool, arguments, text_argument, destination, text, state, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'pending', ?11)",
             params![
                 stored.id,
                 stored.agent_id,
@@ -103,7 +101,6 @@ impl SqliteSessionRepo {
                 stored.destination,
                 stored.text,
                 stored.created_at,
-                stored.room
             ],
         )
         .map_err(repository_error)?;
@@ -174,7 +171,6 @@ mod tests {
             error: None,
             created_at: String::new(),
             sent_at: None,
-            room: Some("checkout".into()),
         }
     }
 

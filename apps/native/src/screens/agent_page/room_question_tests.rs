@@ -42,7 +42,6 @@ fn suporte() -> AgentRecord {
             project_id: "dcc-agent-sup".into(),
             title: None,
             updated_at: "2026-11-10T13:34:00Z".into(),
-            room: None,
         }],
     }
 }

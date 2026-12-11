@@ -1,25 +1,14 @@
-//! Reading an agent's source with no model (`dcc_core::domain::agent_source`):
-//! a short MCP session through the connector gateway — initialize, call the
-//! source's read-only tool with its arguments, close — like the connection
-//! check, with the agent's own access applied. What is new since the last
-//! read comes back; the first read only remembers what is there.
+//! One request to a connector with no model: a short MCP session through
+//! the connector gateway — initialize, ask, close — with the agent's own
+//! access applied. A proposed reply the person sends goes this way
+//! (`reply_send`), and so does the engine's `/api/v1/mcp/request`.
 
-use dcc_core::domain::agent_source::{items_of, read_news, SourceItem};
 use dcc_core::domain::mcp::McpDefinitionId;
 use serde_json::{json, Value};
 
 use crate::connector_gateway::{ConnectorCall, ConnectorGateway, ConnectorResponse};
-use crate::state::SessionCommandState;
 
 const PROTOCOL_VERSION: &str = "2025-11-25";
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SourceRead {
-    /// The first read: what is there is only remembered.
-    pub first: bool,
-    pub news: Vec<SourceItem>,
-}
 
 fn json_body(response: ConnectorResponse) -> Result<(Option<String>, Value), String> {
     match response {
@@ -86,7 +75,7 @@ pub async fn request_once(
         "params": {
             "protocolVersion": PROTOCOL_VERSION,
             "capabilities": {},
-            "clientInfo": { "name": "dcc-agent-source", "version": env!("CARGO_PKG_VERSION") }
+            "clientInfo": { "name": "dcc-connector-request", "version": env!("CARGO_PKG_VERSION") }
         }
     });
     let (session, body) = json_body(
@@ -130,50 +119,6 @@ pub async fn request_once(
         return Err(error);
     }
     Ok(body.get("result").cloned().unwrap_or(Value::Null))
-}
-
-/// Reads source `id` now and remembers what it showed.
-pub async fn read_source(
-    state: &SessionCommandState,
-    gateway: &ConnectorGateway,
-    id: &str,
-) -> Result<SourceRead, String> {
-    let text = |error: dcc_core::CoreError| error.to_string();
-    let (source, seen) = state
-        .agent_source_with_seen(id)
-        .map_err(text)?
-        .ok_or_else(|| "source not found".to_string())?;
-    if source.proposed || !source.enabled {
-        return Err("this source is not on".to_string());
-    }
-    let agent = state
-        .list_stored_agents(&Default::default())
-        .map_err(text)?
-        .into_iter()
-        .find(|agent| agent.id == source.agent_id)
-        .ok_or_else(|| "the source's agent is gone".to_string())?;
-    let access = agent.tool_access.connector(&source.connector_id);
-    let arguments: Value =
-        serde_json::from_str(&source.arguments).map_err(|error| error.to_string())?;
-    let result = call_once(
-        gateway,
-        &McpDefinitionId(source.connector_id.clone()),
-        &source.tool,
-        arguments,
-        access,
-    )
-    .await?;
-    let items = items_of(&result);
-    let (news, remembered) = read_news(&seen, &items);
-    let first = source.last_checked_at.is_none();
-    let at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-    state
-        .record_agent_source_read(id, &remembered, &at)
-        .map_err(text)?;
-    Ok(SourceRead {
-        first,
-        news: if first { Vec::new() } else { news },
-    })
 }
 
 #[cfg(test)]

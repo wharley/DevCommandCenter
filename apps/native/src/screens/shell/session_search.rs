@@ -44,14 +44,14 @@ impl Shell {
     ) {
         self.session_search = None;
         cx.notify();
-        // The conversation a room shows opens in the room, on what was
-        // searched (`session_search_rooms`).
+        // The conversation an agent's "Conversa" shows opens there, on what
+        // was searched (`session_search_rooms`).
         let room =
             crate::data::session_search_rooms::room_hit(&result, self.sidebar.read(cx).agents());
         if let Some(room) = room.filter(|room| room.shown && result.archived_at.is_none()) {
             self.open_agent(room.agent_id, window, cx);
             if let Some((page, _)) = &self.agent_page {
-                page.update(cx, |page, cx| page.find_in_room(room.room, query, cx));
+                page.update(cx, |page, cx| page.find_in_room(query, cx));
             }
             return;
         }

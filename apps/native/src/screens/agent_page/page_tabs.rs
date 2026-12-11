@@ -68,16 +68,14 @@ impl AgentPage {
         });
         // "Buscar" in the agent's conversation (`room_find`).
         let find = (self.tab == AgentTab::Conversation).then(|| self.conversation_find_button(cx));
-        let room = self.agent_room(cx);
-        let whole = (self.tab == AgentTab::Conversation
-            && room_session(&agent, room.as_deref()).is_some())
-        .then(|| {
-            Button::new("agent-tab-whole")
-                .variant(ButtonVariant::Ghost)
-                .size(ButtonSize::Sm)
-                .on_click(cx.listener(|page, _, _, cx| page.open_conversation(cx)))
-                .child(cx.t("agents.tabs.whole"))
-        });
+        let whole =
+            (self.tab == AgentTab::Conversation && room_session(&agent).is_some()).then(|| {
+                Button::new("agent-tab-whole")
+                    .variant(ButtonVariant::Ghost)
+                    .size(ButtonSize::Sm)
+                    .on_click(cx.listener(|page, _, _, cx| page.open_conversation(cx)))
+                    .child(cx.t("agents.tabs.whole"))
+            });
         Some(
             div()
                 .flex()

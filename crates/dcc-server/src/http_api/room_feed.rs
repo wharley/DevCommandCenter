@@ -92,12 +92,12 @@ impl Team {
         .to_string()
     }
 
-    /// The conversations of `room` (none: Geral), least recently moved first.
-    pub fn room_homes(&self, room: Option<&str>) -> Vec<&AgentSessionBinding> {
+    /// The agents' own conversations, least recently moved first.
+    pub fn homes(&self) -> Vec<&AgentSessionBinding> {
         let mut homes: Vec<(String, &AgentSessionBinding)> = self
             .bindings
             .iter()
-            .filter(|binding| Self::is_home(binding) && binding.room.as_deref() == room)
+            .filter(|binding| Self::is_home(binding))
             .map(|binding| (self.changed_at(binding), binding))
             .collect();
         homes.sort_by(|left, right| left.0.cmp(&right.0));
@@ -132,17 +132,8 @@ impl Team {
             .collect()
     }
 
-    /// `agent_id`'s newest conversation in `room`, if it has one.
-    pub fn conversation(&self, agent_id: &str, room: Option<&str>) -> Option<String> {
-        self.room_homes(room)
-            .into_iter()
-            .rev()
-            .find(|binding| binding.agent_id == agent_id)
-            .map(|binding| binding.session_id.clone())
-    }
-
-    /// `agent_id`'s newest conversation in any room.
-    pub fn latest_conversation(&self, agent_id: &str) -> Option<String> {
+    /// `agent_id`'s newest own conversation, if it has one.
+    pub fn conversation(&self, agent_id: &str) -> Option<String> {
         self.bindings
             .iter()
             .filter(|binding| binding.agent_id == agent_id && Self::is_home(binding))
@@ -331,25 +322,19 @@ pub(super) mod tests {
         }
     }
 
-    /// A conversation of `agent`: its own in `room` (`Some`), else a task's
-    /// in `project`.
-    pub(crate) fn binding(
-        session: &str,
-        agent: &str,
-        room: Option<Option<&str>>,
-        at: &str,
-    ) -> AgentSessionBinding {
+    /// A conversation of `agent`: its own (`home`), else a task's.
+    pub(crate) fn binding(session: &str, agent: &str, home: bool, at: &str) -> AgentSessionBinding {
         AgentSessionBinding {
             session_id: session.into(),
             agent_id: agent.into(),
             workspace_id: format!("w-{session}"),
-            project_id: match room {
-                Some(_) => home_project_id(agent),
-                None => "checkout".into(),
+            project_id: if home {
+                home_project_id(agent)
+            } else {
+                "checkout".into()
             },
             title: None,
             updated_at: at.into(),
-            room: room.flatten().map(str::to_string),
         }
     }
 
@@ -373,26 +358,11 @@ pub(super) mod tests {
         Team {
             agents: vec![agent("dev"), agent("rev")],
             bindings: vec![
-                binding("s-geral", "dev", Some(None), "2026-11-10T09:00:00Z"),
-                binding(
-                    "s-old",
-                    "rev",
-                    Some(Some("checkout")),
-                    "2026-11-09T09:00:00Z",
-                ),
-                binding(
-                    "s-new",
-                    "rev",
-                    Some(Some("checkout")),
-                    "2026-11-10T08:00:00Z",
-                ),
-                binding(
-                    "s-dev-room",
-                    "dev",
-                    Some(Some("checkout")),
-                    "2026-11-08T08:00:00Z",
-                ),
-                binding("s-task", "dev", None, "2026-11-10T11:00:00Z"),
+                binding("s-geral", "dev", true, "2026-11-10T09:00:00Z"),
+                binding("s-old", "rev", true, "2026-11-09T09:00:00Z"),
+                binding("s-new", "rev", true, "2026-11-10T08:00:00Z"),
+                binding("s-dev-room", "dev", true, "2026-11-08T08:00:00Z"),
+                binding("s-task", "dev", false, "2026-11-10T11:00:00Z"),
             ],
             activity: HashMap::from([
                 ("s-dev-room".to_string(), input(true, Some("permission"))),
@@ -402,28 +372,21 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_rooms_conversations_and_who_works_there() {
+    fn the_agents_conversations_and_who_works_there() {
         let team = team();
-        let room: Vec<&str> = team
-            .room_homes(Some("checkout"))
+        let homes: Vec<&str> = team
+            .homes()
             .iter()
             .map(|binding| binding.session_id.as_str())
             .collect();
-        // The running one moved last (its turn started at 10:00).
-        assert_eq!(room, ["s-old", "s-new", "s-dev-room"]);
-        let homes = team.room_homes(Some("checkout"));
+        // The running one moved last (its turn started at 10:00); no task.
+        assert_eq!(homes, ["s-old", "s-new", "s-geral", "s-dev-room"]);
+        let homes = team.homes();
         assert_eq!(team.working(&homes), ["dev"]);
-        assert_eq!(team.waiting(homes[2]), Some(AttentionReason::Permission));
-        assert!(team.working(&team.room_homes(None)).is_empty());
-        assert_eq!(
-            team.conversation("rev", Some("checkout")).as_deref(),
-            Some("s-new")
-        );
-        assert_eq!(team.conversation("rev", None), None);
-        assert_eq!(
-            team.latest_conversation("dev").as_deref(),
-            Some("s-dev-room")
-        );
+        assert_eq!(team.waiting(homes[3]), Some(AttentionReason::Permission));
+        assert_eq!(team.conversation("rev").as_deref(), Some("s-new"));
+        assert_eq!(team.conversation("dev").as_deref(), Some("s-dev-room"));
+        assert_eq!(team.conversation("nobody"), None);
     }
 
     #[test]
@@ -432,7 +395,7 @@ pub(super) mod tests {
         let hash = |team: &Team| {
             use sha2::Digest;
             let mut digest = sha2::Sha256::new();
-            team.digest(&team.room_homes(Some("checkout")), &mut digest);
+            team.digest(&team.homes(), &mut digest);
             digest.finalize().to_vec()
         };
         let before = hash(&team);

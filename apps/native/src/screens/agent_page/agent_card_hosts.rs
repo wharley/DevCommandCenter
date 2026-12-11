@@ -71,8 +71,8 @@ impl CardHost for AgentPage {
         (self.sidebar.clone(), self.composer.clone())
     }
 
-    /// In the room on screen when there is one; else the Geral room opens
-    /// with it.
+    /// In the conversation on screen when there is one; else the team's
+    /// opens with it.
     fn card_message(&mut self, agent_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let shown = self.room_open || self.tab == AgentTab::Conversation;
         match self.room.as_ref().map(|(room, _)| room.clone()) {

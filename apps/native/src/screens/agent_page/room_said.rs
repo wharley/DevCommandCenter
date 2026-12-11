@@ -23,7 +23,7 @@ pub(crate) struct Said {
 }
 
 /// Whether a line is the person's own words, not a turn passed, a routine's
-/// or a source's line.
+/// or an old source's line.
 pub(crate) fn is_message(line: &RoomLine) -> bool {
     line.speaker == Speaker::Person
         && dcc_core::domain::team_room::handoff_heading(&line.text).is_none()
@@ -32,7 +32,7 @@ pub(crate) fn is_message(line: &RoomLine) -> bool {
             .starts_with(dcc_core::domain::agent_routine::ROUTINE_MARK)
         && !line
             .text
-            .starts_with(dcc_core::domain::agent_source::SOURCE_MARK)
+            .starts_with(dcc_core::domain::old_source_line::SOURCE_MARK)
         && !line
             .text
             .starts_with(dcc_core::domain::task_shipped::SHIPPED_MARK)

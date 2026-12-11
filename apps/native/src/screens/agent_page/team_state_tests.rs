@@ -46,7 +46,6 @@ fn dev() -> AgentRecord {
             project_id: "checkout".into(),
             title: None,
             updated_at: "2026-11-10T10:00:00Z".into(),
-            room: None,
         }],
     }
 }
@@ -82,7 +81,6 @@ fn a_working_agent_shows_its_task(cx: &mut TestAppContext) {
     });
     cx.simulate_resize(gpui::size(gpui::px(1200.0), gpui::px(1400.0)));
     page.update(cx, |page, cx| {
-        page.rooms = vec!["checkout".into()];
         page.sidebar.update(cx, |sidebar, cx| {
             sidebar.apply_for_tests(
                 SidebarData {

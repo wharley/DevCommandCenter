@@ -1,6 +1,6 @@
-//! Rooms, headlessly: an agent's Geral conversation and its conversation in
-//! a project's room are shown each in its own room; the column has the
-//! Coordinator on top, whose row opens the team's conversation.
+//! The team's conversation and an agent's, headlessly: the team reads every
+//! conversation of the agent, its "Conversa" tab the latest; the column has
+//! the Coordinator on top, whose row opens the team's conversation.
 
 use gpui::{AppContext, Modifiers, TestAppContext, WindowAppearance};
 
@@ -11,7 +11,7 @@ use crate::screens::composer::Composer;
 use crate::screens::sidebar::Sidebar;
 use crate::theme::{Theme, ThemePreference};
 
-fn session(id: &str, room: Option<&str>) -> AgentSession {
+fn session(id: &str) -> AgentSession {
     AgentSession {
         session_id: id.into(),
         workspace_id: "w-home".into(),
@@ -20,7 +20,6 @@ fn session(id: &str, room: Option<&str>) -> AgentSession {
         project_id: "dcc-agent-dev".into(),
         title: None,
         updated_at: "2026-11-10T10:00:00Z".into(),
-        room: room.map(str::to_string),
     }
 }
 
@@ -49,15 +48,12 @@ fn dev() -> AgentRecord {
         auto_start_tasks: false,
         may_call: Vec::new(),
         account_id: None,
-        sessions: vec![
-            session("s-geral", None),
-            session("s-checkout", Some("checkout")),
-        ],
+        sessions: vec![session("s-first"), session("s-later")],
     }
 }
 
 #[gpui::test]
-fn each_room_shows_its_own_conversations(cx: &mut TestAppContext) {
+fn the_team_reads_every_conversation_of_the_agent(cx: &mut TestAppContext) {
     cx.update(|cx| {
         cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
         crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
@@ -93,29 +89,18 @@ fn each_room_shows_its_own_conversations(cx: &mut TestAppContext) {
                 .collect::<Vec<_>>()
         })
     };
-    // The Geral room: only the Geral conversation.
-    assert_eq!(shown(cx), ["s-geral"]);
-    // The column lists no rooms any more.
+    let mut both = shown(cx);
+    both.sort();
+    assert_eq!(both, ["s-first", "s-later"]);
+    // The column lists no rooms.
     assert!(cx.debug_bounds("team-room-row").is_none());
-    // The project the agent talks in is listed once its project exists;
-    // here the room opens by its id.
-    page.update(cx, |page, cx| {
-        page.open_room_of(Some("checkout".into()), cx)
-    });
-    cx.run_until_parked();
-    assert_eq!(shown(cx), ["s-checkout"]);
     room.update(cx, |room, cx| {
-        assert_eq!(room.room.as_deref(), Some("checkout"));
-        assert!(room.placeholder_text(cx).contains("checkout"));
+        assert!(!room.placeholder_text(cx).is_empty());
     });
-    // Back on Geral.
-    page.update(cx, |page, cx| page.open_room_of(None, cx));
-    cx.run_until_parked();
-    assert_eq!(shown(cx), ["s-geral"]);
 }
 
 #[gpui::test]
-fn the_agents_conversation_tab_shows_where_it_talked_last(cx: &mut TestAppContext) {
+fn the_agents_conversation_tab_reads_all_its_conversations(cx: &mut TestAppContext) {
     cx.update(|cx| {
         cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
         crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
@@ -129,9 +114,7 @@ fn the_agents_conversation_tab_shows_where_it_talked_last(cx: &mut TestAppContex
         AgentPage::new("dev".into(), sidebar, composer, cx)
     });
     cx.simulate_resize(gpui::size(gpui::px(1200.0), gpui::px(1400.0)));
-    let mut dev = dev();
-    // It talked in the Checkout's room last.
-    dev.sessions[1].updated_at = "2026-11-10T12:00:00Z".into();
+    let dev = dev();
     page.update(cx, |page, cx| {
         page.sidebar.update(cx, |sidebar, cx| {
             sidebar.apply_for_tests(
@@ -155,7 +138,12 @@ fn the_agents_conversation_tab_shows_where_it_talked_last(cx: &mut TestAppContex
         })
     };
     assert!(cx.debug_bounds("agent-room-chips").is_none());
-    assert_eq!(shown(cx), ["s-checkout"]);
+    let mut both = shown(cx);
+    both.sort();
+    assert_eq!(both, ["s-first", "s-later"]);
+    // What is written there goes to it, not to the Coordinator.
+    let hint = room.update(cx, |room, cx| room.next_hint("", cx));
+    assert_eq!(hint.as_ref(), "Vai direto para Dev");
 }
 
 #[gpui::test]
@@ -197,7 +185,7 @@ fn the_coordinator_leads_the_column_and_opens_the_teams_conversation(cx: &mut Te
     cx.simulate_click(coordinator_row.center(), Modifiers::none());
     cx.run_until_parked();
     page.update(cx, |page, cx| {
-        assert!(page.room_open && page.room_project.is_none());
+        assert!(page.room_open);
         let room = page.room.as_ref().unwrap().0.read(cx);
         assert_eq!(room.coordinator_name(cx).as_ref(), "Coordenador");
     });

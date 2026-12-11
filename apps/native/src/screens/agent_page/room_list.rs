@@ -23,9 +23,6 @@ pub(crate) struct RoomList {
     built: bool,
     /// The room was notified for something other than the clock's tick.
     dirty: bool,
-    /// The next notify only redraws (the trail under the pointer): the rows
-    /// stay as built.
-    held: bool,
     /// Rows built since the room opened, for the tests.
     #[cfg(test)]
     pub(crate) rows_built: std::cell::Cell<usize>,
@@ -42,7 +39,6 @@ impl Default for RoomList {
             model: Rc::new(RoomModel::default()),
             built: false,
             dirty: false,
-            held: false,
             #[cfg(test)]
             rows_built: Default::default(),
             #[cfg(test)]
@@ -54,17 +50,11 @@ impl Default for RoomList {
 impl RoomList {
     /// The room was notified; `tick` when the shared clock did it alone.
     pub(crate) fn notified(&mut self, tick: bool) {
-        let held = std::mem::take(&mut self.held);
-        self.dirty |= !(tick || held);
-    }
-
-    /// The coming notify changes nothing in the rows (`notified`).
-    pub(crate) fn hold_rows(&mut self) {
-        self.held = true;
+        self.dirty |= !tick;
     }
 
     /// Whether this frame must read the room's data again: it was notified
-    /// for a change, or it shows another room, agent or set of rooms than
+    /// for a change, or it shows another agent (or the team) than
     /// the rows were built for. A frame drawn for any other reason (a tick,
     /// the views around it, a resize) keeps them.
     pub(crate) fn needs_build(&mut self, scope: &Scope) -> bool {
@@ -85,7 +75,7 @@ impl RoomList {
         }
         // Rows plus the live part under them (`room_items::tail`).
         let count = next.rows.len() + 1;
-        let fresh = !self.built || !same_place(&self.model.scope, &next.scope);
+        let fresh = !self.built || self.model.scope != next.scope;
         if fresh {
             self.state.reset(count);
             self.state.set_follow_mode(FollowMode::Tail);
@@ -120,11 +110,6 @@ impl RoomList {
     pub(crate) fn follow(&self) {
         self.state.set_follow_mode(FollowMode::Tail);
     }
-}
-
-/// The same room and agent: only the rooms with a project may differ.
-fn same_place(a: &Scope, b: &Scope) -> bool {
-    a.room == b.room && a.focus == b.focus
 }
 
 /// The rows of `old` that `new` replaces, and how many it has there: what
@@ -177,21 +162,8 @@ mod tests {
         assert!(list.needs_build(&scope), "a change in the same frame wins");
         assert!(!list.needs_build(&scope), "read once");
         let other = Scope {
-            room: Some("checkout".into()),
-            ..Scope::default()
+            focus: Some("dev".into()),
         };
-        assert!(list.needs_build(&other), "another room");
-    }
-
-    #[test]
-    fn the_trail_under_the_pointer_redraws_without_reading_the_rows() {
-        let mut list = RoomList::default();
-        let scope = Scope::default();
-        list.take(RoomModel::default());
-        list.hold_rows();
-        list.notified(false);
-        assert!(!list.needs_build(&scope), "the trail moved, nothing else");
-        list.notified(false);
-        assert!(list.needs_build(&scope), "the next change reads them again");
+        assert!(list.needs_build(&other), "another agent");
     }
 }

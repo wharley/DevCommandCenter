@@ -32,7 +32,6 @@ mod palette;
 mod pr_watch;
 mod quick_open;
 mod regions;
-mod reply_auto_send;
 mod review_auto_send;
 mod review_requests;
 mod review_resume;
@@ -49,7 +48,7 @@ mod settings;
 mod shipped;
 mod sidebar_events;
 mod skills;
-mod sources;
+mod reply_clock;
 #[cfg(test)]
 mod stage_cover_tests;
 mod terminal;
@@ -205,10 +204,9 @@ pub struct Shell {
     cli_updates: Entity<cli_updates::CliUpdates>,
     _pr_watch: (Entity<pr_watch::PrWatch>, gpui::Subscription),
     _routines: Entity<routines::RoutineClock>,
-    _sources: Entity<sources::SourceClock>,
+    _replies: Entity<reply_clock::ReplyClock>,
     /// The merged tasks to tell their agents about (`shipped`).
     shipped: shipped::ShippedWatch,
-    reply_auto_send: reply_auto_send::ReplyAutoSend,
     deliver: deliver_auto::DeliverWatch,
     rules: rules_check::RulesWatch,
     /// The reviews cut short by the last quit were started again.
@@ -449,9 +447,8 @@ impl Shell {
                 (watch, news)
             },
             _routines: routines::start(cx),
-            _sources: sources::start(cx),
+            _replies: reply_clock::start(cx),
             shipped: shipped::ShippedWatch::new(),
-            reply_auto_send: reply_auto_send::ReplyAutoSend::new(cx),
             deliver: deliver_auto::DeliverWatch::default(),
             rules: rules_check::RulesWatch::default(),
             reviews_resumed: false,
@@ -610,8 +607,8 @@ impl Shell {
             crate::screens::conversation::ConversationEvent::OpenSessionSearch => {
                 self.open_session_search(window, cx)
             }
-            crate::screens::conversation::ConversationEvent::OpenAgentRoom { agent_id, room } => {
-                self.open_agent_room(agent_id.clone(), room.clone(), window, cx)
+            crate::screens::conversation::ConversationEvent::OpenAgentRoom { agent_id } => {
+                self.open_agent_room(agent_id.clone(), window, cx)
             }
             crate::screens::conversation::ConversationEvent::OpenIssue(url) => {
                 self.open_pull_requests(window, cx);

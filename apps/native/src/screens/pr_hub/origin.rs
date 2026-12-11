@@ -103,7 +103,7 @@ impl PrHub {
                 hub.origin.open = !hub.origin.open;
                 cx.notify();
             },
-            |_, agent_id, room, cx| cx.emit(PrHubEvent::OpenAgentRoom { agent_id, room }),
+            |_, agent_id, cx| cx.emit(PrHubEvent::OpenAgentRoom { agent_id }),
             cx,
         )?;
         Some(div().mt(px(8.0)).child(strip).into_any_element())

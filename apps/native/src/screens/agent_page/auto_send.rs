@@ -1,9 +1,9 @@
 //! "Enviar sem perguntar" on an agent's page (`data::agent_auto_send`):
 //! what it may publish by itself. The Reviewer's review of a pull request —
 //! ask, comment only, or comment and decide — holds in the projects picked;
-//! any agent's reply through a connector — ask or send — holds in the rooms
-//! picked, Geral among them; the delivery of a task it opened — ask or
-//! deliver — holds in the projects picked. Everything starts at asking.
+//! the delivery of a task it opened — ask or deliver — holds in the projects
+//! picked. Everything starts at asking; a reply an agent proposes always
+//! waits for "Enviar".
 
 use dcc_core::domain::agent::REVIEWER_PRESET;
 use gpui::{
@@ -12,9 +12,9 @@ use gpui::{
 };
 
 use super::AgentPage;
-use crate::data::agent_auto_send::{GENERAL_ROOM, MAX_DELIVER_NOTE, REPLIES_A_DAY, ReviewSend};
+use crate::data::agent_auto_send::{MAX_DELIVER_NOTE, ReviewSend};
 use crate::data::agent_triggers::AgentTriggers;
-use crate::i18n::{Args, Translate};
+use crate::i18n::Translate;
 use crate::screens::sidebar::AgentPageData;
 use crate::theme::ActiveTheme;
 use crate::ui::{Icon, TextInput, TextInputEvent, ToggleGroup};
@@ -30,7 +30,6 @@ pub(super) struct NoteField {
 #[derive(Clone, Copy)]
 enum Grant {
     Review,
-    Reply,
     Deliver,
     Fix,
 }
@@ -39,7 +38,6 @@ impl Grant {
     fn id(self) -> &'static str {
         match self {
             Self::Review => "review",
-            Self::Reply => "reply",
             Self::Deliver => "deliver",
             Self::Fix => "fix",
         }
@@ -47,7 +45,7 @@ impl Grant {
 }
 
 impl AgentPage {
-    /// A project or room the grant holds in, switched by a click.
+    /// A project the grant holds in, switched by a click.
     fn auto_send_chip(
         &self,
         grant: Grant,
@@ -86,7 +84,6 @@ impl AgentPage {
             .on_click(cx.listener(move |_, _, _, cx| {
                 cx.update_global::<AgentTriggers, _>(|triggers, _| match grant {
                     Grant::Review => triggers.set_review_send_in(&agent, &place_id, !on),
-                    Grant::Reply => triggers.set_reply_send_in(&agent, &place_id, !on),
                     Grant::Deliver => triggers.set_deliver_in(&agent, &place_id, !on),
                     // It holds wherever the agent's trigger does.
                     Grant::Fix => {}
@@ -149,10 +146,6 @@ impl AgentPage {
             Grant::Review => (
                 "agents.autoSend.review.projects",
                 "agents.autoSend.review.noProjects",
-            ),
-            Grant::Reply => (
-                "agents.autoSend.reply.rooms",
-                "agents.autoSend.reply.noRooms",
             ),
             Grant::Deliver | Grant::Fix => (
                 "agents.autoSend.deliver.projects",
@@ -255,7 +248,6 @@ impl AgentPage {
         let reviewer = data.agent.preset.as_deref() == Some(REVIEWER_PRESET);
         let agent_id = data.agent.id.clone();
         let review = triggers.review_send_choice(&agent_id);
-        let reply = triggers.reply_send_on(&agent_id);
         let deliver = triggers.deliver_on(&agent_id);
         // Only where its "review received" trigger is on: that is what
         // brings the comments.
@@ -292,34 +284,8 @@ impl AgentPage {
                 )
             })
             .collect();
-        // Geral first, then each project's room.
-        let reply_places: Vec<(String, SharedString, bool)> = std::iter::once((
-            GENERAL_ROOM.to_string(),
-            cx.t("agents.autoSend.reply.general"),
-        ))
-        .chain(
-            projects
-                .iter()
-                .map(|(id, name)| (id.clone(), name.clone().into())),
-        )
-        .map(|(id, name)| {
-            let on = triggers.reply_send_in(&agent_id, &id);
-            (id, name, on)
-        })
-        .collect();
         // "Conferir": what is set that does not close.
-        let source_rooms: Vec<Option<String>> = cx
-            .try_global::<crate::data::agent_sources::Sources>()
-            .map(|sources| {
-                sources
-                    .list
-                    .iter()
-                    .filter(|source| source.agent_id == agent_id && source.enabled)
-                    .map(|source| source.room.clone())
-                    .collect()
-            })
-            .unwrap_or_default();
-        let gaps = triggers.auto_send_gaps(&agent_id, &source_rooms);
+        let gaps = triggers.auto_send_gaps(&agent_id);
         let granted_any = triggers.any_auto_send(&agent_id);
         let colors = cx.theme().colors.clone();
         let check = granted_any.then(|| {
@@ -405,30 +371,6 @@ impl AgentPage {
                 cx,
             )
         });
-        let reply_row = {
-            let choices = vec![
-                cx.t("agents.autoSend.reply.ask"),
-                cx.t("agents.autoSend.reply.send"),
-            ];
-            let hint = if reply {
-                cx.t_with(
-                    "agents.autoSend.reply.sendHint",
-                    &Args::default().with("count", REPLIES_A_DAY.to_string()),
-                )
-            } else {
-                cx.t("agents.autoSend.reply.askHint")
-            };
-            self.auto_send_row(
-                Grant::Reply,
-                &agent_id,
-                choices,
-                usize::from(reply),
-                hint,
-                reply_places,
-                |triggers, agent, index| triggers.set_reply_send(agent, index == 1),
-                cx,
-            )
-        };
         let deliver_row = {
             let choices = vec![
                 cx.t("agents.autoSend.deliver.ask"),
@@ -497,7 +439,6 @@ impl AgentPage {
                 )
                 .children(review_row)
                 .children(fix_row)
-                .child(reply_row)
                 .child(deliver_row)
                 .children(deliver.then(|| {
                     div()

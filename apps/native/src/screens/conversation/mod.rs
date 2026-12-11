@@ -105,12 +105,8 @@ pub enum ConversationEvent {
     OpenSessionSearch,
     /// "Abrir no editor" with this editor (it becomes the preferred one).
     OpenInEditor(&'static str),
-    /// A step of the task's origin: that agent's conversation in the room
-    /// it happened in (none: Geral).
-    OpenAgentRoom {
-        agent_id: String,
-        room: Option<String>,
-    },
+    /// A step of the task's origin: that agent's conversation.
+    OpenAgentRoom { agent_id: String },
     /// The task's issue chip: "Ver no hub".
     OpenIssue(String),
     /// The turn's recap: "Ver Problemas" in that checkout, its first

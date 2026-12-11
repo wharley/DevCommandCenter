@@ -1,5 +1,6 @@
-//! What goes on now, headlessly: an agent at work in a task of the room's
-//! project shows under the room's conversation, wherever it was called from.
+//! What goes on now, headlessly: an agent at work in a task shows under the
+//! team's conversation, wherever it was called from; a task it opened from
+//! its conversation runs there and ends in that conversation, not as a card.
 
 use gpui::{AppContext, TestAppContext, WindowAppearance};
 
@@ -39,13 +40,12 @@ fn revisor() -> AgentRecord {
             project_id: "checkout".into(),
             title: None,
             updated_at: "2026-11-10T14:05:00Z".into(),
-            room: None,
         }],
     }
 }
 
 #[gpui::test]
-fn an_agent_at_work_in_the_projects_task_shows_in_its_room(cx: &mut TestAppContext) {
+fn an_agent_at_work_in_a_task_shows_in_the_teams_conversation(cx: &mut TestAppContext) {
     cx.update(|cx| {
         cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
         crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
@@ -85,27 +85,14 @@ fn an_agent_at_work_in_the_projects_task_shows_in_its_room(cx: &mut TestAppConte
                 cx,
             )
         });
-        // The Checkout has no room yet: its work shows in Geral.
         page.open_room(None, cx);
-    });
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("room-at-work-0").is_some());
-    // Once the Checkout has its room, it shows there and not in Geral.
-    page.update(cx, |page, cx| {
-        page.rooms = vec!["checkout".into()];
-        page.open_room(None, cx);
-    });
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("room-at-work-0").is_none());
-    page.update(cx, |page, cx| {
-        page.open_room_of(Some("checkout".into()), cx)
     });
     cx.run_until_parked();
     assert!(cx.debug_bounds("room-at-work-0").is_some());
 }
 
 #[gpui::test]
-fn a_projects_task_opened_from_geral_runs_in_its_room(cx: &mut TestAppContext) {
+fn a_task_opened_from_its_conversation_runs_in_the_team(cx: &mut TestAppContext) {
     use crate::data::activity::TaskActivity;
     use crate::data::task_agents::OpenedTask;
     use dcc_core::domain::attention::{AgentActivity, AgentActivityState};
@@ -125,7 +112,7 @@ fn a_projects_task_opened_from_geral_runs_in_its_room(cx: &mut TestAppContext) {
     let mut task = TaskSummary::test("w-dominio");
     task.name = "Corrigir domínio principal".into();
     task.project_id = "checkout".into();
-    // The Dev opened it from its Geral conversation.
+    // The Dev opened it from its own conversation.
     let mut dev = revisor();
     dev.id = "dev".into();
     dev.name = "Dev".into();
@@ -137,7 +124,6 @@ fn a_projects_task_opened_from_geral_runs_in_its_room(cx: &mut TestAppContext) {
         project_id: "dcc-agent-dev".into(),
         title: None,
         updated_at: "2026-11-10T15:39:00Z".into(),
-        room: None,
     }];
     let activity = TaskActivity {
         activity: AgentActivity {
@@ -185,16 +171,14 @@ fn a_projects_task_opened_from_geral_runs_in_its_room(cx: &mut TestAppContext) {
                 cx,
             )
         });
-        page.rooms = vec!["checkout".into()];
-        page.open_room_of(Some("checkout".into()), cx);
+        page.open_room(None, cx);
     });
     cx.run_until_parked();
-    // In the Checkout's room, though it was asked in Geral.
     assert!(cx.debug_bounds("room-running-0").is_some());
 }
 
 #[gpui::test]
-fn a_projects_task_opened_from_geral_ends_as_a_card_in_its_room(cx: &mut TestAppContext) {
+fn a_task_opened_from_its_conversation_ends_there_not_as_a_card(cx: &mut TestAppContext) {
     use crate::data::activity::TaskActivity;
     use crate::data::task_agents::OpenedTask;
     use dcc_core::domain::attention::{AgentActivity, AgentActivityState};
@@ -214,7 +198,7 @@ fn a_projects_task_opened_from_geral_ends_as_a_card_in_its_room(cx: &mut TestApp
     let mut task = TaskSummary::test("w-dominio");
     task.name = "Corrigir domínio principal".into();
     task.project_id = "checkout".into();
-    // The Dev opened it from its Geral conversation.
+    // The Dev opened it from its own conversation.
     let mut dev = revisor();
     dev.id = "dev".into();
     dev.name = "Dev".into();
@@ -226,7 +210,6 @@ fn a_projects_task_opened_from_geral_ends_as_a_card_in_its_room(cx: &mut TestApp
         project_id: "dcc-agent-dev".into(),
         title: None,
         updated_at: "2026-11-10T15:39:00Z".into(),
-        room: None,
     }];
     let activity = TaskActivity {
         activity: AgentActivity {
@@ -274,15 +257,11 @@ fn a_projects_task_opened_from_geral_ends_as_a_card_in_its_room(cx: &mut TestApp
                 cx,
             )
         });
-        page.rooms = vec!["checkout".into()];
-        page.open_room_of(Some("checkout".into()), cx);
+        page.open_room(None, cx);
     });
     cx.run_until_parked();
-    // Done: a card in the Checkout's room…
+    // Done: no longer running, and no card — its conversation carries the
+    // report.
     assert!(cx.debug_bounds("room-running-0").is_none());
-    assert!(cx.debug_bounds("room-card-0").is_some());
-    // …and none in Geral, whose conversation carries the report.
-    page.update(cx, |page, cx| page.open_room(None, cx));
-    cx.run_until_parked();
     assert!(cx.debug_bounds("room-card-0").is_none());
 }

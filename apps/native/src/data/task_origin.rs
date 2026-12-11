@@ -1,9 +1,6 @@
 //! A task's origin as the app reads it (`dcc_core::domain::task_origin`):
 //! from DCC's database, read only, once when the task (or its pull request)
-//! shows, with the names of the rooms its steps happened in. A task the
-//! person made has none.
-
-use std::collections::HashMap;
+//! shows. A task the person made has none.
 
 use dcc_core::domain::task_origin::{Started, TaskOrigin};
 use dcc_infra::db::SqliteSessionRepo;
@@ -11,8 +8,6 @@ use dcc_infra::db::SqliteSessionRepo;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OriginRead {
     pub origin: TaskOrigin,
-    /// The projects whose rooms the steps are in, by id.
-    pub rooms: HashMap<String, String>,
 }
 
 /// The origin of task `workspace_id`, when an agent opened it.
@@ -20,16 +15,7 @@ pub fn read(workspace_id: &str) -> Option<OriginRead> {
     let db = crate::data::loader::database_path();
     let repo = SqliteSessionRepo::open_read_only(&db).ok()?;
     let origin = repo.task_origin(workspace_id).ok()??;
-    let rooms = origin
-        .steps
-        .iter()
-        .filter_map(|step| step.room.clone())
-        .filter_map(|room| {
-            let (name, _) = repo.project_name_and_path(&room)?;
-            Some((room, name))
-        })
-        .collect();
-    Some(OriginRead { origin, rooms })
+    Some(OriginRead { origin })
 }
 
 /// One row of the chain, as it is drawn.
@@ -41,9 +27,9 @@ pub struct ChainRow {
     /// The words under it (an excerpt), if any.
     pub detail: String,
     pub at: String,
-    /// The room it happened in (`Some(None)`: Geral) and the agent whose
-    /// conversation it is, when a click can go there.
-    pub place: Option<(String, Option<String>)>,
+    /// The agent whose conversation it happened in, when a click can go
+    /// there.
+    pub place: Option<String>,
     pub link: Option<String>,
 }
 
@@ -52,32 +38,9 @@ pub struct ChainRow {
 pub fn rows(origin: &TaskOrigin) -> Vec<ChainRow> {
     let mut rows = Vec::new();
     for step in &origin.steps {
-        let place = Some((step.agent_id.clone(), step.room.clone()));
+        let place = Some(step.agent_id.clone());
         let agent = ("agent", step.agent.clone());
         match &step.started {
-            Started::Source {
-                connector,
-                watch,
-                excerpt,
-                link,
-            } => {
-                rows.push(ChainRow {
-                    icon: "message-square",
-                    title: ("origin.row.message", vec![("connector", connector.clone())]),
-                    detail: excerpt.clone(),
-                    at: String::new(),
-                    place: None,
-                    link: link.clone(),
-                });
-                rows.push(ChainRow {
-                    icon: "radar",
-                    title: ("origin.row.source", vec![("watch", watch.clone()), agent]),
-                    detail: String::new(),
-                    at: step.at.clone(),
-                    place,
-                    link: None,
-                });
-            }
             Started::Person { excerpt } => rows.push(ChainRow {
                 icon: "message-square",
                 title: ("origin.row.person", vec![agent]),
@@ -128,16 +91,10 @@ pub fn rows(origin: &TaskOrigin) -> Vec<ChainRow> {
     rows
 }
 
-/// The closed line's end: where it all started ("fonte Slack · menções a
-/// mim"), as a text key and what it takes.
+/// The closed line's end: where it all started ("pedido seu", "rotina"),
+/// as a text key and what it takes.
 pub fn start_label(origin: &TaskOrigin) -> Option<(&'static str, Vec<(&'static str, String)>)> {
     Some(match &origin.steps.first()?.started {
-        Started::Source {
-            connector, watch, ..
-        } => (
-            "origin.from.source",
-            vec![("connector", connector.clone()), ("watch", watch.clone())],
-        ),
         Started::Person { .. } => ("origin.from.person", Vec::new()),
         Started::Routine { .. } => ("origin.from.routine", Vec::new()),
         Started::Event { .. } => ("origin.from.event", Vec::new()),
@@ -151,13 +108,12 @@ mod tests {
     use super::*;
     use dcc_core::domain::task_origin::OriginStep;
 
-    fn step(agent: &str, room: Option<&str>, started: Started) -> OriginStep {
+    fn step(agent: &str, started: Started) -> OriginStep {
         OriginStep {
             started,
             agent_id: agent.to_lowercase(),
             agent: agent.into(),
             session_id: format!("s-{agent}"),
-            room: room.map(str::to_string),
             at: "2026-11-14T09:15:00Z".into(),
         }
     }
@@ -168,17 +124,12 @@ mod tests {
             steps: vec![
                 step(
                     "Suporte",
-                    None,
-                    Started::Source {
-                        connector: "Slack".into(),
-                        watch: "menções a mim".into(),
+                    Started::Person {
                         excerpt: "o CEP não calcula frete".into(),
-                        link: Some("https://acme.slack.com/p1".into()),
                     },
                 ),
                 step(
                     "Dev",
-                    Some("checkout"),
                     Started::Passed {
                         from: "Suporte".into(),
                         to: "Dev".into(),
@@ -193,22 +144,19 @@ mod tests {
         assert_eq!(
             keys,
             [
-                "origin.row.message",
-                "origin.row.source",
+                "origin.row.person",
                 "origin.row.passed",
                 "origin.row.opened"
             ]
         );
-        assert_eq!(rows[0].link.as_deref(), Some("https://acme.slack.com/p1"));
-        assert_eq!(rows[1].place, Some(("suporte".into(), None)));
-        assert_eq!(rows[2].place, Some(("dev".into(), Some("checkout".into()))));
-        assert_eq!(rows[3].at, "2026-11-14T09:17:00Z");
-        assert_eq!(start_label(&origin).unwrap().0, "origin.from.source");
+        assert_eq!(rows[0].place.as_deref(), Some("suporte"));
+        assert_eq!(rows[1].place.as_deref(), Some("dev"));
+        assert_eq!(rows[2].at, "2026-11-14T09:17:00Z");
+        assert_eq!(start_label(&origin).unwrap().0, "origin.from.person");
         // What the person asked is one row and the task.
         let asked = TaskOrigin {
             steps: vec![step(
                 "Dev",
-                None,
                 Started::Person {
                     excerpt: "corrige".into(),
                 },

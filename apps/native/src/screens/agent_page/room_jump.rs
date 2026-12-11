@@ -22,14 +22,11 @@ pub(crate) struct Jump {
 }
 
 /// The person's and the agents' lines among `rows` (no cards, no turns
-/// passed, no routine's or source's lines).
+/// passed, no routine's lines).
 pub(crate) fn talk(rows: &[Row]) -> usize {
     rows.iter()
         .filter(|row| match row {
             Row::Line { line, said, .. } => said.is_some() || line.speaker == Speaker::Agent,
-            // Counted once: a block grows by its lines, which a rebuilt
-            // subject brings as one row.
-            Row::Subject { .. } => true,
             _ => false,
         })
         .count()

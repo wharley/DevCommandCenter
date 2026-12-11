@@ -17,9 +17,9 @@ impl SessionCommandState {
         let home = self
             .session_repo
             .is_agent_home_session(session_id, agent_id)?;
-        // In a project's room, the project's notes too.
+        // In a task, its project's notes too.
         let project = if home {
-            self.session_room(session_id)?
+            None
         } else {
             self.memory_project_of_session(session_id)?
         };
@@ -52,11 +52,6 @@ impl SessionCommandState {
         let conversation = match handoff_block(&names, &direct) {
             Some(team) => format!("{}\n\n{team}", conversation_block()),
             None => conversation_block(),
-        };
-        // In a project's room: which project it is.
-        let conversation = match self.room_block(session_id)? {
-            Some(room) => format!("{conversation}\n\n{room}"),
-            None => conversation,
         };
         // What it did in tasks since its last turn here, which this
         // conversation did not see.

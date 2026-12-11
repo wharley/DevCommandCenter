@@ -117,13 +117,9 @@ async fn pass_if_allowed(
     let Some((mate, request, step)) = handed else {
         return return_if_owed(state, session_id, &agent, &prompt, &answer, &key, &team).await;
     };
-    // The teammate's conversation in the same room; none there yet waits
-    // for the person's click on the card, which makes it.
-    let room = state.session_room(session_id).map_err(text)?;
-    let Some(to_session) = state
-        .agent_room_session(mate.id, room.as_deref())
-        .map_err(text)?
-    else {
+    // The teammate's own conversation; none yet waits for the person's
+    // click on the card, which makes it.
+    let Some(to_session) = state.agent_home_session(mate.id).map_err(text)? else {
         return Ok(());
     };
     if !passed()
@@ -198,11 +194,7 @@ async fn return_if_owed(
             }) else {
                 return Ok(());
             };
-            let room = state.session_room(session_id).map_err(text)?;
-            match state
-                .agent_room_session(&from.id, room.as_deref())
-                .map_err(text)?
-            {
+            match state.agent_home_session(&from.id).map_err(text)? {
                 Some(session) => SessionId(session),
                 None => return Ok(()),
             }

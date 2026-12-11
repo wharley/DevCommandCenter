@@ -26,8 +26,6 @@ impl AgentPage {
     /// The team room, with `draft` in its field when given.
     pub fn open_room(&mut self, draft: Option<String>, cx: &mut Context<Self>) {
         self.room_open = true;
-        // The Geral room; `open_room_of` picks a project's.
-        self.room_project = None;
         self.editor = None;
         self.room_draft = draft;
         // The limit may have changed in Settings meanwhile.
@@ -37,13 +35,6 @@ impl AgentPage {
                 room.read_limits(cx);
             });
         }
-        cx.notify();
-    }
-
-    /// Opens `project`'s room (none: the Geral room), as a notice does.
-    pub(crate) fn open_room_of(&mut self, project: Option<String>, cx: &mut Context<Self>) {
-        self.open_room(None, cx);
-        self.room_project = project;
         cx.notify();
     }
 
@@ -106,27 +97,7 @@ impl AgentPage {
                 room
             }
         };
-        // One agent's "Conversa" shows the room it last talked in; the
-        // project rooms leave with slice 3.
-        let project = if focus.is_some() {
-            self.agent_room(cx)
-        } else {
-            self.room_project.clone()
-        };
-        let rooms: Vec<String> = {
-            let sidebar = self.sidebar.read(cx);
-            let projects = super::editor_projects::project_options(sidebar.projects());
-            let talked = crate::data::agent_rooms::talked(sidebar.agents());
-            crate::data::agent_rooms::rooms(&self.rooms, talked, &projects)
-                .into_iter()
-                .map(|(id, _)| id)
-                .collect()
-        };
-        room.update(cx, |room, cx| {
-            room.rooms = rooms;
-            room.set_room(project, cx);
-            room.set_focus(focus, cx);
-        });
+        room.update(cx, |room, cx| room.set_focus(focus, cx));
         if let Some(query) = self.room_find.take() {
             room.update(cx, |room, cx| room.open_find_on(&query, window, cx));
         }

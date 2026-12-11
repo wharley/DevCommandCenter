@@ -55,12 +55,8 @@ pub enum PrHubEvent {
     OpenTask(String),
     /// "Trabalhar nisto" made a task: it opens with the composer in focus.
     Created(String),
-    /// A step of the task's origin: that agent's conversation in the room
-    /// it happened in (none: Geral).
-    OpenAgentRoom {
-        agent_id: String,
-        room: Option<String>,
-    },
+    /// A step of the task's origin: that agent's conversation.
+    OpenAgentRoom { agent_id: String },
     /// "Abrir projeto…" on an issue outside the projects.
     OpenProject,
 }

@@ -1,6 +1,6 @@
-//! A reply an agent proposed is a card in its room that waits on the
-//! person: it counts beside "Agentes", shows its text, and "Editar" opens
-//! the text to change before sending.
+//! A reply an agent proposed is a card in the team's conversation that
+//! waits on the person: it counts beside "Agentes", shows its text, and
+//! "Editar" opens the text to change before sending.
 
 use gpui::{AppContext, Modifiers, TestAppContext, WindowAppearance};
 
@@ -13,7 +13,7 @@ use crate::screens::sidebar::Sidebar;
 use crate::theme::{Theme, ThemePreference};
 use dcc_core::domain::agent_reply::{AgentReply, ReplyState};
 
-fn reply(room: Option<&str>) -> AgentReply {
+fn reply() -> AgentReply {
     AgentReply {
         id: "rp-1".into(),
         agent_id: "sup".into(),
@@ -29,12 +29,11 @@ fn reply(room: Option<&str>) -> AgentReply {
         error: None,
         created_at: "2026-11-11T22:00:00Z".into(),
         sent_at: None,
-        room: room.map(String::from),
     }
 }
 
 #[gpui::test]
-fn a_proposed_reply_waits_in_its_room_and_opens_to_edit(cx: &mut TestAppContext) {
+fn a_proposed_reply_waits_in_the_team_and_opens_to_edit(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     cx.update(|cx| {
         cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
@@ -61,24 +60,15 @@ fn a_proposed_reply_waits_in_its_room_and_opens_to_edit(cx: &mut TestAppContext)
         });
         page.open_room(None, cx);
     });
-    // Proposed in the Checkout room: Geral does not show it.
     cx.update(|_, cx| {
         cx.set_global(Replies {
-            list: vec![reply(Some("checkout"))],
-        })
-    });
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("room-reply-0").is_none());
-    let waiting = page.update(cx, |page, cx| page.sidebar.read(cx).agents_waiting(cx));
-    assert_eq!(waiting, (1, true));
-
-    cx.update(|_, cx| {
-        cx.set_global(Replies {
-            list: vec![reply(None)],
+            list: vec![reply()],
         })
     });
     page.update(cx, |_, cx| cx.notify());
     cx.run_until_parked();
+    let waiting = page.update(cx, |page, cx| page.sidebar.read(cx).agents_waiting(cx));
+    assert_eq!(waiting, (1, true));
     assert!(cx.debug_bounds("room-reply-0").is_some());
     assert!(cx.debug_bounds("room-reply-text-0").is_some());
     let edit = cx.debug_bounds("room-reply-edit-0").unwrap();

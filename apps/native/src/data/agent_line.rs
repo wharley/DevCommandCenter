@@ -16,8 +16,6 @@ pub struct AgentFacts<'a> {
     /// Its own conversation is mid-turn.
     pub replying: bool,
     pub at_ceiling: bool,
-    /// Enabled sources.
-    pub sources: usize,
     pub triggers_on: bool,
 }
 
@@ -31,7 +29,6 @@ pub enum AgentLine<'a> {
     Reviewing(&'a str),
     Replying,
     AtCeiling,
-    Sources(usize),
     Triggers,
     NewResult,
     Idle,
@@ -53,9 +50,6 @@ pub fn line<'a>(facts: &AgentFacts<'a>) -> AgentLine<'a> {
     if facts.at_ceiling {
         return AgentLine::AtCeiling;
     }
-    if facts.sources > 0 {
-        return AgentLine::Sources(facts.sources);
-    }
     if facts.triggers_on {
         return AgentLine::Triggers;
     }
@@ -76,7 +70,6 @@ mod tests {
             review: Some("app#9"),
             replying: true,
             at_ceiling: true,
-            sources: 2,
             triggers_on: true,
         }
     }
@@ -97,8 +90,6 @@ mod tests {
         facts.replying = false;
         assert_eq!(line(&facts), AgentLine::AtCeiling);
         facts.at_ceiling = false;
-        assert_eq!(line(&facts), AgentLine::Sources(2));
-        facts.sources = 0;
         assert_eq!(line(&facts), AgentLine::Triggers);
         facts.triggers_on = false;
         facts.mood = Some(Mood::Done);

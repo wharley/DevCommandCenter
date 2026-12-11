@@ -107,7 +107,6 @@ fn dev() -> AgentRecord {
             project_id: "dcc-agent-dev".into(),
             title: None,
             updated_at: "2026-11-10T15:39:00Z".into(),
-            room: None,
         }],
     }
 }
@@ -205,8 +204,7 @@ fn beat(room: &Entity<TeamRoom>, events: Vec<SessionEventRecord>, cx: &mut Visua
             HomeFeed::projected("dev", "s-task", events),
             Polled::Turn,
         );
-        let generation = room.room_generation;
-        room.take_live(vec![poll], generation, cx);
+        room.take_live(vec![poll], cx);
     });
     cx.run_until_parked();
 }

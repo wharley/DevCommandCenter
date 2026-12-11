@@ -103,8 +103,7 @@ impl TeamRoom {
             let mut beat = LIVE_BEAT;
             loop {
                 cx.background_executor().timer(beat).await;
-                let Ok(Some((probes, db, generation, next))) =
-                    this.update(cx, |room, cx| room.live_due(cx))
+                let Ok(Some((probes, db, next))) = this.update(cx, |room, cx| room.live_due(cx))
                 else {
                     return;
                 };
@@ -119,7 +118,7 @@ impl TeamRoom {
                     })
                     .await;
                 if this
-                    .update(cx, |room, cx| room.take_live(read, generation, cx))
+                    .update(cx, |room, cx| room.take_live(read, cx))
                     .is_err()
                 {
                     return;
@@ -130,7 +129,7 @@ impl TeamRoom {
     }
 
     /// What this beat reads, or none: the loop ends.
-    fn live_due(&mut self, cx: &App) -> Option<(Vec<LiveProbe>, PathBuf, u64, Duration)> {
+    fn live_due(&mut self, cx: &App) -> Option<(Vec<LiveProbe>, PathBuf, Duration)> {
         let drawn = self
             .live
             .drawn_at
@@ -156,24 +155,16 @@ impl TeamRoom {
                 .is_some_and(|turn| turn.doing == dcc_core::domain::team_room_live::Doing::Reading)
         });
         let beat = beat_for(crate::data::foreground::is_foreground(cx), waiting);
-        Some((probes, self.db_path.clone(), self.room_generation, beat))
+        Some((probes, self.db_path.clone(), beat))
     }
 
     /// Takes a beat's reads: a turn that ended (or anything beyond its own
     /// work) rebuilds the rows as any change does; work inside the turn only
     /// redraws the tail.
-    pub(crate) fn take_live(
-        &mut self,
-        read: Vec<LivePoll>,
-        generation: u64,
-        cx: &mut Context<Self>,
-    ) {
+    pub(crate) fn take_live(&mut self, read: Vec<LivePoll>, cx: &mut Context<Self>) {
         #[cfg(test)]
         {
             self.live.polls += 1;
-        }
-        if generation != self.room_generation {
-            return;
         }
         let mut moved = Polled::Same;
         for poll in read {

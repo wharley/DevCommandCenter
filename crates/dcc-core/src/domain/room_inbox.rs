@@ -174,18 +174,6 @@ pub fn opened_task_card(
     })
 }
 
-/// Whether a card of `card_room` shows in `room` (none: Geral). A result of
-/// a task an agent opened (`asked_from`: the room of the conversation that
-/// asked for it) stays out of that room, whose conversation already carries
-/// the report.
-pub fn shows_in(
-    card_room: Option<&str>,
-    asked_from: Option<Option<&str>>,
-    room: Option<&str>,
-) -> bool {
-    card_room == room && asked_from != Some(room)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -293,13 +281,5 @@ mod tests {
             Some("2026-11-02T00:00:00Z"),
             Some("2026-11-03T00:00:00Z")
         ));
-    }
-
-    #[test]
-    fn a_card_shows_in_its_room_but_not_where_it_was_asked() {
-        assert!(shows_in(Some("p"), None, Some("p")));
-        assert!(!shows_in(Some("p"), None, None));
-        assert!(shows_in(None, Some(Some("p")), None));
-        assert!(!shows_in(Some("p"), Some(Some("p")), Some("p")));
     }
 }

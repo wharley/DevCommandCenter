@@ -17,28 +17,29 @@ pub async fn own_open_tasks(sessions: &SessionCommandState, session_id: &str) ->
     let Ok(bindings) = sessions.list_agent_session_bindings() else {
         return Vec::new();
     };
-    let mine: Vec<(String, Option<String>)> = bindings
+    let mine: Vec<String> = bindings
         .into_iter()
         .filter(|binding| binding.agent_id == agent.id)
-        .map(|binding| (binding.session_id, binding.room))
+        .map(|binding| binding.session_id)
         .collect();
     let Ok(delegations) = DelegationRepo::list_delegations(sessions, None, None).await else {
         return Vec::new();
     };
     delegations
         .into_iter()
-        .filter(|task| task.kind == DelegationKind::Task && task.status == DelegationStatus::Running)
+        .filter(|task| {
+            task.kind == DelegationKind::Task && task.status == DelegationStatus::Running
+        })
         .filter_map(|task| {
-            let (_, room) = mine
-                .iter()
-                .find(|(session, _)| *session == task.parent_session_id.0)?;
+            if !mine.contains(&task.parent_session_id.0) {
+                return None;
+            }
             let target = task.budget.new_task.as_ref()?;
             target.workspace_id.as_ref()?;
             Some(json!({
                 "taskId": task.id.0,
                 "task": task.title.clone().unwrap_or_default(),
                 "project": target.project,
-                "openedIn": room.clone().map_or("Geral".to_string(), |room| format!("room of {room}")),
             }))
         })
         .collect()

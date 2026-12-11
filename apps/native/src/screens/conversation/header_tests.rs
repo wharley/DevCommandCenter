@@ -670,12 +670,11 @@ fn a_task_an_agent_opened_shows_where_it_came_from(cx: &mut TestAppContext) {
     let (view, cx, events, _server) = open(cx, Vec::new());
     // A task the person made: no line.
     assert!(cx.debug_bounds("task-origin").is_none());
-    let step = |agent: &str, room: Option<&str>, started| OriginStep {
+    let step = |agent: &str, started| OriginStep {
         started,
         agent_id: agent.to_lowercase(),
         agent: agent.into(),
         session_id: format!("s-{agent}"),
-        room: room.map(str::to_string),
         at: "2026-11-14T09:15:00Z".into(),
     };
     view.update(cx, |view, cx| {
@@ -684,17 +683,12 @@ fn a_task_an_agent_opened_shows_where_it_came_from(cx: &mut TestAppContext) {
                 steps: vec![
                     step(
                         "Suporte",
-                        None,
-                        Started::Source {
-                            connector: "Slack".into(),
-                            watch: "menções a mim".into(),
+                        Started::Person {
                             excerpt: "o CEP não calcula frete".into(),
-                            link: Some("https://acme.slack.com/p1".into()),
                         },
                     ),
                     step(
                         "Dev",
-                        Some("checkout"),
                         Started::Passed {
                             from: "Suporte".into(),
                             to: "Dev".into(),
@@ -704,26 +698,21 @@ fn a_task_an_agent_opened_shows_where_it_came_from(cx: &mut TestAppContext) {
                 ],
                 opened_at: "2026-11-14T09:17:00Z".into(),
             },
-            rooms: [("checkout".to_string(), "Checkout".to_string())].into(),
         });
         cx.notify();
     });
     cx.run_until_parked();
-    // The line, closed; a click opens the chain: the message, the source,
-    // the pass, the task.
+    // The line, closed; a click opens the chain: the message, the pass,
+    // the task.
     assert!(cx.debug_bounds("task-origin-line").is_some());
     assert!(cx.debug_bounds("task-origin-chain").is_none());
     click(cx, "task-origin-line");
     cx.run_until_parked();
     assert!(cx.debug_bounds("task-origin-chain").is_some());
-    assert!(
-        cx.debug_bounds("task-origin-link-0").is_some(),
-        "the message's link"
-    );
-    assert!(cx.debug_bounds("task-origin-row-3").is_some());
-    assert!(cx.debug_bounds("task-origin-row-4").is_none());
-    // The pass happened in Dev's conversation in the Checkout's room.
-    click(cx, "task-origin-row-2");
+    assert!(cx.debug_bounds("task-origin-row-2").is_some());
+    assert!(cx.debug_bounds("task-origin-row-3").is_none());
+    // The pass happened in Dev's conversation.
+    click(cx, "task-origin-row-1");
     cx.run_until_parked();
     assert_eq!(events.borrow().last().copied(), Some("agent-room"));
     click(cx, "task-origin-line");

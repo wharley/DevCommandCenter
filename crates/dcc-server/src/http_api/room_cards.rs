@@ -1,10 +1,10 @@
-//! The cards of a room on the phone, the same ones the desktop's room shows
-//! there (`dcc_core::domain::room_inbox`): an agent's conversation in a task
+//! The team's cards on the phone, the same ones the desktop shows
+//! (`dcc_core::domain::room_inbox`): an agent's conversation in a task
 //! that finished or waits on the person, a task an agent opened once its
-//! turn ends, each in its project's room (else Geral) and left out of the
-//! room it was asked in; the check-ins in their project's room; and, in
-//! Geral only, an agent past its monthly limit and the agents and routines
-//! agents proposed — a source's proposal in the room it was asked in.
+//! turn ends (left out when an agent's conversation asked for it: that
+//! conversation already carries the report), the check-ins, an agent past
+//! its monthly limit, the agents and routines agents proposed, and the
+//! replies waiting for the person.
 //!
 //! Read from what the desktop already keeps: DCC's database, and its own
 //! files beside it (`agent-seen-results.json` for what was opened,
@@ -21,14 +21,13 @@ use dcc_core::domain::agent_budget::{month_key, month_start, over_limit};
 use dcc_core::domain::agent_proposal::AgentProposal;
 use dcc_core::domain::agent_reply::AgentReply;
 use dcc_core::domain::agent_routine::{schedule_label, Routine};
-use dcc_core::domain::agent_source::AgentSource;
 use dcc_core::domain::agent_trigger::TriggerRun;
 use dcc_core::domain::check_in::{stored_cards, CheckIn, STALLED_MINUTES};
+use dcc_core::domain::repository::repository_display_name;
 use dcc_core::domain::room_inbox::{
-    opened_task_card, result_unread, shows_in, task_card, TaskCard, TaskCardKind, TaskSession,
+    opened_task_card, result_unread, task_card, TaskCard, TaskCardKind, TaskSession,
 };
-use dcc_core::domain::room_presence::room_for;
-use dcc_core::ports::{DelegationRepo, WorkspaceRepo};
+use dcc_core::ports::{DelegationRepo, RepositoryRepo, WorkspaceRepo};
 use dcc_infra::db::{SqliteSessionRepo, SqliteWorkspaceRepo};
 
 use super::room_feed::Team;
@@ -49,8 +48,6 @@ struct SeenMarks {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Opened {
     pub agent_id: String,
-    /// The room of the conversation that asked for it.
-    pub asked_from: Option<String>,
     pub task_id: String,
     pub task_session: String,
     pub open: bool,
@@ -60,8 +57,6 @@ pub(super) struct Opened {
 /// What the cards are made from.
 #[derive(Default)]
 pub(super) struct CardSources {
-    /// The projects with a room.
-    pub rooms: Vec<String>,
     /// Every project, `(id, name)`.
     pub projects: Vec<(String, String)>,
     /// Task id → its name (if it has one) and project.
@@ -74,7 +69,6 @@ pub(super) struct CardSources {
     pub over_limit: Vec<String>,
     pub agent_proposals: Vec<AgentProposal>,
     pub routines: Vec<Routine>,
-    pub sources: Vec<AgentSource>,
     /// The replies agents proposed, waiting for the person.
     pub replies: Vec<AgentReply>,
     pub now_ms: i64,
@@ -156,7 +150,6 @@ fn read_opened(repo: &SqliteSessionRepo, team: &Team, now_ms: i64) -> Result<Vec
         };
         opened.push(Opened {
             agent_id: parent.agent_id.clone(),
-            asked_from: parent.room.clone(),
             task_id,
             task_session,
             open: *open,
@@ -190,18 +183,34 @@ fn read_over_limit(repo: &SqliteSessionRepo, team: &Team) -> Result<Vec<String>,
     Ok(over)
 }
 
-/// Everything the cards are made from, read once per room read.
+/// The projects as the desktop names them, `(id, name)`: one per project,
+/// after its first checkout; the agents' homes left out.
+fn project_names(db_path: &Path) -> Result<Vec<(String, String)>, String> {
+    let repo = SqliteWorkspaceRepo::open(db_path).map_err(|error| error.to_string())?;
+    let repositories = tokio::runtime::Handle::current()
+        .block_on(repo.list_repositories())
+        .map_err(|error| error.to_string())?;
+    let mut names: Vec<(String, String)> = Vec::new();
+    for repository in &repositories {
+        let id = &repository.project_id.0;
+        if dcc_core::domain::agent_conversation::home_agent_id(id).is_some()
+            || names.iter().any(|(kept, _)| kept == id)
+        {
+            continue;
+        }
+        names.push((id.clone(), repository_display_name(repository)));
+    }
+    Ok(names)
+}
+
+/// Everything the cards are made from, read once per read.
 pub(super) fn read_sources(
     db_path: &Path,
     app_data: &Path,
     repo: &SqliteSessionRepo,
     team: &Team,
 ) -> Result<CardSources, String> {
-    let projects = super::mobile_rooms::project_names(db_path)?;
-    let rooms = super::mobile_rooms::listed_rooms_of(app_data, team, &projects)
-        .into_iter()
-        .map(|(id, _)| id)
-        .collect();
+    let projects = project_names(db_path)?;
     let workspaces = SqliteWorkspaceRepo::open(db_path).map_err(|error| error.to_string())?;
     let tasks = tokio::runtime::Handle::current()
         .block_on(workspaces.list_workspaces())
@@ -214,7 +223,6 @@ pub(super) fn read_sources(
         .map(|raw| stored_cards(&raw))
         .unwrap_or_default();
     Ok(CardSources {
-        rooms,
         projects,
         tasks,
         seen: read_file(app_data, "agent-seen-results.json"),
@@ -230,12 +238,6 @@ pub(super) fn read_sources(
             .map_err(|error| error.to_string())?
             .into_iter()
             .filter(|routine| routine.proposed)
-            .collect(),
-        sources: repo
-            .list_agent_sources()
-            .map_err(|error| error.to_string())?
-            .into_iter()
-            .filter(|source| source.proposed)
             .collect(),
         replies: repo
             .list_pending_agent_replies()
@@ -315,10 +317,10 @@ fn own_json(key: String, kind: &str, agent_id: &str, title: &str, at: Option<&st
     })
 }
 
-/// The cards of `room` (none: Geral): the inbox's and the check-ins in
-/// time order, then DCC's own (the limits, the proposals) as the desktop
-/// shows them after everything.
-pub(super) fn cards(team: &Team, sources: &CardSources, room: Option<&str>) -> Vec<Value> {
+/// The cards: the inbox's and the check-ins in time order, then DCC's own
+/// (the limits, the proposals, the replies) as the desktop shows them after
+/// everything.
+pub(super) fn cards(team: &Team, sources: &CardSources) -> Vec<Value> {
     let unread = |session: &str, completed: &str| {
         result_unread(
             sources.seen.baseline.as_deref(),
@@ -326,16 +328,13 @@ pub(super) fn cards(team: &Team, sources: &CardSources, room: Option<&str>) -> V
             Some(completed),
         )
     };
-    let project_of = |task: &str| sources.tasks.get(task).map(|(_, project)| project.clone());
-    let room_of = |task: &str| room_for(project_of(task), &sources.rooms);
-    // A result of a task an agent opened: the room it was asked in.
-    let asked_from = |card: &TaskCard| match card.kind {
+    // A result of a task an agent opened: its conversation carries it.
+    let asked = |card: &TaskCard| match card.kind {
         TaskCardKind::Result { .. } => sources
             .opened
             .iter()
-            .find(|opened| opened.task_id == card.workspace_id)
-            .map(|opened| opened.asked_from.as_deref()),
-        TaskCardKind::Waiting => None,
+            .any(|opened| opened.task_id == card.workspace_id),
+        TaskCardKind::Waiting => false,
     };
     let mut inbox: Vec<(String, Value)> = Vec::new();
     let mut keys: HashSet<String> = HashSet::new();
@@ -362,12 +361,7 @@ pub(super) fn cards(team: &Team, sources: &CardSources, room: Option<&str>) -> V
         let Some(card) = task_card(&session, name, &sources.runs, &unread, sources.now_ms) else {
             continue;
         };
-        if shows_in(
-            room_of(&card.workspace_id).as_deref(),
-            asked_from(&card),
-            room,
-        ) && keys.insert(card.key.clone())
-        {
+        if !asked(&card) && keys.insert(card.key.clone()) {
             inbox.push((card.at.clone(), task_json(card)));
         }
     }
@@ -389,117 +383,88 @@ pub(super) fn cards(team: &Team, sources: &CardSources, room: Option<&str>) -> V
         ) else {
             continue;
         };
-        if shows_in(
-            room_of(&card.workspace_id).as_deref(),
-            asked_from(&card),
-            room,
-        ) && keys.insert(card.key.clone())
-        {
+        if !asked(&card) && keys.insert(card.key.clone()) {
             inbox.push((card.at.clone(), task_json(card)));
         }
     }
     for check in &sources.check_ins {
-        if room_for(check.project_id.clone(), &sources.rooms).as_deref() == room {
-            inbox.push((check.at.clone(), check_in_json(check)));
-        }
+        inbox.push((check.at.clone(), check_in_json(check)));
     }
     inbox.retain(|(_, card)| card["agentId"].as_str().is_none_or(known));
     inbox.sort_by(|left, right| left.0.cmp(&right.0));
     let mut all: Vec<Value> = inbox.into_iter().map(|(_, card)| card).collect();
-    if room.is_none() {
-        for agent in team
-            .agents
-            .iter()
-            .filter(|agent| sources.over_limit.contains(&agent.id))
-        {
-            let mut card = own_json(
-                format!("limit:{}", agent.id),
-                "limit",
-                &agent.id,
-                &agent.name,
-                None,
-            );
-            card["actions"] = json!(["continue"]);
-            card["limit"] = json!(agent.monthly_token_limit);
-            all.push(card);
-        }
-        for routine in sources
-            .routines
-            .iter()
-            .filter(|routine| known(&routine.agent_id))
-        {
-            let mut card = own_json(
-                format!("routine:{}", routine.id),
-                "routineProposal",
-                &routine.agent_id,
-                &routine.prompt,
-                Some(&routine.created_at),
-            );
-            card["routine"] = json!({
-                "id": routine.id,
-                "when": schedule_label(routine, false),
-            });
-            all.push(card);
-        }
-        for proposal in sources
-            .agent_proposals
-            .iter()
-            .filter(|proposal| known(&proposal.agent_id))
-        {
-            let draft = &proposal.draft;
-            let names: Vec<&str> = draft
-                .projects
-                .iter()
-                .filter_map(|id| {
-                    sources
-                        .projects
-                        .iter()
-                        .find(|(project, _)| project == id)
-                        .map(|(_, name)| name.as_str())
-                })
-                .collect();
-            let mut card = own_json(
-                format!("proposal:{}", proposal.id),
-                "agentProposal",
-                &proposal.agent_id,
-                &draft.name,
-                Some(&proposal.created_at),
-            );
-            card["proposal"] = json!({
-                "id": proposal.id,
-                "name": draft.name,
-                "role": preview(&draft.role),
-                "avatar": draft.avatar,
-                "projects": names,
-                "firstRequest": draft.kickoff_prompt,
-            });
-            all.push(card);
-        }
-    }
-    for source in sources
-        .sources
+    for agent in team
+        .agents
         .iter()
-        .filter(|source| source.room.as_deref() == room && known(&source.agent_id))
+        .filter(|agent| sources.over_limit.contains(&agent.id))
     {
         let mut card = own_json(
-            format!("source:{}", source.id),
-            "sourceProposal",
-            &source.agent_id,
-            &source.watch,
-            Some(&source.created_at),
+            format!("limit:{}", agent.id),
+            "limit",
+            &agent.id,
+            &agent.name,
+            None,
         );
-        card["source"] = json!({
-            "id": source.id,
-            "connector": source.connector,
-            "watch": source.watch,
-            "every": source.every_minutes,
+        card["actions"] = json!(["continue"]);
+        card["limit"] = json!(agent.monthly_token_limit);
+        all.push(card);
+    }
+    for routine in sources
+        .routines
+        .iter()
+        .filter(|routine| known(&routine.agent_id))
+    {
+        let mut card = own_json(
+            format!("routine:{}", routine.id),
+            "routineProposal",
+            &routine.agent_id,
+            &routine.prompt,
+            Some(&routine.created_at),
+        );
+        card["routine"] = json!({
+            "id": routine.id,
+            "when": schedule_label(routine, false),
+        });
+        all.push(card);
+    }
+    for proposal in sources
+        .agent_proposals
+        .iter()
+        .filter(|proposal| known(&proposal.agent_id))
+    {
+        let draft = &proposal.draft;
+        let names: Vec<&str> = draft
+            .projects
+            .iter()
+            .filter_map(|id| {
+                sources
+                    .projects
+                    .iter()
+                    .find(|(project, _)| project == id)
+                    .map(|(_, name)| name.as_str())
+            })
+            .collect();
+        let mut card = own_json(
+            format!("proposal:{}", proposal.id),
+            "agentProposal",
+            &proposal.agent_id,
+            &draft.name,
+            Some(&proposal.created_at),
+        );
+        card["proposal"] = json!({
+            "id": proposal.id,
+            "name": draft.name,
+            "role": preview(&draft.role),
+            "avatar": draft.avatar,
+            "projects": names,
+            "firstRequest": draft.kickoff_prompt,
         });
         all.push(card);
     }
     for reply in sources
         .replies
         .iter()
-        .filter(|reply| reply.room.as_deref() == room && known(&reply.agent_id))
+        .filter(|reply| known(&reply.agent_id))
     {
         all.push(reply_json(reply));
     }
@@ -548,7 +513,6 @@ mod tests {
 
     fn sources() -> CardSources {
         CardSources {
-            rooms: vec!["checkout".into()],
             projects: vec![("checkout".into(), "vendeagora-app".into())],
             tasks: HashMap::from([
                 (
@@ -578,9 +542,9 @@ mod tests {
     fn team_with_results() -> Team {
         let mut team = team();
         team.bindings
-            .push(binding("s-done", "dev", None, "2026-11-10T09:00:00Z"));
+            .push(binding("s-done", "dev", false, "2026-11-10T09:00:00Z"));
         team.bindings
-            .push(binding("s-omni", "rev", None, "2026-11-10T09:00:00Z"));
+            .push(binding("s-omni", "rev", false, "2026-11-10T09:00:00Z"));
         team.activity
             .insert("s-done".into(), done("2026-11-10T10:00:00Z"));
         team.activity
@@ -589,16 +553,23 @@ mod tests {
     }
 
     #[test]
-    fn a_task_card_goes_to_its_projects_room_else_geral_with_what_woke_it() {
+    fn a_task_card_says_what_woke_it() {
         let team = team_with_results();
         let sources = sources();
-        let checkout = cards(&team, &sources, Some("checkout"));
-        let keys: Vec<&str> = checkout
+        let all = cards(&team, &sources);
+        let keys: Vec<&str> = all
             .iter()
             .map(|card| card["key"].as_str().unwrap())
             .collect();
-        assert_eq!(keys, ["done:s-done:2026-11-10T10:00:00Z"]);
-        let card = &checkout[0];
+        // The task at work (`s-task`) has none.
+        assert_eq!(
+            keys,
+            [
+                "done:s-done:2026-11-10T10:00:00Z",
+                "done:s-omni:2026-11-10T10:30:00Z"
+            ]
+        );
+        let card = &all[0];
         assert_eq!(card["kind"], "taskResult");
         assert_eq!(card["title"], "Checkout");
         assert_eq!(card["trigger"], "ciFailed");
@@ -606,15 +577,12 @@ mod tests {
         assert_eq!(card["workspaceId"], "w-s-done");
         assert_eq!(card["sessionId"], "s-done");
         assert_eq!(card["actions"], json!(["open", "delivery"]));
-        // A project with no room: Geral. The task at work (`s-task`) has none.
-        let geral = cards(&team, &sources, None);
-        assert_eq!(geral.len(), 1);
-        assert_eq!(geral[0]["title"], "Omni");
-        assert_eq!(geral[0]["trigger"], Value::Null);
+        assert_eq!(all[1]["title"], "Omni");
+        assert_eq!(all[1]["trigger"], Value::Null);
     }
 
     #[test]
-    fn an_opened_task_stays_out_of_the_room_it_was_asked_in() {
+    fn a_task_an_agent_opened_has_no_card_of_its_own() {
         let mut team = team();
         team.agents.push(agent("qa"));
         let mut sources = sources();
@@ -624,23 +592,17 @@ mod tests {
         );
         sources.opened = vec![Opened {
             agent_id: "dev".into(),
-            asked_from: None,
             task_id: "w-opened".into(),
             task_session: "s-opened".into(),
             open: false,
             completed: Some("2026-11-10T11:00:00Z".into()),
         }];
-        // Asked in Geral, its project has no room: Geral already reads it.
-        assert!(cards(&team, &sources, None).is_empty());
-        // Asked in the checkout room: Geral shows it.
-        sources.opened[0].asked_from = Some("checkout".into());
-        let geral = cards(&team, &sources, None);
-        assert_eq!(geral[0]["title"], "Corrigir domínio");
-        assert!(cards(&team, &sources, Some("checkout")).is_empty());
+        // The conversation that asked already reads it.
+        assert!(cards(&team, &sources).is_empty());
     }
 
     #[test]
-    fn check_ins_go_to_their_projects_room_and_own_cards_to_geral() {
+    fn check_ins_then_dccs_own_cards() {
         let team = team();
         let mut sources = sources();
         sources.check_ins = vec![CheckIn {
@@ -668,25 +630,22 @@ mod tests {
             last_run_at: None,
             created_at: "2026-11-10T08:00:00Z".into(),
         }];
-        let checkout = cards(&team, &sources, Some("checkout"));
-        assert_eq!(checkout.len(), 1);
-        assert_eq!(checkout[0]["kind"], "checkIn");
-        assert_eq!(checkout[0]["agentId"], Value::Null);
-        assert_eq!(checkout[0]["checkIn"]["kind"], "taskStalled");
-        assert_eq!(checkout[0]["checkIn"]["minutes"], 20);
-        let geral = cards(&team, &sources, None);
-        let kinds: Vec<&str> = geral
+        let all = cards(&team, &sources);
+        let kinds: Vec<&str> = all
             .iter()
             .map(|card| card["kind"].as_str().unwrap())
             .collect();
-        assert_eq!(kinds, ["limit", "routineProposal"]);
-        assert_eq!(geral[0]["actions"], json!(["continue"]));
-        assert_eq!(geral[1]["routine"]["when"], "Dias úteis · 09:00");
-        assert_eq!(geral[1]["actions"], json!(["create", "discard"]));
+        assert_eq!(kinds, ["checkIn", "limit", "routineProposal"]);
+        assert_eq!(all[0]["agentId"], Value::Null);
+        assert_eq!(all[0]["checkIn"]["kind"], "taskStalled");
+        assert_eq!(all[0]["checkIn"]["minutes"], 20);
+        assert_eq!(all[1]["actions"], json!(["continue"]));
+        assert_eq!(all[2]["routine"]["when"], "Dias úteis · 09:00");
+        assert_eq!(all[2]["actions"], json!(["create", "discard"]));
     }
 
     #[test]
-    fn a_proposed_reply_is_a_card_in_its_room_that_needs_the_person() {
+    fn a_proposed_reply_is_a_card_that_needs_the_person() {
         let team = team();
         let mut sources = sources();
         sources.replies = vec![AgentReply {
@@ -704,13 +663,9 @@ mod tests {
             error: None,
             created_at: "2026-11-10T11:00:00Z".into(),
             sent_at: None,
-            room: Some("checkout".into()),
         }];
-        assert!(cards(&team, &sources, None)
-            .iter()
-            .all(|card| card["kind"] != "replyProposal"));
-        let checkout = cards(&team, &sources, Some("checkout"));
-        let reply = checkout
+        let all = cards(&team, &sources);
+        let reply = all
             .iter()
             .find(|card| card["kind"] == "replyProposal")
             .unwrap();
@@ -726,7 +681,7 @@ mod tests {
         let mut sources = sources();
         let hash = |sources: &CardSources| {
             let mut digest = Sha256::new();
-            super::digest(&cards(&team, sources, None), &mut digest);
+            super::digest(&cards(&team, sources), &mut digest);
             format!("{:x}", digest.finalize())
         };
         let before = hash(&sources);

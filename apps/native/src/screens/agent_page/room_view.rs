@@ -216,13 +216,7 @@ impl Render for TeamRoom {
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(colors.foreground)
                                         .debug_selector(|| "room-title".into())
-                                        .child(match self.room_name(cx) {
-                                            Some(project) => cx.t_with(
-                                                "agents.room.projectTitle",
-                                                &Args::default().with("project", project),
-                                            ),
-                                            None => self.coordinator_name(cx),
-                                        }),
+                                        .child(self.coordinator_name(cx)),
                                 ),
                         )
                         .child(
@@ -239,20 +233,12 @@ impl Render for TeamRoom {
                     div()
                         .text_size(px(12.0))
                         .text_color(colors.muted_foreground)
-                        .child(match self.room_name(cx) {
-                            Some(project) => cx.t_with(
-                                "agents.room.projectSubtitle",
-                                &Args::default().with("project", project),
-                            ),
-                            None => cx.t("agents.room.subtitle"),
-                        }),
+                        .child(cx.t("agents.room.subtitle")),
                 )
                 .children(unread_bar)
         });
         // Away from the end: back down, with the lines new since.
         let jump = self.jump_button(cx);
-        let trail = self.room_trail(cx);
-        let width = self.width.clone();
         let room = cx.entity();
         // The lines' text is selectable, and ⌘C copies it.
         self.copy.selection.begin_frame();
@@ -292,17 +278,6 @@ impl Render for TeamRoom {
                         .size_full(),
                     )
                     .children(self.copy_menu(cx))
-                    .children(trail)
-                    .child(
-                        gpui::canvas(
-                            move |bounds, _, _| width.set(f32::from(bounds.size.width)),
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full(),
-                    )
                     .children(jump),
             )
             .child(self.composer(dock, window, cx))

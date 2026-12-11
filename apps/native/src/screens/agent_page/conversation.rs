@@ -9,16 +9,13 @@ use gpui::Context;
 use super::{AgentPage, AgentPageEvent};
 use crate::data::agents::{AgentRecord, AgentSession};
 
-/// The agent's latest conversation in `room` (none: the Geral room).
-pub(crate) fn room_session<'a>(
-    agent: &'a AgentRecord,
-    room: Option<&str>,
-) -> Option<&'a AgentSession> {
+/// The agent's latest conversation in its home.
+pub(crate) fn room_session(agent: &AgentRecord) -> Option<&AgentSession> {
     let home = home_project_id(&agent.id);
     agent
         .sessions
         .iter()
-        .filter(|session| session.project_id == home && session.room.as_deref() == room)
+        .filter(|session| session.project_id == home)
         .max_by(|left, right| left.updated_at.cmp(&right.updated_at))
 }
 
@@ -28,8 +25,7 @@ impl AgentPage {
         let Some(data) = self.sidebar.read(cx).agent_page(&self.agent_id) else {
             return;
         };
-        let room = self.agent_room(cx);
-        if let Some(session) = room_session(&data.agent, room.as_deref()) {
+        if let Some(session) = room_session(&data.agent) {
             cx.emit(AgentPageEvent::OpenSession {
                 task_id: session.workspace_id.clone(),
                 session_id: session.session_id.clone(),

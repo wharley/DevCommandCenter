@@ -116,12 +116,6 @@ impl Shell {
                 .map(|triggers| triggers.review_send(&agent.id, &project_id))
                 .unwrap_or_default();
             let (agent, providers, pick) = (agent.clone(), providers.clone(), pick.clone());
-            // The room of the conversation it asked from; none: Geral.
-            let room = agent
-                .sessions
-                .iter()
-                .find(|session| session.session_id == request.session_id)
-                .and_then(|session| session.room.clone());
             let (asker, url) = (agent.clone(), request.url.clone());
             cx.spawn(async move |shell, cx| {
                 let id = item.id.clone();
@@ -142,7 +136,7 @@ impl Shell {
                         // Whoever asked for it through a connector is answered.
                         if let Some(went) = went {
                             let prompt = sent_prompt(&label, &url, &went);
-                            shell.tell_agent(&asker, room.as_deref(), prompt, cx);
+                            shell.tell_agent(&asker, prompt, cx);
                         }
                         return;
                     }

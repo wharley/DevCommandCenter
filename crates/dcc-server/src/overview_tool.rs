@@ -200,29 +200,12 @@ fn needs_you(
         .collect()
 }
 
-/// The name of `project_id` as the overview lists projects.
-fn project_label(conn: &Connection, project_id: &str) -> Option<String> {
-    conn.query_row(
-        "SELECT MIN(COALESCE(NULLIF(display_name, ''), name)) FROM dcc_repositories WHERE project_id = ?1",
-        [project_id],
-        |row| row.get::<_, Option<String>>(0),
-    )
-    .ok()
-    .flatten()
-}
-
-/// In a project's room, its items first (the order stays otherwise).
-fn room_first(items: &mut [Value], room: &str) {
-    items.sort_by_key(|item| item.get("project").and_then(Value::as_str) != Some(room));
-}
-
 /// The overview as the agent reads it. `attention` is DCC's "Precisa de
-/// você" list, or `None` when it could not be read; `room` is the project
-/// whose room the agent talks in; `only` the projects chosen for it.
+/// você" list, or `None` when it could not be read; `only` the projects
+/// chosen for it.
 pub fn read_overview(
     db_path: &std::path::Path,
     attention: Option<&[AttentionItem]>,
-    room: Option<&str>,
     only: &[String],
 ) -> Result<Value, String> {
     let mut conn = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
@@ -239,26 +222,16 @@ pub fn read_overview(
             .map(task_view)
             .collect()
     };
-    let mut needs = needs_you(attention, &labels, &tasks);
-    let mut running = pick(&["running"]);
-    let mut recent = pick(&["completed", "aborted"]);
-    let room = room.and_then(|project| project_label(&conn, project));
-    if let Some(room) = room.as_deref() {
-        for items in [&mut needs, &mut running, &mut recent] {
-            room_first(items, room);
-        }
-    }
-    let mut overview = json!({
+    let needs = needs_you(attention, &labels, &tasks);
+    let running = pick(&["running"]);
+    let recent = pick(&["completed", "aborted"]);
+    Ok(json!({
         "now": chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
         "projects": projects,
         "needsYou": needs,
         "running": running,
         "recent": recent,
-    });
-    if let Some(room) = room {
-        overview["room"] = json!(room);
-    }
-    Ok(overview)
+    }))
 }
 
 pub async fn dispatch(sessions: &SessionCommandState, session_id: &str) -> Value {
@@ -284,24 +257,18 @@ pub async fn dispatch(sessions: &SessionCommandState, session_id: &str) -> Value
                 .collect::<Vec<_>>()
         });
     let db_path = sessions.database_file().to_path_buf();
-    // In a project's room, its project first.
-    let room = sessions
-        .session_room(&SessionId(session_id.to_string()))
-        .ok()
-        .flatten();
     let only = sessions
         .session_agent(&SessionId(session_id.to_string()))
         .ok()
         .flatten()
         .map(|agent| agent.projects)
         .unwrap_or_default();
-    let overview = tokio::task::spawn_blocking(move || {
-        read_overview(&db_path, attention.as_deref(), room.as_deref(), &only)
-    })
-    .await
-    .map_err(|error| error.to_string())
-    .and_then(|result| result);
-    // The tasks it opened from any room, with ids to continue them here.
+    let overview =
+        tokio::task::spawn_blocking(move || read_overview(&db_path, attention.as_deref(), &only))
+            .await
+            .map_err(|error| error.to_string())
+            .and_then(|result| result);
+    // The tasks it opened, with ids to continue them here.
     let own = crate::overview_own_tasks::own_open_tasks(sessions, session_id).await;
     let overview = overview.map(|mut overview| {
         if !own.is_empty() {
@@ -321,21 +288,6 @@ pub async fn dispatch(sessions: &SessionCommandState, session_id: &str) -> Value
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_rooms_project_comes_first() {
-        let mut items = vec![
-            json!({"task": "a", "project": "OmniFast"}),
-            json!({"task": "b", "project": "Checkout"}),
-            json!({"task": "c", "project": "OmniFast"}),
-        ];
-        room_first(&mut items, "Checkout");
-        let order: Vec<&str> = items
-            .iter()
-            .map(|item| item["task"].as_str().unwrap())
-            .collect();
-        assert_eq!(order, ["b", "a", "c"]);
-    }
 
     #[test]
     fn the_overview_takes_no_arguments_and_skips_the_homes() {
@@ -379,8 +331,7 @@ mod tests {
             item("w", AttentionReason::Completed, None),
             item("h", AttentionReason::Input, None),
         ];
-        let overview = read_overview(&db, Some(&attention), None, &[]).unwrap();
-        assert!(overview.get("room").is_none());
+        let overview = read_overview(&db, Some(&attention), &[]).unwrap();
         // Each project says where its code lives, with no user or password.
         assert_eq!(
             overview["projects"],
@@ -390,7 +341,7 @@ mod tests {
             ])
         );
         // An agent placed in some projects sees only those.
-        let placed = read_overview(&db, None, None, &["p".to_string()]).unwrap();
+        let placed = read_overview(&db, None, &["p".to_string()]).unwrap();
         assert_eq!(placed["projects"].as_array().unwrap().len(), 1);
         assert_eq!(placed["projects"][0]["name"], "Loja");
         assert_eq!(overview["running"][0]["task"], "Checkout");
@@ -411,10 +362,7 @@ mod tests {
         )
         .is_ok());
 
-        let fallback = read_overview(&db, None, None, &[]).unwrap();
+        let fallback = read_overview(&db, None, &[]).unwrap();
         assert_eq!(fallback["needsYou"], json!([]));
-        // In the room of project "p": it says so.
-        let in_room = read_overview(&db, None, Some("p"), &[]).unwrap();
-        assert_eq!(in_room["room"], "Loja");
     }
 }

@@ -95,15 +95,6 @@ impl SqliteSessionRepo {
             .optional()
             .map_err(repository_error)
         };
-        let room_of = |session_id: &str| -> Result<Option<String>> {
-            conn.query_row(
-                "SELECT project_id FROM dcc_agent_rooms WHERE session_id = ?1",
-                params![session_id],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(repository_error)
-        };
         let mut steps: Vec<OriginStep> = Vec::new();
         for _ in 0..=MAX_PASSES {
             let Some((agent_id, agent)) = agent_of(&turn.session_id)? else {
@@ -118,7 +109,6 @@ impl SqliteSessionRepo {
                 started: what,
                 agent_id,
                 agent,
-                room: room_of(&turn.session_id)?,
                 session_id: turn.session_id.clone(),
                 at: turn.at.clone(),
             });
@@ -169,7 +159,6 @@ impl SqliteSessionRepo {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dcc_core::domain::agent_source::{source_prompt, AgentSource, SourceItem};
     use dcc_core::domain::team_room::handoff_prompt;
 
     /// The walk reads a few columns: the rows are written without the
@@ -221,7 +210,7 @@ mod tests {
     }
 
     #[test]
-    fn a_task_is_followed_back_through_the_pass_to_the_sources_news() {
+    fn a_task_is_followed_back_through_the_pass_to_the_persons_message() {
         let dir = tempfile::tempdir().unwrap();
         let repo = SqliteSessionRepo::open(dir.path().join("database.sqlite")).unwrap();
         seed(&repo);
@@ -229,31 +218,7 @@ mod tests {
             let conn = repo.conn.lock().unwrap();
             agent(&conn, "sup", "Suporte", "s-sup");
             agent(&conn, "dev", "Dev", "s-dev");
-            conn.execute(
-                "INSERT INTO dcc_agent_rooms (session_id, project_id, created_at) VALUES ('s-dev', 'checkout', 't')",
-                [],
-            )
-            .unwrap();
-            let source = AgentSource {
-                id: "src".into(),
-                agent_id: "sup".into(),
-                connector_id: "slack".into(),
-                connector: "Slack".into(),
-                watch: "menções a mim".into(),
-                tool: "slack_search_public".into(),
-                arguments: "{}".into(),
-                every_minutes: 15,
-                enabled: true,
-                proposed: false,
-                last_checked_at: None,
-                created_at: String::new(),
-                room: None,
-            };
-            let news = [SourceItem {
-                id: "1".into(),
-                text: "{\"text\":\"o CEP não calcula frete\",\"permalink\":\"https://acme.slack.com/p1\"}".into(),
-            }];
-            // Suporte: an older turn the person wrote, then the source's news.
+            // Suporte: an older turn the person wrote, then the request.
             turn(
                 &conn,
                 "s-sup",
@@ -268,7 +233,7 @@ mod tests {
                 2,
                 "t-src",
                 "2026-11-14T09:15:00Z",
-                &source_prompt(&source, &news),
+                "o CEP não calcula frete",
             );
             // Dev: the pass from Suporte, whose turn opened the task.
             turn(
@@ -294,24 +259,18 @@ mod tests {
         let origin = repo.task_origin("w-task").unwrap().unwrap();
         assert_eq!(origin.opened_at, "2026-11-14T09:17:00Z");
         assert_eq!(origin.steps.len(), 2);
-        // Oldest first: the source woke Suporte in Geral…
+        // Oldest first: the person asked Suporte…
         let first = &origin.steps[0];
-        assert_eq!((first.agent.as_str(), &first.room), ("Suporte", &None));
+        assert_eq!(first.agent, "Suporte");
         assert_eq!(
             first.started,
-            Started::Source {
-                connector: "Slack".into(),
-                watch: "menções a mim".into(),
+            Started::Person {
                 excerpt: "o CEP não calcula frete".into(),
-                link: Some("https://acme.slack.com/p1".into()),
             }
         );
-        // …and Suporte passed it to Dev, in the Checkout's room, who opened it.
+        // …and Suporte passed it to Dev, who opened it.
         let last = &origin.steps[1];
-        assert_eq!(
-            (last.agent.as_str(), last.room.as_deref()),
-            ("Dev", Some("checkout"))
-        );
+        assert_eq!(last.agent, "Dev");
         assert!(matches!(&last.started, Started::Passed { from, .. } if from == "Suporte"));
         // A task the person made has no origin.
         assert_eq!(repo.task_origin("w-home").unwrap(), None);

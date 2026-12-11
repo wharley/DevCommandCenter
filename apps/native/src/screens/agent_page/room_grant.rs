@@ -20,8 +20,6 @@ pub(super) fn grant_lines(
     let Change::Grants {
         review,
         review_projects,
-        reply,
-        reply_rooms,
         deliver,
         deliver_projects,
         fix_in_task,
@@ -36,10 +34,7 @@ pub(super) fn grant_lines(
             word("agents.change.nowhere")
         } else {
             ids.iter()
-                .map(|id| match id.as_str() {
-                    "" => word("agents.change.general"),
-                    id => project(id),
-                })
+                .map(|id| project(id))
                 .collect::<Vec<_>>()
                 .join(", ")
         }
@@ -65,16 +60,6 @@ pub(super) fn grant_lines(
     }
     if let Some((before, after)) = review_projects {
         push("agents.change.reviewIn", places(before), places(after));
-    }
-    if let Some((before, after)) = reply {
-        push(
-            "agents.autoSend.reply.title",
-            choice("reply", *before),
-            choice("reply", *after),
-        );
-    }
-    if let Some((before, after)) = reply_rooms {
-        push("agents.change.replyIn", places(before), places(after));
     }
     if let Some((before, after)) = deliver {
         push(
@@ -119,8 +104,6 @@ pub(super) fn apply_grants(change: &Change, triggers: &mut AgentTriggers) {
         agent_id,
         review,
         review_projects,
-        reply,
-        reply_rooms,
         deliver,
         deliver_projects,
         fix_in_task,
@@ -146,9 +129,6 @@ pub(super) fn apply_grants(change: &Change, triggers: &mut AgentTriggers) {
     for (project, on) in each(review_projects) {
         triggers.set_review_send_in(agent_id, &project, on);
     }
-    for (room, on) in each(reply_rooms) {
-        triggers.set_reply_send_in(agent_id, &room, on);
-    }
     for (project, on) in each(deliver_projects) {
         triggers.set_deliver_in(agent_id, &project, on);
     }
@@ -165,9 +145,6 @@ pub(super) fn apply_grants(change: &Change, triggers: &mut AgentTriggers) {
                 _ => ReviewSend::Ask,
             },
         );
-    }
-    if let Some((_, after)) = reply {
-        triggers.set_reply_send(agent_id, *after);
     }
     if let Some((_, after)) = deliver {
         triggers.set_deliver(agent_id, *after);
@@ -187,9 +164,7 @@ mod tests {
         Change::Grants {
             agent_id: "rev".into(),
             review: Some(("ask".into(), "decide".into())),
-            review_projects: Some((Vec::new(), vec!["app".into()])),
-            reply: Some((false, true)),
-            reply_rooms: Some((vec!["old".into()], vec!["".into(), "app".into()])),
+            review_projects: Some((vec!["old".into()], vec!["app".into()])),
             deliver: None,
             deliver_projects: None,
             fix_in_task: Some((false, true)),
@@ -233,9 +208,7 @@ mod tests {
             shown,
             [
                 ("agents.autoSend.review.title", "ask", "decide"),
-                ("agents.change.reviewIn", "nowhere", "Checkout"),
-                ("agents.autoSend.reply.title", "ask", "send"),
-                ("agents.change.replyIn", "old", "general, Checkout"),
+                ("agents.change.reviewIn", "old", "Checkout"),
                 ("agents.autoSend.fix.title", "ask", "send"),
                 // The trigger that stays as it was is not on the card.
                 (
@@ -251,23 +224,21 @@ mod tests {
     fn applying_writes_what_the_card_showed_and_no_more() {
         let dir = tempfile::tempdir().unwrap();
         let mut triggers = AgentTriggers::load(dir.path().join("agent-triggers.json"));
-        // Picked by the person before: a room the card takes away, and one
-        // it does not name.
-        triggers.set_reply_send_in("rev", "old", true);
-        triggers.set_reply_send_in("rev", "kept", true);
+        // Picked by the person before: a project the card takes away, and
+        // one it does not name.
+        triggers.set_review_send_in("rev", "old", true);
+        triggers.set_review_send_in("rev", "kept", true);
         triggers.set_deliver("dev", true);
         apply_grants(&grant(), &mut triggers);
         assert_eq!(triggers.review_send_choice("rev"), ReviewSend::Decide);
         assert!(triggers.review_send_in("rev", "app"));
-        assert!(triggers.reply_send_on("rev"));
-        assert!(triggers.reply_send_in("rev", "") && triggers.reply_send_in("rev", "app"));
-        assert!(!triggers.reply_send_in("rev", "old"));
-        assert!(triggers.reply_send_in("rev", "kept"));
+        assert!(!triggers.review_send_in("rev", "old"));
+        assert!(triggers.review_send_in("rev", "kept"));
         assert!(triggers.fix_in_task("rev"));
         assert!(triggers.is_on("rev", Trigger::ReviewReceived));
         // What it does not name is as it was, for it and for the others.
         assert!(!triggers.deliver_on("rev"));
-        assert!(triggers.deliver_on("dev") && !triggers.reply_send_on("dev"));
+        assert!(triggers.deliver_on("dev") && !triggers.fix_in_task("dev"));
         // Not a grant: nothing is written.
         let projects = Change::Projects {
             agent_id: "dev".into(),

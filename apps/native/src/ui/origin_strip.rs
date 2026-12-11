@@ -1,9 +1,8 @@
 //! A task's origin on screen (`data::task_origin`): one quiet line —
-//! "Origem: Dev na sala Checkout ← fonte Slack · menções a mim" — that a
-//! click opens into the chain, oldest first, from the message that started
+//! "Origem: Dev ← pedido seu" — that a click opens into the chain, oldest first, from the message that started
 //! it to the agent that opened the task, with whatever the host adds after
-//! (the pull request, its review). A row that happened in a room goes there
-//! on a click; a message's link opens in the browser. The task's
+//! (the pull request, its review). A row that happened in an agent's
+//! conversation goes there on a click; a message's link opens in the browser. The task's
 //! conversation and the pull request hub draw the same one.
 
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
@@ -21,18 +20,6 @@ fn text(key: &'static str, args: &[(&'static str, String)], cx: &gpui::App) -> S
     cx.t_with(key, &args)
 }
 
-fn room_name(read: &OriginRead, room: &Option<String>, cx: &gpui::App) -> SharedString {
-    match room {
-        Some(id) => read
-            .rooms
-            .get(id)
-            .cloned()
-            .unwrap_or_else(|| id.clone())
-            .into(),
-        None => cx.t("origin.roomGeneral"),
-    }
-}
-
 /// The line, and under it the chain while `open`. `prefix` names the
 /// elements for the host's tests.
 pub(crate) fn origin_strip<T: 'static>(
@@ -41,18 +28,13 @@ pub(crate) fn origin_strip<T: 'static>(
     open: bool,
     tail: Vec<ChainRow>,
     toggle: fn(&mut T, &mut Context<T>),
-    go: fn(&mut T, String, Option<String>, &mut Context<T>),
+    go: fn(&mut T, String, &mut Context<T>),
     cx: &mut Context<T>,
 ) -> Option<AnyElement> {
     let last = read.origin.steps.last()?;
     let colors = cx.theme().colors.clone();
     let english = cx.global::<I18n>().locale() == Locale::En;
-    let who = cx.t_with(
-        "origin.who",
-        &Args::default()
-            .with("agent", last.agent.clone())
-            .with("room", room_name(read, &last.room, cx).to_string()),
-    );
+    let who = last.agent.clone();
     let from = start_label(&read.origin).map(|(key, args)| text(key, &args, cx));
     let line = div()
         .id(SharedString::from(format!("{prefix}-line")))
@@ -113,15 +95,6 @@ pub(crate) fn origin_strip<T: 'static>(
                 if !row.detail.is_empty() {
                     under.push(format!("\"{}\"", row.detail));
                 }
-                if let Some((_, room)) = &row.place {
-                    under.push(
-                        cx.t_with(
-                            "origin.inRoom",
-                            &Args::default().with("room", room_name(read, room, cx).to_string()),
-                        )
-                        .to_string(),
-                    );
-                }
                 if !row.at.is_empty() {
                     under.push(medium_date_time(&row.at, english));
                 }
@@ -148,8 +121,8 @@ pub(crate) fn origin_strip<T: 'static>(
                         element
                             .cursor_pointer()
                             .on_click(cx.listener(move |host, _, _, cx| {
-                                if let Some((agent, room)) = place.clone() {
-                                    go(host, agent, room, cx);
+                                if let Some(agent) = place.clone() {
+                                    go(host, agent, cx);
                                 }
                             }))
                     })

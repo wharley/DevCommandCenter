@@ -53,8 +53,15 @@ impl TeamRoom {
         });
     }
 
-    /// Who would answer what is written, else how the room picks.
-    fn next_hint(&self, text: &str, cx: &gpui::App) -> gpui::SharedString {
+    /// Who would answer what is written, else how the room picks. On an
+    /// agent's own "Conversa" it is always that agent.
+    pub(super) fn next_hint(&self, text: &str, cx: &gpui::App) -> gpui::SharedString {
+        if let Some(agent) = self.focused(cx) {
+            return cx.t_with(
+                "agents.room.hintAgent",
+                &Args::default().with("agent", agent.name),
+            );
+        }
         // A reply goes to whose answer it replies to, whatever is typed.
         if let Some(reply) = &self.reply {
             return cx.t_with(

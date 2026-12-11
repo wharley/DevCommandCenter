@@ -64,7 +64,6 @@ mod agent_changes;
 mod agent_proposals;
 mod agent_reactions;
 mod agent_routines;
-mod agent_sources;
 mod agent_replies;
 mod agents;
 mod ai_memory;
@@ -119,7 +118,6 @@ mod plugin_review;
 mod project_rules;
 mod room_feed;
 mod room_handoffs;
-mod room_lead;
 mod room_line_json;
 mod room_steps;
 mod room_turns;
@@ -1211,47 +1209,6 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
             post(agent_clock::run_routine_now),
         )
         .route(
-            "/api/v1/agents/:agent_id/sources/:source_id/wake",
-            post(agent_clock::read_source_now),
-        )
-        .route(
-            "/api/v1/agents/:agent_id/sources",
-            post(agent_sources::create),
-        )
-        .route(
-            "/api/v1/agents/:agent_id/source-form/connectors",
-            get(agent_sources::form_connectors),
-        )
-        .route(
-            "/api/v1/agents/:agent_id/source-form/tools",
-            post(agent_sources::form_tools),
-        )
-        .route(
-            "/api/v1/agents/:agent_id/source-form/suggest",
-            post(agent_sources::form_suggest),
-        )
-        .route(
-            "/api/v1/agents/:agent_id/source-form/test",
-            post(agent_sources::form_test),
-        )
-        .route(
-            "/api/v1/agents/:agent_id/sources/:source_id/update",
-            post(agent_sources::update),
-        )
-        .route(
-            "/api/v1/agents/:agent_id/sources/:source_id/switch",
-            post(agent_sources::switch),
-        )
-        .route(
-            "/api/v1/agents/:agent_id/sources/:source_id/delete",
-            post(agent_sources::delete),
-        )
-        .route(
-            "/api/v1/agents/:agent_id/sources/:source_id/read",
-            post(agent_sources::read),
-        )
-        .route("/api/v1/rooms/lead", post(room_lead::set))
-        .route(
             "/api/v1/agents/:agent_id/reactions",
             post(agent_reactions::set),
         )
@@ -2226,7 +2183,6 @@ async fn root_handler(State(config): State<Arc<RwLock<HttpConfig>>>) -> Json<Val
             "POST /api/v1/agents/:agent_id/routines/:routine_id/accept",
             "POST /api/v1/agents/:agent_id/routines/:routine_id/ran",
             "POST /api/v1/agents/:agent_id/routines/:routine_id/run",
-            "POST /api/v1/agents/:agent_id/sources/:source_id/wake",
             "POST /api/v1/agents/:agent_id/conversation",
             "POST /api/v1/task-proposals/:proposal_id/start",
             "POST /api/v1/task-proposals/:proposal_id/dismiss",
@@ -7334,7 +7290,8 @@ mod tests {
         assert_eq!(room["working"], json!([]));
         let (status, project) = get_json(&fixture.app, "/api/v1/mobile/room?room=checkout").await;
         assert_eq!(status, StatusCode::OK, "{project}");
-        assert_eq!(project["room"], "checkout");
+        // A room from an older phone is read as the one conversation.
+        assert_eq!(project["room"], Value::Null);
         assert_eq!(project["lines"], json!([]));
         // The rooms: Geral, and no project room yet.
         let (status, rooms) = get_json(&fixture.app, "/api/v1/mobile/rooms").await;
@@ -7350,15 +7307,6 @@ mod tests {
         )
         .await;
         assert_eq!(same["unchanged"], true);
-        // A project with no room left: nothing is sent.
-        let (status, refused) = post_json(
-            &fixture.app,
-            "/api/v1/mobile/room/messages",
-            json!({ "text": "o CI falhou", "room": "gone" }),
-        )
-        .await;
-        assert_eq!(status, StatusCode::CONFLICT, "{refused}");
-        assert!(refused.to_string().contains("roomNotFound"), "{refused}");
         let (status, _) = post_json(
             &fixture.app,
             "/api/v1/mobile/room/messages",
@@ -7456,7 +7404,7 @@ mod tests {
         let (status, room) = get_json(&fixture.app, "/api/v1/mobile/room").await;
         assert_eq!(status, StatusCode::OK, "{room}");
         assert_eq!(room["cards"], json!([]));
-        // Past its limit: a card in Geral, none in a project's room.
+        // Past its limit: a card, whatever room an older phone asks for.
         let session = fixture.session_id.0.clone();
         let (status, body) = post_json(
             &fixture.app,
@@ -7503,7 +7451,7 @@ mod tests {
         let snapshot = room["snapshotId"].as_str().unwrap().to_string();
         let (_, project) = get_json(&fixture.app, "/api/v1/mobile/room?room=checkout").await;
         assert!(
-            !project["cards"]
+            project["cards"]
                 .as_array()
                 .unwrap()
                 .iter()

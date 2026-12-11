@@ -105,7 +105,6 @@ mod tests {
             project_id: project.into(),
             title: None,
             updated_at: "2026-11-09T10:00:00Z".into(),
-            room: None,
         }
     }
 

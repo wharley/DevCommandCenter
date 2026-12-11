@@ -1,10 +1,9 @@
-//! A message the phone writes in a room (`dcc_core::domain::team_room`):
-//! sent once, to whoever the room's rule picks among its own lines (`@`, the
-//! Reviewer's job, who answered last there, the Reviewer), in that agent's
-//! conversation of the room — started the first time, as the desktop's room
-//! does — on the agent's own provider, model, effort and conversation
-//! approval (`dcc_core::domain::agent_run`). The answer comes in that
-//! conversation; the phone reads the room again. While that conversation has
+//! A message the phone writes to the team (`dcc_core::domain::team_room`):
+//! sent once, to whoever the rule picks (`@`, the Reviewer's job, the
+//! Coordinator), in that agent's own conversation — started the first time,
+//! as the desktop does — on the agent's own provider, model, effort and
+//! conversation approval (`dcc_core::domain::agent_run`). The answer comes
+//! in that conversation; the phone reads the team's lines again. While that conversation has
 //! a turn open the message is queued for when it ends
 //! (`dcc_core::domain::team_room_queue`), as the desktop's room does. A
 //! message may also name its conversation (`sessionId`): "Tentar de novo"
@@ -31,18 +30,13 @@ use dcc_infra::db::{SqliteSessionRepo, SqliteWorkspaceRepo};
 use dcc_infra::git::CommandGitOps;
 use dcc_tauri::commands::agent_conversation::agent_home_with_state;
 
-use super::mobile_room::room_param;
-use super::mobile_rooms::project_names;
 use super::room_feed::{read_team, room_lines, Team};
 use super::*;
 
 #[derive(Debug, Deserialize)]
 pub(super) struct RoomMessage {
     text: String,
-    /// The project whose room it is written in; none: Geral.
-    #[serde(default)]
-    room: Option<String>,
-    /// The room's conversation it goes to, past the rule ("Tentar de novo").
+    /// The conversation it goes to, past the rule ("Tentar de novo").
     #[serde(default, rename = "sessionId")]
     session_id: Option<String>,
     /// The stopped turn it tries again.
@@ -50,15 +44,14 @@ pub(super) struct RoomMessage {
     retry_of: Option<String>,
 }
 
-/// Where a message goes: the agent, why, its conversation in the room (none
-/// until the first message) and the room's name.
+/// Where a message goes: the agent, why and its own conversation (none
+/// until the first message).
 pub(super) struct Destination {
     pub agent: ResidentAgent,
     pub reason: RouteReason,
     pub session_id: Option<String>,
-    /// The agent's newest conversation in any room, for what it ran on.
+    /// The agent's newest conversation, for what it ran on.
     pub latest: Option<String>,
-    pub room_name: Option<String>,
     /// That conversation has a turn open, or waits on the person: the
     /// message is queued.
     pub waits: bool,
@@ -80,13 +73,12 @@ pub(super) fn reason_name(reason: RouteReason) -> &'static str {
     }
 }
 
-/// Picks among `agents` by the room's own `lines`.
+/// Picks among `agents` by the team's `lines`.
 fn pick<'a>(
     text: &str,
     agents: &'a [ResidentAgent],
     lines: &[RoomLine],
     now: chrono::DateTime<chrono::Utc>,
-    lead: Option<&str>,
 ) -> Option<(&'a ResidentAgent, RouteReason)> {
     let lines: Vec<&RoomLine> = lines.iter().collect();
     let last = last_answer(&lines, now);
@@ -102,38 +94,17 @@ fn pick<'a>(
         text,
         &team,
         last.as_ref().map(|(id, minutes)| (id.as_str(), *minutes)),
-        lead,
     )?;
     let agent = agents.iter().find(|agent| agent.id == mate.id)?;
     Some((agent, reason))
 }
 
-/// The room's name, or the refusal when the project's room is gone.
-pub(super) fn room_name(
-    db_path: &Path,
-    room: Option<&str>,
-) -> Result<Result<Option<String>, HttpApiError>, String> {
-    let Some(project) = room else {
-        return Ok(Ok(None));
-    };
-    let names = project_names(db_path)?;
-    Ok(match names.into_iter().find(|(id, _)| id == project) {
-        Some((_, name)) => Ok(Some(name)),
-        None => Err(HttpApiError::Refused(
-            "roomNotFound",
-            "this project's room is gone".to_string(),
-            json!({ "room": project }),
-        )),
-    })
-}
-
-/// Where `agent` answers in `room`, read from `team`.
+/// Where `agent` answers, read from `team`.
 pub(super) fn destination_of(
     team: &Team,
     agent: &ResidentAgent,
     reason: RouteReason,
     session_id: Option<String>,
-    room_name: Option<String>,
 ) -> Destination {
     let binding = session_id.as_deref().and_then(|id| {
         team.bindings
@@ -150,9 +121,8 @@ pub(super) fn destination_of(
     Destination {
         agent: agent.clone(),
         reason,
-        latest: team.latest_conversation(&agent.id),
+        latest: team.conversation(&agent.id),
         session_id,
-        room_name,
         waits,
     }
 }
@@ -160,19 +130,14 @@ pub(super) fn destination_of(
 fn destination(
     db_path: &Path,
     text: &str,
-    room: Option<&str>,
     session_id: Option<&str>,
 ) -> Result<Result<Destination, HttpApiError>, String> {
     let repo = SqliteSessionRepo::open_read_only(db_path).map_err(|error| error.to_string())?;
-    let room_name = match room_name(db_path, room)? {
-        Ok(name) => name,
-        Err(refused) => return Ok(Err(refused)),
-    };
     let team = read_team(&repo)?;
     if let Some(session_id) = session_id {
-        // Only one of the room's own conversations.
+        // Only one of the agents' own conversations.
         let agent = team
-            .room_homes(room)
+            .homes()
             .into_iter()
             .find(|home| home.session_id == session_id)
             .and_then(|home| team.agents.iter().find(|agent| agent.id == home.agent_id));
@@ -182,35 +147,24 @@ fn destination(
                 agent,
                 RouteReason::Continues,
                 Some(session_id.to_string()),
-                room_name,
             )),
             None => Err(HttpApiError::Refused(
                 "roomNoConversation",
-                "that conversation is not in this room".to_string(),
+                "that conversation is not an agent's own".to_string(),
                 json!({ "sessionId": session_id }),
             )),
         });
     }
-    let lines = room_lines(&repo, &team.room_homes(room))?;
-    // The agent the person set to answer in this room by default.
-    let lead = repo.room_lead(room).ok().flatten();
-    let Some((agent, reason)) = pick(
-        text,
-        &team.agents,
-        &lines,
-        chrono::Utc::now(),
-        lead.as_deref(),
-    ) else {
+    let lines = room_lines(&repo, &team.homes())?;
+    let Some((agent, reason)) = pick(text, &team.agents, &lines, chrono::Utc::now()) else {
         return Ok(Err(HttpApiError::Refused(
             "roomNoAgent",
             "no agent can answer".to_string(),
             json!({}),
         )));
     };
-    let session_id = team.conversation(&agent.id, room);
-    Ok(Ok(destination_of(
-        &team, agent, reason, session_id, room_name,
-    )))
+    let session_id = team.conversation(&agent.id);
+    Ok(Ok(destination_of(&team, agent, reason, session_id)))
 }
 
 /// The provider and model picked "where the message is written": on the
@@ -236,20 +190,16 @@ fn fallback_pick(
     (Some(provider.id.0.clone()), model)
 }
 
-/// "Conversa com Dev", "· Loja" in a project's room, as the desktop names it.
-fn conversation_title(agent: &str, room_name: Option<&str>) -> String {
-    match room_name {
-        Some(project) => format!("Conversa com {agent} · {project}"),
-        None => format!("Conversa com {agent}"),
-    }
+/// "Conversa com Dev", as the desktop names it.
+fn conversation_title(agent: &str) -> String {
+    format!("Conversa com {agent}")
 }
 
-/// The agent's own conversation in `room`, started: its home task (made
-/// the first time), a session there on `pick`, bound to the agent and room.
+/// The agent's own conversation, started: its home task (made the first
+/// time), a session there on `pick`, bound to the agent.
 async fn start_conversation(
     backend: &HttpBackend,
     to: &Destination,
-    room: Option<&str>,
     pick: &AgentRunPick,
     runtime: Option<ProviderRuntimeConfig>,
 ) -> Result<String, HttpApiError> {
@@ -257,7 +207,7 @@ async fn start_conversation(
     let home = agent_home_with_state(state, &to.agent.id)
         .await
         .map_err(HttpApiError::bad_request)?;
-    let title = conversation_title(&to.agent.name, to.room_name.as_deref());
+    let title = conversation_title(&to.agent.name);
     let repo = SqliteWorkspaceRepo::open(&backend.workspace.db_path)
         .map_err(|error| HttpApiError::internal(error.to_string()))?;
     let open_home = repo
@@ -307,13 +257,7 @@ async fn start_conversation(
         .map_err(classify_session_error)?
         .session
         .id;
-    let bound = state
-        .bind_session_agent(&session, &to.agent.id)
-        .and_then(|()| match room {
-            Some(project) => state.set_session_room(&session, project),
-            None => Ok(()),
-        });
-    if let Err(error) = bound {
+    if let Err(error) = state.bind_session_agent(&session, &to.agent.id) {
         // Without the binding it would be a plain session with no role.
         let _ = close_session(
             state,
@@ -345,15 +289,14 @@ fn run_error(agent: &str, error: AgentRunError) -> HttpApiError {
     }
 }
 
-/// Sends `text` to `to` in `room`, on the agent's own provider and model:
-/// into its conversation there (started the first time), or queued while
+/// Sends `text` to `to`, on the agent's own provider and model: into its
+/// own conversation (started the first time), or queued while
 /// that conversation has a turn open. `retry_of`: the stopped turn it tries
 /// again.
 pub(super) async fn deliver(
     config: Arc<RwLock<HttpConfig>>,
     backend: &Arc<HttpBackend>,
     to: &Destination,
-    room: Option<&str>,
     text: &str,
     retry_of: Option<&str>,
 ) -> Result<Delivered, HttpApiError> {
@@ -406,7 +349,7 @@ pub(super) async fn deliver(
         (!keeps).then(|| agent_run_runtime(base.flatten(), own_account).unwrap_or_default());
     let session_id = match to.session_id.clone() {
         Some(session) => session,
-        None => start_conversation(backend, to, room, &pick, runtime.clone()).await?,
+        None => start_conversation(backend, to, &pick, runtime.clone()).await?,
     };
     if retry_of.is_some() {
         // Not closed by the stop: nothing to reopen.
@@ -470,21 +413,20 @@ fn turn_ended(error: &str) -> bool {
 
 /// What the phone reads back of a message sent: who took it and whether it
 /// waits in the queue.
-pub(super) fn sent_json(to: &Destination, delivered: &Delivered, room: Option<&str>) -> Value {
+pub(super) fn sent_json(to: &Destination, delivered: &Delivered) -> Value {
     json!({
         "agentId": to.agent.id,
         "agentName": to.agent.name,
         "reason": reason_name(to.reason),
         "sessionId": delivered.session_id,
-        "room": room,
         "queued": delivered.queued.is_some(),
         "queuedId": delivered.queued,
     })
 }
 
-/// `POST /api/v1/mobile/room/messages`: `{text, room?}` to whoever the
-/// rule picks in that room; with `sessionId` (and `retryOf`) to that
-/// conversation of the room.
+/// `POST /api/v1/mobile/room/messages`: `{text}` to whoever the rule picks
+/// (a `room` an older phone sends is ignored); with `sessionId` (and
+/// `retryOf`) to that conversation.
 pub(super) async fn send(
     State(config): State<Arc<RwLock<HttpConfig>>>,
     State(backend): State<Arc<HttpBackend>>,
@@ -494,34 +436,23 @@ pub(super) async fn send(
     if text.is_empty() {
         return Err(HttpApiError::bad_request("empty message".to_string()));
     }
-    let room = room_param(message.room);
     let db_path = backend.workspace.db_path.clone();
     let session_id = message
         .session_id
         .map(|id| id.trim().to_string())
         .filter(|id| !id.is_empty());
     let to = {
-        let (text, room) = (text.clone(), room.clone());
-        tokio::task::spawn_blocking(move || {
-            destination(&db_path, &text, room.as_deref(), session_id.as_deref())
-        })
-        .await
-        .map_err(|error| HttpApiError::internal(error.to_string()))?
-        .map_err(HttpApiError::internal)??
+        let text = text.clone();
+        tokio::task::spawn_blocking(move || destination(&db_path, &text, session_id.as_deref()))
+            .await
+            .map_err(|error| HttpApiError::internal(error.to_string()))?
+            .map_err(HttpApiError::internal)??
     };
     let retry_of = message.retry_of.filter(|_| to.session_id.is_some());
-    let delivered = deliver(
-        config,
-        &backend,
-        &to,
-        room.as_deref(),
-        &text,
-        retry_of.as_deref(),
-    )
-    .await?;
+    let delivered = deliver(config, &backend, &to, &text, retry_of.as_deref()).await?;
     // The person wrote it: the agent's brake starts over.
     super::agent_clock::attended(&backend, &to.agent.id);
-    Ok(Json(sent_json(&to, &delivered, room.as_deref())))
+    Ok(Json(sent_json(&to, &delivered)))
 }
 
 #[cfg(test)]
@@ -544,7 +475,7 @@ mod tests {
     }
 
     #[test]
-    fn the_rooms_own_lines_decide_who_continues() {
+    fn the_teams_lines_decide_who_continues() {
         let agents = vec![
             super::super::room_feed::tests::agent("dev"),
             super::super::room_feed::tests::agent("ops"),
@@ -553,20 +484,16 @@ mod tests {
             .unwrap()
             .with_timezone(&chrono::Utc);
         let lines = [answered("ops", "2026-11-10T10:00:00Z")];
-        let (agent, reason) = pick("e o deploy?", &agents, &lines, now, None).unwrap();
+        let (agent, reason) = pick("e o deploy?", &agents, &lines, now).unwrap();
         assert_eq!((agent.id.as_str(), reason), ("ops", RouteReason::Continues));
-        let (agent, reason) = pick("@Agente dev olha isso", &agents, &lines, now, None).unwrap();
+        let (agent, reason) = pick("@Agente dev olha isso", &agents, &lines, now).unwrap();
         assert_eq!((agent.id.as_str(), reason), ("dev", RouteReason::Mention));
         assert_eq!(reason_name(RouteReason::Default), "default");
     }
 
     #[test]
-    fn a_conversation_is_named_after_the_agent_and_its_room() {
-        assert_eq!(conversation_title("Dev", None), "Conversa com Dev");
-        assert_eq!(
-            conversation_title("Dev", Some("Loja")),
-            "Conversa com Dev · Loja"
-        );
+    fn a_conversation_is_named_after_the_agent() {
+        assert_eq!(conversation_title("Dev"), "Conversa com Dev");
     }
 
     #[test]
@@ -607,23 +534,11 @@ mod tests {
         let team = super::super::room_feed::tests::team();
         let dev = &team.agents[0];
         // "s-dev-room" runs (and waits on a permission): queued.
-        let busy = destination_of(
-            &team,
-            dev,
-            RouteReason::Mention,
-            Some("s-dev-room".into()),
-            None,
-        );
+        let busy = destination_of(&team, dev, RouteReason::Mention, Some("s-dev-room".into()));
         assert!(busy.waits);
-        let idle = destination_of(
-            &team,
-            dev,
-            RouteReason::Mention,
-            Some("s-geral".into()),
-            None,
-        );
+        let idle = destination_of(&team, dev, RouteReason::Mention, Some("s-geral".into()));
         assert!(!idle.waits);
-        let first = destination_of(&team, dev, RouteReason::Default, None, None);
+        let first = destination_of(&team, dev, RouteReason::Default, None);
         assert!(!first.waits);
         assert_eq!(first.latest.as_deref(), Some("s-dev-room"));
         let sent = sent_json(
@@ -632,7 +547,6 @@ mod tests {
                 session_id: "s-dev-room".into(),
                 queued: Some("q-1".into()),
             },
-            Some("checkout"),
         );
         assert_eq!(sent["queued"], true);
         assert_eq!(sent["queuedId"], "q-1");

@@ -50,7 +50,7 @@ pub fn definition() -> Value {
             "type": "object",
             "additionalProperties": false,
             "properties": {
-                "topic": {"type": "string", "minLength": 1, "maxLength": 64, "description": "A topic's id from the list, e.g. agentSources."},
+                "topic": {"type": "string", "minLength": 1, "maxLength": 64, "description": "A topic's id from the list, e.g. agentTeam."},
                 "language": {"type": "string", "enum": LANGUAGES, "default": "pt-BR"}
             }
         },
@@ -168,22 +168,22 @@ mod tests {
         assert!(!error);
         for id in [
             "agents",
-            "agentRooms",
-            "agentSources",
+            "agentTeam",
+            "agentRoutines",
             "agentAutoSend",
             "mcp",
         ] {
             assert!(list.contains(&format!("{id} — ")), "{id}");
         }
         let read = |args: Value| read_help(&parse(Some(args)).unwrap());
-        let (page, error) = read(json!({"topic": "agentSources"}));
+        let (page, error) = read(json!({"topic": "agentRoutines"}));
         assert!(!error);
         // The labels stay as the app shows them, steps are numbered.
-        assert!(page.contains("[Avisar na sala]") && page.contains("\n1. "));
-        let (english, _) = read(json!({"topic": "agentSources", "language": "en"}));
-        assert!(english.contains("[Notify in room]"));
+        assert!(page.contains("[Nova rotina]") && page.contains("\n1. "));
+        let (english, _) = read(json!({"topic": "agentRoutines", "language": "en"}));
+        assert!(english.contains("[New routine]"));
         // No such topic: it says so and lists the ones there are.
         let (missing, error) = read(json!({"topic": "nope"}));
-        assert!(error && missing.contains("agentRooms — "));
+        assert!(error && missing.contains("agentTeam — "));
     }
 }

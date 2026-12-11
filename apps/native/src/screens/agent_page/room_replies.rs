@@ -148,7 +148,7 @@ impl TeamRoom {
         .detach();
     }
 
-    /// The replies agents proposed in this room, a card each.
+    /// The replies agents proposed, a card each.
     pub(super) fn reply_cards(
         &self,
         agents: &[AgentRecord],
@@ -156,7 +156,7 @@ impl TeamRoom {
     ) -> Vec<AnyElement> {
         let waiting: Vec<AgentReply> = cx
             .try_global::<Replies>()
-            .map(|replies| replies.in_room(&self.room).cloned().collect())
+            .map(|replies| replies.list.clone())
             .unwrap_or_default();
         let mut rows = Vec::new();
         for (index, reply) in waiting.iter().enumerate() {

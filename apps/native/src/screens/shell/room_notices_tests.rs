@@ -48,7 +48,6 @@ fn dev(state: AgentState, completed: Option<&str>, at: &str) -> AgentRecord {
             project_id: home_project_id("dev"),
             title: None,
             updated_at: at.into(),
-            room: None,
         }],
     }
 }
@@ -129,7 +128,7 @@ fn a_finished_turn_in_the_back_is_a_system_notice(cx: &mut TestAppContext) {
     assert_eq!(
         crate::ui::attention::take_sent(),
         vec![(
-            "Dev terminou na Geral".to_string(),
+            "Dev terminou".to_string(),
             "Troquei o TTL do cache.".to_string(),
             false
         )]

@@ -28,15 +28,8 @@ const EDGE: f32 = 20.0;
 const TIGHT: f32 = 4.0;
 
 /// `content` in the column's width; nothing at all when it draws nothing.
-/// `tight` when it joins the row above (an answer in a group); `gutter`
-/// keeps the left margin free for the trail when the room is narrow.
-fn item(
-    content: Vec<AnyElement>,
-    first: bool,
-    last: bool,
-    tight: bool,
-    gutter: bool,
-) -> AnyElement {
+/// `tight` when it joins the row above (an answer in a group).
+fn item(content: Vec<AnyElement>, first: bool, last: bool, tight: bool) -> AnyElement {
     if content.is_empty() {
         return div().when(last, |end| end.h(px(EDGE))).into_any_element();
     }
@@ -44,9 +37,6 @@ fn item(
         .w_full()
         .flex()
         .justify_center()
-        .when(gutter, |row| {
-            row.pl(px(crate::ui::trail::GUTTER_WIDTH - 24.0))
-        })
         .child(
             div()
                 .w_full()
@@ -87,26 +77,7 @@ impl TeamRoom {
             None => self.tail(&model, window, cx),
         };
         let tight = matches!(model.rows.get(index), Some(Row::Line { first: false, .. }));
-        let gutter = super::room_trail::needs_gutter(self.width.get());
-        item(
-            content,
-            index == 0,
-            index >= model.rows.len(),
-            tight,
-            gutter,
-        )
-    }
-
-    /// A row inside a subject's block: drawn as any row is.
-    pub(super) fn inner_row(
-        &mut self,
-        row: &Row,
-        model: &RoomModel,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        let content = self.row(row, model, window, cx);
-        self.find_ring(row, content, GAP, cx)
+        item(content, index == 0, index >= model.rows.len(), tight)
     }
 
     fn row(
@@ -126,16 +97,6 @@ impl TeamRoom {
             Row::Recap => self.recap_card(cx).into_iter().collect(),
             Row::Bulletin => vec![self.bulletin_card(&model.agents, cx)],
             Row::Day { day } => vec![self.day_row(*day, cx)],
-            Row::Sources { key, lines, open } => self.sources_row(key, lines, *open, cx),
-            Row::Subject {
-                key,
-                title,
-                state,
-                count,
-                open,
-                rows,
-                ..
-            } => self.subject_row(key, title, *state, *count, *open, rows, model, window, cx),
             Row::Line {
                 index,
                 line,
@@ -194,7 +155,7 @@ impl TeamRoom {
         }
         if line
             .text
-            .starts_with(dcc_core::domain::agent_source::SOURCE_MARK)
+            .starts_with(dcc_core::domain::old_source_line::SOURCE_MARK)
         {
             return self
                 .source_line(index, &line.text, cx)
@@ -221,7 +182,6 @@ impl TeamRoom {
     ) -> Vec<AnyElement> {
         let agents = &model.agents;
         let whole = self.focus.is_none();
-        let geral = self.is_geral();
         let shown: Vec<AgentRecord> = agents
             .iter()
             .filter(|agent| self.shows(&agent.id))
@@ -229,19 +189,15 @@ impl TeamRoom {
             .collect();
         let mut rows: Vec<AnyElement> = Vec::new();
         // What DCC itself has for the person now: the space.
-        if whole && geral {
+        if whole {
             rows.extend(self.cleanup_card(cx));
         }
-        if geral {
-            rows.extend(self.limit_rows(&shown, cx));
-            rows.extend(self.routine_cards(&shown, cx));
-            rows.extend(self.proposal_cards(agents, cx));
-        }
+        rows.extend(self.limit_rows(&shown, cx));
+        rows.extend(self.routine_cards(&shown, cx));
+        rows.extend(self.proposal_cards(agents, cx));
         // A change to what exists waits wherever its agent is on screen.
         rows.extend(self.adjust_cards(agents, cx));
-        // A source's proposal shows in the room it was asked in.
-        rows.extend(self.source_cards(&shown, cx));
-        // A reply waits under the answers, in the room it was asked in.
+        // A reply waits under the answers.
         rows.extend(self.reply_cards(&shown, cx));
         rows.extend(self.pending_rows(agents, &model.mentions, whole, window, cx));
         // Tasks opened here that still run.

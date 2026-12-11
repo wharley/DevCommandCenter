@@ -1,6 +1,6 @@
 //! `dcc_team_state`: in a resident agent's own conversation, how the team is
 //! set up — each agent's model, projects, triggers, what it sends without
-//! asking, its sources with the room each brings news to, its routines —
+//! asking, its routines —
 //! and what in it does not close (`agent_grants_check`, the rules of the
 //! desktop's "Conferir"). It is what answers "is this set up right?" and
 //! "why did nothing happen?" without the person reading settings screen by
@@ -13,7 +13,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use dcc_core::domain::agent_conversation::TEAM_STATE_TOOL;
-use dcc_core::domain::agent_grants_check::{gaps, stored_grants, Grants, GENERAL_ROOM};
+use dcc_core::domain::agent_grants_check::{gaps, stored_grants, Grants};
 use dcc_core::domain::session::SessionId;
 use dcc_tauri::state::SessionCommandState;
 use rusqlite::{Connection, OpenFlags};
@@ -31,7 +31,7 @@ pub fn is_team_state_tool(name: &str) -> bool {
 pub fn definition() -> Value {
     json!({
         "name": TEAM_STATE_TOOL,
-        "description": "Only in your own conversation as a DCC resident agent: how the person's team of agents is set up, read from what is stored. For each agent: its model, the projects it works in (all, or the chosen ones), whether it starts tasks by itself, who it may pass work to, the triggers turned on, what it sends without asking and where (reviews, replies, a task's delivery, the announcement, fixing in the task), its sources (connector, what each watches, how often, the room it brings news to, when it last read) and its routines; notClosing lists what is set that will not do what the person expects, and notes what follows from where a source is. Call it before saying whether the setup is right or why something did not happen, and answer from it, not from memory. It shows settings and switches, never what was said in a conversation; it changes nothing. A task an event opens starts by itself only in a project chosen for the agent or in the project of the room the turn runs in; elsewhere it waits as a card.",
+        "description": "Only in your own conversation as a DCC resident agent: how the person's team of agents is set up, read from what is stored. For each agent: its model, the projects it works in (all, or the chosen ones), whether it starts tasks by itself, who it may pass work to, the triggers turned on, what it sends without asking and where (reviews, a task's delivery and whether it announces the pull request, fixing in the task) and its routines; notClosing lists what is set that will not do what the person expects. A proposed reply always waits for the person's \"Enviar\". Call it before saying whether the setup is right or why something did not happen, and answer from it, not from memory. It shows settings and switches, never what was said in a conversation; it changes nothing. A task an event opens starts by itself only in a project chosen for the agent; elsewhere it waits as a card.",
         "inputSchema": {"type": "object", "additionalProperties": false, "properties": {}},
         "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
     })
@@ -111,66 +111,9 @@ fn agents(conn: &Connection) -> Result<Vec<Agent>, rusqlite::Error> {
     agents
 }
 
-/// The room a grant or a source names: Geral, or the project's name.
-fn room_name(room: &str, projects: &HashMap<String, String>) -> String {
-    if room == GENERAL_ROOM {
-        "Geral".to_string()
-    } else {
-        projects
-            .get(room)
-            .cloned()
-            .unwrap_or_else(|| room.to_string())
-    }
-}
-
-/// An agent's sources as it reads them, and the room of each.
-fn sources(
-    conn: &Connection,
-    agent_id: &str,
-    projects: &HashMap<String, String>,
-) -> Result<(Vec<Value>, Vec<Option<String>>), rusqlite::Error> {
-    let mut statement = conn.prepare(
-        "SELECT connector, watch, every_minutes, enabled, proposed, room_project_id,
-                last_checked_at
-         FROM dcc_agent_sources WHERE agent_id = ?1 ORDER BY created_at",
-    )?;
-    let rows = statement
-        .query_map([agent_id], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, i64>(2)?,
-                row.get::<_, i64>(3)? != 0,
-                row.get::<_, i64>(4)? != 0,
-                row.get::<_, Option<String>>(5)?,
-                row.get::<_, Option<String>>(6)?,
-            ))
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut views = Vec::new();
-    let mut rooms = Vec::new();
-    for (connector, watch, every, enabled, proposed, room, last) in rows {
-        let room = room.filter(|room| !room.is_empty());
-        let mut view = json!({
-            "connector": connector,
-            "watches": watch,
-            "everyMinutes": every,
-            "on": enabled && !proposed,
-            "room": room_name(room.as_deref().unwrap_or(GENERAL_ROOM), projects),
-        });
-        if proposed {
-            view["waitsForThePerson"] = json!(true);
-        }
-        match last {
-            Some(last) => view["lastRead"] = json!(crate::overview_tool::local_time(&last)),
-            None => view["lastRead"] = json!("never"),
-        }
-        if enabled && !proposed {
-            rooms.push(room);
-        }
-        views.push(view);
-    }
-    Ok((views, rooms))
+/// A project's name, or its id when it is gone.
+fn project_name(id: &str, projects: &HashMap<String, String>) -> String {
+    projects.get(id).cloned().unwrap_or_else(|| id.to_string())
 }
 
 fn routines(conn: &Connection, agent_id: &str) -> Result<Vec<Value>, rusqlite::Error> {
@@ -203,8 +146,9 @@ fn sends(
     agent_id: &str,
     projects: &HashMap<String, String>,
 ) -> Value {
-    let named =
-        |ids: &[String]| -> Vec<String> { ids.iter().map(|id| room_name(id, projects)).collect() };
+    let named = |ids: &[String]| -> Vec<String> {
+        ids.iter().map(|id| project_name(id, projects)).collect()
+    };
     let mut sends = json!({});
     if grants.review {
         sends["reviews"] = json!({
@@ -212,41 +156,18 @@ fn sends(
             "projects": named(&grants.review_projects),
         });
     }
-    if grants.reply {
-        sends["replies"] = json!({"rooms": named(&grants.reply_rooms)});
-    }
     if grants.deliver {
         sends["taskDelivery"] = json!({
             "projects": named(&grants.deliver_projects),
-            "announcesThePullRequest": grants.announces,
+            "announcesThePullRequest": file["autoSend"][agent_id]["deliverNote"]
+                .as_str()
+                .is_some_and(|note| !note.trim().is_empty()),
         });
     }
     if grants.fix_in_task {
         sends["reviewCommentsGoToTheTask"] = json!(true);
     }
     sends
-}
-
-/// What follows from where the agent's sources are.
-fn source_notes(
-    agent: &Agent,
-    rooms: &[Option<String>],
-    projects: &HashMap<String, String>,
-) -> Vec<String> {
-    let mut notes = Vec::new();
-    if rooms.iter().any(Option::is_none) && agent.projects.is_empty() {
-        notes.push("A source of its brings news to Geral, which has no project, and no project is chosen for it: a task opened from that news waits as a card instead of starting. Moving the source to the project's room is what says where its requests belong.".to_string());
-    }
-    for room in rooms.iter().flatten() {
-        if !agent.projects.is_empty() && !agent.projects.contains(room) {
-            notes.push(format!(
-                "A source of its is in the room of {}, which is not among its chosen projects.",
-                room_name(room, projects)
-            ));
-        }
-    }
-    notes.dedup();
-    notes
 }
 
 /// The team's state as an agent reads it.
@@ -265,8 +186,6 @@ pub fn read_team_state(db_path: &Path) -> Result<Value, String> {
     let mut views = Vec::new();
     for agent in &team {
         let grants = stored_grants(&file, &agent.id);
-        let (sources, rooms) =
-            sources(&conn, &agent.id, &projects).map_err(|error| error.to_string())?;
         let routines = routines(&conn, &agent.id).map_err(|error| error.to_string())?;
         let mut view = json!({
             "name": agent.name,
@@ -274,7 +193,7 @@ pub fn read_team_state(db_path: &Path) -> Result<Value, String> {
             "projects": if agent.projects.is_empty() {
                 json!("all")
             } else {
-                json!(agent.projects.iter().map(|id| room_name(id, &projects)).collect::<Vec<_>>())
+                json!(agent.projects.iter().map(|id| project_name(id, &projects)).collect::<Vec<_>>())
             },
             "startsTasksByItself": agent.starts_tasks,
             "mayPassWorkTo": agent
@@ -284,10 +203,8 @@ pub fn read_team_state(db_path: &Path) -> Result<Value, String> {
                 .collect::<Vec<_>>(),
             "triggersOn": grants.triggers.iter().map(|trigger| trigger.id()).collect::<Vec<_>>(),
             "sendsWithoutAsking": sends(&grants, &file, &agent.id, &projects),
-            "sources": sources,
             "routines": routines,
-            "notClosing": gaps(&grants, &rooms).into_iter().map(|gap| gap.says()).collect::<Vec<_>>(),
-            "notes": source_notes(agent, &rooms, &projects),
+            "notClosing": gaps(&grants).into_iter().map(|gap| gap.says()).collect::<Vec<_>>(),
         });
         let model = [&agent.provider, &agent.model, &agent.effort]
             .into_iter()
@@ -357,14 +274,12 @@ mod tests {
         conn.execute_batch(
             "CREATE TABLE dcc_repositories (project_id TEXT, display_name TEXT, name TEXT);
             CREATE TABLE dcc_agents (id TEXT, name TEXT, role TEXT, provider_id TEXT, model TEXT, effort TEXT, projects_json TEXT, may_call_json TEXT, auto_start_tasks INTEGER, deleted_at TEXT, created_at TEXT);
-            CREATE TABLE dcc_agent_sources (agent_id TEXT, connector TEXT, watch TEXT, every_minutes INTEGER, enabled INTEGER, proposed INTEGER, room_project_id TEXT, last_checked_at TEXT, created_at TEXT);
             CREATE TABLE dcc_agent_routines (agent_id TEXT, days TEXT, hour INTEGER, minute INTEGER, enabled INTEGER, proposed INTEGER, last_run_at TEXT);
             INSERT INTO dcc_repositories VALUES ('app', 'Checkout', 'vendeagora-app');
             INSERT INTO dcc_repositories VALUES ('dcc-agent-sup', NULL, 'sup');
             INSERT INTO dcc_agents VALUES ('sup', 'Suporte', 'Suporte', 'codex', 'gpt', 'medium', NULL, '[\"dev\"]', 0, NULL, '1');
             INSERT INTO dcc_agents VALUES ('dev', 'Dev', 'Dev', NULL, NULL, NULL, '[\"app\"]', NULL, 1, NULL, '2');
             INSERT INTO dcc_agents VALUES ('old', 'Repórter', 'x', NULL, NULL, NULL, NULL, NULL, 0, '2026-01-01', '3');
-            INSERT INTO dcc_agent_sources VALUES ('sup', 'Slack', 'menções a mim', 1, 1, 0, NULL, NULL, '1');
             INSERT INTO dcc_agent_routines VALUES ('dev', 'mon,tue', 9, 5, 1, 0, NULL);",
         )
         .unwrap();
@@ -375,7 +290,7 @@ mod tests {
                 "on": {"dev": ["ciFailed"]},
                 "ceilings": {"dev": 10},
                 "autoSend": {
-                    "sup": {"reply": true, "replyRooms": ["app"]},
+                    "sup": {"deliver": true},
                     "dev": {"deliver": true, "deliverProjects": ["app"], "deliverNote": "avise"},
                 }
             })
@@ -395,16 +310,9 @@ mod tests {
         assert_eq!(sup["model"], "codex · gpt · medium");
         assert_eq!(sup["projects"], "all");
         assert_eq!(sup["mayPassWorkTo"], json!(["Dev"]));
-        assert_eq!(sup["sources"][0]["room"], "Geral");
-        assert_eq!(sup["sources"][0]["lastRead"], "never");
-        assert_eq!(
-            sup["sendsWithoutAsking"]["replies"]["rooms"],
-            json!(["Checkout"])
-        );
-        // Its replies are granted in Checkout and its source is in Geral.
+        // Delivery turned on with no project holds nowhere.
         assert_eq!(sup["notClosing"].as_array().unwrap().len(), 1);
-        assert!(sup["notClosing"][0].as_str().unwrap().contains("source"));
-        assert!(sup["notes"][0].as_str().unwrap().contains("Geral"));
+        assert!(sup.get("sources").is_none());
         let dev = &agents[1];
         assert_eq!(dev["projects"], json!(["Checkout"]));
         assert_eq!(dev["startsTasksByItself"], true);
@@ -415,11 +323,8 @@ mod tests {
             dev["sendsWithoutAsking"]["taskDelivery"]["announcesThePullRequest"],
             true
         );
-        // The announcement is written and its replies are not granted.
-        assert!(dev["notClosing"][0]
-            .as_str()
-            .unwrap()
-            .contains("Ao abrir o PR"));
+        // The announcement waits as a card: nothing that does not close.
+        assert_eq!(dev["notClosing"], json!([]));
         assert!(dev.get("model").is_none());
 
         // With no switches file, everything shows as off, and it says so.

@@ -79,22 +79,11 @@ fn read_repos(db_path: &Path) -> Result<Vec<KnownRepo>, String> {
     Ok(repos)
 }
 
-/// The repository `repo` names (or the room's, when left out).
-pub fn pick(repos: &[KnownRepo], repo: Option<&str>, room: Option<&str>) -> Result<Pick, String> {
+/// The repository `repo` names.
+pub fn pick(repos: &[KnownRepo], repo: Option<&str>) -> Result<Pick, String> {
     let with_remote = |candidate: &&KnownRepo| candidate.slug().is_some();
     let Some(asked) = repo.map(str::trim).filter(|asked| !asked.is_empty()) else {
-        return room
-            .and_then(|room| {
-                repos
-                    .iter()
-                    .filter(|known| known.project_id == room)
-                    .find(with_remote)
-            })
-            .cloned()
-            .map(Pick::Known)
-            .ok_or_else(|| {
-                "Pass `repo` as owner/name or a DCC project's name; this room has no GitHub repository.".to_string()
-            });
+        return Err("Pass `repo` as owner/name or a DCC project's name.".to_string());
     };
     if let Some(slug) = RepoSlug::parse(asked) {
         let known = repos.iter().find(|known| {
@@ -171,13 +160,9 @@ fn known_target(db_path: &Path, known: &KnownRepo) -> Result<GithubTarget, Strin
     Ok(GithubTarget { host, repo, login })
 }
 
-pub fn resolve_target(
-    db_path: &Path,
-    repo: Option<&str>,
-    room: Option<&str>,
-) -> Result<GithubTarget, String> {
+pub fn resolve_target(db_path: &Path, repo: Option<&str>) -> Result<GithubTarget, String> {
     let repos = read_repos(db_path).unwrap_or_default();
-    let target = match pick(&repos, repo, room)? {
+    let target = match pick(&repos, repo)? {
         Pick::Known(known) => known_target(db_path, &known)?,
         Pick::Slug(repo) => GithubTarget {
             host: DEFAULT_HOST.to_string(),
@@ -205,7 +190,7 @@ mod tests {
     }
 
     #[test]
-    fn a_repository_comes_from_the_slug_the_project_or_the_room() {
+    fn a_repository_comes_from_the_slug_or_the_project() {
         let repos = vec![
             known("p1", "Checkout", "git@github.com:Acme/checkout.git"),
             known("p2", "Notes", ""),
@@ -216,22 +201,18 @@ mod tests {
             Pick::Slug(slug) => format!("unknown {}", slug.full()),
         };
         assert_eq!(
-            slug(pick(&repos, Some("acme/checkout"), None).unwrap()),
+            slug(pick(&repos, Some("acme/checkout")).unwrap()),
             "Acme/checkout"
         );
         assert_eq!(
-            slug(pick(&repos, Some("other/x"), None).unwrap()),
+            slug(pick(&repos, Some("other/x")).unwrap()),
             "unknown other/x"
         );
-        assert_eq!(slug(pick(&repos, Some("site"), None).unwrap()), "acme/site");
-        assert_eq!(
-            slug(pick(&repos, Some("p1"), None).unwrap()),
-            "Acme/checkout"
-        );
-        assert_eq!(slug(pick(&repos, None, Some("p3")).unwrap()), "acme/site");
-        assert!(pick(&repos, None, Some("p2")).is_err(), "no remote");
-        assert!(pick(&repos, None, None).is_err());
-        let error = pick(&repos, Some("Nope"), None).unwrap_err();
+        assert_eq!(slug(pick(&repos, Some("site")).unwrap()), "acme/site");
+        assert_eq!(slug(pick(&repos, Some("p1")).unwrap()), "Acme/checkout");
+        assert!(pick(&repos, Some("p2")).is_err(), "no remote");
+        assert!(pick(&repos, None).is_err());
+        let error = pick(&repos, Some("Nope")).unwrap_err();
         assert!(error.contains("Checkout") && !error.contains("Notes"));
         assert!(is_host("github.acme.com") && !is_host("a b"));
     }

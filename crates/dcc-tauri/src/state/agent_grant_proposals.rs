@@ -22,9 +22,6 @@ pub struct ProposedGrants {
     pub agent: String,
     pub review: Option<String>,
     pub review_projects: Option<Vec<String>>,
-    pub reply: Option<bool>,
-    /// Project names, or "Geral".
-    pub reply_rooms: Option<Vec<String>>,
     pub deliver: Option<bool>,
     pub deliver_projects: Option<Vec<String>>,
     pub fix_in_task: Option<bool>,
@@ -83,27 +80,9 @@ impl SessionCommandState {
                 })?;
             triggers.push((trigger, *on));
         }
-        let reply_rooms = proposed
-            .reply_rooms
-            .as_ref()
-            .map(|rooms| {
-                rooms
-                    .iter()
-                    .map(|room| {
-                        if super::agent_changes::is_general(room) {
-                            Ok(String::new())
-                        } else {
-                            self.project_of_name(room)
-                        }
-                    })
-                    .collect::<Result<Vec<_>>>()
-            })
-            .transpose()?;
         let wanted = WantedGrants {
             review: proposed.review.map(|review| review.trim().to_lowercase()),
             review_projects: self.project_ids(&proposed.review_projects)?,
-            reply: proposed.reply,
-            reply_rooms,
             deliver: proposed.deliver,
             deliver_projects: self.project_ids(&proposed.deliver_projects)?,
             fix_in_task: proposed.fix_in_task,

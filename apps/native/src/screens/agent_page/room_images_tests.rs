@@ -46,7 +46,6 @@ fn reviewer() -> AgentRecord {
             project_id: "dcc-agent-rev".into(),
             title: None,
             updated_at: "2026-11-10T10:00:00Z".into(),
-            room: None,
         }],
     }
 }

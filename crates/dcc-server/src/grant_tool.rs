@@ -1,5 +1,5 @@
 //! `dcc_propose_grant`: the Guide proposes what an agent does without
-//! asking — sending its reviews, its replies, delivering its tasks, fixing
+//! asking — sending its reviews, delivering its tasks, fixing
 //! review comments in the task, the triggers that wake it — as a card the
 //! person applies (`dcc_core::domain::agent_grant_proposal`). Only the
 //! Guide, never for itself; the server stores the proposal and turns
@@ -26,10 +26,6 @@ struct GrantArgs {
     review: Option<String>,
     #[serde(default)]
     review_projects: Option<Vec<String>>,
-    #[serde(default)]
-    reply: Option<bool>,
-    #[serde(default)]
-    reply_rooms: Option<Vec<String>>,
     #[serde(default)]
     deliver: Option<bool>,
     #[serde(default)]
@@ -59,8 +55,6 @@ impl GrantArgs {
         };
         let something = self.review.is_some()
             || self.review_projects.is_some()
-            || self.reply.is_some()
-            || self.reply_rooms.is_some()
             || self.deliver.is_some()
             || self.deliver_projects.is_some()
             || self.fix_in_task.is_some()
@@ -73,7 +67,6 @@ impl GrantArgs {
                 .as_deref()
                 .is_none_or(|review| REVIEW_SENDS.contains(&review))
             && places(&self.review_projects)
-            && places(&self.reply_rooms)
             && places(&self.deliver_projects)
             && self.triggers.keys().all(|id| ids.contains(&id.as_str()))
             && self.reason.chars().count() <= MAX_CHANGE_REASON_CHARS * 2;
@@ -81,8 +74,6 @@ impl GrantArgs {
             agent: self.agent,
             review: self.review,
             review_projects: self.review_projects,
-            reply: self.reply,
-            reply_rooms: self.reply_rooms,
             deliver: self.deliver,
             deliver_projects: self.deliver_projects,
             fix_in_task: self.fix_in_task,
@@ -104,7 +95,7 @@ pub fn definition() -> Value {
         .collect();
     json!({
         "name": PROPOSE_GRANT_TOOL,
-        "description": "Only the Guide, and never for itself: propose what another agent does WITHOUT asking the person, when the person asks for it. It waits as a card that shows each thing with its before and after and says the agent will act by itself; only the person's click on that card turns it on — you turn nothing on, and neither does any agent. Send only what changes. review (the Reviewer only): ask, comment (its comments go) or decide (it also approves or requests changes), with reviewProjects where it holds. reply: its proposed replies go by themselves, in replyRooms (project names, or \"Geral\"). deliver: a task it opened is committed, pushed and gets its pull request, in deliverProjects. fixInTask (the Reviewer only): review comments on the person's own pull request go to the task's agent; it needs the reviewReceived trigger. triggers: what wakes the agent (prUpdated and reviewRequested are the Reviewer's). Read dcc_team_state first; a grant with nowhere to hold is refused, so name the projects or rooms. The merge is never automatic and is not here. Say in reason what the agent will do once applied, in the person's language.",
+        "description": "Only the Guide, and never for itself: propose what another agent does WITHOUT asking the person, when the person asks for it. It waits as a card that shows each thing with its before and after and says the agent will act by itself; only the person's click on that card turns it on — you turn nothing on, and neither does any agent. Send only what changes. review (the Reviewer only): ask, comment (its comments go) or decide (it also approves or requests changes), with reviewProjects where it holds. deliver: a task it opened is committed, pushed and gets its pull request, in deliverProjects. fixInTask (the Reviewer only): review comments on the person's own pull request go to the task's agent; it needs the reviewReceived trigger. triggers: what wakes the agent (prUpdated and reviewRequested are the Reviewer's). Read dcc_team_state first; a grant with nowhere to hold is refused, so name the projects. A proposed reply always waits for the person's \"Enviar\" and is not here. The merge is never automatic and is not here. Say in reason what the agent will do once applied, in the person's language.",
         "inputSchema": {
             "type": "object",
             "additionalProperties": false,
@@ -112,8 +103,6 @@ pub fn definition() -> Value {
                 "agent": {"type": "string", "minLength": 1, "maxLength": MAX_NAME_CHARS, "description": "The agent's name, as dcc_team_state shows it. Not you."},
                 "review": {"type": "string", "enum": REVIEW_SENDS},
                 "reviewProjects": names.clone(),
-                "reply": {"type": "boolean"},
-                "replyRooms": names.clone(),
                 "deliver": {"type": "boolean"},
                 "deliverProjects": names,
                 "fixInTask": {"type": "boolean"},
@@ -149,7 +138,8 @@ pub fn dispatch(
         .and_then(GrantArgs::checked)
     else {
         return text(
-            "Pass agent and what changes: review, reply, deliver, fixInTask, their places, or triggers.".to_string(),
+            "Pass agent and what changes: review, deliver, fixInTask, their places, or triggers."
+                .to_string(),
             true,
         );
     };
@@ -171,7 +161,6 @@ mod tests {
         for good in [
             json!({"agent": "Dev", "deliver": true, "deliverProjects": ["Checkout"], "reason": "entrega sozinho"}),
             json!({"agent": "Revisor", "review": "decide", "reviewProjects": ["Checkout"]}),
-            json!({"agent": "Suporte", "reply": true, "replyRooms": ["Geral", "Checkout"]}),
             json!({"agent": "Revisor", "fixInTask": true, "triggers": {"reviewReceived": true}}),
         ] {
             assert!(call_is_well_formed(&Some(good.clone())), "{good}");
@@ -181,6 +170,8 @@ mod tests {
             json!({"agent": "Revisor", "review": "always"}),
             json!({"agent": "Dev", "triggers": {"routine": true}}),
             json!({"agent": "Dev", "merge": true}),
+            // Replies always wait for the person.
+            json!({"agent": "Suporte", "reply": true, "replyRooms": ["Geral"]}),
             json!({"agent": "Dev", "deliver": true, "autoStart": true}),
             json!({"agent": " ", "deliver": true}),
         ] {

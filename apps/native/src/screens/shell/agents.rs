@@ -52,9 +52,6 @@ impl Shell {
                         AgentPageEvent::DeliverTask { task_id, step } => {
                             shell.deliver_task(task_id, *step, cx)
                         }
-                        AgentPageEvent::ReadSource(source) => {
-                            shell.read_source_now(source.as_ref().clone(), cx)
-                        }
                         AgentPageEvent::RunRoutine(routine) => {
                             shell.run_routine_now(routine.as_ref().clone(), cx)
                         }
@@ -73,11 +70,10 @@ impl Shell {
         self.show(Surface::Agent, cx);
     }
 
-    /// A step of a task's origin: the agent's "Conversa" in that room.
+    /// A step of a task's origin: the agent's "Conversa".
     pub(super) fn open_agent_room(
         &mut self,
         agent_id: String,
-        room: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -92,7 +88,7 @@ impl Shell {
         }
         self.open_agent(agent_id, window, cx);
         if let Some((page, _)) = &self.agent_page {
-            page.update(cx, |page, cx| page.find_in_room(room, "", cx));
+            page.update(cx, |page, cx| page.find_in_room("", cx));
         }
     }
 
@@ -132,8 +128,8 @@ impl Shell {
                 ];
                 let events =
                     cx.subscribe_in(&hub, window, |shell, _, event, window, cx| match event {
-                        PrHubEvent::OpenAgentRoom { agent_id, room } => {
-                            shell.open_agent_room(agent_id.clone(), room.clone(), window, cx)
+                        PrHubEvent::OpenAgentRoom { agent_id } => {
+                            shell.open_agent_room(agent_id.clone(), window, cx)
                         }
                         PrHubEvent::OpenTask(task_id) => {
                             let task_id = task_id.clone();

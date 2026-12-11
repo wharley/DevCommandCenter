@@ -12,7 +12,7 @@ use crate::theme::ActiveTheme;
 /// One choice per project (a project can have several checkouts), labeled by
 /// its first one's name, in the sidebar's order.
 pub(crate) fn project_options(projects: &[Project]) -> Vec<(String, String)> {
-    dcc_core::domain::room_list::project_names(
+    dcc_core::domain::project_names::project_names(
         projects
             .iter()
             .map(|project| (project.project_id.as_str(), project.display_name.as_str())),

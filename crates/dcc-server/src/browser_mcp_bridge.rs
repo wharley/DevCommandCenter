@@ -106,7 +106,7 @@ const DCC_MCP_TOOL_COUNT: usize =
     BROWSER_MCP_TOOL_NAMES.len()
         + 9
         + DELEGATION_MCP_TOOL_NAMES.len()
-        + 13
+        + 12
         + crate::chrome_cdp::mcp_tools::NAMES.len();
 /// Starting a delegation prepares a worktree and a child thread before it
 /// returns the task id; the child's turn itself runs in the background.
@@ -1646,9 +1646,6 @@ fn tool_call_is_well_formed(call: &ToolCall) -> bool {
         name if crate::reply_tools::is_reply_tool(name) => {
             crate::reply_tools::call_is_well_formed(&call.arguments)
         }
-        name if crate::source_tools::is_source_tool(name) => {
-            crate::source_tools::call_is_well_formed(&call.arguments)
-        }
         name if crate::open_task_tool::is_open_task_tool(name) => {
             crate::open_task_tool::call_is_well_formed(&call.arguments)
         }
@@ -1877,28 +1874,6 @@ async fn dispatch_tool(
                 ToolDispatch::executed(response, BrowserAuditGrantState::NotApplicable)
             }
         }
-        name if crate::source_tools::is_source_tool(name) => {
-            if !bridge.lease_is_current(binding) {
-                return ToolDispatch::computer_error(
-                    "the agent's sources are unavailable for this provider session",
-                );
-            }
-            let response = crate::source_tools::dispatch(
-                &bridge.sessions,
-                &binding.session_id,
-                call.arguments,
-            )
-            .await;
-            if response["isError"] == true {
-                ToolDispatch {
-                    response,
-                    outcome: BrowserAuditOutcome::Failed,
-                    grant_state: BrowserAuditGrantState::NotApplicable,
-                }
-            } else {
-                ToolDispatch::executed(response, BrowserAuditGrantState::NotApplicable)
-            }
-        }
         name if crate::agent_proposal_tool::is_agent_proposal_tool(name) => {
             if !bridge.lease_is_current(binding) {
                 return ToolDispatch::computer_error(
@@ -1969,7 +1944,7 @@ async fn dispatch_tool(
                 );
             }
             let response =
-                crate::github_tool::dispatch(&bridge.sessions, &binding.session_id, call.arguments)
+                crate::github_tool::dispatch(&bridge.sessions, call.arguments)
                     .await;
             if response["isError"] == true {
                 ToolDispatch {
@@ -3576,7 +3551,7 @@ fn tools() -> Vec<Value> {
         json!({"name":"dcc_computer_key","description":"Press one supported key combination in an observed allowed window, for example COMMAND+L, ENTER, TAB or PAGE_DOWN. It reaches only that app, so system-wide shortcuts do not apply. Returns the window afterwards with a new generation.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"target":computer_target,"key":{"type":"string","enum":computer_keys},"modifiers":{"type":"array","maxItems":4,"items":{"type":"string","enum":["SHIFT","CONTROL","OPTION","COMMAND"]}},"foreground":{"type":"boolean","default":false,"description":"Bring the app to the front and use the real cursor and keyboard. Only after a background action had no visible effect."}},"required":["target","key"]},"annotations":{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true}}),
         json!({"name":"dcc_delegate_task","description":"Only when the human asks for it: delegate a bounded, self-contained task to another coding agent (a different provider or model) working in this same workspace. Never use it to split up the human's own request. Returns a taskId immediately; DCC later sends you the result as a new message starting with [DCC]. End your turn or keep working on independent parts — do not poll. The child sees only `task` plus the workspace's git context, so include everything it needs. review and explain are read-only. implement edits your checkout directly, so its edits are already in your workspace when the result arrives; if it touches files you are editing, check git status before continuing. A delegated agent cannot delegate again, and a turn started by a [DCC] result cannot delegate either: report it and let the human ask for more.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"task":{"type":"string","minLength":1,"maxLength":MAX_DELEGATED_TASK_CHARS},"title":{"type":"string","maxLength":MAX_DELEGATED_TITLE_CHARS,"description":"A short name for the task (a few words, in the human's language), shown to them as the child conversation's title, e.g. \"Corrigir respostas antigas\"."},"mode":{"type":"string","enum":["review","explain","implement"],"default":"review"},"provider":{"type":"string","enum":dcc_tauri::delegation_runtime::DELEGATION_PROVIDER_IDS,"description":"Target provider. Omit to let DCC pick an available provider other than yours."},"model":{"type":"string","maxLength":128,"description":"Target model id. Omit for the provider's default."},"wait":{"type":"boolean","default":false,"description":"Block until the task finishes (or timeoutSeconds) and return its result. Use only when you cannot continue without it."},"timeoutSeconds":{"type":"integer","minimum":1,"maximum":600,"default":300}},"required":["task"]},"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}}),
         json!({"name":"dcc_propose_task","description":"Propose a piece of work as its own task: a separate, long-lived conversation in this workspace, on your own provider unless you name another, that the human starts with one click. What the human asked for in this conversation is yours to do here, not a task. Use this only when the human asks to split work off, run it in parallel or open another task, or for an independent piece of work outside their request that you noticed; small follow-ups stay a sentence in your reply. Only one task edits files at a time. Never propose a task to review, re-review, validate or fix another task's work: read its diff, fix it and run the checks yourself in this conversation. Nothing runs until the human starts it. The task sees only your brief plus the workspace, so make it self-contained. Each time the task ends a turn, DCC sends you a short status starting with [DCC]: tell the human where things stand and stop; a [DCC] turn cannot propose tasks. At most 3 proposals per turn. Use start=now only when the human, in this turn, explicitly asked you to start the work. A task cannot propose tasks.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"title":{"type":"string","minLength":1,"maxLength":MAX_DELEGATED_TITLE_CHARS,"description":"A short name in the human's language, shown on the card and as the task's title, e.g. \"Fase 2: notificações push\"."},"task":{"type":"string","minLength":1,"maxLength":MAX_DELEGATED_TASK_CHARS,"description":"The self-contained brief: goal, files or area, constraints, and what done looks like."},"edits":{"type":"boolean","default":true,"description":"The task changes files, straight in your checkout: its edits are there when it reports back. false keeps it read-only."},"provider":{"type":"string","enum":dcc_tauri::delegation_runtime::DELEGATION_PROVIDER_IDS,"description":"Omit to use your own provider."},"model":{"type":"string","maxLength":128,"description":"Model id. Omit for the provider's default."},"start":{"type":"string","enum":["propose","now"],"default":"propose","description":"propose shows a card the human starts; now starts at once and is refused unless the human started this turn."}},"required":["title","task"]},"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}}),
-        json!({"name":"dcc_task_message","description":"Send a follow-up to one of your open tasks (from dcc_propose_task or dcc_open_task; dcc_overview lists yours, from any room, under yourOpenTasks — continued from another room, a task moves to it). It runs as a turn of its own in that task, and when it ends DCC sends you a short status starting with [DCC]. Only from a turn the human started; from a [DCC] status, tell the human what you would send instead.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"taskId":{"type":"string","minLength":1,"maxLength":128},"message":{"type":"string","minLength":1,"maxLength":MAX_DELEGATED_TASK_CHARS}},"required":["taskId","message"]},"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}}),
+        json!({"name":"dcc_task_message","description":"Send a follow-up to one of your open tasks (from dcc_propose_task or dcc_open_task; dcc_overview lists yours under yourOpenTasks). It runs as a turn of its own in that task, and when it ends DCC sends you a short status starting with [DCC]. Only from a turn the human started; from a [DCC] status, tell the human what you would send instead.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"taskId":{"type":"string","minLength":1,"maxLength":128},"message":{"type":"string","minLength":1,"maxLength":MAX_DELEGATED_TASK_CHARS}},"required":["taskId","message"]},"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}}),
         json!({"name":"dcc_task_status","description":"Read the status and, once finished, the result of a task you delegated with dcc_delegate_task. Only needed if you must check before DCC delivers the result.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"taskId":{"type":"string","minLength":1,"maxLength":64}},"required":["taskId"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}}),
         json!({"name":"dcc_task_wait","description":"Block until a task you delegated finishes, up to timeoutSeconds, and return its result. Use only when you cannot continue without it; otherwise DCC delivers the result on its own. If it times out the task keeps running and the result still arrives as a [DCC] message.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"taskId":{"type":"string","minLength":1,"maxLength":64},"timeoutSeconds":{"type":"integer","minimum":1,"maximum":600,"default":300}},"required":["taskId"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}}),
         json!({"name":"dcc_task_cancel","description":"Cancel a task you delegated that is still running. Its partial work is discarded.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"taskId":{"type":"string","minLength":1,"maxLength":64},"reason":{"type":"string","maxLength":2000}},"required":["taskId"]},"annotations":{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}}),
@@ -3592,8 +3567,6 @@ fn tools() -> Vec<Value> {
     .chain([crate::github_tool::definition()])
     // A new teammate an agent proposes to the person.
     .chain([crate::agent_proposal_tool::definition()])
-    // Something an agent proposes to watch for the person.
-    .chain([crate::source_tools::definition()])
     // A reply an agent proposes, sent only by the person.
     .chain([crate::reply_tools::definition()])
     // The person's tasks, in an agent's own conversation.
@@ -5086,7 +5059,6 @@ mod tests {
                 "dcc_review_pull_request",
                 "dcc_github",
                 "dcc_propose_agent",
-                "dcc_propose_source",
                 "dcc_propose_reply",
                 "dcc_overview",
                 "dcc_team_state",

@@ -226,57 +226,7 @@
       "failed": "Não enviou: {{error}}"
     },
     "sources": {
-      "edit": "Editar",
-      "readNow": "Ler agora",
-      "reading": "Lendo a fonte; se houver novidade, o agente avisa na sala.",
-      "form": {
-        "new": "Nova fonte",
-        "name": "O que vigiar",
-        "namePlaceholder": "menções a mim",
-        "fill": "Preencher",
-        "filling": "Preenchendo…",
-        "fillTip": "O agente escolhe a ferramenta e os parâmetros para o que você escreveu",
-        "connector": "Conector",
-        "tool": "O que ler",
-        "every": "Ler a cada",
-        "room": "Avisar na sala",
-        "roomGeneral": "Geral",
-        "more_one": "Mais {{count}} opção",
-        "more_other": "Mais {{count}} opções",
-        "less": "Menos opções",
-        "test": "Testar leitura",
-        "testing": "Lendo…",
-        "create": "Criar fonte",
-        "save": "Salvar",
-        "creating": "Criando…",
-        "cancel": "Cancelar",
-        "loading": "Lendo seus conectores…",
-        "loadingTools": "Lendo o que o conector oferece…",
-        "noConnectors": "Este agente não pode ler nenhum conector. Conecte um em Conectores ou libere a leitura em Acesso.",
-        "noTools": "Este conector não oferece nenhuma ferramenta de leitura.",
-        "testOk_one": "Leitura funcionou: {{count}} item",
-        "testOk_other": "Leitura funcionou: {{count}} itens",
-        "testEmpty": "Leitura funcionou, mas não trouxe nenhum item.",
-        "testFailed": "A leitura falhou",
-        "needName": "Escreva o que vigiar.",
-        "missing": "Preencha {{field}}.",
-        "notNumber": "{{field}} precisa ser um número.",
-        "notJson": "{{field}} precisa ser JSON, por exemplo [\"a\", \"b\"]."
-      },
-      "title": "Fontes",
-      "hint": "O que ele vigia nos seus conectores. O DCC lê sozinho, sem modelo, e só acorda o agente com o que é novo. Crie em \"Nova fonte\" ou peça na Conversa dele: \"vigia minhas menções no Slack\".",
-      "line": "Fonte · {{connector}} — {{watch}}",
-      "proposal": "{{agent}} quer vigiar",
-      "what": "{{connector}} — {{watch}} · a cada {{every}} min",
-      "create": "Criar",
-      "discard": "Descartar",
-      "every": "a cada {{minutes}} min",
-      "inRoom": "sala {{room}}",
-      "lastRead": "última leitura {{when}}",
-      "delete": "Remover",
-      "grouped_one": "{{count}} aviso das fontes · {{connectors}}",
-      "grouped_other": "{{count}} avisos das fontes · {{connectors}}",
-      "held": "Não li agora: a pausa, o horário de silêncio ou o freio do agente seguram."
+      "line": "Fonte · {{connector}} — {{watch}}"
     },
     "report": {
       "readAll": "Ler tudo",
@@ -329,22 +279,14 @@
       "grantNote": "Depois de aplicar, {{agent}} faz isso sozinho, sem perguntar a você. Só o seu clique libera.",
       "applyGrant": "Liberar",
       "reviewIn": "Revisão vale em",
-      "replyIn": "Resposta vale nas salas",
       "deliverIn": "Entrega vale em",
       "nowhere": "nenhum",
       "triggerOn": "ligado",
       "triggerOff": "desligado",
       "by": "{{agent}} propõe um ajuste",
-      "source": "Fonte de {{agent}} · {{connector}} — {{watch}}",
       "projectsOf": "Projetos de {{agent}}",
-      "room": "Avisar na sala",
-      "every": "Ler a cada",
-      "reads": "Leitura",
       "projects": "Projetos",
-      "general": "Geral",
       "all": "Todos",
-      "on": "ligada",
-      "off": "desligada",
       "startsThere": "Este agente pode começar tarefas sozinho: com isso, começa também nesses projetos.",
       "apply": "Aplicar",
       "applyAll": "Aplicar todos",
@@ -366,7 +308,7 @@
     },
     "autoSend": {
       "title": "Enviar sem perguntar",
-      "hint": "O que este agente pode publicar sozinho. Desligado até você ligar, em cada lugar. O merge é sempre seu, e \"Pausar todos\" segura isto também.",
+      "hint": "O que este agente pode publicar sozinho. Desligado até você ligar, em cada projeto. Resposta para fora sempre espera o seu \"Enviar\"; o merge é sempre seu, e \"Pausar todos\" segura isto também.",
       "review": {
         "title": "Revisão de pull request",
         "ask": "Perguntar",
@@ -378,25 +320,13 @@
         "projects": "Vale em",
         "noProjects": "Escolha ao menos um projeto para valer."
       },
-      "reply": {
-        "title": "Resposta para fora",
-        "ask": "Perguntar",
-        "send": "Enviar",
-        "askHint": "A resposta espera como cartão na sala até você enviar.",
-        "sendHint": "A resposta que o agente propõe (Slack e outros conectores) vai sem cartão, até {{count}} por dia; passando disso, volta a esperar você. O que falhar fica como cartão com o motivo.",
-        "rooms": "Vale nas salas",
-        "general": "Geral",
-        "noRooms": "Escolha ao menos uma sala para valer."
-      },
       "check": {
         "title": "Conferir",
         "ok": "Nada faltando: o que está ligado tem onde valer e o que o acione.",
         "paused": "\"Pausar todos\" está ligado: nada sai sozinho enquanto estiver.",
-        "announceWaits": "\"Ao abrir o PR\" está preenchido, mas a Resposta para fora não está em \"Enviar\" com uma sala: o anúncio vai esperar como cartão.",
-        "sourceRoom": "Uma fonte deste agente está numa sala em que a Resposta para fora não vale (em geral, a Geral): as respostas que ela gerar vão esperar como cartão.",
         "fixWithoutTrigger": "\"Corrigir na tarefa\" está escolhido, mas o gatilho \"Review chegou num PR de tarefa\" está desligado: nunca vai acontecer.",
-        "reviewNeverStarts": "A revisão está autorizada, mas nenhum gatilho de revisão está ligado e não há fonte: nada inicia uma revisão sozinha.",
-        "holdsNowhere": "Há uma autorização ligada sem projeto ou sala marcada: ela não vale em lugar nenhum."
+        "reviewNeverStarts": "A revisão está autorizada, mas nenhum gatilho de revisão está ligado: nada inicia uma revisão sozinha.",
+        "holdsNowhere": "Há uma autorização ligada sem projeto marcado: ela não vale em lugar nenhum."
       },
       "fix": {
         "title": "Comentários no seu PR",
@@ -420,7 +350,6 @@
         "pushed": "{{agent}} entregou {{task}}: enviado ao PR",
         "failed": "Não foi possível entregar {{task}} ({{agent}}): {{error}}"
       },
-      "replySent": "{{agent}} respondeu em {{destination}}",
       "notSent": {
         "nothing": "não enviado: a revisão não trouxe comentário nem resumo para publicar",
         "unreadable": "não enviado: a resposta do agente não pôde ser lida como revisão ({{error}}); os rascunhos podem não aparecer em Pull Requests",
@@ -484,7 +413,7 @@
         "failed": "não consegui pedir o diagnóstico"
       },
       "next": {
-        "paused": "Pausado na Sala: nenhum gatilho acorda os agentes.",
+        "paused": "Pausado em Agentes: nenhum gatilho acorda os agentes.",
         "quiet": "Em horas quietas: volta às {{hour}}h.",
         "ceiling": "Chegou ao teto de hoje: volta amanhã.",
         "check": "Próxima verificação em até 5 min, sem gastar modelo até achar algo novo."
@@ -603,7 +532,7 @@
       "pullRequests": "Revisões de Pull Requests",
       "showRole": "Ver o papel deste agente",
       "roleHint": "O papel é mantido pelo DCC e melhora a cada versão. Para ajustá-lo ao seu projeto, use as instruções extras em “Editar”.",
-      "howToCallAgent": "Este agente trabalha numa tarefa: chame pelo ícone dele no cabeçalho da tarefa. Para perguntar ou pedir algo, fale com ele numa Sala (a Geral ou a do projeto).",
+      "howToCallAgent": "Este agente trabalha numa tarefa: chame pelo ícone dele no cabeçalho da tarefa. Para perguntar ou pedir algo, fale com ele na conversa da equipe ou na aba Conversa dele.",
       "agentSessions": "Em tarefas",
       "agentNoSessions": "Nenhuma tarefa ainda. Quando você o chamar numa tarefa, ela aparece aqui."
     },
@@ -648,16 +577,6 @@
         "action": "Responder",
         "to": "Respondendo a {{agent}}:"
       },
-      "subject": {
-        "waiting": "aguardando você",
-        "working": "em andamento",
-        "answered": "respondido",
-        "merged": "mesclado",
-        "live": "em produção",
-        "deployFailed": "deploy falhou",
-        "lines_one": "{{count}} linha",
-        "lines_other": "{{count}} linhas"
-      },
       "handoff": {
         "suggests": "{{agent}} sugere passar a vez para {{teammate}}",
         "autoPassed": "Passado automaticamente para {{teammate}}",
@@ -689,9 +608,6 @@
       },
       "title": "Coordenador",
       "subtitle": "Recebe seus pedidos e passa para quem sabe. Com @ você chama alguém direto.",
-      "projectTitle": "Sala · {{project}}",
-      "projectSubtitle": "Aqui os agentes já sabem que é o {{project}}: peça sem dizer o projeto. Com @ você escolhe quem responde.",
-      "placeholderProject": "Escreva para a equipe do {{project}} · @ para chamar alguém",
       "task": {
         "title": "{{agent}} · “{{task}}”",
         "open": "Abrir tarefa"
@@ -728,6 +644,7 @@
       "placeholder": "Escreva para o Coordenador · @ para chamar alguém direto",
       "send": "Enviar",
       "hint": "Sem @, o Coordenador responde",
+      "hintAgent": "Vai direto para {{agent}}",
       "sendTip": "Enviar (Enter)",
       "attach": "Anexar arquivo ou imagem (ou arraste, ou cole)",
       "call": "Chamar um agente (@)",
@@ -787,8 +704,8 @@
       "unqueueFailed": "Não deu para tirar da fila: {{error}}",
       "jumpTip": "Ir para o fim",
       "find": {
-        "placeholder": "Buscar nesta sala…",
-        "open": "Buscar na sala (⌘F)"
+        "placeholder": "Buscar nesta conversa…",
+        "open": "Buscar na conversa (⌘F)"
       },
       "newLines_one": "{{count}} nova",
       "newLines_other": "{{count}} novas",
@@ -812,8 +729,6 @@
         "reviewing": "Revisando {{label}}",
         "replying": "Respondendo…",
         "ceiling": "No teto de gatilhos de hoje",
-        "sources_one": "Vigiando {{count}} fonte",
-        "sources_other": "Vigiando {{count}} fontes",
         "triggers": "De olho nos gatilhos",
         "newResult": "Resultado novo",
         "idle": "Disponível"
@@ -821,18 +736,8 @@
     },
     "card": {
       "runsOn": "Roda em",
-      "rooms": "Salas",
       "message": "Mensagem",
       "profile": "Ver perfil"
-    },
-    "rooms": {
-      "running": "Rodando nesta sala",
-      "waiting": "Esperando você nesta sala",
-      "title": "Salas",
-      "geral": "Geral",
-      "new": "Nova sala",
-      "pick": "Sala de qual projeto?",
-      "none": "Todos os projetos já têm sala."
     },
     "editor": {
       "extra": "Instruções extras",
@@ -997,11 +902,9 @@
     "notices": {
       "approval": "{{agent}} pede aprovação",
       "question": "{{agent}} pergunta",
-      "done": "{{agent}} terminou {{where}}",
+      "done": "{{agent}} terminou",
       "stopped": "{{agent}} parou antes de terminar",
-      "inRoom": "em {{room}}",
-      "inGeral": "na Geral",
-      "openRoom": "Abrir sala"
+      "openRoom": "Abrir conversa"
     }
   },
   "sidebar": {
@@ -1418,20 +1321,14 @@
   },
   "origin": {
     "label": "Origem:",
-    "who": "{{agent}} na sala {{room}}",
-    "roomGeneral": "Geral",
-    "inRoom": "sala {{room}}",
     "open": "abrir",
     "from": {
-      "source": "fonte {{connector}} · {{watch}}",
       "person": "pedido seu",
       "routine": "rotina",
       "event": "evento do DCC",
       "passed": "{{from}}"
     },
     "row": {
-      "message": "Mensagem no {{connector}}",
-      "source": "Fonte \"{{watch}}\" acordou {{agent}}",
       "person": "Você pediu a {{agent}}",
       "routine": "Rotina de {{agent}}",
       "event": "Um evento acordou {{agent}}",
@@ -3374,12 +3271,12 @@
       },
       "cleanup": {
         "title": "Espaço das concluídas",
-        "body": "Avisa na Sala da equipe quando as tarefas concluídas passam do limite, com um atalho para liberar espaço. Nada é apagado sem o seu clique, e só o que já está commitado e publicado.",
+        "body": "Avisa na conversa da equipe quando as tarefas concluídas passam do limite, com um atalho para liberar espaço. Nada é apagado sem o seu clique, e só o que já está commitado e publicado.",
         "limit": "Avisar a partir de"
       },
       "roomNotices": {
-        "title": "Avisos das salas",
-        "body": "Avisa quando um agente pede aprovação, pergunta, termina ou para numa sala: pelo sistema com o DCC em segundo plano, com um aviso no app quando você está em outra tela. Nada quando a sala já está aberta."
+        "title": "Avisos dos agentes",
+        "body": "Avisa quando um agente pede aprovação, pergunta, termina ou para: pelo sistema com o DCC em segundo plano, com um aviso no app quando você está em outra tela. Nada quando a conversa dele já está aberta."
       }
     },
     "appearance": {
@@ -4442,7 +4339,7 @@
       "agents": {
         "label": "Agente Revisor",
         "summary": "Confere as mudanças da tarefa e entrega achados prontos para corrigir.",
-        "whatIs": "Os agentes ficam em [Agentes] na barra lateral. O DCC vem com o [Revisor], e você monta o resto da equipe em [Novo agente], do zero ou a partir de um modelo (Pesquisa, QA). Na [Sala da equipe] você escreve uma vez: com @ escolhe quem responde, sem @ o DCC escolhe pela regra. O Revisor lê as mudanças da tarefa, lista os achados com arquivo e linha e deixa você mandá-los ao agente que escreveu o código. Ele não edita arquivos.",
+        "whatIs": "Os agentes ficam em [Agentes] na barra lateral. O DCC vem com o [Revisor], e você monta o resto da equipe em [Novo agente], do zero ou a partir de um modelo (Pesquisa, QA). O DCC também vem com o [Coordenador], que conduz a conversa da equipe: com @ você escolhe quem responde, sem @ o Coordenador responde e passa adiante. O Revisor lê as mudanças da tarefa, lista os achados com arquivo e linha e deixa você mandá-los ao agente que escreveu o código. Ele não edita arquivos.",
         "whenToUse": "Quando um turno termina com mudanças e você quer uma segunda leitura antes de commitar, ou quando pediram a sua revisão num PR.",
         "steps": [
           "Ao fim de um turno com mudanças, o mascote aparece acima do composer perguntando se pode revisar. Clique em [Sim, pode]. Você também pode chamá-lo pelo ícone dele no cabeçalho da tarefa.",
@@ -4811,56 +4708,51 @@
         ],
         "keywords": "editor ide cursor zed vscode abrir arquivo editar salvar preferido"
       },
-      "agentRooms": {
-        "label": "Salas dos agentes",
-        "summary": "Onde você fala com a equipe, e como a sala diz de qual projeto é o trabalho.",
-        "whatIs": "Em [Agentes] há a sala [Geral] e uma sala por projeto, criada em [Nova sala]. O mesmo agente atende todas: em cada sala ele tem uma conversa própria, com o contexto daquele projeto. A sala é o que diz de qual projeto é um pedido: numa sala de projeto, a tarefa que o agente abre vai para aquele projeto. A [Geral] não tem projeto.",
-        "whenToUse": "Use a sala do projeto para tudo que vira trabalho em código. Deixe a [Geral] para perguntas entre projetos e para conversar com a equipe.",
+      "agentTeam": {
+        "label": "Conversa com a equipe",
+        "summary": "Onde você fala com todos os agentes de uma vez, e como o pedido chega ao projeto certo.",
+        "whatIs": "Em [Agentes] há uma conversa só com a equipe, conduzida pelo [Coordenador]: ela vale para todos os projetos. Sem @, o Coordenador responde e passa o pedido a quem faz; com @ você chama alguém direto. Cada agente tem também a sua aba [Conversa], para falar só com ele. O projeto de uma tarefa sai do seu pedido e dos [Projetos] do agente.",
+        "whenToUse": "Para pedir trabalho sem escolher quem faz, perguntar algo entre projetos ou acompanhar o que a equipe está fazendo.",
         "steps": [
-          "Abra [Agentes] na barra lateral e clique em [Nova sala] para escolher o projeto.",
-          "Escreva na sala: com @ você escolhe quem responde; sem @ responde quem está em [Responde: automático], que você pode trocar por um agente fixo.",
-          "Quando você pede trabalho em código, o agente abre uma tarefa no projeto da sala. Ela aparece na sua lista de tarefas e o resultado volta para a mesma sala.",
-          "Um pedido que chega sozinho (por uma fonte, um gatilho, uma rotina ou passado por outro agente) só começa uma tarefa sem você em dois casos: no projeto da sala, ou num projeto marcado em [Projetos] na página do agente. Fora disso, a tarefa espera como cartão para você iniciar.",
-          "Em [Projetos], na aba [Configuração] do agente, [Todos] deixa ele atender qualquer projeto. Marque alguns para ele enxergar e abrir tarefas só neles.",
-          "[Pausar agentes], no topo da sala, segura todos os gatilhos, fontes e envios automáticos de uma vez."
+          "Abra [Agentes] na barra lateral: o [Coordenador] fica no topo da coluna e abre a conversa da equipe.",
+          "Escreva o pedido. Sem @, o Coordenador decide quem faz; com @ você escolhe. Diga o projeto quando o pedido for de código.",
+          "Quando o pedido vira trabalho em código, o agente abre uma tarefa no projeto. Ela aparece na sua lista de tarefas, e o resultado volta para a conversa em que você pediu.",
+          "Um pedido que chega sozinho (um gatilho, uma rotina ou passado por outro agente) só começa uma tarefa sem você num projeto marcado em [Projetos] na página do agente. Fora disso, a tarefa espera como cartão para você iniciar.",
+          "Para falar só com um agente, clique nele na coluna e use a aba [Conversa].",
+          "[Pausar agentes], no topo da conversa, segura todos os gatilhos, rotinas e envios automáticos de uma vez."
         ],
-        "tip": "Se um agente abriu tarefa no projeto errado, quase sempre o pedido chegou pela [Geral]. Mova a fonte para a sala do projeto.",
-        "keywords": "sala salas geral projeto equipe agentes conversa quem responde projeto errado cartão tarefa começar sozinho pausar"
+        "tip": "Se um agente abriu tarefa no projeto errado, diga o projeto no pedido ou marque só os projetos dele em [Projetos].",
+        "keywords": "equipe coordenador conversa agentes quem responde arroba projeto errado cartão tarefa começar sozinho pausar"
       },
-      "agentSources": {
-        "label": "Fontes e rotinas",
-        "summary": "O que acorda um agente sozinho: novidades num conector, ou um horário.",
-        "whatIs": "Uma fonte vigia algo num conector (menções no Slack, tarefas no ClickUp) e acorda o agente só quando aparece algo novo. A leitura é feita pelo DCC, sem gastar modelo; o agente só entra quando há novidade. Uma rotina é um pedido que o agente recebe num horário. As duas ficam na página do agente, em [Fontes] e [Rotinas].",
-        "whenToUse": "Quando você quer que perguntas e pedidos de fora sejam respondidos sem você copiar e colar, ou um resumo todo dia no mesmo horário.",
+      "agentRoutines": {
+        "label": "Rotinas",
+        "summary": "Um pedido que o agente recebe sozinho num horário.",
+        "whatIs": "Uma rotina é um pedido que o agente recebe nos dias e no horário que você escolhe, como um resumo dos PRs abertos toda manhã. Fica na página do agente, em [Rotinas]. O agente também pode propor uma rotina na conversa; ela só passa a valer quando você aceita o cartão.",
+        "whenToUse": "Quando você quer o mesmo pedido feito sempre no mesmo horário, sem lembrar de pedir.",
         "steps": [
-          "Conecte o serviço antes, em Configurações, [Conectores].",
-          "Na página do agente, em [Fontes], clique em [Nova fonte]. Preencha [O que vigiar], o [Conector], [O que ler] e [Ler a cada].",
-          "Escolha [Avisar na sala]: é a sala do projeto de onde vêm esses pedidos. É essa escolha que faz a tarefa cair no projeto certo. Use [Geral] só para o que não é de um projeto.",
-          "Clique em [Testar leitura] para ver se traz o que você espera, depois em [Criar fonte].",
-          "Para mudar a sala ou o intervalo depois, use [Editar] na fonte. [Ler agora] faz uma leitura na hora.",
-          "Um Slack de uma empresa não é um projeto: se o mesmo conector traz assunto de dois projetos, crie duas fontes, cada uma com o seu filtro e a sua sala.",
-          "Em [Rotinas], clique em [Nova rotina], escolha os dias e o horário e escreva o pedido."
+          "Na página do agente, em [Rotinas], clique em [Nova rotina].",
+          "Escolha os dias e o horário e escreva o pedido como escreveria na conversa.",
+          "Na hora, o agente recebe o pedido na conversa dele, e a resposta aparece lá e na conversa da equipe.",
+          "[Pausar agentes] e o horário de silêncio seguram as rotinas também."
         ],
-        "tip": "O conector é genérico: o DCC não sabe de qual projeto é um workspace do Slack. Quem diz é a sala da fonte.",
-        "keywords": "fonte fontes rotina rotinas slack clickup jira menções vigiar conector intervalo sala avisar ler agora horário acordar agente"
+        "keywords": "rotina rotinas horário agenda todo dia resumo acordar agente automático"
       },
       "agentAutoSend": {
         "label": "Enviar sem perguntar",
         "summary": "O que cada agente pode publicar sozinho, onde, e o que continua sendo seu.",
-        "whatIs": "Por padrão, tudo que um agente quer mandar para fora espera você: a revisão fica como rascunho, a resposta vira cartão, a tarefa espera o commit. Em [Enviar sem perguntar], na página do agente, você libera cada coisa separadamente e escolhe onde vale. O merge nunca é automático.",
+        "whatIs": "Por padrão, tudo que um agente quer mandar para fora espera você: a revisão fica como rascunho, a resposta vira cartão, a tarefa espera o commit. Em [Enviar sem perguntar], na página do agente, você libera a revisão e a entrega separadamente e escolhe em que projetos valem. A resposta para fora (Slack, um comentário) sempre espera o seu [Enviar], e o merge nunca é automático.",
         "whenToUse": "Quando o fluxo já está confiável num projeto e você quer só revisar e aprovar no final.",
         "steps": [
           "Abra o agente, aba [Configuração], cartão [Enviar sem perguntar].",
           "[Revisão de pull request]: [Só comentar] publica os comentários; [Comentar e decidir] também aprova ou pede mudanças. Marque os projetos em [Vale em].",
-          "[Resposta para fora]: em [Enviar], a resposta que o agente propõe (no Slack, numa tarefa) sai sozinha. Marque em [Vale nas salas] as salas onde as fontes dele avisam.",
           "[Entrega da tarefa]: em [Entregar], a tarefa que o agente abriu é commitada, enviada e ganha o pull request quando termina com mudanças. Só vale para tarefa em worktree própria.",
-          "[Ao abrir o PR]: escreva o que o agente deve fazer quando o PR abrir, por exemplo avisar num canal marcando quem revisa. Para sair sozinho, [Resposta para fora] precisa estar liberada.",
+          "[Ao abrir o PR]: escreva o que o agente deve fazer quando o PR abrir, por exemplo avisar num canal marcando quem revisa. A mensagem chega como cartão para você enviar.",
           "[Comentários no seu PR]: em [Corrigir na tarefa], os comentários de quem revisou o seu PR vão direto ao agente da tarefa. Precisa do gatilho [Review chegou num PR de tarefa] ligado.",
           "Clique em [Conferir] no fim do cartão: ele diz o que está marcado mas não vai funcionar como você espera.",
           "Em [Gatilhos], ligue o que acorda o agente e ajuste o [Teto por dia]."
         ],
         "tip": "Um agente nunca libera nada para si nem para outro agente. O Guia pode propor uma liberação num cartão quando você pede, mas só o seu clique em [Liberar] liga. Cada liberação tem o seu cartão e fica fora do [Aplicar todos].",
-        "keywords": "enviar sem perguntar automático automatizar revisão resposta entrega commit push pull request anúncio corrigir na tarefa conferir gatilhos teto merge manual"
+        "keywords": "enviar sem perguntar automático automatizar revisão entrega commit push pull request anúncio corrigir na tarefa conferir gatilhos teto merge manual"
       },
       "account": {
         "label": "Contas GitHub e GitLab",
@@ -5580,7 +5472,7 @@
     "newSessionAria": "Novo chat",
     "newSessionTooltip": "Criar um novo chat",
     "sessionSearch": {
-      "roomLabel": "Sala · {{agent}}",
+      "roomLabel": "Conversa · {{agent}}",
       "title": "Sessões passadas",
       "description": "Busque em conversas anteriores e reabra qualquer thread.",
       "recentDescription": "Sessões recentes em todos os workspaces.",

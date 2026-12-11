@@ -18,23 +18,6 @@ use crate::ui::{Button, ButtonSize, ButtonVariant};
 
 const WIDTH: f32 = 288.0;
 
-/// The rooms `agent` talks in, by name: Geral, then each project room it
-/// has a conversation in, once, while the project exists.
-pub(super) fn room_names(
-    agent: &AgentRecord,
-    projects: &[(String, String)],
-    geral: SharedString,
-) -> Vec<SharedString> {
-    let talked = crate::data::agent_rooms::talked(std::slice::from_ref(agent));
-    std::iter::once(geral)
-        .chain(
-            crate::data::agent_rooms::rooms(&[], talked, projects)
-                .into_iter()
-                .map(|(_, name)| name.into()),
-        )
-        .collect()
-}
-
 /// "Roda em": the provider, and its model and account; none when the agent
 /// follows the composer.
 fn runs_on(agent: &AgentRecord, composer: &Composer, cx: &App) -> (Option<String>, SharedString) {
@@ -85,8 +68,6 @@ pub(super) fn card_body<T: CardHost>(
             .unwrap_or_else(|| Mood::of(AgentState::Idle, false, false));
         state_line(&agent, mood, &TeamFacts::read(sidebar), cx)
     };
-    let projects = super::editor_projects::project_options(sidebar.read(cx).projects());
-    let rooms = room_names(&agent, &projects, cx.t("agents.rooms.geral"));
     let (provider, model) = runs_on(&agent, composer.read(cx), cx);
     let what = super::room_mentions::what_it_does(&agent, cx);
     let label = |text: SharedString| {
@@ -165,37 +146,23 @@ pub(super) fn card_body<T: CardHost>(
                 .child(line),
         )
         .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(6.0))
-                .child(fact(
-                    label(cx.t("agents.card.runsOn")).into_any_element(),
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.0))
-                        .min_w_0()
-                        .children(provider.map(|id| ProviderIcon::new(&id).size(13.0)))
-                        .child(
-                            div()
-                                .truncate()
-                                .text_size(px(12.0))
-                                .text_color(colors.foreground)
-                                .child(model),
-                        )
-                        .into_any_element(),
-                ))
-                .child(fact(
-                    label(cx.t("agents.card.rooms")).into_any_element(),
-                    div()
-                        .debug_selector(|| "agent-card-rooms".into())
-                        .truncate()
-                        .text_size(px(12.0))
-                        .text_color(colors.foreground)
-                        .child(rooms.join(" · "))
-                        .into_any_element(),
-                )),
+            div().flex().flex_col().gap(px(6.0)).child(fact(
+                label(cx.t("agents.card.runsOn")).into_any_element(),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .min_w_0()
+                    .children(provider.map(|id| ProviderIcon::new(&id).size(13.0)))
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(12.0))
+                            .text_color(colors.foreground)
+                            .child(model),
+                    )
+                    .into_any_element(),
+            )),
         )
         .child(
             div()
@@ -227,38 +194,4 @@ pub(super) fn card_body<T: CardHost>(
                 ),
         )
         .into_any_element()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::data::agents::AgentSession;
-
-    #[test]
-    fn the_rooms_are_geral_then_each_project_it_talks_in_once() {
-        let session = |room: Option<&str>| AgentSession {
-            session_id: "s".into(),
-            workspace_id: "w".into(),
-            state: AgentState::Idle,
-            completed_at: None,
-            project_id: "dcc-agent-dev".into(),
-            title: None,
-            updated_at: String::new(),
-            room: room.map(Into::into),
-        };
-        let agent = AgentRecord {
-            sessions: vec![
-                session(None),
-                session(Some("checkout")),
-                session(Some("checkout")),
-                session(Some("gone")),
-            ],
-            ..super::super::editor_role::blank_agent()
-        };
-        let projects = [("checkout".to_string(), "Checkout".to_string())];
-        assert_eq!(
-            room_names(&agent, &projects, "Geral".into()),
-            ["Geral", "Checkout"]
-        );
-    }
 }
