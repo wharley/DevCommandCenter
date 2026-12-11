@@ -13,6 +13,7 @@ use crate::screens::code_column::CodeColumnTab;
 use crate::screens::command_palette::{
     CommandPalette, PaletteCommand, PaletteContext, PaletteEvent, WorkbenchCommand,
 };
+use crate::screens::composer::picker_host::ModelPickerHost;
 use crate::screens::open_project::{DialogMode, OpenRequest};
 use crate::screens::terminal::ScopeKind;
 

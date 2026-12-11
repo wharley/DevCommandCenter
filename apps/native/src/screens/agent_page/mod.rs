@@ -128,6 +128,7 @@ mod room_question_keys;
 mod room_question_steps;
 #[cfg(test)]
 mod room_question_tests;
+mod room_paused;
 mod room_queue;
 #[cfg(test)]
 mod room_queue_tests;
@@ -147,15 +148,11 @@ mod room_reply;
 mod room_said;
 mod room_steer;
 mod room_shipped;
-mod room_status_chips;
 mod room_select;
 #[cfg(test)]
 mod room_select_tests;
 mod room_old_source;
-mod room_steps;
 mod room_suggestion;
-#[cfg(test)]
-mod room_steps_tests;
 mod room_task_answer;
 mod room_task_live;
 #[cfg(test)]
@@ -173,6 +170,7 @@ mod runs_on_pill;
 mod runs_on_tests;
 mod spend;
 mod team;
+mod team_foot;
 mod team_hello;
 mod team_order;
 mod team_state;
@@ -228,6 +226,8 @@ pub struct AgentPage {
     pub(crate) room: Option<(Entity<room::TeamRoom>, Subscription)>,
     /// The room is on screen instead of an agent's page.
     pub(crate) room_open: bool,
+    /// "Parar tudo" asked (`team_foot`).
+    pub(crate) confirm_stop_all: bool,
     /// What the room's find bar opens on, once the room draws (`room_find`).
     pub(crate) room_find: Option<String>,
     /// The agent's page on its conversation or its settings (`page_tabs`).
@@ -306,6 +306,7 @@ impl AgentPage {
             deliver_note: None,
             room: None,
             room_open: false,
+            confirm_stop_all: false,
             room_find: None,
             tab: Default::default(),
             editing_proposal: None,

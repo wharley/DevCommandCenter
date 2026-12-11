@@ -165,8 +165,8 @@ mod tests {
         cx.simulate_click(person.center(), Modifiers::none());
         assert_eq!(clipboard(cx).as_deref(), Some("pedido de teste"));
         // A double click on the answer's text takes a word; ⌘C copies it.
-        let footer = cx.debug_bounds("room-footer-1").unwrap();
-        let on_text = point(footer.left() + px(30.0), footer.top() - px(10.0));
+        let bubble = cx.debug_bounds("room-bubble-1").unwrap();
+        let on_text = point(bubble.left() + px(30.0), bubble.center().y);
         cx.simulate_event(MouseDownEvent {
             button: MouseButton::Left,
             position: on_text,

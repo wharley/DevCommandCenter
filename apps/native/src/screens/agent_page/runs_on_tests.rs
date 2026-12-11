@@ -4,6 +4,7 @@
 use gpui::{Modifiers, TestAppContext, WindowAppearance};
 
 use super::editor::AgentEditor;
+use crate::screens::composer::picker_host::ModelPickerHost;
 use crate::theme::{Theme, ThemePreference};
 
 fn catalog() -> Vec<dcc_core::domain::provider::ProviderDescriptor> {
@@ -60,10 +61,13 @@ fn a_model_and_its_effort_are_picked_from_the_panel(cx: &mut TestAppContext) {
         cx.run_until_parked();
     };
     click(cx, "agent-editor-runs-on");
-    assert!(cx.debug_bounds("agent-runs-panel").is_some());
-    click(cx, "agent-runs-tab-codex");
-    click(cx, "agent-runs-model-0");
-    click(cx, "agent-runs-effort-high");
+    assert!(cx.debug_bounds("model-picker").is_some());
+    click(cx, "picker-tab-codex");
+    click(cx, "picker-row-0");
+    // The pick closes the picker, as in the composer; the effort is the
+    // slider's.
+    click(cx, "agent-editor-runs-on");
+    editor.update(cx, |editor, cx| editor.commit_step("high", cx));
     editor.update(cx, |editor, _| {
         assert_eq!(editor.provider_id.as_deref(), Some("codex"));
         assert_eq!(editor.model.as_deref(), Some("sol-6.1"));
@@ -85,18 +89,19 @@ fn a_model_and_its_effort_are_picked_from_the_panel(cx: &mut TestAppContext) {
     });
     // The strip follows the tab shown: the account picked before the model
     // goes with it, though the agent was on Codex.
-    click(cx, "agent-runs-tab-claude_code");
+    click(cx, "picker-tab-claude_code");
     click(cx, "agent-runs-account-1");
     editor.update(cx, |editor, _| assert_eq!(editor.account_id, None));
-    click(cx, "agent-runs-model-0");
+    click(cx, "picker-row-0");
     editor.update(cx, |editor, cx| {
         assert_eq!(editor.provider_id.as_deref(), Some("claude_code"));
         assert_eq!(editor.account_id.as_deref(), Some("acc-zedy"));
         assert!(editor.summary(cx).ends_with("Zedy"));
     });
     // Back on Codex, the Claude account does not follow.
-    click(cx, "agent-runs-tab-codex");
-    click(cx, "agent-runs-model-0");
+    click(cx, "agent-editor-runs-on");
+    click(cx, "picker-tab-codex");
+    click(cx, "picker-row-0");
     editor.update(cx, |editor, _| assert_eq!(editor.account_id, None));
 }
 

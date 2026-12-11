@@ -232,6 +232,9 @@ impl AgentPage {
         let colors = cx.theme().colors.clone();
         let sidebar = self.sidebar.read(cx);
         let facts = TeamFacts::read(sidebar);
+        // Paused, who only watched sleeps and says so (Synara's paused
+        // mate); work already going keeps its own line.
+        let paused = super::team_foot::paused(cx);
         let agents: Vec<_> = sidebar
             .agents()
             .iter()
@@ -239,7 +242,13 @@ impl AgentPage {
                 let mood = sidebar
                     .mood(&agent.id, cx)
                     .unwrap_or_else(|| Mood::of(AgentState::Idle, false, false));
-                let line = state_line(agent, mood, &facts, cx);
+                let resting = paused && matches!(mood, Mood::Asleep | Mood::Watching | Mood::Done);
+                let mood = if resting { Mood::Asleep } else { mood };
+                let line = if resting {
+                    (cx.t("agents.team.paused"), Tone::Quiet)
+                } else {
+                    state_line(agent, mood, &facts, cx)
+                };
                 let coordinator = agent.preset.as_deref() == Some(GUIDE_PRESET);
                 (
                     agent.id.clone(),
@@ -351,7 +360,8 @@ impl AgentPage {
             .overflow_y_scroll()
             .gap(px(2.0))
             .px(px(8.0))
-            .py(px(16.0))
+            .pt(px(16.0))
+            .pb(px(10.0))
             .border_r_1()
             .border_color(colors.border.opacity(0.7))
             .children(rows)
@@ -359,6 +369,8 @@ impl AgentPage {
                 Some(card) => card,
                 None => new_agent.into_any_element(),
             })
+            .child(div().flex_1())
+            .child(self.team_foot(cx))
             .into_any_element()
     }
 }
@@ -367,6 +379,7 @@ impl Render for AgentPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let body = self.page_body(window, cx);
         let hello = self.hello_sheet(window, cx);
+        let stop_all = self.stop_all_dialog(cx);
         div()
             .relative()
             .flex()
@@ -376,5 +389,6 @@ impl Render for AgentPage {
             .child(self.team_column(window, cx))
             .child(div().flex_1().min_w_0().h_full().child(body))
             .children(hello)
+            .children(stop_all)
     }
 }

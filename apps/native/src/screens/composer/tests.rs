@@ -4,6 +4,7 @@
 use gpui::{TestAppContext, WindowAppearance};
 
 use super::mentions::MenuItem;
+use super::picker_host::ModelPickerHost;
 use super::{Composer, ComposerSession, continuation_prompt};
 use crate::data::desktop_api::DesktopApi;
 use crate::test_support::{fake_desktop, fake_desktop_answers};
@@ -353,7 +354,7 @@ fn the_picker_moves_the_conversation_and_hands_off(cx: &mut TestAppContext) {
             composer.picker.tab, FAVORITES_TAB,
             "no favorites yet: the provider's tab"
         );
-        composer.set_tab("codex".into(), window, cx);
+        composer.set_picker_tab("codex".into(), window, cx);
         let rows = composer.picker_rows(cx);
         assert_eq!(rows[0].model_id, "gpt-6.1-sol");
         composer.toggle_favorite(&rows[0], cx);

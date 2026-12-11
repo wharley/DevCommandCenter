@@ -180,36 +180,4 @@ impl TeamRoom {
             }))
             .into_any_element()
     }
-
-    /// "Pausar agentes" / "Retomar agentes": no trigger wakes anyone while
-    /// paused; the check-in's cards still come.
-    pub(super) fn pause_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let paused = cx
-            .try_global::<crate::data::agent_triggers::AgentTriggers>()?
-            .paused();
-        Some(
-            Button::new("room-pause")
-                .variant(ButtonVariant::Ghost)
-                .size(ButtonSize::Xs)
-                .on_click(cx.listener(move |_, _, _, cx| {
-                    cx.update_global::<crate::data::agent_triggers::AgentTriggers, _>(
-                        |triggers, _| triggers.set_paused(!paused),
-                    );
-                    cx.notify();
-                }))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(4.0))
-                        .child(Icon::new(if paused { "play" } else { "pause" }).size(12.0))
-                        .child(cx.t(if paused {
-                            "agents.room.resume"
-                        } else {
-                            "agents.room.pause"
-                        })),
-                )
-                .into_any_element(),
-        )
-    }
 }

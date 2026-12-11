@@ -13,10 +13,10 @@ use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
 
 impl TeamRoom {
-    /// "24 s · 42k tokens", the duration left out when `duration` is false.
-    pub(super) fn receipt_text(receipt: Receipt, duration: bool, cx: &gpui::App) -> Option<String> {
+    /// "24 s · 42k tokens".
+    pub(super) fn receipt_text(receipt: Receipt, cx: &gpui::App) -> Option<String> {
         let mut parts = Vec::new();
-        if let Some(seconds) = receipt.seconds.filter(|_| duration) {
+        if let Some(seconds) = receipt.seconds {
             parts.push(if seconds < 60 {
                 format!("{seconds} s")
             } else {
@@ -41,13 +41,12 @@ impl TeamRoom {
         index: usize,
         line: &RoomLine,
         group: &SharedString,
-        steps_shown: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let colors = cx.theme().colors.clone();
         let receipt = line
             .receipt
-            .and_then(|receipt| Self::receipt_text(receipt, !steps_shown, cx));
+            .and_then(|receipt| Self::receipt_text(receipt, cx));
         let agent_id = line.agent_id.clone();
         div()
             .debug_selector(move || format!("room-footer-{index}"))

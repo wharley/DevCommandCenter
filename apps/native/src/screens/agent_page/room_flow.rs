@@ -132,7 +132,6 @@ mod tests {
             },
             first: true,
             said: None,
-            steps: None,
         }
     }
 

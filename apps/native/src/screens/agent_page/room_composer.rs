@@ -1,8 +1,9 @@
-//! The team room's field, as a card (the task composer's surface, and
-//! Tucano's): the rounded card on the sidebar color with a calm ring while
-//! focused, the words on top and one bar under them — attach, `@` to call
-//! someone, who would answer now, and the round send button. A pending
-//! approval sits right on the card, as wide as it (`room_dock`).
+//! The team room's field, as Synara's composer: one line of words is a
+//! pill — "+" to attach, the words, the round send — and it opens into a
+//! box (words on top, the same buttons under them) once the words wrap or
+//! carry an image, a reply or who is waiting. A frosted surface with a
+//! hairline and a soft shadow; an approval sits right on top of it, as wide
+//! (`room_dock`).
 
 use gpui::{
     AnyElement, BoxShadow, Context, ExternalPaths, Focusable, PathPromptOptions, Window, div,
@@ -10,18 +11,21 @@ use gpui::{
 };
 
 use super::room::TeamRoom;
-use crate::i18n::{Args, Translate};
+use crate::i18n::Translate;
 use crate::theme::ActiveTheme;
 use crate::theme::color::mix_oklab;
-use crate::ui::{Button, ButtonSize, ButtonVariant, Icon, Tooltip, pulse_spinner};
+use crate::ui::{Icon, Tooltip, pulse_spinner};
 
-/// The card's widest, as the task composer's.
-const MAX_WIDTH: f32 = 832.0;
-/// The card's corner; the approvals' dock on top of it takes the same.
-pub(super) const CORNER: f32 = 18.0;
+/// The column's widest, as Synara's chat (46rem).
+pub(super) const MAX_WIDTH: f32 = 736.0;
+/// The box's corner (1.2rem); the approvals' dock on top of it takes the
+/// same.
+pub(super) const CORNER: f32 = 19.0;
+/// The round buttons' side.
+const ROUND: f32 = 28.0;
 
 impl TeamRoom {
-    /// "Anexar": the system's file picker, several at once.
+    /// "+": the system's file picker, several at once.
     fn open_picker(&mut self, cx: &mut Context<Self>) {
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: true,
@@ -38,70 +42,78 @@ impl TeamRoom {
         .detach();
     }
 
-    /// The `@` button: starts a mention where the person writes, which
-    /// opens the team's list as a typed `@` does.
-    fn start_mention(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let handle = self.input.read(cx).focus_handle(cx);
-        window.focus(&handle, cx);
-        self.input.update(cx, |input, cx| {
-            let before = &input.text()[..input.cursor().min(input.text().len())];
-            let glued = before
-                .chars()
-                .last()
-                .is_some_and(|last| !last.is_whitespace());
-            input.insert(if glued { " @" } else { "@" }, cx);
-        });
+    /// Whether the field is a box this frame; once the words wrap it stays
+    /// one until they are shorter than when they wrapped, so it does not
+    /// flick between the two on the edge.
+    fn field_is_box(&mut self, rich: bool, cx: &gpui::App) -> bool {
+        let input = self.input.read(cx);
+        let length = input.text().trim_end().len();
+        if self.field_block.is_some_and(|from| length < from) {
+            self.field_block = None;
+        }
+        if self.field_block.is_none() && !input.one_row() {
+            self.field_block = Some(length);
+        }
+        rich || self.field_block.is_some()
     }
 
-    /// Who would answer what is written, else how the room picks. On an
-    /// agent's own "Conversa" it is always that agent.
-    pub(super) fn next_hint(&self, text: &str, cx: &gpui::App) -> gpui::SharedString {
-        if let Some(agent) = self.focused(cx) {
-            return cx.t_with(
-                "agents.room.hintAgent",
-                &Args::default().with("agent", agent.name),
-            );
-        }
-        // A reply goes to whose answer it replies to, whatever is typed.
-        if let Some(reply) = &self.reply {
-            return cx.t_with(
-                "agents.room.next",
-                &Args::default()
-                    .with("agent", reply.agent_name.clone())
-                    .with("reason", cx.t("agents.room.reply.reason").to_string()),
-            );
-        }
-        (!text.is_empty())
-            .then(|| self.pick(text, cx))
-            .flatten()
-            .map(|(agent, reason)| {
-                cx.t_with(
-                    "agents.room.next",
-                    &Args::default()
-                        .with("agent", agent.name.clone())
-                        .with("reason", cx.t(reason.i18n_key()).to_string()),
-                )
-            })
-            .unwrap_or_else(|| cx.t("agents.room.hint"))
-    }
-
-    fn bar_button(
-        id: &'static str,
-        icon: &'static str,
-        tip: gpui::SharedString,
-        cx: &mut Context<Self>,
-        on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
-    ) -> AnyElement {
+    fn plus_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        let colors = cx.theme().colors.clone();
+        let hover = colors.foreground.opacity(0.07);
         div()
-            .debug_selector(move || id.to_string())
+            .debug_selector(|| "room-attach".into())
             .child(Tooltip::text(
-                gpui::SharedString::from(format!("{id}-tip")),
-                Button::new(id)
-                    .variant(ButtonVariant::Ghost)
-                    .size(ButtonSize::Icon)
-                    .on_click(cx.listener(move |room, _, window, cx| on_click(room, window, cx)))
-                    .child(Icon::new(icon).size(15.0).stroke(1.9)),
-                tip,
+                "room-attach-tip",
+                div()
+                    .id("room-attach")
+                    .flex()
+                    .size(px(ROUND))
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .text_color(colors.muted_foreground)
+                    .cursor_pointer()
+                    .hover(move |plus| plus.bg(hover).text_color(colors.foreground))
+                    .on_click(cx.listener(|room, _, _, cx| room.open_picker(cx)))
+                    .child(Icon::new("plus").size(16.0).stroke(1.9)),
+                cx.t("agents.room.attach"),
+            ))
+            .into_any_element()
+    }
+
+    fn send_button(&self, blank: bool, cx: &mut Context<Self>) -> AnyElement {
+        let colors = cx.theme().colors.clone();
+        let off = blank || self.sending;
+        div()
+            .debug_selector(|| "room-send".into())
+            .child(Tooltip::text(
+                "room-send-tip",
+                div()
+                    .id("room-send")
+                    .flex()
+                    .size(px(ROUND))
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(colors.foreground)
+                    .text_color(colors.background)
+                    .when(off && !self.sending, |send| send.opacity(0.35))
+                    .when(!off, |send| {
+                        send.cursor_pointer()
+                            .hover(|send| send.opacity(0.85))
+                            .on_click(cx.listener(|room, _, _, cx| room.send(cx)))
+                    })
+                    .child(if self.sending {
+                        pulse_spinner("room-sending", 14.0).into_any_element()
+                    } else {
+                        Icon::new("arrow-up")
+                            .size(15.0)
+                            .stroke(2.3)
+                            .into_any_element()
+                    }),
+                cx.t("agents.room.sendTip"),
             ))
             .into_any_element()
     }
@@ -117,83 +129,78 @@ impl TeamRoom {
         let agents = self.sidebar.read(cx).agents().to_vec();
         let waiting = self.waiting_strip(&agents, cx);
         let drop_border = mix_oklab(colors.accent_calm, 0.7, colors.border);
-        let text = self.input.read(cx).text().trim().to_string();
-        let blank = text.is_empty();
+        let (blank, rich_text) = {
+            let input = self.input.read(cx);
+            (
+                input.text().trim().is_empty(),
+                input.text().contains('\n') || !input.chips().is_empty(),
+            )
+        };
         let docked = dock.is_some();
+        let rich = rich_text || docked || reply_chip.is_some() || waiting.is_some();
+        let boxed = self.field_is_box(rich, cx);
         let handle = self.input.read(cx).focus_handle(cx);
         let focused = handle.contains_focused(window, cx);
         let border = if focused {
-            mix_oklab(colors.accent_calm, 0.45, colors.border)
+            colors.foreground.opacity(0.2)
         } else {
-            colors.border.opacity(0.8)
+            colors.foreground.opacity(0.12)
         };
-        let shadow = |alpha: f32, y: f32, blur: f32| BoxShadow {
-            color: gpui::black().opacity(alpha),
-            offset: point(px(0.0), px(y)),
-            blur_radius: px(blur),
-            spread_radius: px(0.0),
+        let shadow = BoxShadow {
+            color: colors.foreground.opacity(0.07),
+            offset: point(px(0.0), px(4.0)),
+            blur_radius: px(18.0),
+            spread_radius: px(-6.0),
             inset: false,
         };
-        let mut shadows = vec![shadow(0.025, 2.0, 3.0), shadow(0.04, 8.0, 24.0)];
-        if focused {
-            shadows.push(BoxShadow {
-                color: colors.accent_calm.opacity(0.07),
-                offset: point(px(0.0), px(0.0)),
-                blur_radius: px(0.0),
-                spread_radius: px(3.0),
-                inset: false,
-            });
-        }
-        let send = Tooltip::text(
-            "room-send-tip",
-            Button::new("room-send")
-                .size(ButtonSize::Icon)
-                .disabled(blank || self.sending)
-                .on_click(cx.listener(|room, _, _, cx| room.send(cx)))
-                .child(if self.sending {
-                    pulse_spinner("room-sending", 15.0).into_any_element()
-                } else {
-                    Icon::new("arrow-up")
-                        .size(15.0)
-                        .stroke(2.2)
-                        .into_any_element()
-                }),
-            cx.t("agents.room.sendTip"),
-        );
-        let bar = div()
-            .flex()
-            .items_center()
-            .gap(px(4.0))
-            .pl(px(8.0))
-            .pr(px(10.0))
-            .pb(px(10.0))
-            .pt(px(4.0))
-            .child(Self::bar_button(
-                "room-attach",
-                "paperclip",
-                cx.t("agents.room.attach"),
-                cx,
-                |room, _, cx| room.open_picker(cx),
-            ))
-            .child(Self::bar_button(
-                "room-at",
-                "at-sign",
-                cx.t("agents.room.call"),
-                cx,
-                |room, window, cx| room.start_mention(window, cx),
-            ))
-            .child(
-                div()
-                    .debug_selector(|| "room-next".into())
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .pl(px(6.0))
-                    .text_size(px(11.5))
-                    .text_color(colors.muted_foreground)
-                    .child(self.next_hint(&text, cx)),
-            )
-            .child(div().flex_none().child(send));
+        let words = div()
+            .id("room-field")
+            .debug_selector(|| "room-field".into())
+            .flex_1()
+            .min_w_0()
+            .text_size(px(14.0))
+            .line_height(px(21.0))
+            .text_color(colors.foreground)
+            .cursor_text()
+            .on_click(move |_, window, cx| window.focus(&handle, cx))
+            .child(self.input.clone());
+        let paused = self.paused_strip(cx);
+        let plus = self.plus_button(cx);
+        let send = self.send_button(blank, cx);
+        let body = if boxed {
+            div()
+                .flex()
+                .flex_col()
+                .children(waiting)
+                .children(reply_chip)
+                .child(
+                    words
+                        .min_h(px(42.0))
+                        .pl(px(14.0))
+                        .pr(px(16.0))
+                        .pt(px(12.0))
+                        .pb(px(6.0)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .px(px(6.0))
+                        .pb(px(6.0))
+                        .child(plus)
+                        .child(send),
+                )
+        } else {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .p(px(6.0))
+                .child(plus)
+                .child(words.px(px(4.0)))
+                .child(send)
+        };
         let card = div()
             .id("room-input")
             .debug_selector(|| "room-input".into())
@@ -202,37 +209,19 @@ impl TeamRoom {
                 cx.listener(|room, paths: &ExternalPaths, _, cx| room.add_paths(paths.paths(), cx)),
             )
             .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(drop_border))
-            .flex()
-            .flex_col()
-            .rounded(px(CORNER))
+            .rounded(px(if boxed { CORNER } else { 999.0 }))
             .when(docked, |card| card.rounded_t(px(0.0)))
             .border_1()
             .border_color(border)
-            .bg(colors.sidebar)
-            .shadow(shadows)
-            .children(waiting)
-            .children(reply_chip)
-            .child(
-                div()
-                    .id("room-field")
-                    .min_h(px(44.0))
-                    .px(px(16.0))
-                    .pt(px(13.0))
-                    .pb(px(4.0))
-                    .text_size(px(14.0))
-                    .line_height(px(20.0))
-                    .text_color(colors.foreground)
-                    .cursor_text()
-                    .on_click(move |_, window, cx| window.focus(&handle, cx))
-                    .child(self.input.clone()),
-            )
-            .child(bar)
+            .bg(mix_oklab(colors.card, 0.92, colors.background))
+            .shadow(vec![shadow])
+            .child(body)
             .children(self.mention_popup(window, cx));
         div()
             .flex_none()
             .px(px(24.0))
             .pt(px(6.0))
-            .pb(px(14.0))
+            .pb(px(18.0))
             .child(
                 div()
                     .mx_auto()
@@ -240,6 +229,7 @@ impl TeamRoom {
                     .max_w(px(MAX_WIDTH))
                     .flex()
                     .flex_col()
+                    .children(paused)
                     .children(dock)
                     .child(card),
             )

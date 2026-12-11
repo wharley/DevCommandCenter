@@ -5,7 +5,7 @@
 
 use gpui::{
     AnyElement, Context, FontWeight, IntoElement, Render, SharedString, Window, div, list,
-    prelude::*, px,
+    prelude::*, px, relative,
 };
 
 use super::agent_card::card_trigger;
@@ -16,9 +16,14 @@ use crate::data::team_room::RoomLine;
 use crate::i18n::{Args, I18n, Locale, Translate};
 use crate::markdown::{MarkdownStyle, render_markdown};
 use crate::theme::ActiveTheme;
+use crate::ui::Icon;
 
-/// The face's side, and so the column the words line up in.
-const FACE: f32 = 32.0;
+/// The face over a group of answers.
+const FACE: f32 = 18.0;
+/// A bubble's widest, of the column (Synara's 74%).
+pub(super) const BUBBLE_WIDTH: f32 = 0.74;
+/// A bubble's corner.
+pub(super) const BUBBLE_CORNER: f32 = 18.0;
 
 pub(super) fn english(cx: &gpui::App) -> bool {
     cx.try_global::<I18n>()
@@ -48,14 +53,15 @@ impl TeamRoom {
         }
     }
 
-    /// An answer as a flat row: the agent's face, bold name and the time on
-    /// one line, the words under; the next answers of a group (`first` is
-    /// false) sit under the face with the words alone.
+    /// An answer as Synara's mate bubble: on the left in a faint fill, its
+    /// agent's face, name and time over the first of a group (`first`); the
+    /// next ones join it under a tighter corner. Copy, reply and the
+    /// reactions sit at the bubble's side while it is hovered.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn agent_line(
         &self,
         index: usize,
-        (first, steps): (bool, Option<&std::rc::Rc<super::room_steps::StepsRow>>),
+        first: bool,
         line: &RoomLine,
         agent: &AgentRecord,
         model: &super::room_rows::RoomModel,
@@ -71,91 +77,93 @@ impl TeamRoom {
         let shown = super::room_answer_fold::shown(&line.text, &blocks, open);
         let foldable = super::room_answer_fold::shown(&line.text, &blocks, false) < blocks.len();
         let fold = foldable.then(|| self.fold_toggle(&line.key, !open, cx));
-        let when = first.then(|| super::room_flow::clock(&line.at, english(cx)));
-        // The row is the hover group of its receipt and reactions.
+        // The row is the hover group of its actions.
         let group = SharedString::from(format!("room-answer-g-{index}"));
+        let head = first.then(|| {
+            let when = super::room_flow::clock(&line.at, english(cx));
+            let face = div()
+                .debug_selector(move || format!("room-face-{index}"))
+                .flex_none()
+                .child(card_trigger(
+                    self,
+                    format!("room-face-{index}"),
+                    &agent.id,
+                    true,
+                    AgentAvatarView::new(
+                        SharedString::from(format!("room-face-{index}")),
+                        &agent.avatar,
+                        None,
+                        FACE,
+                    ),
+                    window,
+                    cx,
+                ));
+            let name = card_trigger(
+                self,
+                format!("room-name-{index}"),
+                &agent.id,
+                true,
+                div()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(colors.foreground)
+                    .child(agent.name.clone()),
+                window,
+                cx,
+            );
+            div()
+                .debug_selector(move || format!("room-head-{index}"))
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .pl(px(2.0))
+                .pb(px(5.0))
+                .text_size(px(11.5))
+                .text_color(colors.muted_foreground)
+                .child(face)
+                .child(name)
+                .child(format!("· {when}"))
+        });
+        let bubble = div()
+            .debug_selector(move || format!("room-bubble-{index}"))
+            .min_w_0()
+            .px(px(14.0))
+            .py(px(9.0))
+            .rounded(px(BUBBLE_CORNER))
+            .when(!first, |bubble| bubble.rounded_tl(px(5.0)))
+            .bg(colors.foreground.opacity(0.07))
+            .text_size(px(13.5))
+            .text_color(colors.foreground)
+            .child(render_markdown(
+                &blocks[..shown],
+                MarkdownStyle {
+                    size: 13.5,
+                    ..MarkdownStyle::reply()
+                },
+                &format!("room-{}", line.key),
+                window,
+                cx,
+            ))
+            .children(fold);
         div()
             .group(group.clone())
             .debug_selector(move || format!("room-answer-{index}"))
             .flex()
-            .items_start()
-            .gap(px(10.0))
-            .child(match first {
-                true => div()
-                    .debug_selector(move || format!("room-face-{index}"))
-                    .flex_none()
-                    .child(card_trigger(
-                        self,
-                        format!("room-face-{index}"),
-                        &agent.id,
-                        true,
-                        AgentAvatarView::new(
-                            SharedString::from(format!("room-face-{index}")),
-                            &agent.avatar,
-                            None,
-                            FACE,
-                        ),
-                        window,
-                        cx,
-                    ))
-                    .into_any_element(),
-                // The face's column, empty: the words keep their line.
-                false => div().w(px(FACE)).flex_none().into_any_element(),
-            })
+            .flex_col()
+            .children(head)
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
                     .flex()
-                    .flex_col()
-                    .gap(px(4.0))
-                    .children(when.map(|when| {
-                        let name = card_trigger(
-                            self,
-                            format!("room-name-{index}"),
-                            &agent.id,
-                            true,
-                            div()
-                                .text_size(px(13.0))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(colors.foreground)
-                                .child(agent.name.clone()),
-                            window,
-                            cx,
-                        );
-                        div()
-                            .flex()
-                            .items_baseline()
-                            .gap(px(8.0))
-                            .child(name)
-                            .child(
-                                div()
-                                    .text_size(px(11.0))
-                                    .text_color(colors.muted_foreground)
-                                    .child(when),
-                            )
-                    }))
-                    .children(steps.map(|steps| self.steps_line(index, line, steps, cx)))
+                    .items_end()
+                    .gap(px(6.0))
+                    .child(div().min_w_0().max_w(relative(BUBBLE_WIDTH)).child(bubble))
                     .child(
                         div()
-                            .text_size(px(13.0))
-                            .text_color(colors.foreground)
-                            .child(render_markdown(
-                                &blocks[..shown],
-                                MarkdownStyle {
-                                    size: 13.0,
-                                    ..MarkdownStyle::reply()
-                                },
-                                &format!("room-{}", line.key),
-                                window,
-                                cx,
-                            )),
-                    )
-                    .children(fold)
-                    .child(self.answer_footer(index, line, &group, steps.is_some(), cx))
-                    .children(self.report_card(index, line, window, cx))
-                    .children(self.rule_field(line, cx)),
+                            .flex_none()
+                            .child(self.answer_footer(index, line, &group, cx)),
+                    ),
             )
+            .children(self.report_card(index, line, window, cx))
+            .children(self.rule_field(line, cx))
             .into_any_element()
     }
 }
@@ -181,7 +189,6 @@ impl Render for TeamRoom {
         self.sync_find(rebuilt, cx);
         let coordinator = self.coordinator(cx);
         let find_bar = self.find_bar(cx);
-        let find_button = self.find_button(cx);
         // The questions and approvals wait on the field, not in the list.
         let question = self.question_card(self.questions(&self.list.model().agents), cx);
         let dock = self.approval_dock(self.approvals(&self.list.model().agents), question, cx);
@@ -192,60 +199,55 @@ impl Render for TeamRoom {
         } else {
             None
         };
+        // Synara's thread strip: the Coordinator's face and name (its
+        // profile on a click) and, at the right, the model it runs on.
+        let hover = colors.foreground.opacity(0.07);
         let header = whole.then(|| {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(2.0))
-                .px(px(24.0))
-                .pt(px(20.0))
-                .pb(px(12.0))
-                .border_b_1()
-                .border_color(colors.border.opacity(0.7))
                 .child(
                     div()
+                        .h(px(48.0))
+                        .px(px(16.0))
                         .flex()
                         .items_center()
                         .justify_between()
+                        .gap(px(6.0))
                         .child(
                             div()
                                 .id("room-coordinator-profile")
                                 .debug_selector(|| "room-coordinator-profile".into())
                                 .flex()
                                 .items_center()
-                                .gap(px(10.0))
+                                .gap(px(6.0))
+                                .h(px(32.0))
+                                .pl(px(4.0))
+                                .pr(px(8.0))
+                                .rounded_full()
                                 .cursor_pointer()
+                                .hover(move |pill| pill.bg(hover))
                                 .on_click(
                                     cx.listener(|room, _, _, cx| room.open_coordinator_profile(cx)),
                                 )
                                 .children(coordinator.as_ref().map(|(agent, mood)| {
-                                    MoodAvatarView::new("room-coordinator-face", agent, *mood, 24.0)
+                                    MoodAvatarView::new("room-coordinator-face", agent, *mood, 22.0)
                                 }))
                                 .child(
                                     div()
-                                        .text_size(px(16.0))
+                                        .text_size(px(13.0))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(colors.foreground)
                                         .debug_selector(|| "room-title".into())
                                         .child(self.coordinator_name(cx)),
+                                )
+                                .child(
+                                    Icon::new("chevron-right")
+                                        .size(12.0)
+                                        .color(colors.muted_foreground),
                                 ),
                         )
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(8.0))
-                                .children(self.status_chips(cx))
-                                .children(engine)
-                                .child(find_button)
-                                .children(self.pause_button(cx)),
-                        ),
-                )
-                .child(
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(colors.muted_foreground)
-                        .child(cx.t("agents.room.subtitle")),
+                        .children(engine),
                 )
                 .children(away)
         });

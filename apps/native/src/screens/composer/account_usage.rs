@@ -37,7 +37,7 @@ impl Composer {
             return;
         };
         let runtime = self.runtime_with_account(&provider);
-        let state = &mut self.picker.usage;
+        let state = &mut self.account_usage;
         if state.provider.as_deref() != Some(provider.id.0.as_str()) {
             state.usage = None;
         }
@@ -50,7 +50,7 @@ impl Composer {
                 .spawn(async move { api.provider_usage(&provider.id.0, Some(&runtime)) })
                 .await;
             let _ = this.update(cx, |composer, cx| {
-                let state = &mut composer.picker.usage;
+                let state = &mut composer.account_usage;
                 state.fetching = false;
                 match read {
                     Ok(usage) => state.usage = usage,
@@ -72,7 +72,7 @@ pub(super) fn account_usage_strip(
         .provider()
         .filter(|provider| provider.capabilities.supports_account_usage)?;
     let colors = cx.theme().colors.clone();
-    let state = &composer.picker.usage;
+    let state = &composer.account_usage;
     // A read for another provider is not this one's.
     let usage = state
         .usage

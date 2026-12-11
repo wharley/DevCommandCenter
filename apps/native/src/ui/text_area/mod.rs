@@ -383,6 +383,14 @@ impl TextArea {
             .collect()
     }
 
+    /// Whether the last frame laid the text out on one row (wrapping
+    /// included); true before the first frame.
+    pub fn one_row(&self) -> bool {
+        self.layout
+            .as_ref()
+            .is_none_or(|layout| layout.content_height <= layout.line_height * 1.5)
+    }
+
     pub fn cursor(&self) -> usize {
         self.buffer.cursor()
     }

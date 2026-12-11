@@ -85,8 +85,12 @@ pub struct AgentEditor {
     /// The person's connectors, by id and name.
     pub(crate) connector_names: Vec<(String, String)>,
     pub(super) catalog: Vec<ProviderDescriptor>,
-    /// "Roda em", while its panel is open (`runs_on`).
-    pub(crate) runs_on: super::runs_on::RunsOn,
+    /// "Roda em": the composer's own model picker (`runs_on`).
+    pub(crate) picker: crate::screens::composer::picker::PickerState,
+    /// The account picked on a tab before its model: (tab, account).
+    pub(crate) tab_account: Option<(String, Option<String>)>,
+    /// The ⭐ models, shared with the composer.
+    pub(crate) favorites: Vec<crate::data::model_picker::ModelFavorite>,
     /// The account it runs on (none: the system login) and the ones known.
     pub(crate) account_id: Option<String>,
     pub(crate) accounts: Vec<dcc_core::domain::provider::ProviderAccount>,
@@ -214,7 +218,10 @@ impl AgentEditor {
             role,
             kickoff,
             catalog,
-            runs_on: super::runs_on::RunsOn::new(window, cx),
+            picker: crate::screens::composer::picker::PickerState::new(window, cx),
+            tab_account: None,
+            favorites: crate::screens::composer::picker_composer::saved_favorites()
+                .unwrap_or_default(),
             accounts: crate::data::account_selection::known().unwrap_or_default(),
             saving: false,
             pill: false,

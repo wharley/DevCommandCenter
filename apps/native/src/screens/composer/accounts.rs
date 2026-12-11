@@ -51,7 +51,7 @@ impl Composer {
             account_selection::resolve(
                 provider_id,
                 conversation,
-                &self.picker.accounts.selection,
+                &self.accounts.selection,
                 known.as_deref(),
             ),
             locked,
@@ -88,7 +88,7 @@ impl Composer {
         let Some(api) = DesktopApi::load() else {
             return;
         };
-        self.picker.accounts._read = Some(cx.spawn(async move |this, cx| {
+        self.accounts._read = Some(cx.spawn(async move |this, cx| {
             let read = cx
                 .background_executor()
                 .spawn(async move { api.provider_accounts() })
@@ -101,7 +101,7 @@ impl Composer {
 
     /// `selectProviderAccount`
     fn pick_account(&mut self, provider_id: &str, account: Option<&str>, cx: &mut Context<Self>) {
-        self.picker.accounts.selection.set(provider_id, account);
+        self.accounts.selection.set(provider_id, account);
         account_selection::select(provider_id, account);
         if self.selected_provider_id().as_deref() == Some(provider_id) {
             self.refresh_account_usage(cx);

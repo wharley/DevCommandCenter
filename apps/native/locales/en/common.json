@@ -538,7 +538,6 @@
         "hint": "Who answers when you name nobody. A review still goes to the Reviewer, and whoever was talking goes on."
       },
       "reply": {
-        "reason": "reply",
         "action": "Reply",
         "to": "Replying to {{agent}}:"
       },
@@ -569,7 +568,6 @@
         }
       },
       "title": "Coordinator",
-      "subtitle": "Takes your requests and passes them to who knows. With @ you call someone directly.",
       "task": {
         "working": "working",
         "done": "done",
@@ -603,10 +601,6 @@
         "keys_other": "1–{{count}} pick · Enter sends the recommended one"
       },
       "steps": {
-        "worked": "Worked {{duration}}",
-        "workedNoDuration": "Worked",
-        "failed_one": "{{count}} failed",
-        "failed_other": "{{count}} failed",
         "more_one": "+{{count}} step",
         "more_other": "+{{count}} steps"
       },
@@ -614,12 +608,8 @@
       "emptyAgent": "Write to {{agent}}. The answer comes here; the whole conversation, with its tools, opens in \"Whole conversation\".",
       "placeholder": "Write to the Coordinator · @ to call someone directly",
       "send": "Send",
-      "hint": "With no @, the Coordinator answers",
-      "hintAgent": "Goes straight to {{agent}}",
       "sendTip": "Send (Enter)",
       "attach": "Attach a file or an image (or drop, or paste)",
-      "call": "Call an agent (@)",
-      "next": "Goes to {{agent}} · {{reason}}",
       "to": "→ {{agent}}",
       "sending": "sending…",
       "open": "Open conversation",
@@ -683,19 +673,14 @@
       "newLines_other": "{{count}} new",
       "showMore": "show more",
       "showLess": "show less",
-      "status": {
-        "working_one": "{{count}} working",
-        "working_other": "{{count}} working",
-        "waiting_one": "{{count}} waiting on you",
-        "waiting_other": "{{count}} waiting on you"
-      },
       "sys": {
         "called": "was called by {{from}}",
         "returned": "handed back to {{to}}",
         "stopped": "stopped before finishing",
         "onIt": "is on it · {{project}}",
         "onItHere": "is on it"
-      }
+      },
+      "pausedStrip": "Agents paused: no trigger or routine wakes anyone until you resume."
     },
     "team": {
       "title": "Team",
@@ -711,7 +696,15 @@
         "triggers": "Keeping an eye on triggers",
         "newResult": "New result",
         "idle": "Available"
-      }
+      },
+      "stopAll": "Stop all",
+      "running_one": "· {{count}} running",
+      "running_other": "· {{count}} running",
+      "stopAllTitle": "Stop every agent?",
+      "stopAllBody": "Stops the work running now. What already finished and the conversations stay here.",
+      "stopAllFailed_one": "{{count}} conversation did not stop. Try again.",
+      "stopAllFailed_other": "{{count}} conversations did not stop. Try again.",
+      "paused": "Paused"
     },
     "card": {
       "needs": {

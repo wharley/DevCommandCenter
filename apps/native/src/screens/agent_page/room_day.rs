@@ -1,8 +1,9 @@
-//! The day separator: a small centered pill ("Hoje", "Ontem", or the date)
-//! between the rows of different days (`room_flow`).
+//! The day separator, as Synara's: a quiet centered word ("Hoje",
+//! "Ontem", or the date) between the rows of different days, no rule and
+//! no fill (`room_flow`).
 
 use chrono::NaiveDate;
-use gpui::{AnyElement, Context, FontWeight, div, prelude::*, px};
+use gpui::{AnyElement, Context, div, prelude::*, px};
 
 use super::room::TeamRoom;
 use super::room_flow::{date_text, nearness};
@@ -22,17 +23,10 @@ impl TeamRoom {
             .debug_selector(move || format!("room-day-{day}"))
             .flex()
             .justify_center()
-            .child(
-                div()
-                    .px(px(10.0))
-                    .py(px(2.0))
-                    .rounded(px(10.0))
-                    .bg(colors.muted.opacity(0.6))
-                    .text_size(px(11.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(colors.muted_foreground)
-                    .child(label),
-            )
+            .pt(px(2.0))
+            .text_size(px(11.0))
+            .text_color(colors.muted_foreground)
+            .child(label)
             .into_any_element()
     }
 }

@@ -80,6 +80,9 @@ pub struct TeamRoom {
     /// Why a message went to its agent, by agent and text (this run only).
     pub(crate) reasons: HashMap<(String, String), RouteReason>,
     pub(crate) sending: bool,
+    /// How long the words were when they first wrapped: the field stays a
+    /// box until they are shorter again (`room_composer`).
+    pub(crate) field_block: Option<usize>,
     /// The suggestions to pass the turn the person already acted on.
     pub(crate) handoffs: crate::data::room_handoffs::Handoffs,
     /// The conversation's rows, virtualized (`room_list`).
@@ -118,10 +121,6 @@ pub struct TeamRoom {
     pub(crate) questions: super::room_question::RoomQuestions,
     /// Replies agents proposed being edited or sent (`room_replies`).
     pub(crate) replies: super::room_replies::RoomReplies,
-    /// The answers whose steps are listed open, with those steps read when
-    /// they opened (`room_steps`).
-    pub(crate) steps_open:
-        HashMap<String, std::rc::Rc<Vec<dcc_core::domain::team_room_steps::Step>>>,
     /// Long answers opened past their opening (`room_answer_fold`).
     pub(crate) answers_open: std::collections::HashSet<String>,
     /// Agents proposed that the person answered here, gone at once.
@@ -220,6 +219,7 @@ impl TeamRoom {
             pending: Vec::new(),
             reasons: HashMap::new(),
             sending: false,
+            field_block: None,
             handoffs: crate::data::room_handoffs::Handoffs::load(
                 (!cfg!(test)).then(|| crate::prefs::native_file("room-handoffs.json")),
             ),
@@ -246,7 +246,6 @@ impl TeamRoom {
             approval_reason: None,
             questions: Default::default(),
             replies: Default::default(),
-            steps_open: HashMap::new(),
             answers_open: Default::default(),
             answered_proposals: Vec::new(),
             suggestions: super::room_suggestion::TeamSuggestions::load(

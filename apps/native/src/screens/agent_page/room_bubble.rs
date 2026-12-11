@@ -1,9 +1,10 @@
-//! The person's message in the team room: their words in a bubble, drawn
+//! The person's message in the team room: their words in Synara's bubble
+//! on the right, a firmer fill than an answer's, drawn
 //! as the composer's chat draws a prompt (links inline with their site's
 //! icon, an `@Agent` a pill in the agent's color), the images they attached
 //! as thumbnails (`room_images`) under it, and who took it.
 
-use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*, px};
+use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*, px, relative};
 
 use super::room::TeamRoom;
 use super::room_said::Said;
@@ -23,12 +24,12 @@ impl TeamRoom {
         let thumbs = self.image_thumbs(&key, said.images.clone(), cx);
         let bubble = (!said.words.is_empty()).then(|| {
             div()
-                .max_w(px(520.0))
-                .px(px(12.0))
-                .py(px(8.0))
-                .rounded(px(14.0))
-                .bg(colors.accent)
-                .text_size(px(13.0))
+                .max_w(relative(super::room_view::BUBBLE_WIDTH))
+                .px(px(14.0))
+                .py(px(9.0))
+                .rounded(px(super::room_view::BUBBLE_CORNER))
+                .bg(colors.foreground.opacity(0.13))
+                .text_size(px(13.5))
                 .text_color(colors.foreground)
                 .child(render_markdown(
                     &said.blocks,

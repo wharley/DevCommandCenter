@@ -99,7 +99,13 @@ fn model_chip(composer: &Composer, cx: &mut Context<Composer>) -> Option<AnyElem
                 .child(Icon::new("chevron-down").size(12.0)),
         )
         .into_any_element();
-    Some(picker::model_menu(composer, trigger, cx))
+    Some(picker::model_menu(
+        composer,
+        "model-picker-popover",
+        trigger,
+        crate::ui::popover::PopoverSide::Top,
+        cx,
+    ))
 }
 
 /// While the agent works: stop, and with something written, queue it for

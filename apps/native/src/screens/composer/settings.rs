@@ -18,7 +18,7 @@ use crate::prefs;
 
 /// The catalog is read again after this.
 const CATALOG_STALE: Duration = Duration::from_secs(60);
-const SETTINGS_FILE: &str = "composer-settings.json";
+pub(super) const SETTINGS_FILE: &str = "composer-settings.json";
 
 pub(crate) fn load_settings() -> ComposerSettings {
     if cfg!(test) {

@@ -12,15 +12,14 @@ use gpui::{AnyElement, Context, IntoElement, SharedString, Window, div, prelude:
 use super::room::{Pending, TeamRoom};
 use super::room_rows::{RoomModel, Row};
 use super::room_said::Said;
-use super::room_steps::StepsRow;
 use crate::data::agent_mentions::MentionNames;
 use crate::data::agents::{AgentRecord, AgentState};
 use crate::data::team_room::{RoomLine, Speaker};
 use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
 
-/// Between rows, as the column's `gap` was.
-const GAP: f32 = 18.0;
+/// Between rows, as Synara's groups (16 px).
+const GAP: f32 = 16.0;
 /// Above the first row and under the last.
 const EDGE: f32 = 20.0;
 
@@ -40,7 +39,7 @@ fn item(content: Vec<AnyElement>, first: bool, last: bool, tight: bool) -> AnyEl
         .child(
             div()
                 .w_full()
-                .max_w(px(760.0))
+                .max_w(px(super::room_composer::MAX_WIDTH))
                 .flex()
                 .flex_col()
                 .gap(px(GAP))
@@ -94,10 +93,9 @@ impl TeamRoom {
                 line,
                 first,
                 said,
-                steps,
             } => match model.agent(&line.agent_id) {
                 Some(agent) => self.line_rows(
-                    (*index, *first, said.as_ref(), steps.as_ref()),
+                    (*index, *first, said.as_ref()),
                     line,
                     agent,
                     model,
@@ -111,7 +109,7 @@ impl TeamRoom {
 
     fn line_rows(
         &self,
-        (index, first, said, steps): (usize, bool, Option<&Rc<Said>>, Option<&Rc<StepsRow>>),
+        (index, first, said): (usize, bool, Option<&Rc<Said>>),
         line: &RoomLine,
         agent: &AgentRecord,
         model: &RoomModel,
@@ -119,8 +117,7 @@ impl TeamRoom {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         if line.speaker == Speaker::Agent {
-            let mut rows =
-                vec![self.agent_line(index, (first, steps), line, agent, model, window, cx)];
+            let mut rows = vec![self.agent_line(index, first, line, agent, model, window, cx)];
             rows.extend(self.handoff_bar(index, line, agent, &model.agents, cx));
             return rows;
         }

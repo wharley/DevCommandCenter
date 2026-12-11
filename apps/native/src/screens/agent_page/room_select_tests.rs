@@ -142,8 +142,8 @@ fn the_agents_conversation_tab_reads_all_its_conversations(cx: &mut TestAppConte
     both.sort();
     assert_eq!(both, ["s-first", "s-later"]);
     // What is written there goes to it, not to the Coordinator.
-    let hint = room.update(cx, |room, cx| room.next_hint("", cx));
-    assert_eq!(hint.as_ref(), "Vai direto para Dev");
+    let placeholder = room.update(cx, |room, cx| room.placeholder_text(cx));
+    assert_eq!(placeholder.as_ref(), "Escreva para o Dev");
 }
 
 #[gpui::test]
@@ -199,4 +199,17 @@ fn the_coordinator_leads_the_column_and_opens_the_teams_conversation(cx: &mut Te
         assert_eq!(page.agent_id, "dcc-guide");
         assert!(!page.room_open);
     });
+
+    // "Pausar agentes" sits at the column's foot and holds every trigger
+    // until "Retomar"; nothing runs, so no "Parar tudo".
+    cx.update(|_, cx| {
+        cx.set_global(crate::data::agent_triggers::AgentTriggers::load(
+            tempfile::tempdir().unwrap().path().join("triggers.json"),
+        ))
+    });
+    assert!(cx.debug_bounds("team-stop-all").is_none());
+    let pause = cx.debug_bounds("team-pause").unwrap();
+    cx.simulate_click(pause.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| super::team_foot::paused(cx)));
 }

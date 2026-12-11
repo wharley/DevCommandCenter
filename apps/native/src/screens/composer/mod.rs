@@ -24,7 +24,9 @@ mod limit_accounts;
 mod local_branch;
 pub(crate) mod mentions;
 mod objective;
-mod picker;
+pub(crate) mod picker;
+pub(crate) mod picker_composer;
+pub(crate) mod picker_host;
 mod popups;
 pub(crate) mod prompt;
 mod queue;
@@ -198,6 +200,10 @@ pub struct Composer {
     /// The conversation so far, for a provider handoff.
     pub(crate) history: std::sync::Arc<Vec<dcc_core::domain::timeline::TimelineMessage>>,
     pub(crate) picker: picker::PickerState,
+    /// The account picked per provider, under the picker's tabs.
+    pub(crate) accounts: accounts::Accounts,
+    /// The selected provider's plan usage, under the picker's effort.
+    pub(crate) account_usage: account_usage::AccountUsage,
     /// A strip's action (resume, goal, auto-resume) on its way.
     pub(crate) strip_busy: Option<strips::StripAction>,
     /// The other accounts a task stopped by its usage limit can continue on.
@@ -291,6 +297,8 @@ impl Composer {
             confirm_full_access: false,
             history: Default::default(),
             picker: picker::PickerState::new(window, cx),
+            accounts: Default::default(),
+            account_usage: Default::default(),
             strip_busy: None,
             limit_accounts: Default::default(),
             mode_open: false,

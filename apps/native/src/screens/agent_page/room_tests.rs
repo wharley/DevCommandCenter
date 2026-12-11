@@ -179,16 +179,9 @@ fn the_room_shows_the_team_together_and_sends_to_who_answers(cx: &mut TestAppCon
     cx.run_until_parked();
     assert_eq!(events.borrow().as_slice(), ["w-home s-home"]);
 
-    // The field's bar: attach, "@" and send; "@" starts a mention.
+    // The field, as Synara's: "+" to attach and the round send.
     assert!(cx.debug_bounds("room-attach").is_some());
-    let at = cx.debug_bounds("room-at").unwrap();
-    cx.simulate_click(at.center(), Modifiers::none());
-    cx.run_until_parked();
-    assert_eq!(
-        room.read_with(cx, |room, cx| room.input.read(cx).text().to_string()),
-        "@"
-    );
-    assert!(cx.debug_bounds("room-mentions").is_some());
+    assert!(cx.debug_bounds("room-send").is_some());
 
     // "@" opens the team above the field; a pick becomes "@Pesquisa ".
     room.update(cx, |room, cx| {
@@ -499,12 +492,6 @@ fn the_check_in_is_your_turn_and_the_room_pauses_every_trigger(cx: &mut TestAppC
     cx.run_until_parked();
     assert_eq!(events.borrow().as_slice(), ["w-1 s-1"]);
     assert_eq!(cx.update(|_, cx| cx.global::<CheckIns>().unread()), 0);
-
-    // "Pausar agentes" holds every trigger until "Retomar".
-    let pause = cx.debug_bounds("room-pause").unwrap();
-    cx.simulate_click(pause.center(), Modifiers::none());
-    cx.run_until_parked();
-    assert!(cx.update(|_, cx| cx.global::<AgentTriggers>().paused()));
 }
 
 #[gpui::test]

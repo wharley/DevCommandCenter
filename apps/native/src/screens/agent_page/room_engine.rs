@@ -79,7 +79,7 @@ impl TeamRoom {
         // Kept while its panel is open or a save is on the way.
         let busy = self.engine.as_ref().is_some_and(|engine| {
             let editor = engine.editor.read(cx);
-            editor.runs_on.open || editor.saving
+            editor.picker.open || editor.saving
         });
         if !busy
             && self

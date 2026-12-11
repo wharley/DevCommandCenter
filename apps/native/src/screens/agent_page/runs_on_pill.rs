@@ -1,19 +1,19 @@
-//! "Roda em" as a pill, for the Coordinator in the head of the team's
-//! conversation (Synara keeps the chat's model at the right of a mate's
-//! thread strip): its provider's mark and its model, and on a click the
-//! editor's own panel (`runs_on`). Closing the panel saves what changed,
-//! as "Salvar" would; nothing else of the agent is touched.
+//! "Roda em" as Synara's capsule at the right of a mate's thread strip,
+//! for the Coordinator in the head of the team's conversation: a small
+//! pill on a faint fill with the provider's mark, the model and the effort
+//! in a muted word. A click opens the composer's own picker
+//! (`composer::picker`); closing it saves what changed, as "Salvar" would.
 
-use gpui::{AnyElement, Context, div, prelude::*, px};
+use gpui::{AnyElement, Context, FontWeight, div, prelude::*, px};
 
 use super::editor::AgentEditor;
 use crate::project::ProviderIcon;
+use crate::screens::composer::picker::model_menu;
 use crate::theme::ActiveTheme;
-use crate::ui::Icon;
-use crate::ui::popover::{Popover, PopoverAlign, PopoverSide};
+use crate::ui::popover::PopoverSide;
 
 impl AgentEditor {
-    /// The editor drawn as the pill alone.
+    /// The editor drawn as the capsule alone.
     pub(crate) fn pill_only(mut self) -> Self {
         self.pill = true;
         self
@@ -29,58 +29,55 @@ impl AgentEditor {
 
     pub(super) fn runs_on_pill(&self, cx: &mut Context<Self>) -> AnyElement {
         let colors = cx.theme().colors.clone();
-        let open = self.runs_on.open;
+        let open = self.picker.open;
+        let model = self
+            .model_label()
+            .unwrap_or_else(|| self.summary(cx).to_string());
+        let effort = self.effort_label(cx);
+        let fill = colors.foreground.opacity(0.05);
+        let hover = colors.foreground.opacity(0.08);
         let trigger = div()
             .id("room-runs-on")
             .debug_selector(|| "room-runs-on".into())
             .flex()
-            .h(px(26.0))
-            .max_w(px(240.0))
+            .h(px(24.0))
+            .max_w(px(260.0))
             .items_center()
-            .gap(px(6.0))
-            .rounded(px(7.0))
-            .px(px(8.0))
-            .text_size(px(12.0))
-            .text_color(colors.muted_foreground)
+            .gap(px(5.0))
+            .rounded_full()
+            .px(px(9.0))
+            .bg(if open { hover } else { fill })
+            .hover(move |pill| pill.bg(hover))
+            .text_size(px(11.5))
             .cursor_pointer()
-            .when(open, |pill| pill.bg(colors.accent))
-            .hover(|pill| pill.bg(colors.accent).text_color(colors.foreground))
             .children(
                 self.provider_id
                     .as_deref()
-                    .map(|provider| ProviderIcon::new(provider).size(13.0)),
+                    .map(|provider| ProviderIcon::new(provider).size(12.0)),
             )
-            .child(div().min_w_0().truncate().child(self.summary(cx)))
-            .child(Icon::new("chevron-down").size(12.0));
-        let content = open.then(|| self.runs_on_panel(cx));
-        let editor = cx.entity().downgrade();
-        Popover::new(
-            "room-runs-popover",
-            open,
-            trigger,
-            move |_, _| content.unwrap_or_else(|| div().into_any_element()),
-            move |open, window, cx| {
-                let _ = editor.update(cx, |editor, cx| {
-                    editor.open_runs_on(open, window, cx);
-                    if !open && editor.runs_on_changed() {
-                        editor.save(cx);
-                    }
-                });
-            },
-        )
-        .side(PopoverSide::Bottom)
-        .align(PopoverAlign::End)
-        .side_offset(6.0)
-        .width(360.0)
-        .padding(0.0)
-        .into_any_element()
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(colors.foreground)
+                    .child(model),
+            )
+            .children(effort.map(|effort| {
+                div()
+                    .flex_none()
+                    .text_color(colors.muted_foreground)
+                    .child(effort)
+            }))
+            .into_any_element();
+        model_menu(self, "room-runs-popover", trigger, PopoverSide::Bottom, cx)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{AppContext, TestAppContext};
+    use gpui::TestAppContext;
 
     #[gpui::test]
     fn only_a_new_model_or_effort_or_account_counts_as_a_change(cx: &mut TestAppContext) {

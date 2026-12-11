@@ -244,20 +244,6 @@ impl TeamRoom {
         ))
     }
 
-    /// The magnifier in the room's head.
-    pub(super) fn find_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        Tooltip::text(
-            "room-find-open-tip",
-            Button::new("room-find-open")
-                .variant(ButtonVariant::Ghost)
-                .size(ButtonSize::IconSm)
-                .on_click(cx.listener(|room, _, window, cx| room.open_find(window, cx)))
-                .child(Icon::new("search").size(14.0)),
-            cx.t("agents.room.find.open"),
-        )
-        .into_any_element()
-    }
-
     /// ⌘F with the keys anywhere in the room, its field included.
     pub(super) fn find_key(
         &mut self,
@@ -385,9 +371,8 @@ mod tests {
         let (page, room, cx) = room_with_lines(cx, lines(), AgentState::Idle);
         assert!(cx.debug_bounds("room-find-bar").is_none());
 
-        // The magnifier in the room's head opens the bar.
-        let open = cx.debug_bounds("room-find-open").unwrap();
-        cx.simulate_click(open.center(), Modifiers::none());
+        // ⌘F opens the bar (Synara's strip has no magnifier).
+        room.update_in(cx, |room, window, cx| room.open_find(window, cx));
         cx.run_until_parked();
         assert!(cx.debug_bounds("room-find-bar").is_some());
 
