@@ -38,6 +38,7 @@ mod editor;
 mod editor_access;
 mod editor_budget;
 mod editor_chain;
+mod editor_delete;
 mod editor_look;
 mod editor_projects;
 mod editor_role;

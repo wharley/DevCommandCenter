@@ -5,6 +5,7 @@
 use gpui::{AppContext, Context, Window};
 
 use super::{AgentPage, editor, editor_chain, editor_projects, editor_role};
+use dcc_core::domain::agent_guide::GUIDE_PRESET;
 use dcc_core::domain::agent_proposal::AgentProposal;
 
 use crate::data::agent_proposals::draft_record;
@@ -76,6 +77,13 @@ impl AgentPage {
             }
             // The sidebar reads the agents again right away.
             editor::EditorEvent::Saved => page.reload_agents(cx),
+            // Off the team: the Coordinator's page, who is always there.
+            editor::EditorEvent::Deleted => {
+                page.reload_agents(cx);
+                if let Some(id) = page.coordinator_id(cx) {
+                    page.show(id, cx);
+                }
+            }
             // The new agent's page, once the sidebar has read it.
             editor::EditorEvent::Created(id) => {
                 let id = id.clone();
@@ -86,6 +94,16 @@ impl AgentPage {
         });
         self.editor = Some((editor, events));
         cx.notify();
+    }
+
+    /// The Coordinator's id: the page "Excluir agente" falls back on.
+    fn coordinator_id(&self, cx: &Context<Self>) -> Option<String> {
+        self.sidebar
+            .read(cx)
+            .agents()
+            .iter()
+            .find(|agent| agent.preset.as_deref() == Some(GUIDE_PRESET))
+            .map(|agent| agent.id.clone())
     }
 
     /// The proposal just created from the editor leaves the room.

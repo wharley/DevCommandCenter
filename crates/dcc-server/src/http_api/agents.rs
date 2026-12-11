@@ -1,7 +1,8 @@
 //! Resident agents for the native app: a session started for an agent is
 //! bound to it (`agents_bind_session`), so it runs with the agent's role
 //! and shows its mascot. A session keeps its first agent. The agent's page
-//! saves what the person changes (`agents_save`); "Novo agente" creates one.
+//! saves what the person changes (`agents_save`); "Novo agente" creates one;
+//! "Excluir agente" takes one off the team.
 use super::*;
 
 #[derive(Deserialize)]
@@ -76,6 +77,34 @@ pub(super) async fn let_past_limit(
         .let_agent_past_limit(agent_id.trim())
         .map_err(|error| HttpApiError::bad_request(error.to_string()))?;
     if !changed {
+        return Err(HttpApiError::not_found("agent not found"));
+    }
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// "Excluir agente": the agent leaves the team. Its conversations and tasks
+/// stay, its routines and triggers stop. The Coordinator is not taken off:
+/// it is the one every request reaches, and it would come back anyway.
+pub(super) async fn delete(
+    State(backend): State<Arc<HttpBackend>>,
+    Path(agent_id): Path<String>,
+) -> Result<Json<Value>, HttpApiError> {
+    let id = agent_id.trim();
+    let agent = backend
+        .sessions
+        .resident_agent(id)
+        .map_err(|error| HttpApiError::bad_request(error.to_string()))?
+        .ok_or_else(|| HttpApiError::not_found("agent not found"))?;
+    if dcc_core::domain::agent_guide::is_coordinator(&agent) {
+        return Err(HttpApiError::bad_request(
+            "the Coordinator stays on the team",
+        ));
+    }
+    let removed = backend
+        .sessions
+        .delete_resident_agent(id)
+        .map_err(|error| HttpApiError::bad_request(error.to_string()))?;
+    if !removed {
         return Err(HttpApiError::not_found("agent not found"));
     }
     Ok(Json(json!({ "ok": true })))

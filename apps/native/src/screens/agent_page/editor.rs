@@ -21,7 +21,7 @@ use crate::theme::ActiveTheme;
 use crate::ui::text_input::{TextInput, TextInputEvent};
 use crate::ui::{
     Button, ButtonSize, ButtonVariant, Icon, Switch, TextArea, TextAreaEvent, Toaster,
-    dialog_footer, spinner,
+    dialog_footer, dialog_footer_split, spinner,
 };
 
 pub enum EditorEvent {
@@ -30,6 +30,8 @@ pub enum EditorEvent {
     Saved,
     /// "Novo agente" saved: its id, for the page to show it.
     Created(String),
+    /// "Excluir agente": it left the team (`editor_delete`).
+    Deleted,
 }
 
 impl DesktopApi {
@@ -89,6 +91,9 @@ pub struct AgentEditor {
     pub(crate) account_id: Option<String>,
     pub(crate) accounts: Vec<dcc_core::domain::provider::ProviderAccount>,
     pub(crate) saving: bool,
+    /// "Excluir agente" asked, and while it goes (`editor_delete`).
+    pub(crate) confirm_delete: bool,
+    pub(crate) deleting: bool,
     pub(crate) api: Option<DesktopApi>,
     _inputs: Vec<Subscription>,
 }
@@ -210,6 +215,8 @@ impl AgentEditor {
             runs_on: super::runs_on::RunsOn::new(window, cx),
             accounts: crate::data::account_selection::known().unwrap_or_default(),
             saving: false,
+            confirm_delete: false,
+            deleting: false,
             api: if cfg!(test) { None } else { DesktopApi::load() },
             _inputs: inputs,
         };
@@ -444,7 +451,9 @@ impl Render for AgentEditor {
         }
         let back = cx.entity().downgrade();
         let cancel = back.clone();
-        let saving = self.saving;
+        let saving = self.saving || self.deleting;
+        let delete = self.delete_button(cx);
+        let confirm_delete = self.delete_dialog(cx);
         let title = cx.t_with(
             "agents.editor.title",
             &Args::default().with("agent", self.agent.name.clone()),
@@ -492,7 +501,8 @@ impl Render for AgentEditor {
                     .child(hint(cx.t("agents.editor.description"), cx)),
             )
             .child(body)
-            .child(dialog_footer(
+            .child(footer(
+                delete,
                 [
                     Button::new("agent-editor-cancel")
                         .variant(ButtonVariant::Ghost)
@@ -522,6 +532,15 @@ impl Render for AgentEditor {
                 ],
                 cx,
             ))
+            .children(confirm_delete)
             .into_any_element()
+    }
+}
+
+/// Cancel and Save on the right; "Excluir agente" on the left when it shows.
+fn footer(delete: Option<AnyElement>, actions: [AnyElement; 2], cx: &gpui::App) -> AnyElement {
+    match delete {
+        Some(delete) => dialog_footer_split(delete, actions, cx),
+        None => dialog_footer(actions, cx),
     }
 }

@@ -1184,6 +1184,7 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         )
         .route("/api/v1/agents", post(agents::create))
         .route("/api/v1/agents/:agent_id", post(agents::save))
+        .route("/api/v1/agents/:agent_id/delete", post(agents::delete))
         .route(
             "/api/v1/agents/:agent_id/limit-override",
             post(agents::let_past_limit),
@@ -2177,6 +2178,7 @@ async fn root_handler(State(config): State<Arc<RwLock<HttpConfig>>>) -> Json<Val
             "POST /api/v1/rules/delete",
             "POST /api/v1/sessions/:session_id/agent",
             "POST /api/v1/agents/:agent_id",
+            "POST /api/v1/agents/:agent_id/delete",
             "POST /api/v1/agents/:agent_id/limit-override",
             "POST /api/v1/agents/:agent_id/routines",
             "POST /api/v1/agents/:agent_id/routines/:routine_id/delete",
@@ -7263,6 +7265,58 @@ mod tests {
             .agent_over_limit(&SessionId(session.clone()))
             .unwrap()
             .is_none());
+        assert!(!crate::remote_connector::remote_path_allowed(&path));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn excluir_takes_an_agent_off_the_team_but_never_the_coordinator() {
+        let fixture = embedded_fixture().await;
+        let save = |name: &str| {
+            let mut draft =
+                dcc_core::domain::agent::ResidentAgentDraft::reviewer(&Default::default());
+            draft.name = name.into();
+            draft.role = "Teste.".into();
+            fixture
+                .backend
+                .sessions
+                .save_resident_agent(None, draft)
+                .unwrap()
+        };
+        let dev = save("Dev");
+        let coordinator = save("Coordenador");
+        {
+            let conn = rusqlite::Connection::open(&fixture.backend.workspace.db_path).unwrap();
+            conn.execute(
+                "UPDATE dcc_agents SET preset = 'guide' WHERE id = ?1",
+                rusqlite::params![coordinator.id],
+            )
+            .unwrap();
+        }
+        let team = |fixture: &HttpFixture| {
+            fixture
+                .backend
+                .sessions
+                .list_resident_agents(&Default::default())
+                .unwrap()
+                .into_iter()
+                .map(|agent| agent.name)
+                .collect::<Vec<_>>()
+        };
+        let path = format!("/api/v1/agents/{}/delete", dev.id);
+        let (status, body) = post_json(&fixture.app, &path, json!({})).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(!team(&fixture).contains(&"Dev".to_string()));
+        let (status, again) = post_json(&fixture.app, &path, json!({})).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{again}");
+        let (status, refused) = post_json(
+            &fixture.app,
+            &format!("/api/v1/agents/{}/delete", coordinator.id),
+            json!({}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        assert!(team(&fixture).contains(&"Coordenador".to_string()));
+        // Taking someone off the team is the desktop's alone.
         assert!(!crate::remote_connector::remote_path_allowed(&path));
     }
 
