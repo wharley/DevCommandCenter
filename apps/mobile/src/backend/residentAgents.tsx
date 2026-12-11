@@ -1,12 +1,12 @@
 /**
- * The resident agents for the home's "Agentes" (`@dcc/mobile-core`
+ * The team for the home's "Equipe" and the conversation (`@dcc/mobile-core`
  * residentAgents): read on open, after the stream's lifecycle events (a
  * turn started or ended), on reconnect, when the app comes back to the
  * front and once a minute while it is up — always sending back the
  * `snapshotId` held, so an unchanged answer is a few bytes over the relay.
  */
 import { parseResidentAgents, type ResidentAgent } from "@dcc/mobile-core";
-import { createContext, use, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppState } from "react-native";
 import { useSession } from "./session";
 import type { Backend } from "./types";
@@ -15,7 +15,14 @@ const POLL_MS = 60_000;
 /** Lifecycle events come in bursts: one read after them. */
 const SETTLE_MS = 600;
 
-const ResidentAgentsContext = createContext<ResidentAgent[]>([]);
+/**
+ * The team and how its reading goes: `loading` until the first answer,
+ * `offline` while the desktop doesn't answer (the last team read stays).
+ */
+export type TeamState = { agents: ResidentAgent[]; status: "loading" | "ready" | "offline"; refresh: () => void };
+
+const NO_TEAM: TeamState = { agents: [], status: "ready", refresh: () => {} };
+const ResidentAgentsContext = createContext<TeamState>(NO_TEAM);
 
 export function ResidentAgentsProvider({ children }: { children: ReactNode }) {
 	const { session } = useSession();
@@ -25,6 +32,7 @@ export function ResidentAgentsProvider({ children }: { children: ReactNode }) {
 
 function Live({ backend, children }: { backend: Backend; children: ReactNode }) {
 	const [agents, setAgents] = useState<ResidentAgent[]>([]);
+	const [status, setStatus] = useState<TeamState["status"]>("loading");
 	const snapshot = useRef<string | null>(null);
 	const loading = useRef(false);
 	const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -44,9 +52,9 @@ function Live({ backend, children }: { backend: Backend; children: ReactNode }) 
 				}
 				snapshot.current = read.snapshotId;
 				if (!read.unchanged) setAgents(read.agents);
+				setStatus("ready");
 			})
-			// Older desktops have no route: no agents to show.
-			.catch(() => {})
+			.catch(() => setStatus("offline"))
 			.finally(() => {
 				loading.current = false;
 			});
@@ -78,9 +86,14 @@ function Live({ backend, children }: { backend: Backend; children: ReactNode }) 
 		};
 	}, [backend, refresh]);
 
-	return <ResidentAgentsContext value={agents}>{children}</ResidentAgentsContext>;
+	const value = useMemo(() => ({ agents, status, refresh }), [agents, status, refresh]);
+	return <ResidentAgentsContext value={value}>{children}</ResidentAgentsContext>;
 }
 
 export function useResidentAgents(): ResidentAgent[] {
+	return use(ResidentAgentsContext).agents;
+}
+
+export function useTeam(): TeamState {
 	return use(ResidentAgentsContext);
 }

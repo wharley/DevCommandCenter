@@ -3,7 +3,6 @@ import {
 	approvalTitle,
 	handoffHeading,
 	matchingAgents,
-	questionTitle,
 	parseRoom,
 	parseRoomSent,
 	roomDayLabel,
@@ -102,12 +101,10 @@ describe("team room", () => {
 		if (!read || read.unchanged) throw new Error("expected a room");
 		expect(read.questions).toHaveLength(1);
 		const question = read.questions[0]!;
-		expect(questionTitle(question)).toBe("Dev pergunta");
 		expect(question.questions).toEqual([
 			{ id: "env", header: "Destino", question: "Qual ambiente?", options: [{ label: "staging", description: "Seguro" }] },
 			{ id: "Quando publico?", header: "Quando", question: "Quando publico?", options: [] },
 		]);
-		expect(questionTitle({ ...question, agentName: "" })).toBe("O agente pergunta");
 		// An older desktop serves none.
 		const old = parseRoom({ snapshotId: "abc", lines: [] }, null);
 		expect(old && !old.unchanged && old.questions).toEqual([]);

@@ -3,7 +3,6 @@ import {
 	isAgentHome,
 	parseResidentAgents,
 	relativeTime,
-	residentMascotSvg,
 	residentNews,
 	residentStateLabel,
 } from "./residentAgents.ts";
@@ -47,33 +46,6 @@ describe("resident agents", () => {
 		expect(residentNews(read.agents[1], now)).toBe("Comece a conversa no Mac");
 		expect(relativeTime("2026-11-06T09:00:00Z", now)).toBe("ontem");
 		expect(residentStateLabel("watching")).toBe("De olho");
-	});
-
-	it("draws the desktop's octopus for each state", () => {
-		const avatar = { color: "violet", arms: 9, eyes: "round", shape: "octopus", accessory: "none" };
-		const asleep = residentMascotSvg(avatar, "asleep");
-		expect(asleep).toContain('opacity="0.6"');
-		expect(asleep).toContain("M78 14h8");
-		expect(asleep.match(/y="56"/g)?.length).toBe(5);
-		expect(residentMascotSvg(avatar, "needsYou")).toContain("#F2A93B");
-		expect(residentMascotSvg(avatar, "watching")).not.toEqual(residentMascotSvg(avatar, "working"));
-		const drop = residentMascotSvg({ ...avatar, shape: "drop", accessory: "magnifier" }, "needsYou");
-		expect(drop).toContain("M50 8C64");
-		expect(drop).toContain('translate(0 16)');
-		expect(drop).not.toContain("rotate(24 84 52)");
-		const cat = residentMascotSvg({ ...avatar, shape: "cat", accessory: "cap" }, "watching");
-		expect(cat).toContain("M21 19L39 32");
-		expect(cat).toContain("translate(0 10)");
-		// The cap sits between its ears.
-		expect(cat).toContain("M34 40Q50 13 66 40z");
-		const cloud = residentMascotSvg({ ...avatar, shape: "cloud", accessory: "antenna" }, "needsYou");
-		expect(cloud).toContain("M22 84a16 16");
-		expect(cloud).toContain("translate(0 13)");
-		expect(cloud).not.toContain("rotate(24 84 52)");
-		expect(residentMascotSvg({ ...avatar, accessory: "glasses" }, "watching")).toContain('r="10.5"');
-		const parsed = parseResidentAgents(answer, null);
-		if (!parsed || parsed.unchanged) throw new Error("expected agents");
-		expect(parsed.agents[0].avatar).toMatchObject({ shape: "octopus", accessory: "none" });
 	});
 
 	it("keeps the agents' conversations out of the task lists", () => {

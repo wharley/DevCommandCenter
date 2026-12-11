@@ -75,8 +75,8 @@ export class DemoBackend implements Backend {
 	private readonly agentAnswers = new Map<string, { requestId: string; decision: string; by: string; at: string }>();
 	/** Git state per workspace for the delivery screen. */
 	private readonly delivery = new Map<string, DemoDelivery>();
-	/** The team's rooms (`demoRooms`). */
-	private readonly rooms: DemoRooms;
+	/** The team and its conversation (`demoRooms`). */
+	private readonly team: DemoRooms;
 
 	constructor(now = Date.now()) {
 		const fixture = demoFixture(now);
@@ -84,10 +84,10 @@ export class DemoBackend implements Backend {
 		this.combs = fixture.combs;
 		this.repositories = fixture.repositories;
 		this.eventCounter = 1000;
-		this.rooms = new DemoRooms(
+		this.team = new DemoRooms(
 			now,
 			() => {
-				for (const sub of this.subs) sub.handlers.onEvent({ event: "rooms", data: {} });
+				for (const sub of this.subs) sub.handlers.onEvent({ event: "team", data: {} });
 			},
 			(run, ms) => {
 				const timer = setTimeout(() => {
@@ -212,7 +212,7 @@ export class DemoBackend implements Backend {
 
 	private route(method: string, url: URL, body: unknown): unknown {
 		const path = url.pathname;
-		const room = this.rooms.handle(method, url, body);
+		const room = this.team.handle(method, url, body);
 		if (room !== undefined) return room;
 		if (method === "GET" && path === "/api/v1/mobile/agent-requests") return { requests: this.agentRequests };
 		if (method === "GET" && path === "/api/v1/mobile/attention") return { items: this.attention() };

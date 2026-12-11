@@ -10,7 +10,9 @@ use std::path::Path;
 
 use dcc_core::domain::agent::{ResidentAgent, ReviewerPresetText};
 use dcc_core::domain::agent_conversation::home_project_id;
+use dcc_core::domain::agent_guide::GUIDE_PRESET;
 use dcc_core::domain::attention::SessionActivityInput;
+use dcc_core::domain::timeline::{Role, TimelineMessage};
 use dcc_core::domain::workspace::WorkspaceId;
 use dcc_infra::db::{AgentSessionBinding, SqliteSessionRepo};
 
@@ -28,6 +30,44 @@ pub(super) struct Activity {
     pub completed_at: Option<String>,
 }
 
+/// The desktop's "now" line, as facts: the task it runs (title and when the
+/// turn started) or, without one, whether its own conversation is answering.
+fn now_view(
+    sessions: &[&AgentSessionBinding],
+    activity: &HashMap<String, Activity>,
+    home: &str,
+) -> Value {
+    let running = |binding: &&&AgentSessionBinding| {
+        activity
+            .get(&binding.session_id)
+            .is_some_and(|activity| activity.input.is_running())
+    };
+    let task = sessions
+        .iter()
+        .filter(running)
+        .filter(|binding| binding.project_id != home)
+        .find(|binding| {
+            binding
+                .title
+                .as_deref()
+                .is_some_and(|title| !title.is_empty())
+        });
+    match task {
+        Some(binding) => json!({
+            "task": binding.title,
+            "startedAt": activity
+                .get(&binding.session_id)
+                .and_then(|activity| activity.input.last_turn_started_at.clone()),
+        }),
+        None => json!({
+            "replying": sessions
+                .iter()
+                .filter(running)
+                .any(|binding| binding.project_id == home),
+        }),
+    }
+}
+
 /// The agents with a trigger on, from the desktop's file; none when it is
 /// missing or unreadable.
 fn watching(app_data: &Path) -> HashSet<String> {
@@ -42,6 +82,31 @@ fn watching(app_data: &Path) -> HashSet<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// How much of the coordinator's last answer the home shows.
+const SAID_CHARS: usize = 240;
+
+/// The coordinator's last settled answer, its first paragraph cut short:
+/// the home's "Equipe" heads the team with it.
+fn last_said(messages: &[TimelineMessage]) -> Option<Value> {
+    let message = messages.iter().rev().find(|message| {
+        message.role == Role::Assistant
+            && message.turn_settled
+            && !message.content.trim().is_empty()
+    })?;
+    let first = message
+        .content
+        .trim()
+        .split("\n\n")
+        .next()
+        .unwrap_or_default();
+    let text: String = first.split_whitespace().collect::<Vec<_>>().join(" ");
+    let cut: String = text.chars().take(SAID_CHARS).collect();
+    Some(json!({
+        "text": if cut.len() < text.len() { format!("{}…", cut.trim_end()) } else { cut },
+        "at": message.turn_ended_at.clone().or_else(|| message.created_at.clone()),
+    }))
 }
 
 /// What the phone shows, newest-news aside: `needsYou`, `working`,
@@ -109,6 +174,7 @@ pub(super) fn agents_view(
                     "accessory": agent.avatar.accessory,
                 },
                 "state": state,
+                "now": now_view(&sessions, activity, &home),
                 "conversationSessionId": home_session,
                 "last": last,
             })
@@ -126,6 +192,21 @@ fn read(db_path: &Path, app_data: &Path) -> Result<Value, String> {
     let bindings = repo
         .list_agent_session_bindings()
         .map_err(|error| error.to_string())?;
+    let coordinator_said = agents
+        .iter()
+        .find(|agent| agent.preset.as_deref() == Some(GUIDE_PRESET))
+        .and_then(|agent| {
+            let home = home_project_id(&agent.id);
+            bindings
+                .iter()
+                .filter(|binding| binding.agent_id == agent.id && binding.project_id == home)
+                .max_by(|left, right| left.updated_at.cmp(&right.updated_at))
+                .map(|binding| (agent.id.clone(), binding.session_id.clone()))
+        })
+        .and_then(|(agent, session)| {
+            let messages = super::room_feed::messages(&repo, &session).ok()?;
+            Some((agent, last_said(&messages)?))
+        });
     let mut workspaces: Vec<&str> = bindings
         .iter()
         .map(|binding| binding.workspace_id.as_str())
@@ -147,12 +228,16 @@ fn read(db_path: &Path, app_data: &Path) -> Result<Value, String> {
             );
         }
     }
-    Ok(agents_view(
-        &agents,
-        &bindings,
-        &activity,
-        &watching(app_data),
-    ))
+    let mut view = agents_view(&agents, &bindings, &activity, &watching(app_data));
+    if let Some((agent, said)) = coordinator_said {
+        if let Some(entry) = view["agents"]
+            .as_array_mut()
+            .and_then(|list| list.iter_mut().find(|entry| entry["id"] == agent.as_str()))
+        {
+            entry["said"] = said;
+        }
+    }
+    Ok(view)
 }
 
 pub(super) async fn agents(
@@ -269,6 +354,8 @@ mod tests {
         assert_eq!(list[1]["state"], "needsYou");
         assert_eq!(list[1]["conversationSessionId"], Value::Null);
         assert_eq!(list[1]["last"], Value::Null);
+        assert_eq!(list[0]["now"]["replying"], false);
+        assert_eq!(list[1]["now"]["task"], "Tarefa s-idea");
 
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
@@ -278,6 +365,47 @@ mod tests {
         .unwrap();
         assert_eq!(watching_for(dir.path()), HashSet::from(["rev".to_string()]));
         assert!(watching_for(&dir.path().join("missing")).is_empty());
+    }
+
+    #[test]
+    fn the_coordinator_heads_the_home_with_its_last_answer() {
+        let answer = |content: &str, settled: bool| TimelineMessage {
+            id: String::new(),
+            role: Role::Assistant,
+            turn_id: None,
+            turn_settled: settled,
+            turn_started_at: None,
+            turn_ended_at: Some("2026-12-11T14:12:00Z".into()),
+            assistant_phase: None,
+            content: content.into(),
+            label: String::new(),
+            model: None,
+            streaming: false,
+            created_at: None,
+            status: None,
+            annotations: Vec::new(),
+            plan_mode: false,
+            answers_plan_mode: false,
+            evidence: None,
+            retry_of_turn_id: None,
+            action: None,
+            delegation: None,
+            delegation_turn_id: None,
+            hand_back: None,
+        };
+        let said = last_said(&[
+            answer(
+                "Frontend está no botão;\n QA quer saber.\n\nDetalhes…",
+                true,
+            ),
+            answer("ainda escrevendo", false),
+        ])
+        .unwrap();
+        assert_eq!(said["text"], "Frontend está no botão; QA quer saber.");
+        assert_eq!(said["at"], "2026-12-11T14:12:00Z");
+        let long = last_said(&[answer(&"palavra ".repeat(80), true)]).unwrap();
+        assert!(long["text"].as_str().unwrap().ends_with('…'));
+        assert!(last_said(&[answer("x", false)]).is_none());
     }
 
     fn watching_for(path: &Path) -> HashSet<String> {

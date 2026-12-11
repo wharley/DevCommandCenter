@@ -11,8 +11,6 @@
  */
 import {
 	approvalTitle,
-	handoffHeading,
-	plainMarkdown,
 	handoffLabel,
 	moreStepsLabel,
 	stepText,
@@ -26,6 +24,8 @@ import {
 	roomWakeLabel,
 	splitMentions,
 	splitPrompt,
+	systemLine,
+	systemLineText,
 	type ResidentAgent,
 	type RoomApproval,
 	type RoomLine,
@@ -39,6 +39,7 @@ import { Button, Mono } from "@/ui/primitives";
 import { ResidentMascot } from "@/ui/ResidentMascot";
 import { RichText } from "@/ui/RichText";
 import { GivenReaction, ReactionTargets } from "@/screens/roomReactions";
+import { SysLine, WorkCard } from "@/screens/roomFamily";
 import Feather from "@expo/vector-icons/Feather";
 import { memo, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
@@ -70,16 +71,11 @@ export const PersonLine = memo(function PersonLine({
 	note?: string;
 }) {
 	const styles = useStyles();
-	const passed = handoffHeading(line.text);
-	if (passed) {
-		return (
-			<View style={styles.passed} accessible accessibilityLabel={passed}>
-				<Feather name="corner-down-right" size={13} style={styles.passedIcon} />
-				<Text style={styles.passedText} numberOfLines={2}>
-					{plainMarkdown(passed.replace(/^↪ /, ""))}
-				</Text>
-			</View>
-		);
+	const system = systemLine(line.text);
+	if (system) {
+		const { name, text } = systemLineText(system);
+		const face = team.find((mate) => mate.name === name)?.avatar ?? null;
+		return <SysLine face={face} name={name} text={text} bad={system.kind === "shipped" && system.state === "deployFailed"} />;
 	}
 	if (line.wake) {
 		const label = roomWakeLabel(line.wake);
@@ -160,7 +156,7 @@ function AgentLineView({ line, agent, first, handing, onOpen, onTask, onHandoff,
 				{line.steps ? <StepsFold line={line} loadSteps={loadSteps} /> : null}
 				<RichText text={line.text} team={team} />
 				{line.tasks.map((task) => (
-					<TaskCard key={task.workspaceId} task={task} onOpen={(where) => onTask(task, where)} />
+					<TaskCard key={task.workspaceId} task={task} agent={agent} onOpen={(where) => onTask(task, where)} />
 				))}
 				{line.handoff ? <HandoffBar line={line} author={agent.name} busy={handing} onAct={onHandoff} /> : null}
 				<View style={styles.receipt}>
@@ -331,41 +327,34 @@ function HandoffBar({
 	);
 }
 
-/** A task the answer reports: its name, how it stands, what it changed, and where to go. */
-function TaskCard({ task, onOpen }: { task: RoomTask; onOpen: (where: "thread" | "delivery") => void }) {
+/** A task the answer reports, as the work card: how it stands, what it changed, and where to go. */
+function TaskCard({ task, agent, onOpen }: { task: RoomTask; agent: ResidentAgent; onOpen: (where: "thread" | "delivery") => void }) {
 	const { color } = useTheme();
 	const styles = useStyles();
-	const tint = task.state === "failed" ? color.danger : task.state === "working" ? color.accent : color.mute;
-	const press = (where: "thread" | "delivery") => () => {
-		haptic("tap");
-		onOpen(where);
-	};
+	const tone = task.state === "failed" ? "bad" : task.state === "working" ? "run" : "ok";
 	return (
-		<View style={styles.task}>
-			<View style={styles.taskHead}>
-				<Feather name="git-branch" size={14} color={color.mute} />
-				<Text style={styles.taskTitle} numberOfLines={1}>
-					{task.title}
-				</Text>
-			</View>
-			<Mono style={styles.taskMeta} numberOfLines={1}>
-				<Text style={{ color: tint }}>{roomTaskStateLabel(task.state)}</Text>
-				{task.files > 0 ? ` · ${task.files} ${task.files === 1 ? "arquivo" : "arquivos"} ` : ""}
-				{task.files > 0 ? <Text style={{ color: color.accent }}>+{task.additions}</Text> : null}
-				{task.files > 0 ? " " : ""}
-				{task.files > 0 ? <Text style={{ color: color.danger }}>−{task.deletions}</Text> : null}
-			</Mono>
-			<View style={styles.taskActions}>
-				{task.sessionId ? (
-					<Pressable onPress={press("thread")} accessibilityRole="button" accessibilityLabel={`Abrir a tarefa ${task.title}`} style={styles.taskButton}>
-						<Text style={styles.taskButtonText}>Abrir tarefa</Text>
-					</Pressable>
-				) : null}
-				<Pressable onPress={press("delivery")} accessibilityRole="button" accessibilityLabel={`Ver as mudanças de ${task.title}`} style={styles.taskButton}>
-					<Text style={styles.taskButtonText}>Ver mudanças</Text>
-				</Pressable>
-			</View>
-		</View>
+		<WorkCard
+			face={agent.avatar}
+			title={task.title}
+			tone={tone}
+			buttons={[
+				...(task.sessionId
+					? [{ label: t("agents.room.task.openTask"), accessibilityLabel: `Abrir a tarefa ${task.title}`, onPress: () => onOpen("thread") }]
+					: []),
+				{ label: "Ver mudanças", accessibilityLabel: `Ver as mudanças de ${task.title}`, onPress: () => onOpen("delivery") },
+			]}
+		>
+			<Text style={styles.taskMeta} numberOfLines={1}>
+				{task.files > 0 ? (
+					<>
+						<Text style={{ color: color.accent }}>+{task.additions}</Text> <Text style={{ color: color.danger }}>−{task.deletions}</Text>
+						{` · ${task.files} ${task.files === 1 ? "arquivo" : "arquivos"}`}
+					</>
+				) : (
+					roomTaskStateLabel(task.state)
+				)}
+			</Text>
+		</WorkCard>
 	);
 }
 
@@ -405,80 +394,83 @@ export function ApprovalDock({
 	if (approvals.length === 0) return null;
 	const more = approvals.length - DOCKED;
 	return (
+		// Opaque under the amber, so the conversation never shows through as it scrolls.
 		<View style={styles.dock}>
-			{approvals.slice(0, DOCKED).map((approval, index) => {
-				const busy = answering.has(approval.requestId);
-				const writing = reasonFor === approval.requestId;
-				return (
-					<View key={approval.requestId} style={[styles.approval, index > 0 && styles.approvalNext]}>
-						<Text style={styles.approvalTitle} numberOfLines={1}>
-							{approvalTitle(approval)}
-						</Text>
-						{approval.summary ? (
-							<Mono style={styles.approvalSummary} numberOfLines={2}>
-								{approval.summary}
-							</Mono>
-						) : null}
-						{writing ? (
-							<>
-								<TextInput
-									value={reason}
-									onChangeText={setReason}
-									placeholder={t("conversation.permission.reasonPlaceholder")}
-									placeholderTextColor={color.faint}
-									style={styles.reason}
-									autoFocus
-									multiline
-									maxLength={500}
-									accessibilityLabel="Motivo da recusa"
-								/>
-								<View style={styles.approvalActions}>
-									<Button
-										label={t("conversation.permission.denySend")}
-										variant="danger"
-										style={styles.approvalButton}
-										busy={busy}
-										disabled={busy || reason.trim().length === 0}
-										onPress={() => {
-											onAnswer(approval, "deny", reason);
-											setReasonFor(null);
-											setReason("");
-										}}
+			<View style={styles.dockTint}>
+				{approvals.slice(0, DOCKED).map((approval, index) => {
+					const busy = answering.has(approval.requestId);
+					const writing = reasonFor === approval.requestId;
+					return (
+						<View key={approval.requestId} style={[styles.approval, index > 0 && styles.approvalNext]}>
+							<Text style={styles.approvalTitle} numberOfLines={1}>
+								{approvalTitle(approval)}
+							</Text>
+							{approval.summary ? (
+								<Mono style={styles.approvalSummary} numberOfLines={2}>
+									{approval.summary}
+								</Mono>
+							) : null}
+							{writing ? (
+								<>
+									<TextInput
+										value={reason}
+										onChangeText={setReason}
+										placeholder={t("conversation.permission.reasonPlaceholder")}
+										placeholderTextColor={color.faint}
+										style={styles.reason}
+										autoFocus
+										multiline
+										maxLength={500}
+										accessibilityLabel="Motivo da recusa"
 									/>
-									<Button label="Cancelar" variant="ghost" style={styles.approvalButton} disabled={busy} onPress={() => setReasonFor(null)} />
-								</View>
-							</>
-						) : (
-							<>
-								<View style={styles.approvalActions}>
-									<Button label="Permitir" variant="wait" style={styles.approvalButton} busy={busy} disabled={busy} onPress={() => onAnswer(approval, "allow")} />
-									<Button label="Negar" variant="ghost" style={styles.approvalButton} disabled={busy} onPress={() => onAnswer(approval, "deny")} />
-								</View>
-								<View style={styles.approvalMoreActions}>
-									{approval.mayAlwaysAllow ? (
-										<Pressable onPress={() => onAnswer(approval, "always")} disabled={busy} accessibilityRole="button" hitSlop={6}>
-											<Text style={styles.approvalLink}>{t("conversation.permission.always")}</Text>
+									<View style={styles.approvalActions}>
+										<Button
+											label={t("conversation.permission.denySend")}
+											variant="danger"
+											style={styles.approvalButton}
+											busy={busy}
+											disabled={busy || reason.trim().length === 0}
+											onPress={() => {
+												onAnswer(approval, "deny", reason);
+												setReasonFor(null);
+												setReason("");
+											}}
+										/>
+										<Button label="Cancelar" variant="ghost" style={styles.approvalButton} disabled={busy} onPress={() => setReasonFor(null)} />
+									</View>
+								</>
+							) : (
+								<>
+									<View style={styles.approvalActions}>
+										<Button label="Permitir" variant="wait" style={styles.approvalButton} busy={busy} disabled={busy} onPress={() => onAnswer(approval, "allow")} />
+										<Button label="Negar" variant="ghost" style={styles.approvalButton} disabled={busy} onPress={() => onAnswer(approval, "deny")} />
+									</View>
+									<View style={styles.approvalMoreActions}>
+										{approval.mayAlwaysAllow ? (
+											<Pressable onPress={() => onAnswer(approval, "always")} disabled={busy} accessibilityRole="button" hitSlop={6}>
+												<Text style={styles.approvalLink}>{t("conversation.permission.always")}</Text>
+											</Pressable>
+										) : null}
+										<Pressable
+											onPress={() => {
+												haptic("tap");
+												setReason("");
+												setReasonFor(approval.requestId);
+											}}
+											disabled={busy}
+											accessibilityRole="button"
+											hitSlop={6}
+										>
+											<Text style={styles.approvalLink}>{t("conversation.permission.denyWithReason")}</Text>
 										</Pressable>
-									) : null}
-									<Pressable
-										onPress={() => {
-											haptic("tap");
-											setReason("");
-											setReasonFor(approval.requestId);
-										}}
-										disabled={busy}
-										accessibilityRole="button"
-										hitSlop={6}
-									>
-										<Text style={styles.approvalLink}>{t("conversation.permission.denyWithReason")}</Text>
-									</Pressable>
-								</View>
-							</>
-						)}
-					</View>
-				);
-			})}
-			{more > 0 ? <Text style={styles.approvalMore}>+{more} aguardando</Text> : null}
+									</View>
+								</>
+							)}
+						</View>
+					);
+				})}
+				{more > 0 ? <Text style={styles.approvalMore}>+{more} aguardando</Text> : null}
+			</View>
 		</View>
 	);
 }
@@ -543,13 +535,7 @@ const useStyles = makeStyles((color) =>
 		agentName: { color: color.fg, fontSize: 14, fontWeight: "700", flexShrink: 1 },
 		clock: { fontSize: 11, color: color.faint },
 		steps: { color: color.mute, fontSize: 12, lineHeight: 17 },
-		task: { gap: 6, padding: 12, borderRadius: radius.lg, borderWidth: 1, borderColor: color.border, backgroundColor: color.panel },
-		taskHead: { flexDirection: "row", alignItems: "center", gap: 8 },
-		taskTitle: { flex: 1, color: color.fg, fontSize: 14, fontWeight: "600" },
-		taskMeta: { color: color.mute, fontSize: 12 },
-		taskActions: { flexDirection: "row", gap: 8, marginTop: 2 },
-		taskButton: { minHeight: 36, paddingHorizontal: 14, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: color.chip },
-		taskButtonText: { color: color.fg, fontSize: 13, fontWeight: "500" },
+		taskMeta: { color: color.mute, fontSize: 13 },
 		receipt: { flexDirection: "row", alignItems: "center", gap: 12 },
 		receiptText: { fontSize: 11, color: color.faint },
 		open: { fontSize: 12, color: color.mute, fontWeight: "500" },
@@ -558,9 +544,10 @@ const useStyles = makeStyles((color) =>
 			borderRadius: radius.xl,
 			borderWidth: 1,
 			borderColor: alpha(color.waitFill, 0.45),
-			backgroundColor: alpha(color.waitFill, 0.1),
+			backgroundColor: color.bg,
 			overflow: "hidden",
 		},
+		dockTint: { backgroundColor: alpha(color.waitFill, 0.1) },
 		approval: { paddingHorizontal: 14, paddingVertical: 12, gap: 6 },
 		approvalNext: { borderTopWidth: hairline, borderTopColor: alpha(color.waitFill, 0.35) },
 		approvalTitle: { color: color.wait, fontSize: 14, fontWeight: "600" },

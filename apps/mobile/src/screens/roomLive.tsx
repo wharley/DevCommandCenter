@@ -1,17 +1,17 @@
 /**
- * The room's turns at work on the phone, as the desktop's live rows draw
- * them (`room_live_turn`, `room_task_live`): the agent's face at work, its
- * name (or "Dev · “Corrigir domínio”" for a task it opened), a clock, what
- * it does now ("Lendo src/cache.rs", "Pensando…", "Escrevendo…"), its last
- * steps and the answer so far, with "Parar" (or "Abrir tarefa"); a turn that
- * stopped with "Tentar de novo"; a message queued with "Na fila · …"; and
- * the "N novas" button that takes the room back to its end.
+ * The conversation's turns at work on the phone, as the desktop's live rows
+ * draw them (`room_live_turn`, `room_task_live`): an agent answering — its
+ * face at work, its name, a clock, what it does now ("Lendo src/cache.rs",
+ * "Pensando…", "Escrevendo…"), its last steps and the answer so far, with
+ * "Parar"; a task it opened, as the work card — what it does now, how long
+ * and how many steps, with "Parar" and "Abrir tarefa"; a turn that stopped,
+ * as the one red system line with "Tentar de novo"; and the "N novas"
+ * button that takes the conversation back to its end.
  */
 import {
 	liveClock,
 	liveLabel,
 	liveSeconds,
-	liveTitle,
 	moreStepsLabel,
 	newLinesLabel,
 	stepText,
@@ -29,12 +29,12 @@ import { RichText } from "@/ui/RichText";
 import Feather from "@expo/vector-icons/Feather";
 import { memo, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { SysLine, WorkCard } from "./roomFamily";
 import { StepRow } from "./roomParts";
 
 const FACE = 30;
-/** The steps listed under an agent at work, and under a task. */
+/** The steps listed under an agent at work. */
 const STEPS_SHOWN = 6;
-const TASK_STEPS_SHOWN = 3;
 /** The streamed answer is drawn again at most this often. */
 const TEXT_EVERY_MS = 700;
 
@@ -86,11 +86,35 @@ function LiveRowView({
 	const styles = useStyles();
 	const seconds = useClock(live);
 	const text = useThrottled(live.text, TEXT_EVERY_MS);
-	const shown = live.kind === "task" ? TASK_STEPS_SHOWN : STEPS_SHOWN;
-	const steps = live.steps.slice(-shown);
+	const steps = live.steps.slice(-STEPS_SHOWN);
 	const earlier = live.earlier + live.steps.length - steps.length;
 	const label = liveLabel(live, seconds);
-	const title = liveTitle(live, agent.name);
+	if (live.kind === "task") {
+		const count = live.earlier + live.steps.length;
+		// The mockup's "2 min"; the running clock only in the first minute.
+		const now = [label, seconds < 60 ? liveClock(seconds) : `${Math.floor(seconds / 60)} min`, count > 0 ? t("agents.room.task.steps", { count }) : ""].filter(Boolean).join(" · ");
+		return (
+			<WorkCard
+				face={agent.avatar}
+				title={live.task?.title ?? agent.name}
+				tone="run"
+				buttons={[
+					{
+						label: stopping ? t("agents.room.live.stopping") : t("agents.room.live.stop"),
+						busy: stopping,
+						accessibilityLabel: `Parar ${agent.name}`,
+						onPress: () => onStop(live),
+					},
+					{ label: t("agents.room.task.openTask"), onPress: () => onOpen(live) },
+				]}
+			>
+				<Text style={styles.workNow} numberOfLines={1}>
+					{now}
+				</Text>
+			</WorkCard>
+		);
+	}
+	const title = agent.name;
 	return (
 		<View style={styles.row} accessibilityLabel={`${title}: ${label}`}>
 			<View style={styles.face}>
@@ -103,33 +127,20 @@ function LiveRowView({
 					</Text>
 					<Mono style={styles.clock}>{liveClock(seconds)}</Mono>
 					<View style={{ flex: 1 }} />
-					{live.kind === "task" ? (
-						<Pressable
-							onPress={() => {
-								haptic("tap");
-								onOpen(live);
-							}}
-							accessibilityRole="button"
-							hitSlop={8}
-						>
-							<Text style={styles.action}>{t("agents.room.task.open")}</Text>
-						</Pressable>
-					) : (
-						<Pressable
-							onPress={() => {
-								haptic("warning");
-								onStop(live);
-							}}
-							disabled={stopping}
-							accessibilityRole="button"
-							accessibilityLabel={`Parar ${agent.name}`}
-							hitSlop={8}
-							style={styles.stop}
-						>
-							{stopping ? <ActivityIndicator size="small" color={color.mute} /> : <Feather name="square" size={10} color={color.fg} />}
-							<Text style={styles.stopText}>{stopping ? t("agents.room.live.stopping") : t("agents.room.live.stop")}</Text>
-						</Pressable>
-					)}
+					<Pressable
+						onPress={() => {
+							haptic("warning");
+							onStop(live);
+						}}
+						disabled={stopping}
+						accessibilityRole="button"
+						accessibilityLabel={`Parar ${agent.name}`}
+						hitSlop={8}
+						style={styles.stop}
+					>
+						{stopping ? <ActivityIndicator size="small" color={color.mute} /> : <Feather name="square" size={10} color={color.fg} />}
+						<Text style={styles.stopText}>{stopping ? t("agents.room.live.stopping") : t("agents.room.live.stop")}</Text>
+					</Pressable>
 				</View>
 				<Text style={styles.doing} numberOfLines={1}>
 					{label}
@@ -142,7 +153,7 @@ function LiveRowView({
 						))}
 					</View>
 				) : null}
-				{live.kind === "conversation" && text.trim() ? <RichText text={text} /> : null}
+				{text.trim() ? <RichText text={text} /> : null}
 			</View>
 		</View>
 	);
@@ -150,7 +161,7 @@ function LiveRowView({
 
 export const LiveRow = memo(LiveRowView);
 
-/** "Dev parou antes de terminar · por quê" with "Tentar de novo" when the person sent it. */
+/** "→ Dev parou antes de terminar · por quê", the one red line, with "Tentar de novo" when the person sent it. */
 export const StoppedRow = memo(function StoppedRow({
 	stopped,
 	agent,
@@ -162,31 +173,14 @@ export const StoppedRow = memo(function StoppedRow({
 	busy: boolean;
 	onRetry: (stopped: RoomStopped) => void;
 }) {
-	const { color } = useTheme();
-	const styles = useStyles();
 	return (
-		<View style={styles.stopped}>
-			<View style={styles.face}>
-				<ResidentMascot avatar={agent.avatar} state="asleep" size={22} />
-			</View>
-			<Text style={styles.stoppedText} numberOfLines={2}>
-				{stoppedLabel(stopped, agent.name)}
-			</Text>
-			{stopped.retry ? (
-				<Pressable
-					onPress={() => {
-						haptic("tap");
-						onRetry(stopped);
-					}}
-					disabled={busy}
-					accessibilityRole="button"
-					hitSlop={8}
-					style={styles.retry}
-				>
-					{busy ? <ActivityIndicator size="small" color={color.mute} /> : <Text style={styles.retryText}>{t("agents.room.live.retry")}</Text>}
-				</Pressable>
-			) : null}
-		</View>
+		<SysLine
+			face={agent.avatar}
+			name={agent.name}
+			text={stoppedLabel(stopped)}
+			bad
+			action={stopped.retry ? { label: t("agents.room.live.retry"), busy, onPress: () => onRetry(stopped) } : null}
+		/>
 	);
 });
 
@@ -219,16 +213,12 @@ const useStyles = makeStyles((color) =>
 		head: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 24 },
 		name: { color: color.fg, fontSize: 14, fontWeight: "700", flexShrink: 1 },
 		clock: { fontSize: 11, color: color.faint },
-		action: { fontSize: 12, color: color.mute, fontWeight: "500" },
 		stop: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, height: 28, borderRadius: 14, backgroundColor: color.chip },
 		stopText: { color: color.fg, fontSize: 12, fontWeight: "500" },
 		doing: { color: color.accent, fontSize: 13, fontWeight: "500" },
 		steps: { gap: 3 },
 		more: { color: color.faint, fontSize: 11 },
-		stopped: { flexDirection: "row", alignItems: "center", gap: 10 },
-		stoppedText: { flex: 1, color: color.mute, fontSize: 12, lineHeight: 17 },
-		retry: { minHeight: 32, paddingHorizontal: 12, borderRadius: 16, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: color.border },
-		retryText: { color: color.fg, fontSize: 12, fontWeight: "500" },
+		workNow: { color: color.mute, fontSize: 13 },
 		jump: {
 			position: "absolute",
 			alignSelf: "center",

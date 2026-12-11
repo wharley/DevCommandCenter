@@ -6,7 +6,7 @@ import type { ResidentAgentAvatar } from "./residentAgents.ts";
  * `GET /api/v1/mobile/room`), the same ones the desktop's room shows there:
  * an agent's conversation in a task that finished or waits on the person,
  * a pull request review with its verdict, a check-in; and DCC's own — an
- * agent past its monthly limit, an agent, routine or source an agent
+ * agent past its monthly limit, an agent or routine an agent
  * proposed — which the room shows after everything, as the desktop does —
  * and a reply an agent proposed, at its time, which waits on the person to
  * send it ("Enviar no Slack") or discard it.
@@ -20,7 +20,6 @@ export type RoomCardKind =
 	| "limit"
 	| "agentProposal"
 	| "routineProposal"
-	| "sourceProposal"
 	| "replyProposal";
 
 export type RoomVerdict = "approve" | "requestChanges" | "undecided";
@@ -59,7 +58,6 @@ export type RoomCard = {
 		firstRequest: string;
 	} | null;
 	routine: { id: string; when: string } | null;
-	source: { id: string; connector: string; watch: string; every: number } | null;
 	/** The reply's text as the agent wrote it, where it goes, and why the last try failed. */
 	reply: { id: string; connector: string; destination: string; text: string; error: string | null } | null;
 };
@@ -72,7 +70,6 @@ const KINDS: RoomCardKind[] = [
 	"limit",
 	"agentProposal",
 	"routineProposal",
-	"sourceProposal",
 	"replyProposal",
 ];
 const VERDICTS: RoomVerdict[] = ["approve", "requestChanges", "undecided"];
@@ -80,7 +77,7 @@ const ACTIONS: RoomCardAction[] = ["open", "delivery", "create", "discard", "con
 const CHECK_INS = ["reviewRequested", "issueAssigned", "taskStalled"] as const;
 
 /** DCC's own cards: they sit after the lines, not at their time. */
-export const ROOM_OWN_CARDS: ReadonlySet<RoomCardKind> = new Set(["limit", "agentProposal", "routineProposal", "sourceProposal"]);
+export const ROOM_OWN_CARDS: ReadonlySet<RoomCardKind> = new Set(["limit", "agentProposal", "routineProposal"]);
 
 function text(value: unknown): string | null {
 	return typeof value === "string" && value.length > 0 ? value : null;
@@ -109,16 +106,13 @@ function parseCard(raw: unknown): RoomCard | null {
 	const proposal = object(value.proposal);
 	const avatar = object(proposal?.avatar) ?? {};
 	const routine = object(value.routine);
-	const source = object(value.source);
 	const proposalId = proposal ? text(proposal.id) : null;
 	const routineId = routine ? text(routine.id) : null;
-	const sourceId = source ? text(source.id) : null;
 	const reply = object(value.reply);
 	const replyId = reply ? text(reply.id) : null;
 	const replyText = reply ? text(reply.text) : null;
 	if (kind === "agentProposal" && !proposalId) return null;
 	if (kind === "routineProposal" && !routineId) return null;
-	if (kind === "sourceProposal" && !sourceId) return null;
 	if (kind === "replyProposal" && (!replyId || !replyText)) return null;
 	return {
 		key,
@@ -158,10 +152,6 @@ function parseCard(raw: unknown): RoomCard | null {
 					}
 				: null,
 		routine: routine && routineId ? { id: routineId, when: text(routine.when) ?? "" } : null,
-		source:
-			source && sourceId
-				? { id: sourceId, connector: text(source.connector) ?? "", watch: text(source.watch) ?? "", every: num(source.every) ?? 0 }
-				: null,
 		reply:
 			reply && replyId && replyText
 				? {
@@ -215,14 +205,12 @@ export function roomCardText(card: RoomCard, agentName: string): string {
 			return t("agents.proposal.by", { agent: agentName });
 		case "routineProposal":
 			return t("agents.routines.proposal", { agent: agentName, when: card.routine?.when ?? "" });
-		case "sourceProposal":
-			return t("agents.sources.proposal", { agent: agentName });
 		case "replyProposal":
 			return t("agents.replies.title", { agent: agentName });
 	}
 }
 
-/** The line under a proposal: what it does, where and its first request; a routine's request; a source's watch. */
+/** The line under a proposal: what it does, where and its first request; a routine's request. */
 export function roomCardDetail(card: RoomCard): string[] {
 	if (card.proposal) {
 		const where = card.proposal.projects.length
@@ -235,9 +223,6 @@ export function roomCardDetail(card: RoomCard): string[] {
 		].filter((part) => part.length > 0);
 	}
 	if (card.routine) return card.title ? [card.title] : [];
-	if (card.source) {
-		return [t("agents.sources.what", { connector: card.source.connector, watch: card.source.watch, every: card.source.every })];
-	}
 	if (card.reply) return [[card.reply.connector, card.reply.destination].filter(Boolean).join(" · ")];
 	return [];
 }

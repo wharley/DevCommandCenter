@@ -1,10 +1,12 @@
 /**
- * A room on the phone, as on the Mac: Geral, or a project's (`?room=<id>`,
- * `&name=`), one conversation with the resident agents. The person writes
- * once; with `@Nome` they pick who answers, without it the desktop's rule
- * does. Answers read as flat rows under each agent's mascot; an approval an
- * agent waits on is answered right on the field; files, photos and
- * dictation go in as in a task. `?to=Nome` opens with "@Nome " written.
+ * The team's one conversation on the phone, as on the Mac: the person
+ * writes to the Coordinator, who passes it on to who knows; with `@Nome`
+ * they call a teammate directly. Answers read as flat rows under each
+ * agent's mascot, a pass as a quiet system line, a task as its work card;
+ * a question waits in the conversation with its answers numbered (a tap
+ * answers, the field writes another); an approval is answered right on the
+ * field; files, photos and dictation go in as in a task. `?to=Nome` opens
+ * with "@Nome " written.
  *
  * The list is inverted (newest first): the room opens at its latest lines
  * with no jump, follows what comes while the person is at the end, and
@@ -20,6 +22,8 @@ import {
 	matchingAgents,
 	queuedLabel,
 	roomItems,
+	coordinatorState,
+	isCoordinator,
 	roomReasonLabel,
 	t,
 	type ResidentAgent,
@@ -34,7 +38,6 @@ import {
 	type RoomTask,
 } from "@dcc/mobile-core";
 import { useResidentAgents } from "@/backend/residentAgents";
-import { markRoomSeen } from "@/backend/roomsSeen";
 import { useBackend } from "@/backend/session";
 import { sendError, useTeamRoom, type ApprovalChoice } from "@/backend/teamRoom";
 import { useDictation } from "@/dictation/useDictation";
@@ -42,13 +45,14 @@ import { AgentLine, ApprovalDock, DayPill, MentionList, PersonLine, WorkingLine 
 import { JumpPill, LiveRow, StoppedRow } from "@/screens/roomLive";
 import { RoomCardRow } from "@/screens/roomCards";
 import { RuleSheet } from "@/screens/roomReactions";
-import { QuestionDock } from "@/screens/roomQuestion";
+import { QuestionRow, useQuestionAnswer } from "@/screens/roomQuestion";
 import { makeStyles, useTheme } from "@/theme";
 import { AttachButton, AttachmentTray, DictationStatus, MicButton, useAttachments } from "@/ui/ComposerTools";
 import { ConnectionBanner } from "@/ui/ConnectionBanner";
 import { Glass, GlassButton } from "@/ui/glass";
 import { haptic } from "@/ui/haptics";
-import { Loading, Mono } from "@/ui/primitives";
+import { Loading } from "@/ui/primitives";
+import { ResidentMascot } from "@/ui/ResidentMascot";
 import { EdgeFade } from "@/ui/surfaces";
 import Feather from "@expo/vector-icons/Feather";
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
@@ -76,11 +80,12 @@ type RowBody = { key: string } & (
 	| { type: "stopped"; stopped: RoomStopped }
 	| { type: "live"; live: RoomLive }
 	| { type: "working"; agent: ResidentAgent }
+	| { type: "question"; question: RoomQuestion }
 	| { type: "queued"; queued: RoomQueued }
 );
 type Row = RowBody & { gap: number };
 
-/** Scrolled this far from the end, the room stops following. */
+/** Scrolled this far from the end, the conversation stops following. */
 const FOLLOW_SLACK = 64;
 
 /**
@@ -107,13 +112,21 @@ function lineRows(lines: RoomLine[], cards: RoomCard[]): Row[] {
  * messages queued; then all of it newest first, as the inverted list reads
  * it. The lines' rows are built apart, so a beat of the turns at work keeps them.
  */
-function roomRows(lines: Row[], stopped: RoomStopped[], live: RoomLive[], working: ResidentAgent[], queued: RoomQueued[]): Row[] {
+function roomRows(
+	lines: Row[],
+	stopped: RoomStopped[],
+	live: RoomLive[],
+	working: ResidentAgent[],
+	question: RoomQuestion | null,
+	queued: RoomQueued[],
+): Row[] {
 	const after: Row[] = [];
 	const push = (row: RowBody, gap: number) => after.push({ ...row, gap: lines.length + after.length === 0 ? 0 : gap });
 	for (const stop of stopped) push({ type: "stopped", key: `stopped-${stop.sessionId}-${stop.turnId}`, stopped: stop }, 14);
 	for (const turn of live) push({ type: "live", key: `live-${turn.key}`, live: turn }, 18);
 	// An older desktop says only who works: the plain line.
 	for (const agent of working) push({ type: "working", key: `working-${agent.id}`, agent }, 18);
+	if (question) push({ type: "question", key: `question-${question.requestId}`, question }, 18);
 	for (const message of queued) push({ type: "queued", key: `queued-${message.id}`, queued: message }, 14);
 	return [...lines, ...after].reverse();
 }
@@ -123,12 +136,11 @@ export default function TeamRoomScreen() {
 	const { color } = useTheme();
 	const styles = useStyles();
 	const insets = useSafeAreaInsets();
-	const params = useLocalSearchParams<{ to?: string; room?: string; name?: string }>();
-	const roomId = params.room || null;
-	const roomName = roomId ? params.name || "Projeto" : "Geral";
+	const params = useLocalSearchParams<{ to?: string }>();
 	const agents = useResidentAgents();
+	const coordinator = agents.find(isCoordinator) ?? null;
 	const focused = useIsFocused();
-	const room = useTeamRoom(backend, roomId, focused);
+	const room = useTeamRoom(backend, focused);
 	const [text, setText] = useState(params.to ? `@${params.to} ` : "");
 	const [selection, setSelection] = useState({ start: text.length, end: text.length });
 	const [forced, setForced] = useState<{ start: number; end: number } | undefined>(undefined);
@@ -147,16 +159,19 @@ export default function TeamRoomScreen() {
 	const byId = useMemo(() => new Map(agents.map((agent) => [agent.id, agent])), [agents]);
 	const mention = findActiveFileMention(text, selection.end);
 	const matches = mention ? matchingAgents(agents, mention.query) : [];
-	// Who works in this room; an older desktop only says how each agent is anywhere.
+	// Who works in the conversation; an older desktop only says how each agent is anywhere.
 	const working = useMemo(
-		() =>
-			room.working
-				? agents.filter((agent) => room.working!.includes(agent.id))
-				: roomId
-					? []
-					: agents.filter((agent) => agent.state === "working"),
-		[agents, room.working, roomId],
+		() => (room.working ? agents.filter((agent) => room.working!.includes(agent.id)) : agents.filter((agent) => agent.state === "working")),
+		[agents, room.working],
 	);
+	const { reply: replyTo } = room;
+	const reply = useCallback(
+		(question: RoomQuestion, answers: Array<{ question: string; answer: string }>) => {
+			void replyTo(question, answers).then((failed) => failed && setNotice({ text: failed, error: true }));
+		},
+		[replyTo],
+	);
+	const asked = useQuestionAnswer(room.questions, reply);
 	const lined = useMemo(() => lineRows(room.lines, room.cards), [room.lines, room.cards]);
 	const rows = useMemo(() => {
 		const atWork = new Set(room.live.map((turn) => turn.agentId));
@@ -165,15 +180,10 @@ export default function TeamRoomScreen() {
 			room.stopped.filter((stop) => byId.has(stop.agentId)),
 			room.live.filter((turn) => byId.has(turn.agentId)),
 			working.filter((agent) => !atWork.has(agent.id)),
+			asked.question,
 			room.queued,
 		);
-	}, [lined, room.stopped, room.live, room.queued, working, byId]);
-
-	const lastAt = room.lines.at(-1)?.at ?? null;
-	useEffect(() => {
-		// Open is read: what is on screen stops being news on the home.
-		if (!room.loading) markRoomSeen(roomId, lastAt);
-	}, [roomId, lastAt, room.loading]);
+	}, [lined, room.stopped, room.live, room.queued, working, byId, asked.question]);
 
 	// At the end the newest line is seen; scrolled up, what comes is counted.
 	const newest = room.lines.at(-1)?.key ?? null;
@@ -221,6 +231,14 @@ export default function TeamRoomScreen() {
 	const send = async () => {
 		if (!canSend) return;
 		if (dictation.listening) dictation.stop();
+		// A question waiting: what is written answers it.
+		if (asked.part && text.trim()) {
+			haptic("success");
+			asked.give(text.trim());
+			setText("");
+			toEnd();
+			return;
+		}
 		const message = attachments.queue.prompt(text);
 		if (!message) return;
 		setSending(true);
@@ -241,11 +259,6 @@ export default function TeamRoomScreen() {
 		} finally {
 			setSending(false);
 		}
-	};
-
-	const reply = (question: RoomQuestion, answers: Array<{ question: string; answer: string }>) => {
-		haptic("success");
-		void room.reply(question, answers).then((failed) => failed && setNotice({ text: failed, error: true }));
 	};
 
 	const answer = (approval: RoomApproval, choice: ApprovalChoice, reason?: string) => {
@@ -338,14 +351,14 @@ export default function TeamRoomScreen() {
 	const headerSpace = insets.top + 6 + 48 + 6;
 	const dockBottom = keyboardOpen ? 8 : Math.max(insets.bottom, 8);
 	const asking = room.approvals.length > 0 || room.questions.length > 0;
+	// "Frontend trabalhando · QA pergunta", or what the Coordinator is for.
+	const busyNames = [...new Set([...room.live.map((turn) => byId.get(turn.agentId)?.name), ...working.map((agent) => agent.name)])].filter(
+		(name): name is string => !!name,
+	);
+	const askingNames = [...new Set([...room.questions.map((question) => question.agentName), ...room.approvals.map((approval) => approval.agentName)])].filter(Boolean);
 	const subtitle =
-		asking
-			? "precisa de você"
-			: working.length === 1
-				? `${working[0]!.name} está trabalhando`
-				: working.length > 1
-					? `${working.length} agentes trabalhando`
-					: `${agents.length} ${agents.length === 1 ? "agente" : "agentes"} · @ escolhe quem responde`;
+		[...busyNames.map((name) => `${name} trabalhando`), ...askingNames.map((name) => `${name} pergunta`)].join(" · ") ||
+		"Recebe seus pedidos e passa para quem sabe";
 
 	const answering = room.answering;
 	const renderItem = useCallback(
@@ -393,6 +406,17 @@ export default function TeamRoomScreen() {
 					}
 					case "working":
 						return <WorkingLine agent={item.agent} />;
+					case "question":
+						return (
+							<QuestionRow
+								question={item.question}
+								agent={byId.get(item.question.agentId)}
+								step={asked.step}
+								more={room.questions.length - 1}
+								busy={answering.has(item.question.requestId)}
+								onPick={asked.give}
+							/>
+						);
 					case "queued": {
 						const agent = byId.get(item.queued.agentId);
 						return (
@@ -403,7 +427,7 @@ export default function TeamRoomScreen() {
 			})();
 			return row ? <View style={item.gap ? { paddingTop: item.gap } : undefined}>{row}</View> : null;
 		},
-		[byId, agents, answering, openLine, openTask, onHandoff, loadSteps, onReact, openCard, actOnCard, onRetry, onStop, openLive],
+		[byId, agents, answering, openLine, openTask, onHandoff, loadSteps, onReact, openCard, actOnCard, onRetry, onStop, openLive, asked, room.questions.length],
 	);
 
 	return (
@@ -419,9 +443,7 @@ export default function TeamRoomScreen() {
 							<ConnectionBanner backend={backend} />
 						</View>
 						<Text style={styles.empty}>
-							{roomId
-								? `Ninguém falou em ${roomName} ainda. Peça algo do projeto: aqui os agentes já sabem que é ele.`
-								: "Ninguém falou ainda. Pergunte o que precisa de você hoje ou peça para o @Revisor olhar um PR."}
+							Ninguém falou ainda. Peça algo ao Coordenador: ele passa para quem sabe. Com @ você chama alguém direto.
 						</Text>
 					</View>
 				) : (
@@ -456,16 +478,15 @@ export default function TeamRoomScreen() {
 
 				<View style={[styles.header, { top: insets.top + 6 }]}>
 					<GlassButton icon="chevron-left" accessibilityLabel="Voltar" onPress={goBack} />
+					{coordinator ? <ResidentMascot avatar={coordinator.avatar} state={coordinatorState(coordinator.state)} size={32} /> : null}
 					<View style={styles.titleBlock}>
 						<Text style={styles.title} accessibilityRole="header" numberOfLines={1}>
-							<Text style={styles.hash}># </Text>
-							{roomName}
+							{coordinator?.name ?? "Equipe"}
 						</Text>
-						<Mono style={[styles.subtitle, asking && { color: color.wait }, working.length > 0 && !asking && { color: color.accent }]} numberOfLines={1}>
+						<Text style={[styles.subtitle, asking && { color: color.wait }]} numberOfLines={1}>
 							{subtitle}
-						</Mono>
+						</Text>
 					</View>
-					<View style={{ width: 44 }} />
 				</View>
 
 				<RuleSheet
@@ -484,7 +505,6 @@ export default function TeamRoomScreen() {
 							<Text style={[styles.notice, notice.error && styles.error]}>{notice.text}</Text>
 						</Pressable>
 					) : null}
-					<QuestionDock questions={room.questions} answering={room.answering} onAnswer={reply} />
 					<ApprovalDock approvals={room.approvals} answering={room.answering} onAnswer={answer} />
 					<Glass radius={24} style={styles.card}>
 						<AttachmentTray attachments={attachments} />
@@ -498,14 +518,14 @@ export default function TeamRoomScreen() {
 								setSelection(event.nativeEvent.selection);
 								setForced(undefined);
 							}}
-							placeholder={roomId ? `Escreva para a equipe do ${roomName}` : "Escreva para a equipe"}
+							placeholder={asked.part ? "Ou escreva outra resposta…" : `Escreva para ${coordinator ? `o ${coordinator.name}` : "a equipe"}…`}
 							placeholderTextColor={color.faint}
 							style={styles.input}
 							multiline
 							autoCorrect={false}
 							autoFocus={!!params.to}
 							editable={!sending && !dictation.listening}
-							accessibilityLabel={`Mensagem para a sala ${roomName}`}
+							accessibilityLabel={asked.part ? "Outra resposta" : "Mensagem para a equipe"}
 						/>
 						<View style={styles.bar}>
 							<AttachButton attachments={attachments} disabled={sending} />
@@ -539,10 +559,9 @@ const useStyles = makeStyles((color) =>
 		root: { flex: 1, backgroundColor: color.bg },
 		frame: { flex: 1 },
 		header: { position: "absolute", left: 16, right: 16, flexDirection: "row", alignItems: "center", gap: 10 },
-		titleBlock: { flex: 1, minWidth: 0, alignItems: "center" },
-		title: { color: color.fg, fontSize: 17, fontWeight: "600", letterSpacing: -0.2 },
-		hash: { color: color.faint, fontWeight: "500" },
-		subtitle: { fontSize: 11, color: color.mute, marginTop: 3 },
+		titleBlock: { flex: 1, minWidth: 0 },
+		title: { color: color.fg, fontSize: 16, fontWeight: "600", letterSpacing: -0.2 },
+		subtitle: { fontSize: 12.5, color: color.mute, marginTop: 1 },
 		listContent: { paddingHorizontal: 16 },
 		empty: { color: color.mute, fontSize: 14, lineHeight: 20, marginTop: 24 },
 		dock: { position: "absolute", left: 12, right: 12, gap: 8 },

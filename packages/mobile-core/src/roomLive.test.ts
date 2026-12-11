@@ -6,7 +6,6 @@ import {
 	liveClock,
 	liveLabel,
 	liveSeconds,
-	liveTitle,
 	moreStepsLabel,
 	newLinesLabel,
 	parseRoomLive,
@@ -58,7 +57,6 @@ describe("room at work", () => {
 		expect(stepText({ kind: "command", target: "yarn test" }, false)).toBe("Rodou yarn test");
 		expect(stepText({ kind: "plan", target: null }, true)).toBe("Atualizando o plano");
 		expect(moreStepsLabel(4)).toBe("+4 passos");
-		expect(liveTitle(turn, "Dev")).toBe("Dev");
 	});
 
 	it("reads a task at work under the room, with its name and no text", () => {
@@ -67,7 +65,6 @@ describe("room at work", () => {
 		]);
 		expect(task?.kind).toBe("task");
 		expect(task?.text).toBe("");
-		expect(liveTitle(task!, "Dev")).toBe("Dev · “Corrigir domínio”");
 	});
 
 	it("offers a stop again only with the person's prompt", () => {
@@ -77,8 +74,8 @@ describe("room at work", () => {
 		]);
 		expect(stopped[0]?.retry).toEqual({ sessionId: "s", prompt: "corrige", turnId: "t" });
 		expect(stopped[1]?.retry).toBeNull();
-		expect(stoppedLabel(stopped[0]!, "Dev")).toBe("Dev parou antes de terminar · exit 1");
-		expect(stoppedLabel(stopped[1]!, "QA")).toBe("QA parou antes de terminar");
+		expect(stoppedLabel(stopped[0]!)).toBe("parou antes de terminar · exit 1");
+		expect(stoppedLabel(stopped[1]!)).toBe("parou antes de terminar");
 	});
 
 	it("reads the queue and says when it goes", () => {

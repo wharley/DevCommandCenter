@@ -191,14 +191,9 @@ export function liveLabel(live: RoomLive, seconds: number): string {
 	return t(live.doing === "reading" ? "agents.room.live.reading" : "agents.room.live.thinking");
 }
 
-/** "Dev · “Corrigir domínio”" over a task at work, else the agent's name. */
-export function liveTitle(live: RoomLive, agentName: string): string {
-	return live.task ? t("agents.room.task.title", { agent: agentName, task: live.task.title }) : agentName;
-}
-
-/** "Dev parou antes de terminar · exit 1". */
-export function stoppedLabel(stopped: RoomStopped, agentName: string): string {
-	const said = t("agents.room.live.stopped", { agent: agentName });
+/** "parou antes de terminar · exit 1", after the agent's name on its system line. */
+export function stoppedLabel(stopped: RoomStopped): string {
+	const said = t("agents.room.sys.stopped");
 	return stopped.reason ? `${said} · ${stopped.reason}` : said;
 }
 

@@ -451,11 +451,6 @@ export function splitMentions(body: string, agents: ReadonlyArray<{ id: string; 
 	return parts;
 }
 
-/** "Dev pergunta" over a question's card. */
-export function questionTitle(question: RoomQuestion): string {
-	return `${question.agentName || "O agente"} pergunta`;
-}
-
 /** "Dev quer rodar um comando" over an approval's summary. */
 export function approvalTitle(approval: RoomApproval): string {
 	const who = approval.agentName || "O agente";

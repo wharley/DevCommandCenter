@@ -1,6 +1,6 @@
 /**
- * A room while its screen is open (`@dcc/mobile-core` teamRoom) — Geral, or
- * a project's with `room`; its approvals and questions are answered here too:
+ * The team's one conversation while its screen is open (`@dcc/mobile-core`
+ * teamRoom); its approvals and questions are answered here too:
  * read on open, after the stream's lifecycle events (a turn started or
  * ended), on reconnect, when the app comes back to the front and right
  * after a message goes — always sending back the `snapshotId` held, so an
@@ -87,7 +87,7 @@ export type TeamRoomState = {
 /** What the person reads when a message could not go. */
 export function sendError(error: unknown): string {
 	if (error instanceof ApiError && JSON.stringify(error.body ?? "").includes("roomNoConversation")) {
-		return "Esse agente ainda não tem conversa nesta sala: comece por ele no Mac, ou atualize o DCC de lá.";
+		return "Esse agente ainda não tem conversa: comece por ele no Mac, ou atualize o DCC de lá.";
 	}
 	if (error instanceof ApiError && JSON.stringify(error.body ?? "").includes("agentLimitReached")) {
 		return "Esse agente chegou ao limite do mês. Libere no Mac, na página dele, para continuar.";
@@ -96,7 +96,7 @@ export function sendError(error: unknown): string {
 		return "Nenhum agente pode responder agora.";
 	}
 	if (error instanceof ApiError && JSON.stringify(error.body ?? "").includes("roomNoHandoff")) {
-		return "Essa sugestão já não está na sala.";
+		return "Essa sugestão já não está na conversa.";
 	}
 	return errorMessage(error, "Falha ao enviar.");
 }
@@ -105,8 +105,8 @@ function sameIds(left: string[] | null, right: string[] | null): boolean {
 	return left === right || (!!left && !!right && left.length === right.length && left.every((id, i) => id === right[i]));
 }
 
-/** The room of `roomId`; `focused` while its screen is in front (it polls only then). */
-export function useTeamRoom(backend: Backend, roomId: string | null = null, focused = true): TeamRoomState {
+/** The team's one conversation; `focused` while its screen is in front (it polls only then). */
+export function useTeamRoom(backend: Backend, focused = true): TeamRoomState {
 	const [lines, setLines] = useState<RoomLine[]>([]);
 	const [approvals, setApprovals] = useState<RoomApproval[]>([]);
 	const [questions, setQuestions] = useState<RoomQuestion[]>([]);
@@ -128,7 +128,6 @@ export function useTeamRoom(backend: Backend, roomId: string | null = null, focu
 		const after = snapshot.current;
 		const held = linesId.current;
 		const params = [
-			roomId ? `room=${encodeURIComponent(roomId)}` : null,
 			after ? `after=${encodeURIComponent(after)}` : null,
 			held ? `lines=${encodeURIComponent(held)}` : null,
 		].filter(Boolean);
@@ -162,7 +161,7 @@ export function useTeamRoom(backend: Backend, roomId: string | null = null, focu
 				reading.current = false;
 				setLoading(false);
 			});
-	}, [backend, roomId]);
+	}, [backend]);
 
 	useEffect(() => {
 		refresh();
@@ -212,13 +211,13 @@ export function useTeamRoom(backend: Backend, roomId: string | null = null, focu
 
 	const send = useCallback(
 		async (text: string) => {
-			const data = await backend.request("POST", "/api/v1/mobile/room/messages", roomId ? { text, room: roomId } : { text });
+			const data = await backend.request("POST", "/api/v1/mobile/room/messages", { text });
 			const sent = parseRoomSent(data);
 			if (!sent) throw new Error("Resposta inesperada do computador.");
 			refresh();
 			return sent;
 		},
-		[backend, refresh, roomId],
+		[backend, refresh],
 	);
 
 	const answer = useCallback(
@@ -286,7 +285,6 @@ export function useTeamRoom(backend: Backend, roomId: string | null = null, focu
 						text: turn.retry.prompt,
 						sessionId: turn.retry.sessionId,
 						retryOf: turn.retry.turnId,
-						...(roomId ? { room: roomId } : {}),
 					});
 					setStopped((current) => current.filter((item) => item !== turn));
 					refresh();
@@ -295,7 +293,7 @@ export function useTeamRoom(backend: Backend, roomId: string | null = null, focu
 					return `Não deu para tentar de novo: ${sendError(error)}`;
 				}
 			}),
-		[backend, busy, refresh, roomId],
+		[backend, busy, refresh],
 	);
 
 	const stop = useCallback(
@@ -316,14 +314,14 @@ export function useTeamRoom(backend: Backend, roomId: string | null = null, focu
 		(line: RoomLine, action: "pass" | "ignore") =>
 			busy(`handoff:${line.key}`, async () => {
 				try {
-					await backend.request("POST", "/api/v1/mobile/room/handoff", { key: line.key, action, ...(roomId ? { room: roomId } : {}) });
+					await backend.request("POST", "/api/v1/mobile/room/handoff", { key: line.key, action });
 					refresh();
 					return null;
 				} catch (error) {
 					return sendError(error);
 				}
 			}),
-		[backend, busy, refresh, roomId],
+		[backend, busy, refresh],
 	);
 
 	const steps = useCallback(
@@ -374,8 +372,8 @@ export function useTeamRoom(backend: Backend, roomId: string | null = null, focu
 	const answerProposal = useCallback(
 		(card: RoomCard, action: "create" | "discard") =>
 			busy(`card:${card.key}`, async () => {
-				const kind = card.kind === "agentProposal" ? "agent" : card.kind === "routineProposal" ? "routine" : "source";
-				const id = card.proposal?.id ?? card.routine?.id ?? card.source?.id;
+				const kind = card.kind === "agentProposal" ? "agent" : "routine";
+				const id = card.proposal?.id ?? card.routine?.id;
 				if (!id) return null;
 				try {
 					await backend.request("POST", "/api/v1/mobile/room/proposals", { kind, id, agentId: card.agentId, action });
