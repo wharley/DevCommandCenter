@@ -231,16 +231,8 @@
     "report": {
       "readAll": "Read all",
       "readLess": "Show less",
-      "title_one": "Report · {{count}} task",
-      "title_other": "Report · {{count}} tasks",
       "files_one": "{{count}} file",
       "files_other": "{{count}} files",
-      "state": {
-        "working": "Working",
-        "turnEnded": "Ended its turn",
-        "closed": "Closed",
-        "failed": "Failed"
-      },
       "changes": {
         "more_one": "{{count}} more file",
         "more_other": "{{count}} more files",
@@ -562,7 +554,6 @@
       "handoff": {
         "suggests": "{{agent}} suggests passing to {{teammate}}",
         "autoPassed": "Passed on to {{teammate}} automatically",
-        "returned": "↩ {{from}} returned the result to {{to}}",
         "automatic": "automatic",
         "pass": "Pass the turn",
         "ignore": "Ignore",
@@ -589,8 +580,15 @@
       "title": "Coordinator",
       "subtitle": "Takes your requests and passes them to who knows. With @ you call someone directly.",
       "task": {
-        "title": "{{agent}} · “{{task}}”",
-        "open": "Open task"
+        "working": "working",
+        "done": "done",
+        "failed": "failed",
+        "open": "Open",
+        "openTask": "Open task",
+        "place": "Task · {{project}}",
+        "placeNone": "Task",
+        "steps_one": "{{count}} step",
+        "steps_other": "{{count}} steps"
       },
       "ceiling": "{{agent}} reached today's ceiling of {{count}} triggers: the next ones wait until tomorrow.",
       "approval": "{{agent}} wants to use {{tool}}",
@@ -678,7 +676,6 @@
         "thinking": "Thinking…",
         "writing": "Writing…",
         "long": "Still working: long tasks take a while",
-        "stopped": "{{agent}} stopped before finishing",
         "retry": "Try again",
         "retryFailed": "Couldn't try again: {{error}}"
       },
@@ -700,6 +697,13 @@
         "working_other": "{{count}} working",
         "waiting_one": "{{count}} waiting on you",
         "waiting_other": "{{count}} waiting on you"
+      },
+      "sys": {
+        "called": "was called by {{from}}",
+        "returned": "handed back to {{to}}",
+        "stopped": "stopped before finishing",
+        "onIt": "is on it · {{project}}",
+        "onItHere": "is on it"
       }
     },
     "team": {

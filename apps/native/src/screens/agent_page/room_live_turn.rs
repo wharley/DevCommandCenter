@@ -20,7 +20,7 @@ use gpui::{AnyElement, Context, FontWeight, SharedString, Window, div, prelude::
 use super::agent_card::card_trigger;
 use super::room::{RoomEvent, TeamRoom};
 use super::room_live_text::{LiveText, clock_text};
-use crate::agent::{AgentAvatarView, Mood, MoodAvatarView};
+use crate::agent::{Mood, MoodAvatarView};
 use crate::data::agent_mentions::MentionNames;
 use crate::data::agents::AgentRecord;
 use crate::i18n::{Args, Translate};
@@ -323,29 +323,21 @@ impl TeamRoom {
         turn: StoppedTurn,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let colors = cx.theme().colors.clone();
-        let said = cx.t_with(
-            "agents.room.live.stopped",
-            &Args::default().with("agent", agent.name.clone()),
-        );
         let why = turn
             .reason
             .as_deref()
-            .map(|reason| super::room_failure::reason_line(reason, cx));
+            .map(|reason| super::room_failure::reason_line(reason, cx))
+            .filter(|why| !why.is_empty());
         let text: SharedString = match why {
-            Some(why) if !why.is_empty() => format!("{said} · {why}").into(),
-            _ => said,
+            Some(why) => format!("{} · {why}", cx.t("agents.room.sys.stopped")).into(),
+            None => cx.t("agents.room.sys.stopped"),
         };
-        let face = AgentAvatarView::new(
-            SharedString::from(format!("room-stopped-face-{index}")),
-            &agent.avatar,
-            None,
-            22.0,
-        );
+        let face = agent.avatar.clone();
+        let name: SharedString = agent.name.clone().into();
         let retry = turn.retry.clone().map(|prompt| {
             let turn_id = turn.turn_id.clone();
             Button::new(SharedString::from(format!("room-retry-{index}")))
-                .variant(ButtonVariant::Outline)
+                .variant(ButtonVariant::Ghost)
                 .size(ButtonSize::Xs)
                 .on_click(cx.listener(move |room, _, _, cx| {
                     room.retry_turn(
@@ -357,24 +349,19 @@ impl TeamRoom {
                     )
                 }))
                 .child(cx.t("agents.room.live.retry"))
+                .into_any_element()
         });
-        div()
-            .debug_selector(move || format!("room-stopped-{index}"))
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .child(face)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(12.0))
-                    .text_color(colors.muted_foreground)
-                    .child(text),
-            )
-            .children(retry)
-            .into_any_element()
+        super::room_family::sys_line(
+            super::room_family::Sys {
+                id: format!("room-stopped-{index}").into(),
+                face: Some(face),
+                name,
+                text,
+                bad: true,
+                action: retry,
+            },
+            cx,
+        )
     }
 }
 

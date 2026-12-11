@@ -1,27 +1,26 @@
-//! A task at work under the room's conversation, live, as the room's own
-//! turns are (`room_live_turn`): the agent's face at work, "Dev ·
-//! “Corrigir domínio”", a clock since the task's turn started, what it does
-//! now on the same pulse ("Editando checkout.tsx", "Pensando…") and its last
-//! steps, "Abrir tarefa" on the right. The row follows only the task's own
+//! A task at work under the room's conversation, live, as the mockup's
+//! work card: the agent's face at work, the task, "trabalhando", what it
+//! does now on the shared pulse ("Editando checkout.tsx", "Pensando…") with
+//! the time since its turn started and the steps so far, and a foot with
+//! the task's project, "Parar" and "Abrir". The row follows only the task's own
 //! conversation (the one the agent opened, or the one an agent works in),
 //! read for its open turn by the room's live loop (`room_live_poll`); its
 //! answer comes later, in the result card. Once that turn ends the row
 //! leaves.
 
-use gpui::{AnyElement, App, Context, FontWeight, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, App, Context, SharedString, div, prelude::*, px};
 
 use super::room::TeamRoom;
+use super::room_family::{Tone, Work, chip, work_card};
 use super::room_live_text::clock_text;
-use super::room_live_turn::{shimmer, step_list};
+use super::room_live_turn::shimmer;
 use crate::agent::{Mood, MoodAvatarView};
 use crate::data::agents::AgentRecord;
 use crate::data::team_room::HomeFeed;
 use crate::data::team_room_poll::LiveProbe;
 use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
-
-/// The steps listed under a task at work; the earlier ones are counted.
-const TASK_STEPS_SHOWN: usize = 3;
+use crate::ui::{Button, ButtonSize, ButtonVariant};
 
 /// One task row to draw.
 pub(super) struct TaskRun<'a> {
@@ -36,6 +35,8 @@ pub(super) struct TaskRun<'a> {
     pub started_at: Option<String>,
     /// A trigger's chip ("Gatilho · CI falhou").
     pub chip: Option<SharedString>,
+    /// The task's project, for the card's foot.
+    pub project_id: String,
 }
 
 impl TeamRoom {
@@ -115,96 +116,110 @@ impl TeamRoom {
             ),
         );
         let key = run.key;
-        let title = cx.t_with(
-            "agents.room.task.title",
-            &Args::default()
-                .with("agent", run.agent.name.clone())
-                .with("task", run.task_name),
-        );
-        let chip = run.chip.map(|chip| {
+        let steps_done = turn.as_ref().map_or(0, |turn| turn.steps.len());
+        let mut live = vec![
             div()
+                .debug_selector({
+                    let key = format!("{key}-clock");
+                    move || key.clone()
+                })
                 .flex_none()
-                .px(px(6.0))
-                .rounded(px(4.0))
-                .bg(colors.accent)
-                .text_size(px(10.0))
                 .text_color(colors.muted_foreground)
-                .child(chip)
-        });
-        let (clock_key, open_key) = (format!("{key}-clock"), format!("{key}-open"));
-        let header = div()
-            .flex()
-            .items_baseline()
-            .gap(px(8.0))
-            .min_w_0()
-            .children(chip)
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(12.5))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(colors.foreground)
-                    .child(title),
-            )
-            .child(
-                div()
-                    .debug_selector(move || clock_key.clone())
-                    .flex_none()
-                    .text_size(px(11.0))
-                    .text_color(colors.muted_foreground)
-                    .child(clock),
-            )
-            .child(div().flex_1())
-            .child(
-                div()
-                    .debug_selector(move || open_key.clone())
-                    .flex_none()
-                    .text_size(px(11.5))
-                    .text_color(colors.muted_foreground)
-                    .child(cx.t("agents.room.task.open")),
-            );
-        let steps = turn
-            .as_ref()
-            .and_then(|turn| step_list(&format!("{key}-step"), &turn.steps, TASK_STEPS_SHOWN, cx));
-        let selector = key.clone();
-        Some(
-            div()
-                .id(SharedString::from(key.clone()))
-                .debug_selector(move || selector.clone())
-                .flex()
-                .items_start()
-                .gap(px(10.0))
-                .px(px(12.0))
-                .py(px(8.0))
-                .rounded(px(12.0))
-                .border_1()
-                .border_color(colors.border.opacity(0.7))
-                .bg(colors.card)
-                .cursor_pointer()
-                .hover(|row| row.bg(colors.accent.opacity(0.4)))
-                .on_click(cx.listener(move |room, _, _, cx| open(room, cx)))
-                .child(
-                    MoodAvatarView::new(
-                        SharedString::from(format!("{key}-face")),
-                        &run.agent.avatar,
-                        Mood::Working,
-                        22.0,
+                .child(match steps_done {
+                    0 => format!("· {clock}"),
+                    count => format!(
+                        "· {clock} · {}",
+                        cx.t_with("agents.room.task.steps", &Args::count(count as i64))
                     ),
-                )
+                })
+                .into_any_element(),
+        ];
+        if let Some(label) = label {
+            live.insert(
+                0,
+                shimmer(format!("{key}-doing"), label, colors.foreground).into_any_element(),
+            );
+        }
+        let project = self.project_name(&run.project_id, cx);
+        let mut place = super::room_family::place_text(&project, cx);
+        if let Some(chip) = run.chip {
+            place = format!("{chip} · {place}").into();
+        }
+        let mut actions = Vec::new();
+        if let Some(session) = run.session_id.clone() {
+            let stopping = self.live.stopping.contains(&session);
+            let stop_key = format!("{key}-stop");
+            actions.push(
+                div()
+                    .debug_selector(move || stop_key.clone())
+                    .child(
+                        Button::new(SharedString::from(format!("{key}-stop-button")))
+                            .variant(ButtonVariant::Ghost)
+                            .size(ButtonSize::Xs)
+                            .disabled(stopping)
+                            .on_click(cx.listener(move |room, _, _, cx| {
+                                cx.stop_propagation();
+                                room.stop_turn(session.clone(), cx)
+                            }))
+                            .child(cx.t(if stopping {
+                                "agents.room.live.stopping"
+                            } else {
+                                "agents.room.live.stop"
+                            })),
+                    )
+                    .into_any_element(),
+            );
+        }
+        let open_key = format!("{key}-open");
+        actions.push(
+            div()
+                .debug_selector(move || open_key.clone())
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(3.0))
-                        .child(header)
-                        .children(label.map(|label| {
-                            shimmer(format!("{key}-doing"), label, colors.muted_foreground)
-                        }))
-                        .children(steps),
+                    Button::new(SharedString::from(format!("{key}-open-button")))
+                        .variant(ButtonVariant::Outline)
+                        .size(ButtonSize::Xs)
+                        .child(cx.t("agents.room.task.open")),
                 )
+                .into_any_element(),
+        );
+        let card = work_card(
+            Work {
+                id: SharedString::from(key.clone()),
+                face: MoodAvatarView::new(
+                    SharedString::from(format!("{key}-face")),
+                    &run.agent.avatar,
+                    Mood::Working,
+                    24.0,
+                )
+                .into_any_element(),
+                title: run.task_name.into(),
+                chip: Some(chip(cx.t("agents.room.task.working"), Tone::Run, cx)),
+                body: vec![
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .min_w_0()
+                        .child(
+                            div()
+                                .flex_none()
+                                .size(px(7.0))
+                                .rounded_full()
+                                .bg(Tone::Run.color(cx)),
+                        )
+                        .children(live)
+                        .into_any_element(),
+                ],
+                place,
+                actions,
+                open: None,
+            },
+            cx,
+        );
+        Some(
+            card.cursor_pointer()
+                .hover(|card| card.border_color(colors.ring))
+                .on_click(cx.listener(move |room, _, _, cx| open(room, cx)))
                 .into_any_element(),
         )
     }

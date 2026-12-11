@@ -14,16 +14,6 @@ use super::agents::AgentRecord;
 
 pub use dcc_core::domain::task_report::ReportState;
 
-/// The i18n key of where a task stands.
-pub fn state_key(state: ReportState) -> &'static str {
-    match state {
-        ReportState::Working => "agents.report.state.working",
-        ReportState::TurnEnded => "agents.report.state.turnEnded",
-        ReportState::Closed => "agents.report.state.closed",
-        ReportState::Failed => "agents.report.state.failed",
-    }
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct TaskReport {
     pub title: String,

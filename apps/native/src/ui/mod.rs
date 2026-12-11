@@ -11,7 +11,6 @@ pub mod command;
 mod copy_popup;
 pub mod delivery_rail;
 pub mod dialog;
-pub mod diff_squares;
 mod feedback;
 pub(crate) mod find_strip;
 pub(crate) mod origin_strip;

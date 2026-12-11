@@ -1,6 +1,6 @@
-//! A task at work under the room, headlessly: its row follows the task's own
-//! conversation — what it does now, its last steps folded under "+N passos",
-//! a clock that moves — and leaves once that turn ends.
+//! A task at work under the room, headlessly: its work card follows the
+//! task's own conversation — what it does now, a clock that moves and the
+//! steps so far, "Parar" and "Abrir" — and leaves once that turn ends.
 
 use dcc_core::domain::session::{SessionEventKind, SessionEventRecord, SessionId};
 use gpui::{AppContext, Entity, TestAppContext, VisualTestContext, WindowAppearance};
@@ -224,25 +224,21 @@ fn a_running_task_shows_what_it_does_and_leaves_when_its_turn_ends(cx: &mut Test
     assert_eq!(followed, vec![("dev".to_string(), "s-task".to_string())]);
 
     beat(&room, at_work(), cx);
+    // The work card: what it does now, "Parar" and "Abrir".
     for selector in [
         "room-running-0-doing",
         "room-running-0-open",
-        "room-running-0-step-more",
-        "room-running-0-step-0",
-        "room-running-0-step-2",
+        "room-running-0-stop",
+        "room-on-it-0",
     ] {
         assert!(cx.debug_bounds(selector).is_some(), "{selector}");
     }
-    assert!(
-        cx.debug_bounds("room-running-0-step-3").is_none(),
-        "three steps shown"
-    );
     let (first, label) = drawn(&room, cx);
     assert_eq!(label, "Editando src/checkout.tsx");
     // Since the turn started, 89 s before.
     assert!((85..=95).contains(&seconds(&first)), "{first}");
 
-    // The clock moves on the shared one, the steps as they were (under the 2 s the
+    // The clock moves on the shared one (under the 2 s the
     // sidebar's own read waits, which would drop the test's data).
     let builds = room.update(cx, |room, _| room.list.builds);
     cx.executor()

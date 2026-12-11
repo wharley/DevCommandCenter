@@ -9,6 +9,7 @@ use dcc_core::domain::team_room::{Teammate, handoff, handoff_prompt};
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
 
 use super::room::TeamRoom;
+use super::room_family::{Sys, sys_line};
 use crate::data::agents::AgentRecord;
 use crate::data::room_handoffs::Handled;
 use crate::data::team_room::RoomLine;
@@ -145,78 +146,79 @@ impl TeamRoom {
         }
     }
 
-    /// A message the person passed, as its one line ("↪ Revisor → …").
+    /// A message passed to a teammate, as its system line ("→ QA foi
+    /// chamado por Frontend").
     pub(super) fn passed_line(
         &self,
         index: usize,
         heading: &str,
         automatic: bool,
+        agents: &[AgentRecord],
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let colors = cx.theme().colors.clone();
-        let heading = if automatic {
-            format!("{heading} · {}", cx.t("agents.room.handoff.automatic"))
-        } else {
-            heading.to_string()
-        };
-        div()
-            .debug_selector(move || format!("room-passed-{index}"))
-            .flex()
-            .justify_center()
-            .child(
-                div()
-                    .max_w(px(560.0))
-                    .truncate()
-                    .px(px(10.0))
-                    .py(px(4.0))
-                    .rounded(px(10.0))
-                    .bg(colors.accent.opacity(0.6))
-                    .text_size(px(11.5))
-                    .text_color(colors.muted_foreground)
-                    .child(heading),
-            )
-            .into_any_element()
+        let (from, to) = handoff_names(heading);
+        let mut text = cx.t_with(
+            "agents.room.sys.called",
+            &Args::default().with("from", from.to_string()),
+        );
+        if automatic {
+            text = format!("{text} · {}", cx.t("agents.room.handoff.automatic")).into();
+        }
+        sys_line(
+            Sys {
+                id: format!("room-passed-{index}").into(),
+                face: face_of(agents, to),
+                name: to.to_string().into(),
+                text,
+                bad: false,
+                action: None,
+            },
+            cx,
+        )
     }
 
-    /// A chain's result going back to the agent it started with, as one
-    /// line ("↩ Dev devolveu para Suporte").
+    /// A chain's result going back to the agent it started with ("→ Dev
+    /// devolveu para Suporte").
     pub(super) fn returned_line(
         &self,
         index: usize,
         heading: &str,
+        agents: &[AgentRecord],
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let colors = cx.theme().colors.clone();
-        // `↪ Dev → Suporte: returned`
-        let names = heading
-            .trim_start_matches(dcc_core::domain::team_room::HANDOFF_MARK)
-            .split_once(": ")
-            .map_or(heading, |(names, _)| names);
-        let (from, to) = names.split_once(" → ").unwrap_or((names, ""));
+        let (from, to) = handoff_names(heading);
         let text = cx.t_with(
-            "agents.room.handoff.returned",
-            &Args::default()
-                .with("from", from.trim().to_string())
-                .with("to", to.trim().to_string()),
+            "agents.room.sys.returned",
+            &Args::default().with("to", to.to_string()),
         );
-        div()
-            .debug_selector(move || format!("room-returned-{index}"))
-            .flex()
-            .justify_center()
-            .child(
-                div()
-                    .max_w(px(560.0))
-                    .truncate()
-                    .px(px(10.0))
-                    .py(px(4.0))
-                    .rounded(px(10.0))
-                    .bg(colors.accent.opacity(0.6))
-                    .text_size(px(11.5))
-                    .text_color(colors.muted_foreground)
-                    .child(text),
-            )
-            .into_any_element()
+        sys_line(
+            Sys {
+                id: format!("room-returned-{index}").into(),
+                face: face_of(agents, from),
+                name: from.to_string().into(),
+                text,
+                bad: false,
+                action: None,
+            },
+            cx,
+        )
     }
+}
+
+/// `↪ Dev → Suporte: …` as (Dev, Suporte).
+fn handoff_names(heading: &str) -> (&str, &str) {
+    let heading = heading.trim_start_matches(dcc_core::domain::team_room::HANDOFF_MARK);
+    let names = heading.split_once(": ").map_or(heading, |(names, _)| names);
+    let (from, to) = names.split_once(" → ").unwrap_or((names, ""));
+    (from.trim(), to.trim())
+}
+
+/// The face of the agent called `name`, if it is on the team.
+fn face_of(agents: &[AgentRecord], name: &str) -> Option<dcc_core::domain::agent::AgentAvatar> {
+    agents
+        .iter()
+        .find(|agent| agent.name == name)
+        .map(|agent| agent.avatar.clone())
 }
 
 #[cfg(test)]
@@ -255,5 +257,14 @@ mod tests {
         assert!(cx.debug_bounds("room-said-0").is_none());
         assert!(cx.debug_bounds("room-passed-0").is_none());
         assert!(cx.debug_bounds("room-answer-1").is_some());
+    }
+
+    #[test]
+    fn a_handoffs_heading_names_who_passed_and_who_got_it() {
+        assert_eq!(
+            super::handoff_names("↪ Dev → Suporte: returned"),
+            ("Dev", "Suporte")
+        );
+        assert_eq!(super::handoff_names("↪ Revisor → QA"), ("Revisor", "QA"));
     }
 }

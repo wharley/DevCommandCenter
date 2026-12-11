@@ -231,16 +231,8 @@
     "report": {
       "readAll": "Ler tudo",
       "readLess": "Mostrar menos",
-      "title_one": "Relatório · {{count}} tarefa",
-      "title_other": "Relatório · {{count}} tarefas",
       "files_one": "{{count}} arquivo",
       "files_other": "{{count}} arquivos",
-      "state": {
-        "working": "Trabalhando",
-        "turnEnded": "Terminou o turno",
-        "closed": "Fechada",
-        "failed": "Falhou"
-      },
       "changes": {
         "more_one": "mais {{count}} arquivo",
         "more_other": "mais {{count}} arquivos",
@@ -562,7 +554,6 @@
       "handoff": {
         "suggests": "{{agent}} sugere passar a vez para {{teammate}}",
         "autoPassed": "Passado automaticamente para {{teammate}}",
-        "returned": "↩ {{from}} devolveu o resultado para {{to}}",
         "automatic": "automático",
         "pass": "Passar a vez",
         "ignore": "Ignorar",
@@ -589,8 +580,15 @@
       "title": "Coordenador",
       "subtitle": "Recebe seus pedidos e passa para quem sabe. Com @ você chama alguém direto.",
       "task": {
-        "title": "{{agent}} · “{{task}}”",
-        "open": "Abrir tarefa"
+        "working": "trabalhando",
+        "done": "pronto",
+        "failed": "falhou",
+        "open": "Abrir",
+        "openTask": "Abrir tarefa",
+        "place": "Tarefa · {{project}}",
+        "placeNone": "Tarefa",
+        "steps_one": "{{count}} passo",
+        "steps_other": "{{count}} passos"
       },
       "ceiling": "{{agent}} chegou ao teto de {{count}} gatilhos hoje: os próximos esperam até amanhã.",
       "approval": "{{agent}} quer usar {{tool}}",
@@ -678,7 +676,6 @@
         "thinking": "Pensando…",
         "writing": "Escrevendo…",
         "long": "Ainda trabalhando: tarefas longas levam um tempo",
-        "stopped": "{{agent}} parou antes de terminar",
         "retry": "Tentar de novo",
         "retryFailed": "Não deu para tentar de novo: {{error}}"
       },
@@ -700,6 +697,13 @@
         "working_other": "{{count}} trabalhando",
         "waiting_one": "{{count}} esperando você",
         "waiting_other": "{{count}} esperando você"
+      },
+      "sys": {
+        "called": "foi chamado por {{from}}",
+        "returned": "devolveu para {{to}}",
+        "stopped": "parou antes de terminar",
+        "onIt": "está nisso · {{project}}",
+        "onItHere": "está nisso"
       }
     },
     "team": {

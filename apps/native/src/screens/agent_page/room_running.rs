@@ -9,10 +9,11 @@
 use gpui::{AnyElement, Context};
 
 use super::room::{RoomEvent, TeamRoom};
+use super::room_family::{Sys, sys_line};
 use super::room_task_live::TaskRun;
 use crate::data::agent_triggers::AgentTriggers;
 use crate::data::agents::AgentRecord;
-use crate::i18n::Translate;
+use crate::i18n::{Args, Translate};
 use crate::screens::sidebar::{AgentAtWork, RunningTask};
 
 /// "3 min", "1 h 5 min"; under a minute, "agora".
@@ -27,6 +28,17 @@ pub(crate) fn elapsed(started_at: Option<&str>, now_ms: i64) -> Option<String> {
 }
 
 impl TeamRoom {
+    /// A project's name, for the lines and cards that say where.
+    pub(super) fn project_name(&self, id: &str, cx: &gpui::App) -> String {
+        self.sidebar
+            .read(cx)
+            .projects()
+            .iter()
+            .find(|project| project.id == id)
+            .map(|project| project.display_name.clone())
+            .unwrap_or_default()
+    }
+
     /// The running tasks opened from the agents' conversations.
     pub(super) fn running_here(&self, cx: &gpui::App) -> Vec<RunningTask> {
         self.sidebar
@@ -48,26 +60,50 @@ impl TeamRoom {
         agents: &[AgentRecord],
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        self.running_here(cx)
-            .into_iter()
-            .enumerate()
-            .filter_map(|(index, task)| {
-                let agent = agents.iter().find(|agent| agent.id == task.agent_id)?;
-                let id = task.task_id.clone();
-                self.task_row(
-                    TaskRun {
-                        key: format!("room-running-{index}"),
-                        agent,
-                        task_name: task.name,
-                        session_id: task.task_session_id,
-                        started_at: task.started_at,
-                        chip: None,
+        let mut rows = Vec::new();
+        for (index, task) in self.running_here(cx).into_iter().enumerate() {
+            let Some(agent) = agents.iter().find(|agent| agent.id == task.agent_id) else {
+                continue;
+            };
+            let id = task.task_id.clone();
+            let Some(card) = self.task_row(
+                TaskRun {
+                    key: format!("room-running-{index}"),
+                    agent,
+                    task_name: task.name,
+                    session_id: task.task_session_id,
+                    started_at: task.started_at,
+                    chip: None,
+                    project_id: task.project_id.clone(),
+                },
+                move |_, cx| cx.emit(RoomEvent::OpenTask(id.clone())),
+                cx,
+            ) else {
+                continue;
+            };
+            // "→ Dev está nisso · vendeagora-app", then its card.
+            let project = self.project_name(&task.project_id, cx);
+            rows.push(sys_line(
+                Sys {
+                    id: format!("room-on-it-{index}").into(),
+                    face: Some(agent.avatar.clone()),
+                    name: agent.name.clone().into(),
+                    text: if project.is_empty() {
+                        cx.t("agents.room.sys.onItHere")
+                    } else {
+                        cx.t_with(
+                            "agents.room.sys.onIt",
+                            &Args::default().with("project", project),
+                        )
                     },
-                    move |_, cx| cx.emit(RoomEvent::OpenTask(id.clone())),
-                    cx,
-                )
-            })
-            .collect()
+                    bad: false,
+                    action: None,
+                },
+                cx,
+            ));
+            rows.push(card);
+        }
+        rows
     }
 }
 
@@ -119,6 +155,7 @@ impl TeamRoom {
                         session_id: Some(work.session_id),
                         started_at: work.started_at,
                         chip,
+                        project_id: work.project_id,
                     },
                     move |_, cx| {
                         cx.emit(RoomEvent::OpenSession {
