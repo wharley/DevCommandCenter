@@ -11,24 +11,16 @@
 
 use std::path::Path;
 
-use dcc_core::application::{
-    create_workspace_for_repo, CreateWorkspaceForRepoInput, WorkspaceIsolationMode,
-};
 use dcc_core::domain::agent::ResidentAgent;
 use dcc_core::domain::agent_run::{
-    agent_run_effort, agent_run_pick, agent_run_runtime, AgentRunError, AgentRunPick,
+    agent_run_effort, agent_run_pick, agent_run_runtime, AgentRunError,
 };
-use dcc_core::domain::project::ProjectId;
-use dcc_core::domain::provider::{HealthStatus, ProviderApprovalPolicy, ProviderDescriptor};
+use dcc_core::domain::provider::ProviderApprovalPolicy;
 use dcc_core::domain::team_room::{route, RouteReason, Teammate};
 use dcc_core::domain::team_room_lines::{last_answer, RoomLine};
 use dcc_core::domain::team_room_queue::must_wait;
-use dcc_core::domain::workspace::WorkspaceState;
-use dcc_core::ports::provider::ProviderRuntimeConfig;
-use dcc_core::ports::WorkspaceRepo;
-use dcc_infra::db::{SqliteSessionRepo, SqliteWorkspaceRepo};
-use dcc_infra::git::CommandGitOps;
-use dcc_tauri::commands::agent_conversation::agent_home_with_state;
+use dcc_infra::db::SqliteSessionRepo;
+use dcc_tauri::agent_conversation_start::{fallback_pick, start_agent_conversation, StartError};
 
 use super::room_feed::{read_team, room_lines, Team};
 use super::*;
@@ -167,113 +159,6 @@ fn destination(
     Ok(Ok(destination_of(&team, agent, reason, session_id)))
 }
 
-/// The provider and model picked "where the message is written": on the
-/// phone, what the agent ran on last, else the first provider that can run.
-fn fallback_pick(
-    last: Option<(String, Option<String>)>,
-    providers: &[ProviderDescriptor],
-) -> (Option<String>, Option<String>) {
-    if let Some(last) = last {
-        return (Some(last.0), last.1);
-    }
-    let Some(provider) = providers.iter().find(|provider| {
-        provider.enabled && !matches!(provider.health, HealthStatus::Unhealthy { .. })
-    }) else {
-        return (None, None);
-    };
-    let model = provider
-        .models
-        .iter()
-        .find(|model| model.recommended)
-        .or_else(|| provider.models.first())
-        .map(|model| model.id.clone());
-    (Some(provider.id.0.clone()), model)
-}
-
-/// "Conversa com Dev", as the desktop names it.
-fn conversation_title(agent: &str) -> String {
-    format!("Conversa com {agent}")
-}
-
-/// The agent's own conversation, started: its home task (made the first
-/// time), a session there on `pick`, bound to the agent.
-async fn start_conversation(
-    backend: &HttpBackend,
-    to: &Destination,
-    pick: &AgentRunPick,
-    runtime: Option<ProviderRuntimeConfig>,
-) -> Result<String, HttpApiError> {
-    let state = &backend.sessions;
-    let home = agent_home_with_state(state, &to.agent.id)
-        .await
-        .map_err(HttpApiError::bad_request)?;
-    let title = conversation_title(&to.agent.name);
-    let repo = SqliteWorkspaceRepo::open(&backend.workspace.db_path)
-        .map_err(|error| HttpApiError::internal(error.to_string()))?;
-    let open_home = repo
-        .list_workspaces()
-        .await
-        .map_err(|error| HttpApiError::internal(error.to_string()))?
-        .into_iter()
-        .filter(|workspace| workspace.project_id.0 == home.project_id)
-        .find(|workspace| {
-            !matches!(
-                workspace.state,
-                WorkspaceState::Archived | WorkspaceState::Completed
-            )
-        });
-    let workspace = match open_home {
-        Some(workspace) => workspace,
-        None => {
-            create_workspace_for_repo(
-                &repo,
-                &CommandGitOps::new(),
-                state,
-                CreateWorkspaceForRepoInput {
-                    project_id: ProjectId(home.project_id.clone()),
-                    workspace_root: home.root_path.clone(),
-                    base_branch: "main".into(),
-                    name: Some(title),
-                    isolation_mode: Some(WorkspaceIsolationMode::LocalDirect),
-                    context_folders: Vec::new(),
-                },
-            )
-            .await
-            .map_err(|error| classify_session_error(error.to_string()))?
-            .workspace
-        }
-    };
-    let mut start: StartThreadInput = serde_json::from_value(json!({
-        "workspaceId": workspace.id,
-        "projectId": home.project_id,
-        "providerId": pick.provider_id,
-        "model": pick.model,
-        "title": to.agent.name,
-    }))
-    .map_err(|error| HttpApiError::internal(error.to_string()))?;
-    start.provider_runtime = runtime;
-    let session = start_thread_with_state(state, start)
-        .await
-        .map_err(classify_session_error)?
-        .session
-        .id;
-    if let Err(error) = state.bind_session_agent(&session, &to.agent.id) {
-        // Without the binding it would be a plain session with no role.
-        let _ = close_session(
-            state,
-            state,
-            state,
-            CloseSessionInput {
-                session_id: session.clone(),
-                delete_history: true,
-            },
-        )
-        .await;
-        return Err(HttpApiError::internal(error.to_string()));
-    }
-    Ok(session.0)
-}
-
 fn run_error(agent: &str, error: AgentRunError) -> HttpApiError {
     match error {
         AgentRunError::Unavailable => HttpApiError::Refused(
@@ -349,7 +234,13 @@ pub(super) async fn deliver(
         (!keeps).then(|| agent_run_runtime(base.flatten(), own_account).unwrap_or_default());
     let session_id = match to.session_id.clone() {
         Some(session) => session,
-        None => start_conversation(backend, to, &pick, runtime.clone()).await?,
+        None => start_agent_conversation(state, &to.agent, &pick, runtime.clone())
+            .await
+            .map_err(|error| match error {
+                StartError::Home(error) => HttpApiError::bad_request(error),
+                StartError::Session(error) => classify_session_error(error),
+                StartError::Internal(error) => HttpApiError::internal(error),
+            })?,
     };
     if retry_of.is_some() {
         // Not closed by the stop: nothing to reopen.
@@ -489,44 +380,6 @@ mod tests {
         let (agent, reason) = pick("@Agente dev olha isso", &agents, &lines, now).unwrap();
         assert_eq!((agent.id.as_str(), reason), ("dev", RouteReason::Mention));
         assert_eq!(reason_name(RouteReason::Default), "default");
-    }
-
-    #[test]
-    fn a_conversation_is_named_after_the_agent() {
-        assert_eq!(conversation_title("Dev"), "Conversa com Dev");
-    }
-
-    #[test]
-    fn with_nothing_run_before_the_first_provider_that_can_run_is_picked() {
-        let provider = |id: &str, health: Value| -> ProviderDescriptor {
-            serde_json::from_value(json!({
-                "id": id, "label": id, "description": "",
-                "models": [
-                    { "id": "a", "label": "a", "description": "", "recommended": false, "effortLevels": [] },
-                    { "id": "b", "label": "b", "description": "", "recommended": true, "effortLevels": [] }
-                ],
-                "capabilities": {
-                    "streaming": true, "mcpSupport": "unsupported", "tools": true, "vision": true,
-                    "resumable": true, "experimental": false, "canBeDelegationTarget": true,
-                    "canRequestDelegation": true, "supportsReadOnlyDelegation": true, "supportsEditDelegation": true
-                },
-                "health": health, "stable": true
-            }))
-            .unwrap()
-        };
-        let providers = [
-            provider("cursor", json!({ "Unhealthy": { "reason": "x" } })),
-            provider("codex", json!("Healthy")),
-        ];
-        assert_eq!(
-            fallback_pick(None, &providers),
-            (Some("codex".into()), Some("b".into()))
-        );
-        assert_eq!(
-            fallback_pick(Some(("claude_code".into(), None)), &providers),
-            (Some("claude_code".into()), None)
-        );
-        assert_eq!(fallback_pick(None, &[]), (None, None));
     }
 
     #[test]

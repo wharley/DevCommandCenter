@@ -56,6 +56,8 @@ mod terminal;
 mod browser_kept_tests;
 #[cfg(test)]
 mod tests;
+mod task_face;
+mod thread_reply;
 mod usage;
 
 use std::path::PathBuf;
@@ -208,6 +210,8 @@ pub struct Shell {
     /// The merged tasks to tell their agents about (`shipped`).
     shipped: shipped::ShippedWatch,
     deliver: deliver_auto::DeliverWatch,
+    /// Pull requests opened for tasks asked in a Slack thread (`thread_reply`).
+    thread_replies: thread_reply::ThreadReplies,
     rules: rules_check::RulesWatch,
     /// The reviews cut short by the last quit were started again.
     reviews_resumed: bool,
@@ -280,6 +284,7 @@ impl Shell {
                 new_task.set_projects(&projects, &linked, cx)
             });
             this.sync_session_agents(cx);
+            this.sync_task_face(cx);
             // What the server wrote (`agent_clock`): its runs, a routine to announce.
             if cx.has_global::<crate::data::agent_triggers::AgentTriggers>()
                 && cx.update_global::<crate::data::agent_triggers::AgentTriggers, _>(
@@ -296,6 +301,8 @@ impl Shell {
             this.rules_due(cx);
             // A task of an agent's ready to be sent (`deliver_auto`).
             this.deliver_due(cx);
+            // A pull request opened for a task asked in a Slack thread.
+            this.reply_in_threads(cx);
             // A review the last quit cut short (`review_resume`).
             this.resume_reviews(cx);
         });
@@ -378,6 +385,7 @@ impl Shell {
                 stage.remote_task = remote_task.clone();
                 stage.set_agent_working(running, cx)
             });
+            this.sync_task_face(cx);
             let task_id = place.as_ref().map(|place| place.workspace_id.clone());
             this.browser_task_changed(task_id.as_deref(), cx);
             #[cfg(target_os = "macos")]
@@ -450,6 +458,7 @@ impl Shell {
             _replies: reply_clock::start(cx),
             shipped: shipped::ShippedWatch::new(),
             deliver: deliver_auto::DeliverWatch::default(),
+            thread_replies: thread_reply::ThreadReplies::default(),
             rules: rules_check::RulesWatch::default(),
             reviews_resumed: false,
             resuming_review: false,

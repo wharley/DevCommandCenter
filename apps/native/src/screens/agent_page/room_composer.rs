@@ -114,6 +114,8 @@ impl TeamRoom {
     ) -> AnyElement {
         let colors = cx.theme().colors.clone();
         let reply_chip = self.reply_chip(cx);
+        let agents = self.sidebar.read(cx).agents().to_vec();
+        let waiting = self.waiting_strip(&agents, cx);
         let drop_border = mix_oklab(colors.accent_calm, 0.7, colors.border);
         let text = self.input.read(cx).text().trim().to_string();
         let blank = text.is_empty();
@@ -208,6 +210,7 @@ impl TeamRoom {
             .border_color(border)
             .bg(colors.sidebar)
             .shadow(shadows)
+            .children(waiting)
             .children(reply_chip)
             .child(
                 div()

@@ -2,10 +2,12 @@
 //! the delegation record that opened it, the turn of the agent's
 //! conversation that asked, and — while that turn was a teammate's pass —
 //! the teammate's own latest turn before it. Read only; nothing is stored
-//! for it.
+//! for it. Also the Slack thread a task came from, when someone pasted one
+//! (`dcc_core::domain::slack_thread`).
 
 use super::*;
 use dcc_core::domain::agent_conversation::home_project_id;
+use dcc_core::domain::slack_thread::{slack_thread, SlackThread};
 use dcc_core::domain::task_origin::{started, OriginStep, Started, TaskOrigin, MAX_PASSES};
 
 fn repository_error(error: impl ToString) -> dcc_core::CoreError {
@@ -32,6 +34,37 @@ const TURN_COLUMNS: &str = "session_id, occurred_at, json_extract(kind_json, '$.
 impl SqliteSessionRepo {
     /// Where the task `workspace_id` came from, when an agent opened it.
     pub fn task_origin(&self, workspace_id: &str) -> Result<Option<TaskOrigin>> {
+        Ok(self.origin_walk(workspace_id)?.map(|(origin, _)| origin))
+    }
+
+    /// The Slack thread task `workspace_id` came from: linked in its own
+    /// first message, else in the message its origin started with.
+    pub fn task_slack_thread(&self, workspace_id: &str) -> Result<Option<SlackThread>> {
+        let first: Option<String> = {
+            let conn = self.conn.lock().map_err(repository_error)?;
+            conn.query_row(
+                "SELECT json_extract(e.kind_json, '$.prompt')
+                   FROM dcc_session_events e JOIN dcc_sessions s ON s.id = e.session_id
+                  WHERE s.workspace_id = ?1
+                    AND json_extract(e.kind_json, '$.type') = 'turn_started'
+                  ORDER BY e.occurred_at LIMIT 1",
+                params![workspace_id],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()
+            .map_err(repository_error)?
+            .flatten()
+        };
+        if let Some(thread) = first.as_deref().and_then(slack_thread) {
+            return Ok(Some(thread));
+        }
+        Ok(self
+            .origin_walk(workspace_id)?
+            .and_then(|(_, prompt)| slack_thread(&prompt)))
+    }
+
+    /// The origin, and the whole message it started with.
+    fn origin_walk(&self, workspace_id: &str) -> Result<Option<(TaskOrigin, String)>> {
         let conn = self.conn.lock().map_err(repository_error)?;
         // The record of the task's first conversation an agent opened.
         let opened: Option<(String, Option<String>, String)> = conn
@@ -96,6 +129,7 @@ impl SqliteSessionRepo {
             .map_err(repository_error)
         };
         let mut steps: Vec<OriginStep> = Vec::new();
+        let mut first_prompt = String::new();
         for _ in 0..=MAX_PASSES {
             let Some((agent_id, agent)) = agent_of(&turn.session_id)? else {
                 break;
@@ -105,6 +139,7 @@ impl SqliteSessionRepo {
                 Started::Passed { from, .. } => Some(from.clone()),
                 _ => None,
             };
+            first_prompt = turn.prompt.clone();
             steps.push(OriginStep {
                 started: what,
                 agent_id,
@@ -152,7 +187,7 @@ impl SqliteSessionRepo {
             return Ok(None);
         }
         steps.reverse();
-        Ok(Some(TaskOrigin { steps, opened_at }))
+        Ok(Some((TaskOrigin { steps, opened_at }, first_prompt)))
     }
 }
 
@@ -275,5 +310,60 @@ mod tests {
         // A task the person made has no origin.
         assert_eq!(repo.task_origin("w-home").unwrap(), None);
         assert_eq!(repo.task_origin("nope").unwrap(), None);
+    }
+
+    #[test]
+    fn a_task_keeps_the_slack_thread_it_came_from() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = SqliteSessionRepo::open(dir.path().join("database.sqlite")).unwrap();
+        seed(&repo);
+        let link = "https://acme.slack.com/archives/C0ALF3UJTD4/p1795111864779439";
+        {
+            let conn = repo.conn.lock().unwrap();
+            // A task the person made with the link in its first message.
+            session(&conn, "s-mine", "p-loja", "w-mine");
+            turn(
+                &conn,
+                "s-mine",
+                1,
+                "t-mine",
+                "2026-11-14T09:00:00Z",
+                &format!("olha esse fio e resolve {link}"),
+            );
+            // The person pasted it to the Coordinator, who opened a task
+            // with a brief of its own.
+            agent(&conn, "coord", "Coordenador", "s-coord");
+            turn(
+                &conn,
+                "s-coord",
+                1,
+                "t-ask",
+                "2026-11-14T09:10:00Z",
+                &format!("resolve isso {link}"),
+            );
+            session(&conn, "s-task", "p-loja", "w-task");
+            turn(
+                &conn,
+                "s-task",
+                1,
+                "t-brief",
+                "2026-11-14T09:12:00Z",
+                "Corrigir o cupom NATAL10 no checkout",
+            );
+            conn.execute(
+                "INSERT INTO dcc_delegations (id, parent_session_id, parent_turn_id, child_session_id, workspace_id,
+                    target_provider_id, mode, status, prompt, context_policy_json, budget_json, created_at, updated_at,
+                    origin, kind)
+                 VALUES ('d-1', 's-coord', 't-ask', 's-task', 'w-home', 'codex', 'write', 'completed', 'p', '{}', '{}',
+                    '2026-11-14T09:11:00Z', '2026-11-14T09:11:00Z', 'agent', 'task')",
+                [],
+            )
+            .unwrap();
+        }
+        let mine = repo.task_slack_thread("w-mine").unwrap().unwrap();
+        assert_eq!(mine.ts, "1795111864.779439");
+        let passed = repo.task_slack_thread("w-task").unwrap().unwrap();
+        assert_eq!(passed.channel, "C0ALF3UJTD4");
+        assert_eq!(repo.task_slack_thread("nope").unwrap(), None);
     }
 }

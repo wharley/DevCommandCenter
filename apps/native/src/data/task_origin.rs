@@ -2,12 +2,17 @@
 //! from DCC's database, read only, once when the task (or its pull request)
 //! shows. A task the person made has none.
 
+use dcc_core::domain::slack_thread::SlackThread;
 use dcc_core::domain::task_origin::{Started, TaskOrigin};
 use dcc_infra::db::SqliteSessionRepo;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OriginRead {
+    /// No steps: no agent opened it.
     pub origin: TaskOrigin,
+    /// The Slack thread it came from, pasted into its first message or the
+    /// one its origin started with; read only for the task's own line.
+    pub thread: Option<SlackThread>,
 }
 
 /// The origin of task `workspace_id`, when an agent opened it.
@@ -15,7 +20,26 @@ pub fn read(workspace_id: &str) -> Option<OriginRead> {
     let db = crate::data::loader::database_path();
     let repo = SqliteSessionRepo::open_read_only(&db).ok()?;
     let origin = repo.task_origin(workspace_id).ok()??;
-    Some(OriginRead { origin })
+    Some(OriginRead {
+        origin,
+        thread: None,
+    })
+}
+
+/// The origin and the Slack thread of task `workspace_id`; none when it
+/// has neither.
+pub fn read_task(workspace_id: &str) -> Option<OriginRead> {
+    let db = crate::data::loader::database_path();
+    let repo = SqliteSessionRepo::open_read_only(&db).ok()?;
+    let origin = repo.task_origin(workspace_id).ok().flatten();
+    let thread = repo.task_slack_thread(workspace_id).ok().flatten();
+    if origin.is_none() && thread.is_none() {
+        return None;
+    }
+    Some(OriginRead {
+        origin: origin.unwrap_or_default(),
+        thread,
+    })
 }
 
 /// One row of the chain, as it is drawn.
@@ -103,6 +127,54 @@ pub fn start_label(origin: &TaskOrigin) -> Option<(&'static str, Vec<(&'static s
     })
 }
 
+/// The line on top of the task (Compozy): "Pedido pelo Coordenador, da sua
+/// conversa às 14:02 · Abrir conversa".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Asked {
+    /// The agent that asked for the task: the teammate that passed it, or
+    /// the one that opened it from its own conversation.
+    pub by: String,
+    /// Its id, when the chain says it (a click opens its conversation).
+    pub by_id: Option<String>,
+    /// Where it all started, as a text key; none when the chain goes no
+    /// further back than a teammate.
+    pub start: Option<&'static str>,
+    /// When it started.
+    pub at: String,
+}
+
+/// Who asked for the task, and where it started.
+pub fn asked(origin: &TaskOrigin) -> Option<Asked> {
+    let last = origin.steps.last()?;
+    let (by, by_id) = match &last.started {
+        Started::Passed { from, .. } => {
+            let before = origin
+                .steps
+                .len()
+                .checked_sub(2)
+                .map(|at| &origin.steps[at]);
+            let id = before
+                .filter(|step| &step.agent == from)
+                .map(|step| step.agent_id.clone());
+            (from.clone(), id)
+        }
+        _ => (last.agent.clone(), Some(last.agent_id.clone())),
+    };
+    let first = origin.steps.first()?;
+    let start = match &first.started {
+        Started::Person { .. } => Some("origin.asked.person"),
+        Started::Routine { .. } => Some("origin.asked.routine"),
+        Started::Event { .. } => Some("origin.asked.event"),
+        Started::Passed { .. } => None,
+    };
+    Some(Asked {
+        by,
+        by_id,
+        start,
+        at: first.at.clone(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -166,5 +238,65 @@ mod tests {
         assert_eq!(super::rows(&asked).len(), 2);
         assert_eq!(start_label(&asked).unwrap().0, "origin.from.person");
         assert_eq!(start_label(&TaskOrigin::default()), None);
+    }
+
+    #[test]
+    fn the_task_says_who_asked_for_it() {
+        // The person asked Suporte, Suporte passed it to Dev: Suporte asked.
+        let passed = TaskOrigin {
+            steps: vec![
+                step(
+                    "Suporte",
+                    Started::Person {
+                        excerpt: "o CEP não calcula frete".into(),
+                    },
+                ),
+                step(
+                    "Dev",
+                    Started::Passed {
+                        from: "Suporte".into(),
+                        to: "Dev".into(),
+                        request: "corrige o CEP".into(),
+                    },
+                ),
+            ],
+            opened_at: String::new(),
+        };
+        let line = asked(&passed).unwrap();
+        assert_eq!(line.by, "Suporte");
+        assert_eq!(line.by_id.as_deref(), Some("suporte"));
+        assert_eq!(line.start, Some("origin.asked.person"));
+        assert_eq!(line.at, "2026-11-14T09:15:00Z");
+        // Dev opened it from a routine of its own.
+        let routine = TaskOrigin {
+            steps: vec![step(
+                "Dev",
+                Started::Routine {
+                    request: "olha os PRs".into(),
+                },
+            )],
+            opened_at: String::new(),
+        };
+        let line = asked(&routine).unwrap();
+        assert_eq!(
+            (line.by.as_str(), line.start),
+            ("Dev", Some("origin.asked.routine"))
+        );
+        // The chain stops at a teammate whose turn is not there: no start,
+        // and no conversation to open.
+        let cut = TaskOrigin {
+            steps: vec![step(
+                "Dev",
+                Started::Passed {
+                    from: "Suporte".into(),
+                    to: "Dev".into(),
+                    request: String::new(),
+                },
+            )],
+            opened_at: String::new(),
+        };
+        let line = asked(&cut).unwrap();
+        assert_eq!((line.by_id, line.start), (None, None));
+        assert_eq!(asked(&TaskOrigin::default()), None);
     }
 }

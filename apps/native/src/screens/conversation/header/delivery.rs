@@ -47,6 +47,8 @@ pub enum DeliveryButtonsEvent {
     ReviewChanges,
     /// A step of the menu, for the code column to run.
     Run(DockAction),
+    /// "Pedir revisão ao Revisor": this agent called in the task.
+    AskReviewer(String),
 }
 
 /// The two buttons; nothing without a task's checkout.
@@ -161,7 +163,8 @@ impl DeliveryButtons {
 }
 
 /// "Ações git": every step, the next one in bold; a pick goes out from `T`
-/// as `Run` (the header's button and the details card share it).
+/// as `Run` (the header's button and the details card share it). Under
+/// them, the team's reviewer, with why it waits.
 pub(crate) fn delivery_menu<T: EventEmitter<DeliveryButtonsEvent>>(
     id: &'static str,
     controls: &DockControls,
@@ -176,6 +179,14 @@ pub(crate) fn delivery_menu<T: EventEmitter<DeliveryButtonsEvent>>(
         .collect();
     let view = cx.entity().downgrade();
     let actions = controls.actions.clone();
+    let reviewer = controls.reviewer.clone().map(|ask| {
+        let label = cx.t_with(
+            "agents.call.askReview",
+            &Args::default().with("agent", ask.name.clone()),
+        );
+        let reason = ask.blocked.map(|key| cx.t(key));
+        (ask, label, reason)
+    });
     Menu::dropdown(id, trigger, move |_, _| {
         let mut entries = vec![MenuEntry::Label(title.clone())];
         for (action, text) in actions.iter().zip(&labels) {
@@ -189,6 +200,27 @@ pub(crate) fn delivery_menu<T: EventEmitter<DeliveryButtonsEvent>>(
                 .emphasized(action.primary)
                 .into(),
             );
+        }
+        if let Some((ask, label, reason)) = &reviewer {
+            let view = view.clone();
+            let agent = ask.agent_id.clone();
+            let mut item = MenuItem::new(label.clone(), move |_, cx| {
+                let _ = view.update(cx, |_, cx| {
+                    cx.emit(DeliveryButtonsEvent::AskReviewer(agent.clone()))
+                });
+            })
+            .leading(crate::agent::AgentAvatarView::new(
+                SharedString::from(format!("{id}-reviewer")),
+                &ask.avatar,
+                None,
+                16.0,
+            ))
+            .disabled(reason.is_some());
+            if let Some(reason) = reason {
+                item = item.detail(reason.clone());
+            }
+            entries.push(MenuEntry::Separator);
+            entries.push(item.into());
         }
         entries
     })

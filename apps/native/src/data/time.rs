@@ -453,6 +453,30 @@ pub fn weekday_time(value: &str, english: bool) -> String {
     }
 }
 
+/// When something happened, as words after a phrase: "às 14:02" today,
+/// "em 9 de dez., 14:02" before ("at 2:02 PM", "on Dec 9, 2:02 PM").
+pub fn at_words(value: &str, english: bool) -> String {
+    use chrono::Timelike;
+    let Ok(at) = chrono::DateTime::parse_from_rfc3339(value) else {
+        return String::new();
+    };
+    let at = at.with_timezone(&chrono::Local);
+    let today = at.date_naive() == chrono::Local::now().date_naive();
+    match (today, english) {
+        (true, true) => {
+            let (pm, hour) = at.hour12();
+            format!(
+                "at {hour}:{:02} {}",
+                at.minute(),
+                if pm { "PM" } else { "AM" }
+            )
+        }
+        (true, false) => format!("às {:02}:{:02}", at.hour(), at.minute()),
+        (false, true) => format!("on {}", medium_date_time(value, true)),
+        (false, false) => format!("em {}", medium_date_time(value, false)),
+    }
+}
+
 /// `toLocaleTimeString()` of a millisecond time (`14:03:22`, `2:03:22 PM`);
 /// `None` when it is not one (`browserAuditTime`).
 pub fn local_clock(at_ms: i64, english: bool) -> Option<String> {

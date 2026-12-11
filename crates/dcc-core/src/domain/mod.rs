@@ -67,6 +67,7 @@ pub mod recent_work;
 pub mod issue_task;
 pub mod session;
 pub mod side_question;
+pub mod slack_thread;
 pub mod task_report;
 pub mod task_same_work;
 pub mod task_title;

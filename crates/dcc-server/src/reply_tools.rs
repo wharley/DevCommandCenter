@@ -1,6 +1,8 @@
 //! `dcc_propose_reply`: a resident agent proposes the reply it would send
 //! for the person (`dcc_core::domain::agent_reply`) — the text, where it
-//! goes, and the connector's tool that sends it with its arguments. It
+//! goes, and the connector's tool that sends it with its arguments — only
+//! where someone pointed it: a pasted Slack thread, the thread a task came
+//! from at its delivery, or the person's note for when a pull request opens. It
 //! waits as a card in the room; only the person's "Enviar" sends it, DCC
 //! calling that tool itself. A session that runs as no agent gets an error.
 
@@ -51,7 +53,7 @@ pub fn is_reply_tool(name: &str) -> bool {
 pub fn definition() -> Value {
     json!({
         "name": PROPOSE_REPLY_TOOL,
-        "description": "Only when you run as a DCC resident agent: when someone asked the person something (a question in a Slack thread, a comment on a task) and you found the answer, propose the reply the person would send, in their voice and language, instead of only describing it. Pick the connector's tool that sends (e.g. slack_send_message) and its arguments that put it in the right place (the channel and the thread), naming in textArgument the argument that holds the message. It goes out in the person's name: as a card they send, maybe after editing it, and DCC then calls that tool itself. So propose only what you have checked: say what you verified and what you found, never that you have not looked yet, that you will check, or a guess. When the answer takes reading the code or the data and you cannot from here, pass it to a teammate who can and propose the reply once the result is back; a late answer is better than an empty one. Never send the reply yourself with the connector's tool. One call per reply.",
+        "description": "Only when you run as a DCC resident agent, and only in a place someone pointed you to: the Slack thread the person pasted and asked you to answer, the thread a task came from when DCC asks for its reply at delivery (DCC names the channel and the thread), or where the person said to announce a pull request when it opens. Never anywhere else. Propose the reply the person would send, in their voice and language: pick the connector's tool that sends (e.g. slack_send_message) and its arguments that put it in that place (the channel and the thread), naming in textArgument the argument that holds the message. It goes out in the person's name: as a card they send, maybe after editing it, and DCC then calls that tool itself. So propose only what you have checked: say what you verified and what you found, never that you have not looked yet, that you will check, or a guess. Never send the reply yourself with the connector's tool. One call per reply.",
         "inputSchema": {
             "type": "object",
             "additionalProperties": false,

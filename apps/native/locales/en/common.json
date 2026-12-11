@@ -511,10 +511,10 @@
       "dismiss": "Not now"
     },
     "call": {
-      "team": "Call an agent in this task",
+      "askReview": "Ask {{agent}} for a review",
+      "handTo": "Hand to an agent…",
       "nothingToReview": "There are no changes to review in this task yet.",
       "busy": "Wait for this task's agent to finish.",
-      "inTask": "Call {{agent}} in this task",
       "needsTask": "Open a task to call the agent.",
       "providerUnavailable": "The provider configured for {{agent}} is not available.",
       "failed": "Could not call the agent."
@@ -526,13 +526,13 @@
       "copyName": "{{name}} (copy)",
       "runsOnCurrent": "uses the provider selected in the composer",
       "howToCall": "How to call it",
-      "howToCallReviewer": "The Reviewer works on a task's changes, so it is called from inside the task: from the bubble that appears when a turn ends with changes, or from its icon in the task header. In Pull Requests, from the bubble or its button on the code tab.",
+      "howToCallReviewer": "The Reviewer works on a task's changes, so it is called from inside the task: from the bubble that appears when a turn ends with changes, or from the task's Git actions menu, under “Ask Reviewer for a review”. In Pull Requests, from the bubble or its button on the code tab.",
       "sessions": "Reviews in tasks",
       "noSessions": "No reviews yet. Its reviews in any project appear here.",
       "pullRequests": "Pull request reviews",
       "showRole": "See this agent's role",
       "roleHint": "The role is maintained by DCC and improves with each version. To adapt it to your project, use the extra instructions under “Edit”.",
-      "howToCallAgent": "This agent works in a task: call it from its icon in the task header. To ask or request something, talk to it in the team's conversation or in its Conversation tab.",
+      "howToCallAgent": "This agent works in a task: in the task's … menu in the sidebar, pick “Hand to an agent…”, or ask the Coordinator. To ask or request something, talk to it in the team's conversation or in its Conversation tab.",
       "agentSessions": "In tasks",
       "agentNoSessions": "No tasks yet. When you call it in a task, it shows here."
     },
@@ -685,6 +685,8 @@
         "text": "{{agent}} reached its monthly limit ({{limit}} tokens)",
         "adjust": "Adjust"
       },
+      "waiting": "Waiting for {{names}}",
+      "and": "and",
       "live": {
         "stop": "Stop",
         "stopping": "Stopping…",
@@ -1320,6 +1322,17 @@
     "floatingTerminal": "Open standalone terminal"
   },
   "origin": {
+    "asked": {
+      "by": "Asked by",
+      "person": "from your conversation {{when}}",
+      "routine": "from a routine {{when}}",
+      "event": "from a DCC event {{when}}",
+      "openConversation": "Open conversation",
+      "slack": "Asked in a Slack thread",
+      "passedBy": "passed on by",
+      "openThread": "Open thread"
+    },
+    "working": "working:",
     "label": "Origin:",
     "open": "open",
     "from": {
@@ -4342,7 +4355,7 @@
         "whatIs": "The agents live in [Agents] in the sidebar. DCC ships the [Reviewer], and you build the rest of the team in [New agent], blank or from a template (Research, QA). DCC also ships the [Coordinator], who leads the team's conversation: with @ you pick who answers, without it the Coordinator answers and passes it on. The Reviewer reads the task's changes, lists findings by file and line, and lets you send them to the agent that wrote the code. It does not edit files.",
         "whenToUse": "When a turn ends with changes and you want a second read before committing, or when your review was requested on a PR.",
         "steps": [
-          "When a turn ends with changes, the mascot appears above the composer asking whether it may review. Select [Yes, go ahead]. You can also call it from its icon in the task header.",
+          "When a turn ends with changes, the mascot appears above the composer asking whether it may review. Select [Yes, go ahead]. You can also ask from the task's Git actions menu.",
           "Read the findings in the card under its answer. It says how many block the commit: critical and major findings block, minor ones are optional. Selecting a finding opens the diff at that line.",
           "Use [Send blocking findings], or the button on each finding, to draft the fix request in the composer of the agent that wrote the code. You check it and send.",
           "After the fix, call the Reviewer again. It continues in the same conversation, checks the earlier findings and only raises something new if it blocks the commit.",

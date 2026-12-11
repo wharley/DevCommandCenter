@@ -54,7 +54,22 @@ fn tab_base_named(
 }
 
 fn chat_tab(stage: &Stage, cx: &mut Context<Stage>) -> AnyElement {
-    let status: Option<AnyElement> = if stage.agent_working {
+    // The task's agent: its face says it works, no spinner beside it.
+    let face = stage.chat_agent.as_ref().map(|avatar| {
+        let state = stage
+            .agent_working
+            .then_some(crate::data::agents::AgentState::Working);
+        div()
+            .debug_selector(|| "stage-chat-agent".into())
+            .child(crate::agent::AgentAvatarView::new(
+                "stage-chat-agent",
+                avatar,
+                state,
+                16.0,
+            ))
+            .into_any_element()
+    });
+    let status: Option<AnyElement> = if stage.agent_working && face.is_none() {
         Some(
             div()
                 .debug_selector(|| "stage-chat-working".into())
@@ -78,7 +93,12 @@ fn chat_tab(stage: &Stage, cx: &mut Context<Stage>) -> AnyElement {
     tab_base("stage-chat", stage.chat_active, cx)
         .px(px(10.0))
         .on_click(cx.listener(|stage, _, _, cx| stage.show_chat(cx)))
-        .child(Icon::new("message-square").size(14.0).stroke(1.8))
+        .child(face.unwrap_or_else(|| {
+            Icon::new("message-square")
+                .size(14.0)
+                .stroke(1.8)
+                .into_any_element()
+        }))
         .child(div().child(cx.t("fileTabs.chat")))
         .children(status)
         .into_any_element()

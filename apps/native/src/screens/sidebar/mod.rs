@@ -17,6 +17,7 @@ mod dialogs;
 mod disk_usage;
 mod empty;
 mod footer;
+mod hand_to;
 mod header;
 mod identity_card;
 mod inbox;
@@ -77,6 +78,11 @@ const GIT_WAKE: Duration = Duration::from_secs(5);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SidebarEvent {
     OpenTask(String),
+    /// "Passar para um agente…": the task opened with the agent called in it.
+    HandTask {
+        task_id: String,
+        agent_id: String,
+    },
     NewTask,
     /// A project picked in the + menu (`onCreateWorkspaceFromProject`).
     NewTaskInProject {

@@ -1,6 +1,7 @@
 //! The buttons a row shows on hover (`group/actions` in
-//! `workspace-rail-row.tsx`): the ⋯ menu (pin, snooze, rename), then
-//! complete and put on hold, or restore for tasks out of the list.
+//! `workspace-rail-row.tsx`): the ⋯ menu (pin, snooze, pass to an agent,
+//! rename), then complete and put on hold, or restore for tasks out of the
+//! list.
 
 use gpui::{AnyElement, App, Context, Hsla, SharedString, div, prelude::*, px};
 
@@ -103,6 +104,9 @@ fn menu_entries(
                 entries: options,
             });
         }
+    }
+    if selectable {
+        entries.extend(super::hand_to::hand_entry(sidebar, task, cx));
     }
     entries.push(
         MenuItem::new(cx.t("sidebar.renameWorkspace"), move |window, cx| {

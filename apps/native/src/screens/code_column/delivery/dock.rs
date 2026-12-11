@@ -40,6 +40,8 @@ pub struct DockControls {
     pub loading: bool,
     /// "PR", or "MR" on GitLab.
     pub request_label: &'static str,
+    /// "Pedir revisão ao Revisor", set by the shell from the task's team.
+    pub reviewer: Option<crate::screens::conversation::header::task_team::ReviewAsk>,
 }
 
 fn totals<'a>(
@@ -120,6 +122,7 @@ impl CodeColumn {
             busy,
             loading,
             request_label: self.delivery.request_label(),
+            reviewer: None,
         })
     }
 

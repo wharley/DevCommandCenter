@@ -4,7 +4,8 @@
 //! answer ends with "@Teammate …" and the agent may call that teammate
 //! itself, DCC sends the teammate the same message the card would, in its
 //! own conversation, marked with the chain's step. A teammate with no
-//! conversation yet waits for the person's click, which makes it.
+//! conversation yet gets one first (`agent_conversation_start`), so the
+//! pass opens it without the person's click.
 //!
 //! And the way back: when the turn that ended was itself a pass and passes
 //! nothing on, the chain is over, and what its agent answered goes once to
@@ -117,11 +118,6 @@ async fn pass_if_allowed(
     let Some((mate, request, step)) = handed else {
         return return_if_owed(state, session_id, &agent, &prompt, &answer, &key, &team).await;
     };
-    // The teammate's own conversation; none yet waits for the person's
-    // click on the card, which makes it.
-    let Some(to_session) = state.agent_home_session(mate.id).map_err(text)? else {
-        return Ok(());
-    };
     if !passed()
         .lock()
         .map_err(|error| error.to_string())?
@@ -129,6 +125,16 @@ async fn pass_if_allowed(
     {
         return Ok(());
     }
+    // The teammate's own conversation, started the first time.
+    let to_session = match state.agent_home_session(mate.id).map_err(text)? {
+        Some(session) => session,
+        None => {
+            let Some(colleague) = team.iter().find(|candidate| candidate.id == mate.id) else {
+                return Ok(());
+            };
+            crate::agent_conversation_start::start_for_pass(state, session_id, colleague).await?
+        }
+    };
     let input = SendTurnInput {
         approval_policy: Some(ProviderApprovalPolicy::Ask),
         ..serde_json::from_value(serde_json::json!({

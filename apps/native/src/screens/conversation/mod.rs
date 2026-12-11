@@ -13,7 +13,8 @@ mod delegation_card;
 pub(crate) mod details_card;
 pub(crate) mod find;
 mod find_bar;
-mod origin;
+mod hand_to;
+pub(crate) mod origin;
 
 pub use find_bar::OpenThreadFind;
 pub(crate) use find_bar::bind_keys;
@@ -186,13 +187,16 @@ pub struct ConversationView {
     details_wanted: bool,
     /// The conversation's area, measured as it is laid out.
     stage_width: Rc<std::cell::Cell<f32>>,
-    /// The header's buttons that call a resident agent.
-    pub(crate) call_agents: Entity<header::call_agents::CallAgentButtons>,
-    _call_agents: gpui::Subscription,
+    /// The agents that can work in the task (`header::task_team`).
+    pub(crate) team: Entity<header::task_team::TaskTeam>,
+    /// "Passar para um agente…": the task and the agent, until it is read.
+    hand: Option<(String, String)>,
     /// "Buscar na conversa", while open.
     find: Option<find_bar::FindBar>,
     /// Where the task came from, when an agent opened it (`origin`).
     pub(crate) origin: origin::TaskOriginState,
+    /// The agent the task belongs to (`origin`'s "trabalhando:").
+    working_agent: Option<origin::WorkingAgent>,
     /// `ConversationTrail`, in the left gutter of a wide thread.
     trail: trail::TrailState,
     /// The trail's stops, kept until the history changes.
@@ -210,13 +214,7 @@ pub struct ConversationView {
 
 impl ConversationView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let call_agents = cx.new(|_| header::call_agents::CallAgentButtons::default());
-        let call_agent_events = cx.subscribe(
-            &call_agents,
-            |view, _, event: &header::call_agents::CallAgentEvent, cx| match event {
-                header::call_agents::CallAgentEvent::Call(id) => view.call_agent(id.clone(), cx),
-            },
-        );
+        let team = cx.new(|_| header::task_team::TaskTeam::default());
         let composer = cx.new(|cx| Composer::new(window, cx));
         let composer_events =
             cx.subscribe_in(
@@ -306,10 +304,11 @@ impl ConversationView {
             details_beside: false,
             details_wanted: false,
             stage_width: Rc::default(),
-            call_agents,
-            _call_agents: call_agent_events,
+            team,
+            hand: None,
             find: None,
             origin: Default::default(),
+            working_agent: None,
             trail: trail::TrailState::default(),
             trail_memo: trail::TrailMemo::default(),
             new_activity: false,
@@ -581,15 +580,16 @@ impl ConversationView {
             .update(cx, |side, cx| side.set_parent(side_parent, cx));
         let busy = next.sessions.iter().any(|row| row.running);
         let project = next.project_id.clone();
-        self.call_agents.update(cx, |buttons, cx| {
-            buttons.set_busy(busy, cx);
-            buttons.set_project(project, cx);
+        self.team.update(cx, |team, cx| {
+            team.set_busy(busy, cx);
+            team.set_project(project, cx);
         });
         self.data = Some(next);
         self.follow_ai_memory(shown, cx);
         if self.find.is_some() {
             self.search(false, cx);
         }
+        self.run_hand(cx);
         cx.notify();
     }
 

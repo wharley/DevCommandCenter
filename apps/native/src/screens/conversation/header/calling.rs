@@ -68,8 +68,8 @@ impl ConversationView {
         if self.header.calling.is_some() {
             return;
         }
-        let buttons = self.call_agents.read(cx);
-        let Some(agent) = buttons
+        let team = self.team.read(cx);
+        let Some(agent) = team
             .agents
             .iter()
             .find(|agent| agent.id == agent_id)
@@ -77,7 +77,7 @@ impl ConversationView {
         else {
             return;
         };
-        let (busy, has_changes) = (buttons.busy, buttons.has_changes);
+        let (busy, has_changes) = (team.busy, team.has_changes);
         let Some(data) = self.data().cloned() else {
             Toaster::error(cx.t("agents.call.needsTask"), cx);
             return;

@@ -511,10 +511,10 @@
       "dismiss": "Agora não"
     },
     "call": {
-      "team": "Chamar um agente nesta tarefa",
+      "askReview": "Pedir revisão ao {{agent}}",
+      "handTo": "Passar para um agente…",
       "nothingToReview": "Ainda não há mudanças para revisar nesta tarefa.",
       "busy": "Aguarde o agente desta tarefa terminar.",
-      "inTask": "Chamar {{agent}} nesta tarefa",
       "needsTask": "Abra uma tarefa para chamar o agente.",
       "providerUnavailable": "O provider configurado para {{agent}} não está disponível.",
       "failed": "Não foi possível chamar o agente."
@@ -526,13 +526,13 @@
       "copyName": "{{name}} (cópia)",
       "runsOnCurrent": "usa o provider selecionado no composer",
       "howToCall": "Como chamar",
-      "howToCallReviewer": "O Revisor trabalha sobre as mudanças de uma tarefa, então é chamado de dentro dela: pelo balão que aparece quando um turno termina com mudanças, ou pelo ícone dele no cabeçalho da tarefa. Em Pull Requests, pelo balão ou pelo botão dele na aba de código.",
+      "howToCallReviewer": "O Revisor trabalha sobre as mudanças de uma tarefa, então é chamado de dentro dela: pelo balão que aparece quando um turno termina com mudanças, ou no menu Ações git da tarefa, em “Pedir revisão ao Revisor”. Em Pull Requests, pelo balão ou pelo botão dele na aba de código.",
       "sessions": "Revisões em tarefas",
       "noSessions": "Nenhuma revisão ainda. As revisões dele em qualquer projeto aparecem aqui.",
       "pullRequests": "Revisões de Pull Requests",
       "showRole": "Ver o papel deste agente",
       "roleHint": "O papel é mantido pelo DCC e melhora a cada versão. Para ajustá-lo ao seu projeto, use as instruções extras em “Editar”.",
-      "howToCallAgent": "Este agente trabalha numa tarefa: chame pelo ícone dele no cabeçalho da tarefa. Para perguntar ou pedir algo, fale com ele na conversa da equipe ou na aba Conversa dele.",
+      "howToCallAgent": "Este agente trabalha numa tarefa: no menu … da tarefa, na barra lateral, escolha “Passar para um agente…”, ou peça ao Coordenador. Para perguntar ou pedir algo, fale com ele na conversa da equipe ou na aba Conversa dele.",
       "agentSessions": "Em tarefas",
       "agentNoSessions": "Nenhuma tarefa ainda. Quando você o chamar numa tarefa, ela aparece aqui."
     },
@@ -685,6 +685,8 @@
         "text": "{{agent}} chegou ao limite do mês ({{limit}} tokens)",
         "adjust": "Ajustar"
       },
+      "waiting": "Esperando {{names}}",
+      "and": "e",
       "live": {
         "stop": "Parar",
         "stopping": "Parando…",
@@ -1320,6 +1322,17 @@
     "floatingTerminal": "Abrir terminal fora de tarefas"
   },
   "origin": {
+    "asked": {
+      "by": "Pedido pelo",
+      "person": "da sua conversa {{when}}",
+      "routine": "de uma rotina {{when}}",
+      "event": "de um aviso do DCC {{when}}",
+      "openConversation": "Abrir conversa",
+      "slack": "Pedido num fio do Slack",
+      "passedBy": "passado pelo",
+      "openThread": "Abrir fio"
+    },
+    "working": "trabalhando:",
     "label": "Origem:",
     "open": "abrir",
     "from": {
@@ -4342,7 +4355,7 @@
         "whatIs": "Os agentes ficam em [Agentes] na barra lateral. O DCC vem com o [Revisor], e você monta o resto da equipe em [Novo agente], do zero ou a partir de um modelo (Pesquisa, QA). O DCC também vem com o [Coordenador], que conduz a conversa da equipe: com @ você escolhe quem responde, sem @ o Coordenador responde e passa adiante. O Revisor lê as mudanças da tarefa, lista os achados com arquivo e linha e deixa você mandá-los ao agente que escreveu o código. Ele não edita arquivos.",
         "whenToUse": "Quando um turno termina com mudanças e você quer uma segunda leitura antes de commitar, ou quando pediram a sua revisão num PR.",
         "steps": [
-          "Ao fim de um turno com mudanças, o mascote aparece acima do composer perguntando se pode revisar. Clique em [Sim, pode]. Você também pode chamá-lo pelo ícone dele no cabeçalho da tarefa.",
+          "Ao fim de um turno com mudanças, o mascote aparece acima do composer perguntando se pode revisar. Clique em [Sim, pode]. Você também pode pedir pelo menu Ações git da tarefa.",
           "Leia os achados no cartão abaixo da resposta. Ele diz quantos bloqueiam o commit: críticos e importantes bloqueiam, menores são opcionais. Clicar num achado abre o diff na linha.",
           "Use [Enviar os que bloqueiam], ou o botão de cada achado, para deixar o pedido de correção no composer do agente que escreveu o código. Você confere e envia.",
           "Depois da correção, chame o Revisor de novo. Ele continua na mesma conversa, confere os achados anteriores e só traz algo novo se bloquear o commit.",

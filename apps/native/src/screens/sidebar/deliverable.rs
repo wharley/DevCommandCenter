@@ -45,6 +45,15 @@ pub(crate) fn sendable(snapshot: &GitSnapshot) -> Option<bool> {
 impl Sidebar {
     /// The task's open pull request as the rail last read it: its number
     /// and its link.
+    /// Whether the task's pull request was read at least once (none open
+    /// counts), so "no pull request" is known and not just unread yet.
+    pub fn request_read(&self, task_id: &str) -> bool {
+        self.state
+            .git
+            .get(task_id)
+            .is_some_and(|git| git.pr_at.is_some())
+    }
+
     pub fn request_of(&self, task_id: &str) -> Option<(u32, Option<String>)> {
         let pr = self.state.git.get(task_id)?.pr.as_ref()?;
         Some((pr.number?, pr.url.clone()))

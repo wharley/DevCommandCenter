@@ -170,6 +170,8 @@ pub struct Stage {
     /// The agent finished while the content was in front.
     pub(crate) chat_unread: bool,
     pub(crate) agent_working: bool,
+    /// The face of the agent the task belongs to, on the Chat tab.
+    pub(crate) chat_agent: Option<dcc_core::domain::agent::AgentAvatar>,
     pub(crate) strip: TabStripState,
     focus: FocusHandle,
     /// "Descartar alterações não salvas?" waiting for an answer.
@@ -206,6 +208,7 @@ impl Stage {
             chat_active: false,
             chat_unread: false,
             agent_working: false,
+            chat_agent: None,
             strip: TabStripState::default(),
             focus: cx.focus_handle(),
             discard: None,
@@ -475,6 +478,17 @@ impl Stage {
         }
         self.agent_working = working;
         cx.notify();
+    }
+
+    pub fn set_chat_agent(
+        &mut self,
+        face: Option<dcc_core::domain::agent::AgentAvatar>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.chat_agent != face {
+            self.chat_agent = face;
+            cx.notify();
+        }
     }
 }
 

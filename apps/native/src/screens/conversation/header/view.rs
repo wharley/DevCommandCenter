@@ -215,7 +215,7 @@ impl ConversationView {
 }
 
 /// The task's tools: the editor, terminals, Browser, device, delivery,
-/// ai-memory, delegations, calling agents and "Nova sessão" — none in an
+/// ai-memory, delegations and "Nova sessão" — none in an
 /// agent's own conversation.
 fn code_tools(
     view: &ConversationView,
@@ -243,7 +243,6 @@ fn code_tools(
     if !card {
         tools.extend(view.lineage_menu(cx).map(IntoElement::into_any_element));
     }
-    tools.push(view.call_agents.clone().into_any_element());
     tools.push(view.new_session_button(cx).into_any_element());
     tools
 }

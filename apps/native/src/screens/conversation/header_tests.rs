@@ -271,6 +271,7 @@ fn the_delivery_controls_count_and_pick_a_step(cx: &mut TestAppContext) {
             sink.borrow_mut().push(match event {
                 DeliveryButtonsEvent::ReviewChanges => "review-changes",
                 DeliveryButtonsEvent::Run(_) => "run-delivery",
+                DeliveryButtonsEvent::AskReviewer(_) => "ask-reviewer",
             })
         })
         .detach();
@@ -282,6 +283,7 @@ fn the_delivery_controls_count_and_pick_a_step(cx: &mut TestAppContext) {
             busy: false,
             loading: false,
             request_label: "PR",
+            reviewer: None,
         };
         buttons.set(Some(controls), cx);
     });
@@ -302,12 +304,38 @@ fn the_delivery_controls_count_and_pick_a_step(cx: &mut TestAppContext) {
             busy: false,
             loading: false,
             request_label: "PR",
+            reviewer: None,
         };
         buttons.set(Some(controls), cx);
     });
     cx.run_until_parked();
     assert!(cx.debug_bounds("header-review-changes").is_none());
     assert!(cx.debug_bounds("header-delivery").is_some());
+    // The team's reviewer closes the menu: "Pedir revisão ao Revisor".
+    buttons.update(cx, |buttons, cx| {
+        let controls = crate::screens::code_column::delivery::DockControls {
+            status: resolve_dock_status(Some(&summary), DockGitState::Ready),
+            actions: resolve_dock_actions(&context),
+            busy: false,
+            loading: false,
+            request_label: "PR",
+            reviewer: Some(crate::screens::conversation::header::task_team::ReviewAsk {
+                agent_id: "rev".into(),
+                name: "Revisor".into(),
+                avatar: agent("rev", "Revisor", Some("reviewer")).avatar,
+                blocked: None,
+            }),
+        };
+        buttons.set(Some(controls), cx);
+    });
+    cx.run_until_parked();
+    click(cx, "header-delivery");
+    cx.simulate_keystrokes("up enter");
+    cx.run_until_parked();
+    assert_eq!(
+        events.borrow().as_slice(),
+        ["review-changes", "run-delivery", "ask-reviewer"]
+    );
 }
 
 #[gpui::test]
@@ -459,7 +487,7 @@ fn agent(id: &str, name: &str, preset: Option<&str>) -> crate::data::agents::Age
 }
 
 #[gpui::test]
-fn calling_an_agent_starts_its_bound_session_with_the_kickoff(cx: &mut TestAppContext) {
+fn passing_a_task_to_an_agent_starts_its_bound_session_with_the_kickoff(cx: &mut TestAppContext) {
     let (view, cx, _, server) = open(
         cx,
         vec![
@@ -488,9 +516,9 @@ fn calling_an_agent_starts_its_bound_session_with_the_kickoff(cx: &mut TestAppCo
         next.last_sequence = 3;
         view.apply(Rc::new(next), cx);
     });
-    let buttons = cx.update(|_, cx| view.read(cx).call_agents.clone());
-    buttons.update(cx, |buttons, cx| {
-        buttons.set_agents(
+    let team = cx.update(|_, cx| view.read(cx).team.clone());
+    team.update(cx, |team, cx| {
+        team.set_agents(
             vec![
                 agent("writer", "Escritor", None),
                 agent("research", "Pesquisa", None),
@@ -498,43 +526,38 @@ fn calling_an_agent_starts_its_bound_session_with_the_kickoff(cx: &mut TestAppCo
             ],
             cx,
         );
-        buttons.set_has_changes(Some(false), cx);
+        team.set_has_changes(Some(false), cx);
         // The fixture's delegated child runs: that alone would block every call.
-        assert!(buttons.busy);
-        buttons.set_busy(false, cx);
+        assert!(team.busy);
+        team.set_busy(false, cx);
     });
     cx.run_until_parked();
-    // A team is a pile that opens its list: every agent has a row, and
-    // the reviewer waits for changes.
-    assert!(cx.debug_bounds("call-agent-0").is_none());
-    click(cx, "call-agents");
-    assert!(cx.debug_bounds("call-agent-0").is_some());
-    assert!(cx.debug_bounds("call-agent-1").is_some());
-    assert!(cx.debug_bounds("call-agent-2").is_some());
-    let reviewer = agent("rev", "Revisor", Some("reviewer"));
-    assert_eq!(
-        cx.update(|_, cx| buttons.read(cx).block_key(&reviewer)),
-        Some("agents.call.nothingToReview")
-    );
+    // No pile of mascots in the header any more.
+    assert!(cx.debug_bounds("call-agents").is_none());
+    // The delivery menu's reviewer waits for changes.
+    let ask = cx
+        .update(|_, cx| team.read(cx).review_ask())
+        .expect("the reviewer");
+    assert_eq!(ask.agent_id, "rev");
+    assert_eq!(ask.blocked, Some("agents.call.nothingToReview"));
     // Narrowed to another project, an agent leaves this task's team.
-    buttons.update(cx, |buttons, cx| {
+    team.update(cx, |team, cx| {
         let mut elsewhere = agent("writer", "Escritor", None);
         elsewhere.projects = vec!["other".into()];
-        let mut agents = buttons.agents.clone();
+        let mut agents = team.agents.clone();
         agents[0] = elsewhere;
-        let all = buttons.agents.clone();
-        buttons.set_agents(agents, cx);
-        buttons.set_project(Some("p".into()), cx);
-        assert_eq!(buttons.team().count(), 2);
-        buttons.set_agents(all, cx);
+        let all = team.agents.clone();
+        team.set_agents(agents, cx);
+        team.set_project(Some("p".into()), cx);
+        assert_eq!(team.team().count(), 2);
+        team.set_agents(all, cx);
+    });
+    // "Passar para um agente…" on the open task: called once it is read.
+    view.update(cx, |view, cx| {
+        let task = view.task_id.clone().expect("a task");
+        view.hand_to(&task, "writer".into(), cx);
     });
     cx.run_until_parked();
-    if cx.debug_bounds("call-agent-0").is_none() {
-        click(cx, "call-agents");
-    }
-    click(cx, "call-agent-0");
-    // Called: the list closes.
-    assert!(!cx.update(|_, cx| buttons.read(cx).open));
     let requests = server.join().unwrap();
     let lines: Vec<&str> = requests.iter().map(|(line, _)| line.as_str()).collect();
     assert_eq!(
@@ -698,24 +721,29 @@ fn a_task_an_agent_opened_shows_where_it_came_from(cx: &mut TestAppContext) {
                 ],
                 opened_at: "2026-11-14T09:17:00Z".into(),
             },
+            thread: None,
         });
         cx.notify();
     });
     cx.run_until_parked();
-    // The line, closed; a click opens the chain: the message, the pass,
-    // the task.
-    assert!(cx.debug_bounds("task-origin-line").is_some());
-    assert!(cx.debug_bounds("task-origin-chain").is_none());
-    click(cx, "task-origin-line");
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("task-origin-chain").is_some());
-    assert!(cx.debug_bounds("task-origin-row-2").is_some());
-    assert!(cx.debug_bounds("task-origin-row-3").is_none());
-    // The pass happened in Dev's conversation.
-    click(cx, "task-origin-row-1");
+    // "Pedido pelo Suporte, da sua conversa …": Suporte passed it to Dev,
+    // and its conversation opens from the line.
+    assert!(cx.debug_bounds("task-origin-asked").is_some());
+    assert!(cx.debug_bounds("task-origin-working").is_none());
+    click(cx, "task-origin-open");
     cx.run_until_parked();
     assert_eq!(events.borrow().last().copied(), Some("agent-room"));
-    click(cx, "task-origin-line");
+    // The agent the task belongs to closes the line.
+    view.update(cx, |view, cx| {
+        let face = agent("dev", "Dev", None).avatar;
+        view.set_working_agent(
+            Some(crate::screens::conversation::origin::WorkingAgent {
+                name: "Dev".into(),
+                avatar: face,
+            }),
+            cx,
+        );
+    });
     cx.run_until_parked();
-    assert!(cx.debug_bounds("task-origin-chain").is_none());
+    assert!(cx.debug_bounds("task-origin-working").is_some());
 }

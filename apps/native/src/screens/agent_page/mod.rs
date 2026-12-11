@@ -159,6 +159,7 @@ mod room_task_live_tests;
 mod room_tests;
 mod room_timeline;
 mod room_view;
+mod room_waiting;
 mod routine_tools;
 mod routines;
 mod runs_on;

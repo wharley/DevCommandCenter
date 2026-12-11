@@ -7,13 +7,13 @@
 
 mod actions;
 mod ai_memory;
-pub(crate) mod call_agents;
 mod calling;
 pub(crate) mod delivery;
 mod editor;
 mod history;
 mod issue_chip;
 mod lineage;
+pub(crate) mod task_team;
 mod view;
 
 pub(crate) use lineage::{status_dot, status_word};

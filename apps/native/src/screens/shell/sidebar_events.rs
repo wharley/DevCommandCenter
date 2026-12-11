@@ -40,6 +40,14 @@ impl Shell {
                 });
                 self.show(Surface::Conversation, cx);
             }
+            SidebarEvent::HandTask { task_id, agent_id } => {
+                let (task_id, agent_id) = (task_id.clone(), agent_id.clone());
+                self.conversation.update(cx, |conversation, cx| {
+                    conversation.open(&task_id, None, cx);
+                    conversation.hand_to(&task_id, agent_id, cx);
+                });
+                self.show(Surface::Conversation, cx);
+            }
             SidebarEvent::NewTask => self.show(Surface::NewTask, cx),
             SidebarEvent::OpenHelp => self.open_help(None, window, cx),
             SidebarEvent::OpenUsage => self.open_usage(cx),
