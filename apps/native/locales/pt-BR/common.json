@@ -815,7 +815,11 @@
         "does": "Cuida do app de celular"
       },
       "team_one": "Time de código · {{count}}",
-      "team_other": "Time de código · {{count}}"
+      "team_other": "Time de código · {{count}}",
+      "ci": {
+        "name": "CI",
+        "does": "Cuida dos workflows e do CI"
+      }
     },
     "spend": {
       "title": "Custo do mês",
@@ -935,6 +939,24 @@
       "shape": "Forma",
       "color": "Cor",
       "teamHint": "Cada um com o seu papel e o seu bichinho. Os que você já tem ficam de fora; depois dá para mudar tudo em Editar."
+    },
+    "suggest": {
+      "intro": "O {{project}} tem {{folders}}. Quer montar a equipe dele?",
+      "and": " e ",
+      "now": "agora",
+      "create": "Criar…",
+      "notNow": "Agora não",
+      "note": "Sugestão pelas pastas, sem modelo. Nada é criado sem o seu clique.",
+      "foldersLine": "Neste projeto, cuide principalmente de {{folders}}."
+    },
+    "hello": {
+      "title": "Diga oi para a sua equipe",
+      "body": "Você pede ao Coordenador e ele passa para quem sabe. Cada colega trabalha numa tarefa própria e você revisa no fim.",
+      "later": "Agora não",
+      "first": "Criar o primeiro colega",
+      "emptyTitle": "Dê um trabalho a alguém",
+      "emptyHint": "Frontend, Backend, QA… cada um no seu canto do código.",
+      "newAgent": "+ Novo agente"
     }
   },
   "sidebar": {
@@ -4380,7 +4402,7 @@
       "agents": {
         "label": "Agente Revisor",
         "summary": "Confere as mudanças da tarefa e entrega achados prontos para corrigir.",
-        "whatIs": "Os agentes ficam em [Agentes] na barra lateral. O DCC vem com o [Revisor], e você monta o resto da equipe em [Novo agente], em três telas, do zero ou a partir de um modelo (Frontend, Backend, QA, Docs, Mobile), ou cria Frontend, Backend e QA de uma vez em [Time de código]. O DCC também vem com o [Coordenador], que conduz a conversa da equipe: com @ você escolhe quem responde, sem @ o Coordenador responde e passa adiante. O Revisor lê as mudanças da tarefa, lista os achados com arquivo e linha e deixa você mandá-los ao agente que escreveu o código. Ele não edita arquivos.",
+        "whatIs": "Os agentes ficam em [Agentes] na barra lateral. O DCC vem com o [Revisor], e você monta o resto da equipe em [Novo agente], em três telas, do zero ou a partir de um modelo (Frontend, Backend, QA, Docs, Mobile), ou cria Frontend, Backend e QA de uma vez em [Time de código]. Quando um projeto novo entra, o Coordenador sugere a equipe dele pelas pastas, sem modelo; nada é criado sem o seu clique. O DCC também vem com o [Coordenador], que conduz a conversa da equipe: com @ você escolhe quem responde, sem @ o Coordenador responde e passa adiante. O Revisor lê as mudanças da tarefa, lista os achados com arquivo e linha e deixa você mandá-los ao agente que escreveu o código. Ele não edita arquivos.",
         "whenToUse": "Quando um turno termina com mudanças e você quer uma segunda leitura antes de commitar, ou quando pediram a sua revisão num PR.",
         "steps": [
           "Ao fim de um turno com mudanças, o mascote aparece acima do composer perguntando se pode revisar. Clique em [Sim, pode]. Você também pode pedir pelo menu Ações git da tarefa.",

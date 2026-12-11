@@ -22,6 +22,7 @@ pub mod project_decisions;
 pub mod project_names;
 pub mod project_rules;
 pub mod project_rules_check;
+pub mod agent_suggestions;
 pub mod agent_templates;
 pub mod agent_trigger;
 pub mod attention;

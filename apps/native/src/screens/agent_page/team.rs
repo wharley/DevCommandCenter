@@ -92,6 +92,7 @@ impl AgentPage {
                         room::RoomEvent::EditProposal(proposal) => {
                             page.edit_proposal(proposal.clone(), window, cx)
                         }
+                        room::RoomEvent::EditDraft(record) => page.edit(record.clone(), window, cx),
                     });
                 self.room = Some((room.clone(), events));
                 room
@@ -354,7 +355,10 @@ impl AgentPage {
             .border_r_1()
             .border_color(colors.border.opacity(0.7))
             .children(rows)
-            .child(new_agent)
+            .child(match self.empty_team_card(cx) {
+                Some(card) => card,
+                None => new_agent.into_any_element(),
+            })
             .into_any_element()
     }
 }
@@ -362,12 +366,15 @@ impl AgentPage {
 impl Render for AgentPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let body = self.page_body(window, cx);
+        let hello = self.hello_sheet(window, cx);
         div()
+            .relative()
             .flex()
             .size_full()
             .min_h_0()
             .bg(cx.theme().colors.background)
             .child(self.team_column(window, cx))
             .child(div().flex_1().min_w_0().h_full().child(body))
+            .children(hello)
     }
 }

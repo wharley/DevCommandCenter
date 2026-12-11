@@ -112,6 +112,7 @@ mod room_live_poll;
 mod room_live_tests;
 mod room_live_text;
 mod room_live_turn;
+mod room_loading;
 pub(crate) use room_live_turn::step_text;
 pub(crate) use room_waiting::names_list;
 mod room_markdown;
@@ -150,6 +151,7 @@ mod room_select;
 mod room_select_tests;
 mod room_old_source;
 mod room_steps;
+mod room_suggestion;
 #[cfg(test)]
 mod room_steps_tests;
 mod room_task_answer;
@@ -168,6 +170,7 @@ mod runs_on;
 mod runs_on_tests;
 mod spend;
 mod team;
+mod team_hello;
 mod team_order;
 mod team_state;
 #[cfg(test)]
@@ -230,6 +233,8 @@ pub struct AgentPage {
     pub(crate) editing_proposal: Option<dcc_core::domain::agent_proposal::AgentProposal>,
     /// What the room's field starts with when it opens ("@Revisor ").
     room_draft: Option<String>,
+    /// "Diga oi" seen (`team_hello`).
+    pub(crate) arrival: crate::data::team_arrival::TeamArrival,
     /// The agent card open on a face in the team's column (`agent_card`).
     pub(crate) card: agent_card::AgentCards,
     _sidebar: Subscription,
@@ -302,6 +307,16 @@ impl AgentPage {
             tab: Default::default(),
             editing_proposal: None,
             room_draft: None,
+            arrival: {
+                let mut arrival = crate::data::team_arrival::TeamArrival::load(
+                    (!cfg!(test))
+                        .then(|| crate::prefs::native_file("team-arrival.json"))
+                        .as_deref(),
+                );
+                // Tests open the sheet themselves.
+                arrival.hello_seen |= cfg!(test);
+                arrival
+            },
             card: Default::default(),
             _sidebar: observe,
             _mascot: [

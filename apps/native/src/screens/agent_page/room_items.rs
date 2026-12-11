@@ -183,6 +183,7 @@ impl TeamRoom {
         rows.extend(self.limit_rows(&shown, cx));
         rows.extend(self.routine_cards(&shown, cx));
         rows.extend(self.proposal_cards(agents, cx));
+        rows.extend(self.suggestion_card(agents, cx));
         // A change to what exists waits wherever its agent is on screen.
         rows.extend(self.adjust_cards(agents, cx));
         // A reply waits under the answers.
@@ -225,7 +226,10 @@ impl TeamRoom {
             rows.push(self.busy_line(&agent, state, cx));
         }
         if rows.is_empty() && model.rows.is_empty() {
-            rows.push(self.empty_line(cx));
+            match self.loading_rows(cx) {
+                Some(loading) => rows.extend(loading),
+                None => rows.push(self.empty_line(cx)),
+            }
         }
         rows
     }

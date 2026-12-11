@@ -27,6 +27,9 @@ Reply in the language the person writes in, short and direct.";
 pub const MOBILE_ROLE: &str = "You own the mobile app. Follow the platform's guidelines and the project's existing patterns, keep it fast on a small screen, and run the app in the simulator before you finish, with a screenshot of what changed.\n\
 Reply in the language the person writes in, short and direct.";
 
+pub const CI_ROLE: &str = "You own the project's continuous integration: the GitHub workflows, their jobs and caches. Keep runs fast and failures readable; when a check breaks, find the step and the cause before changing anything, and never turn a check off to make it pass.\n\
+Reply in the language the person writes in, short and direct.";
+
 pub const QA_KICKOFF: &str = "Check that the changes in this workspace work.";
 
 /// The draft a template starts from, named in the person's language.
@@ -37,6 +40,8 @@ pub fn template_draft(template: &str, name: &str) -> Option<ResidentAgentDraft> 
         "qa" => (QA_ROLE, QA_KICKOFF, "violet", "ghost"),
         "docs" => (DOCS_ROLE, "", "teal", "cloud"),
         "mobile" => (MOBILE_ROLE, "", "red", "cat"),
+        // Only from a project's folders (`agent_suggestions`), not a chip.
+        "ci" => (CI_ROLE, "", "yellow", "cloud"),
         _ => return None,
     };
     Some(ResidentAgentDraft {
@@ -71,7 +76,7 @@ mod tests {
 
     #[test]
     fn every_template_makes_a_valid_agent_of_the_person() {
-        for template in AGENT_TEMPLATES {
+        for template in AGENT_TEMPLATES.iter().chain(&["ci"]) {
             let draft = template_draft(template, " Nome ").unwrap();
             assert!(draft.role.chars().count() <= MAX_AGENT_ROLE_CHARS);
             let draft = draft.normalized().unwrap();

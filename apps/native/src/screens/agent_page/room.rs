@@ -52,6 +52,8 @@ pub enum RoomEvent {
     },
     /// "Editar antes" on an agent proposed.
     EditProposal(dcc_core::domain::agent_proposal::AgentProposal),
+    /// "Criar…" on a suggested agent: the editor, filled with it.
+    EditDraft(crate::data::agents::AgentRecord),
 }
 
 /// A message on its way: shown until the agent's conversation has it.
@@ -71,6 +73,8 @@ pub struct TeamRoom {
     pub(crate) db_path: PathBuf,
     pub(crate) feeds: Vec<HomeFeed>,
     reading: bool,
+    /// When the first read began, while it goes (`room_loading`).
+    pub(crate) first_read_since: Option<std::time::Instant>,
     pub(crate) input: Entity<TextArea>,
     pub(crate) pending: Vec<Pending>,
     /// Why a message went to its agent, by agent and text (this run only).
@@ -122,6 +126,8 @@ pub struct TeamRoom {
     pub(crate) answers_open: std::collections::HashSet<String>,
     /// Agents proposed that the person answered here, gone at once.
     pub(crate) answered_proposals: Vec<String>,
+    /// The team a new project's folders suggest (`room_suggestion`).
+    pub(crate) suggestions: super::room_suggestion::TeamSuggestions,
     /// 👍 / 👎 changed here, by answer, before the feed reads them again.
     pub(crate) reacted: HashMap<String, Option<dcc_core::domain::agent_reaction::Reaction>>,
     /// "Guardar como regra?" after a 👎 (`room_reactions`).
@@ -207,6 +213,7 @@ impl TeamRoom {
             },
             feeds: Vec::new(),
             reading: false,
+            first_read_since: None,
             input,
             pending: Vec::new(),
             reasons: HashMap::new(),
@@ -240,6 +247,9 @@ impl TeamRoom {
             steps_open: HashMap::new(),
             answers_open: Default::default(),
             answered_proposals: Vec::new(),
+            suggestions: super::room_suggestion::TeamSuggestions::load(
+                (!cfg!(test)).then(|| crate::prefs::native_file("team-arrival.json")),
+            ),
             reacted: HashMap::new(),
             rule: None,
             live: Default::default(),
@@ -294,6 +304,7 @@ impl TeamRoom {
             return;
         }
         self.reading = true;
+        self.start_first_read();
         let db = self.db_path.clone();
         cx.spawn(async move |this, cx| {
             let read: Vec<HomeFeed> = cx
@@ -313,6 +324,7 @@ impl TeamRoom {
                 .await;
             let _ = this.update(cx, |room, cx| {
                 room.reading = false;
+                room.first_read_since = None;
                 // A turn moved: the cards it may have proposed show now.
                 if !read.is_empty() {
                     room.refresh_proposed(cx);

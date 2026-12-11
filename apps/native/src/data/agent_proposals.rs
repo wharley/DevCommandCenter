@@ -42,7 +42,11 @@ impl DesktopApi {
 
 /// The proposal as a new agent for the editor ("Editar antes").
 pub fn draft_record(proposal: &AgentProposal) -> AgentRecord {
-    let draft = proposal.draft.clone();
+    new_record(proposal.draft.clone())
+}
+
+/// A draft as a new agent for the editor.
+pub fn new_record(draft: dcc_core::domain::agent::ResidentAgentDraft) -> AgentRecord {
     AgentRecord {
         id: String::new(),
         name: draft.name,

@@ -815,7 +815,11 @@
         "does": "Looks after the mobile app"
       },
       "team_one": "Code team · {{count}}",
-      "team_other": "Code team · {{count}}"
+      "team_other": "Code team · {{count}}",
+      "ci": {
+        "name": "CI",
+        "does": "Looks after the workflows and CI"
+      }
     },
     "spend": {
       "title": "This month's cost",
@@ -935,6 +939,24 @@
       "shape": "Shape",
       "color": "Color",
       "teamHint": "Each with its own role and face. The ones you already have are left out; change anything later in Edit."
+    },
+    "suggest": {
+      "intro": "{{project}} has {{folders}}. Set up a team for it?",
+      "and": " and ",
+      "now": "now",
+      "create": "Create…",
+      "notNow": "Not now",
+      "note": "Suggested from the folders, no model. Nothing is made without your click.",
+      "foldersLine": "In this project, look after {{folders}} first."
+    },
+    "hello": {
+      "title": "Say hi to your team",
+      "body": "You ask the Coordinator and it passes the work to whoever knows it. Each teammate works in a task of its own, and you review at the end.",
+      "later": "Not now",
+      "first": "Create the first teammate",
+      "emptyTitle": "Give someone a job",
+      "emptyHint": "Frontend, Backend, QA… each in its own corner of the code.",
+      "newAgent": "+ New agent"
     }
   },
   "sidebar": {
@@ -4380,7 +4402,7 @@
       "agents": {
         "label": "Reviewer agent",
         "summary": "Checks the task's changes and hands you findings ready to fix.",
-        "whatIs": "The agents live in [Agents] in the sidebar. DCC ships the [Reviewer], and you build the rest of the team in [New agent], in three steps, blank or from a template (Frontend, Backend, QA, Docs, Mobile), or make Frontend, Backend and QA at once with [Code team]. DCC also ships the [Coordinator], who leads the team's conversation: with @ you pick who answers, without it the Coordinator answers and passes it on. The Reviewer reads the task's changes, lists findings by file and line, and lets you send them to the agent that wrote the code. It does not edit files.",
+        "whatIs": "The agents live in [Agents] in the sidebar. DCC ships the [Reviewer], and you build the rest of the team in [New agent], in three steps, blank or from a template (Frontend, Backend, QA, Docs, Mobile), or make Frontend, Backend and QA at once with [Code team]. When a new project comes in, the Coordinator suggests its team from its folders, with no model; nothing is made without your click. DCC also ships the [Coordinator], who leads the team's conversation: with @ you pick who answers, without it the Coordinator answers and passes it on. The Reviewer reads the task's changes, lists findings by file and line, and lets you send them to the agent that wrote the code. It does not edit files.",
         "whenToUse": "When a turn ends with changes and you want a second read before committing, or when your review was requested on a PR.",
         "steps": [
           "When a turn ends with changes, the mascot appears above the composer asking whether it may review. Select [Yes, go ahead]. You can also ask from the task's Git actions menu.",
