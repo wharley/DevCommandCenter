@@ -30,8 +30,6 @@ pub enum EditorEvent {
     Saved,
     /// "Novo agente" saved: its id, for the page to show it.
     Created(String),
-    /// "Começar de › Conversando": build it by talking in the room.
-    Talk,
 }
 
 impl DesktopApi {
@@ -69,6 +67,10 @@ pub struct AgentEditor {
     pub(crate) offer: bool,
     /// The template "Novo agente" started from, if any.
     pub(crate) template: Option<&'static str>,
+    /// "Novo agente"'s step (`editor_steps`).
+    pub(crate) step: usize,
+    /// "Time de código" picked: the missing members are made at once.
+    pub(crate) team: bool,
     /// Tokens a month; none: no limit.
     pub(crate) monthly_token_limit: Option<u64>,
     /// What it may use (`editor_access`).
@@ -190,6 +192,8 @@ impl AgentEditor {
             project_options: Vec::new(),
             offer: !agent.offer_prompt.trim().is_empty(),
             template: None,
+            step: 0,
+            team: false,
             monthly_token_limit: agent.monthly_token_limit,
             tool_access: agent.tool_access.clone(),
             auto_start_tasks: agent.auto_start_tasks,
@@ -306,7 +310,7 @@ impl AgentEditor {
     }
 
     /// A setting with its switch on the right; the text wraps beside it.
-    fn switch_row(
+    pub(super) fn switch_row(
         &self,
         id: &'static str,
         title: SharedString,
@@ -347,6 +351,10 @@ impl AgentEditor {
 
 impl Render for AgentEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // "Novo agente" is asked in steps; "Editar" is the whole form.
+        if self.is_new() {
+            return self.steps_view(cx);
+        }
         let colors = cx.theme().colors.clone();
         let preset = self.agent.preset.clone();
         let cannot_save = !self.can_save(cx);
@@ -355,7 +363,6 @@ impl Render for AgentEditor {
             .flex_col()
             .gap(px(16.0))
             .child(section(cx.t("agents.editor.sections.who"), true, cx))
-            .children(self.template_row(cx))
             .child(
                 div()
                     .flex()
@@ -438,22 +445,14 @@ impl Render for AgentEditor {
         let back = cx.entity().downgrade();
         let cancel = back.clone();
         let saving = self.saving;
-        let title = if self.is_new() {
-            cx.t("agents.editor.newTitle")
-        } else {
-            cx.t_with(
-                "agents.editor.title",
-                &Args::default().with("agent", self.agent.name.clone()),
-            )
-        };
-        let back_label = if self.is_new() {
-            cx.t("agents.editor.backToTeam")
-        } else {
-            cx.t_with(
-                "agents.editor.back",
-                &Args::default().with("agent", self.agent.name.clone()),
-            )
-        };
+        let title = cx.t_with(
+            "agents.editor.title",
+            &Args::default().with("agent", self.agent.name.clone()),
+        );
+        let back_label = cx.t_with(
+            "agents.editor.back",
+            &Args::default().with("agent", self.agent.name.clone()),
+        );
         div()
             .debug_selector(|| "agent-editor".into())
             .flex()
@@ -523,5 +522,6 @@ impl Render for AgentEditor {
                 ],
                 cx,
             ))
+            .into_any_element()
     }
 }

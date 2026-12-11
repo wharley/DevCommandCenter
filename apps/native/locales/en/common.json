@@ -779,8 +779,6 @@
       "projectsHint": "Where it shows in tasks and where its triggers act.",
       "projectsAll": "All",
       "back": "Back to {{agent}}",
-      "newTitle": "New agent",
-      "backToTeam": "Back",
       "role": "Role",
       "roleHint": "Who it is and what it does. Sent with each of its turns, as instructions.",
       "kickoff": "When called",
@@ -795,21 +793,29 @@
       "limitNone": "No limit"
     },
     "templates": {
-      "talk": {
-        "label": "By talking",
-        "draft": "I want to build a new agent: "
+      "title": "Or start from",
+      "frontend": {
+        "name": "Frontend",
+        "does": "Looks after screens, components and CSS"
       },
-      "title": "Start from",
-      "hint": "A template fills the name, the role, what a call asks first and the mascot. It is all yours to change before saving.",
-      "blank": "Blank",
-      "research": {
-        "label": "Research",
-        "name": "Researcher"
+      "backend": {
+        "name": "Backend",
+        "does": "Looks after APIs, data and services"
       },
       "qa": {
-        "label": "QA",
-        "name": "QA"
-      }
+        "name": "QA",
+        "does": "Tests and checks the changes, with proof"
+      },
+      "docs": {
+        "name": "Docs",
+        "does": "Keeps the docs and release notes current"
+      },
+      "mobile": {
+        "name": "Mobile",
+        "does": "Looks after the mobile app"
+      },
+      "team_one": "Code team · {{count}}",
+      "team_other": "Code team · {{count}}"
     },
     "spend": {
       "title": "This month's cost",
@@ -912,6 +918,23 @@
       "ownConversation": "Its conversation",
       "quiet_one": "Nothing in the last day.",
       "quiet_other": "Nothing in the last {{count}} days."
+    },
+    "newAgent": {
+      "stepOf": "New agent · {{current}} of {{total}}",
+      "who": "Who is it?",
+      "where": "Where does it work?",
+      "start": "How does it start?",
+      "afterWho": "Next: where it works → how it starts",
+      "afterWhere": "Next: how it starts",
+      "continue": "Continue",
+      "back": "Back",
+      "create": "Create {{name}}",
+      "createTeam_one": "Create {{count}}",
+      "createTeam_other": "Create all {{count}}",
+      "role": "What it does",
+      "shape": "Shape",
+      "color": "Color",
+      "teamHint": "Each with its own role and face. The ones you already have are left out; change anything later in Edit."
     }
   },
   "sidebar": {
@@ -4357,7 +4380,7 @@
       "agents": {
         "label": "Reviewer agent",
         "summary": "Checks the task's changes and hands you findings ready to fix.",
-        "whatIs": "The agents live in [Agents] in the sidebar. DCC ships the [Reviewer], and you build the rest of the team in [New agent], blank or from a template (Research, QA). DCC also ships the [Coordinator], who leads the team's conversation: with @ you pick who answers, without it the Coordinator answers and passes it on. The Reviewer reads the task's changes, lists findings by file and line, and lets you send them to the agent that wrote the code. It does not edit files.",
+        "whatIs": "The agents live in [Agents] in the sidebar. DCC ships the [Reviewer], and you build the rest of the team in [New agent], in three steps, blank or from a template (Frontend, Backend, QA, Docs, Mobile), or make Frontend, Backend and QA at once with [Code team]. DCC also ships the [Coordinator], who leads the team's conversation: with @ you pick who answers, without it the Coordinator answers and passes it on. The Reviewer reads the task's changes, lists findings by file and line, and lets you send them to the agent that wrote the code. It does not edit files.",
         "whenToUse": "When a turn ends with changes and you want a second read before committing, or when your review was requested on a PR.",
         "steps": [
           "When a turn ends with changes, the mascot appears above the composer asking whether it may review. Select [Yes, go ahead]. You can also ask from the task's Git actions menu.",

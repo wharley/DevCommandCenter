@@ -779,8 +779,6 @@
       "projectsHint": "Onde ele aparece nas tarefas e onde os gatilhos agem.",
       "projectsAll": "Todos",
       "back": "Voltar para {{agent}}",
-      "newTitle": "Novo agente",
-      "backToTeam": "Voltar",
       "role": "Papel",
       "roleHint": "Quem ele é e o que faz. Vai com cada turno dele, como instrução.",
       "kickoff": "Ao chamar",
@@ -795,21 +793,29 @@
       "limitNone": "Sem limite"
     },
     "templates": {
-      "talk": {
-        "label": "Conversando",
-        "draft": "Quero montar um agente novo: "
+      "title": "Ou comece de",
+      "frontend": {
+        "name": "Frontend",
+        "does": "Cuida de telas, componentes e CSS"
       },
-      "title": "Começar de",
-      "hint": "Um modelo preenche o nome, o papel, o que pedir ao chamar e o bichinho. Tudo continua seu para mudar antes de salvar.",
-      "blank": "Do zero",
-      "research": {
-        "label": "Pesquisa",
-        "name": "Pesquisador"
+      "backend": {
+        "name": "Backend",
+        "does": "Cuida de APIs, dados e serviços"
       },
       "qa": {
-        "label": "QA",
-        "name": "QA"
-      }
+        "name": "QA",
+        "does": "Testa e confere as mudanças, com prova"
+      },
+      "docs": {
+        "name": "Docs",
+        "does": "Mantém a documentação e as notas de versão em dia"
+      },
+      "mobile": {
+        "name": "Mobile",
+        "does": "Cuida do app de celular"
+      },
+      "team_one": "Time de código · {{count}}",
+      "team_other": "Time de código · {{count}}"
     },
     "spend": {
       "title": "Custo do mês",
@@ -912,6 +918,23 @@
       "ownConversation": "Conversa dele",
       "quiet_one": "Nada no último dia.",
       "quiet_other": "Nada nos últimos {{count}} dias."
+    },
+    "newAgent": {
+      "stepOf": "Novo agente · {{current}} de {{total}}",
+      "who": "Quem é?",
+      "where": "Onde trabalha?",
+      "start": "Como começa?",
+      "afterWho": "Depois: onde trabalha → como começa",
+      "afterWhere": "Depois: como começa",
+      "continue": "Continuar",
+      "back": "Voltar",
+      "create": "Criar {{name}}",
+      "createTeam_one": "Criar {{count}}",
+      "createTeam_other": "Criar os {{count}}",
+      "role": "O que faz",
+      "shape": "Forma",
+      "color": "Cor",
+      "teamHint": "Cada um com o seu papel e o seu bichinho. Os que você já tem ficam de fora; depois dá para mudar tudo em Editar."
     }
   },
   "sidebar": {
@@ -4357,7 +4380,7 @@
       "agents": {
         "label": "Agente Revisor",
         "summary": "Confere as mudanças da tarefa e entrega achados prontos para corrigir.",
-        "whatIs": "Os agentes ficam em [Agentes] na barra lateral. O DCC vem com o [Revisor], e você monta o resto da equipe em [Novo agente], do zero ou a partir de um modelo (Pesquisa, QA). O DCC também vem com o [Coordenador], que conduz a conversa da equipe: com @ você escolhe quem responde, sem @ o Coordenador responde e passa adiante. O Revisor lê as mudanças da tarefa, lista os achados com arquivo e linha e deixa você mandá-los ao agente que escreveu o código. Ele não edita arquivos.",
+        "whatIs": "Os agentes ficam em [Agentes] na barra lateral. O DCC vem com o [Revisor], e você monta o resto da equipe em [Novo agente], em três telas, do zero ou a partir de um modelo (Frontend, Backend, QA, Docs, Mobile), ou cria Frontend, Backend e QA de uma vez em [Time de código]. O DCC também vem com o [Coordenador], que conduz a conversa da equipe: com @ você escolhe quem responde, sem @ o Coordenador responde e passa adiante. O Revisor lê as mudanças da tarefa, lista os achados com arquivo e linha e deixa você mandá-los ao agente que escreveu o código. Ele não edita arquivos.",
         "whenToUse": "Quando um turno termina com mudanças e você quer uma segunda leitura antes de commitar, ou quando pediram a sua revisão num PR.",
         "steps": [
           "Ao fim de um turno com mudanças, o mascote aparece acima do composer perguntando se pode revisar. Clique em [Sim, pode]. Você também pode pedir pelo menu Ações git da tarefa.",

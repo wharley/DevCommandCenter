@@ -74,9 +74,9 @@ impl AgentEditor {
             .collect()
     }
 
-    /// The two rows: shape, then color.
-    pub(super) fn look_rows(&self, cx: &mut Context<Self>) -> AnyElement {
-        let shapes = self.look_row(
+    /// "Forma": a tile per shape, in the mascot's color.
+    pub(super) fn look_shapes(&self, cx: &mut Context<Self>) -> AnyElement {
+        let tiles = self.look_row(
             "shape",
             AGENT_AVATAR_SHAPES.iter().copied(),
             str::to_string,
@@ -84,7 +84,17 @@ impl AgentEditor {
             |avatar, shape| avatar.shape = shape.to_string(),
             cx,
         );
-        let colors = self.look_row(
+        div()
+            .flex()
+            .flex_wrap()
+            .gap(px(6.0))
+            .children(tiles)
+            .into_any_element()
+    }
+
+    /// "Cor": a tile per color, in the mascot's shape.
+    pub(super) fn look_colors(&self, cx: &mut Context<Self>) -> AnyElement {
+        let tiles = self.look_row(
             "color",
             AGENT_AVATAR_COLORS.iter().copied(),
             str::to_string,
@@ -92,13 +102,22 @@ impl AgentEditor {
             |avatar, color| avatar.color = color.to_string(),
             cx,
         );
-        let row = |tiles: Vec<AnyElement>| div().flex().flex_wrap().gap(px(6.0)).children(tiles);
+        div()
+            .flex()
+            .flex_wrap()
+            .gap(px(6.0))
+            .children(tiles)
+            .into_any_element()
+    }
+
+    /// The two rows: shape, then color.
+    pub(super) fn look_rows(&self, cx: &mut Context<Self>) -> AnyElement {
         div()
             .flex()
             .flex_col()
             .gap(px(6.0))
-            .child(row(shapes))
-            .child(row(colors))
+            .child(self.look_shapes(cx))
+            .child(self.look_colors(cx))
             .into_any_element()
     }
 }

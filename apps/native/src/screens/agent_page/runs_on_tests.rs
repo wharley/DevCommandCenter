@@ -32,6 +32,15 @@ fn catalog() -> Vec<dcc_core::domain::provider::ProviderDescriptor> {
     .unwrap()
 }
 
+/// An agent already saved: "Editar" is the whole form ("Novo agente" asks
+/// in steps, `editor_steps`).
+fn saved_agent() -> crate::data::agents::AgentRecord {
+    let mut agent = super::editor_role::blank_agent();
+    agent.id = "a-1".into();
+    agent.name = "QA".into();
+    agent
+}
+
 #[gpui::test]
 fn a_model_and_its_effort_are_picked_from_the_panel(cx: &mut TestAppContext) {
     cx.update(|cx| {
@@ -39,9 +48,8 @@ fn a_model_and_its_effort_are_picked_from_the_panel(cx: &mut TestAppContext) {
         crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
         crate::ui::text_input::bind_keys(cx);
     });
-    let (editor, cx) = cx.add_window_view(|window, cx| {
-        AgentEditor::new(super::editor_role::blank_agent(), catalog(), window, cx)
-    });
+    let (editor, cx) =
+        cx.add_window_view(|window, cx| AgentEditor::new(saved_agent(), catalog(), window, cx));
     cx.simulate_resize(gpui::size(gpui::px(1100.0), gpui::px(2400.0)));
     cx.run_until_parked();
     let click = |cx: &mut gpui::VisualTestContext, selector: &'static str| {
@@ -101,9 +109,8 @@ fn the_tasks_mode_shows_while_the_agent_opens_tasks(cx: &mut TestAppContext) {
         crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
         crate::ui::text_input::bind_keys(cx);
     });
-    let (editor, cx) = cx.add_window_view(|window, cx| {
-        AgentEditor::new(super::editor_role::blank_agent(), catalog(), window, cx)
-    });
+    let (editor, cx) =
+        cx.add_window_view(|window, cx| AgentEditor::new(saved_agent(), catalog(), window, cx));
     cx.simulate_resize(gpui::size(gpui::px(1100.0), gpui::px(4000.0)));
     cx.run_until_parked();
     // It opens tasks by default: the mode is there, on "Perguntar".

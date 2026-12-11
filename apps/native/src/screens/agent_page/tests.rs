@@ -406,46 +406,69 @@ fn the_team_lists_the_agents_and_makes_a_new_one(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(page.read_with(cx, |page, _| page.agent_id.clone()), "a-2");
 
-    // "Novo agente": the editor on a blank agent, with its role to write.
+    // "Novo agente": three steps, the first asking who it is.
     let new_agent = cx.debug_bounds("team-new-agent").unwrap();
     cx.simulate_click(new_agent.center(), Modifiers::none());
     cx.run_until_parked();
     assert!(cx.debug_bounds("agent-editor").is_some());
+    assert!(cx.debug_bounds("agent-editor-progress").is_some());
     assert!(cx.debug_bounds("agent-editor-role").is_some());
-    assert!(cx.debug_bounds("agent-editor-kickoff").is_some());
+    assert!(cx.debug_bounds("agent-editor-kickoff").is_none());
     let editor = page.read_with(cx, |page, _| page.editor.as_ref().unwrap().0.clone());
-    // A template fills the role and the mascot; "Do zero" empties them again.
-    let qa = cx.debug_bounds("agent-editor-template-2").unwrap();
-    cx.simulate_click(qa.center(), Modifiers::none());
-    cx.run_until_parked();
+    let click = |cx: &mut gpui::VisualTestContext, selector: &'static str| {
+        let at = cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector}"));
+        cx.simulate_click(at.center(), Modifiers::none());
+        cx.run_until_parked();
+    };
+    // A template fills the role and the mascot; blank empties them again.
+    click(cx, "agent-editor-template-qa");
     editor.update(cx, |editor, cx| {
         assert_eq!(editor.template, Some("qa"));
         assert_eq!(editor.name.read(cx).text(), "QA");
-        assert!(editor.role.read(cx).text().contains("never fix"));
+        assert_eq!(
+            editor.role.read(cx).text(),
+            "Testa e confere as mudanças, com prova"
+        );
+        assert!(editor.extra.read(cx).text().contains("never fix"));
         assert_eq!(editor.avatar.shape, "ghost");
         editor.apply_template(None, cx);
         assert!(editor.role.read(cx).text().is_empty());
+        assert!(editor.extra.read(cx).text().is_empty());
     });
-    // "Limite mensal": 2M tokens.
-    let limit = cx.debug_bounds("agent-editor-limit-2").unwrap();
-    cx.simulate_click(limit.center(), Modifiers::none());
     cx.run_until_parked();
-    // "Acesso": the browser only reads.
-    let browser = cx.debug_bounds("agent-editor-access-browser-1").unwrap();
-    cx.simulate_click(browser.center(), Modifiers::none());
+    // "Time de código": the members it would make, then back to one.
+    click(cx, "agent-editor-team");
+    assert!(cx.debug_bounds("agent-editor-team-members").is_some());
+    click(cx, "agent-editor-template-frontend");
+    assert!(cx.debug_bounds("agent-editor-team-members").is_none());
+    editor.update(cx, |editor, cx| editor.apply_template(None, cx));
     cx.run_until_parked();
+    // No name or role yet: "Continuar" holds.
+    click(cx, "agent-editor-next");
+    editor.read_with(cx, |editor, _| assert_eq!(editor.step, 0));
     editor.update(cx, |editor, cx| {
         assert!(editor.is_new());
         editor.name.update(cx, |input, cx| input.set_text("QA", cx));
-        // No role yet: nothing to save.
-        assert!(!editor.can_save(cx));
         editor
             .role
             .update(cx, |area, cx| area.set_text("Teste o caminho mudado.", cx));
         assert!(editor.can_save(cx));
-        editor.api = Some(crate::data::desktop_api::DesktopApi::new(port, "k"));
-        editor.save(cx);
     });
+    cx.run_until_parked();
+    // "Onde trabalha?", then "Como começa?".
+    click(cx, "agent-editor-next");
+    assert!(cx.debug_bounds("agent-editor-runs-on").is_some());
+    click(cx, "agent-editor-next");
+    assert!(cx.debug_bounds("agent-editor-auto-start").is_some());
+    click(cx, "agent-editor-prev");
+    editor.read_with(cx, |editor, _| assert_eq!(editor.step, 1));
+    click(cx, "agent-editor-next");
+    editor.update(cx, |editor, _| {
+        editor.api = Some(crate::data::desktop_api::DesktopApi::new(port, "k"));
+    });
+    click(cx, "agent-editor-save");
     cx.run_until_parked();
     assert!(
         crate::test_support::desktop_done(&desktop, || cx.run_until_parked()),
@@ -456,8 +479,9 @@ fn the_team_lists_the_agents_and_makes_a_new_one(cx: &mut TestAppContext) {
     let body: serde_json::Value = serde_json::from_str(&seen[0].1).unwrap();
     assert_eq!(body["name"], "QA");
     assert_eq!(body["role"], "Teste o caminho mudado.");
-    assert_eq!(body["monthlyTokenLimit"], 2_000_000);
-    assert_eq!(body["toolAccess"]["groups"]["browser"], "read");
+    // What it may use starts at the default; "Editar" changes it.
+    assert_eq!(body["monthlyTokenLimit"], serde_json::Value::Null);
+    assert_eq!(body["autoStartTasks"], false);
     // Saved, the page goes to the new agent.
     page.read_with(cx, |page, _| {
         assert_eq!(page.agent_id, "a-new");

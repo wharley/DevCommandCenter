@@ -9,7 +9,6 @@ use dcc_core::domain::agent_proposal::AgentProposal;
 
 use crate::data::agent_proposals::draft_record;
 use crate::data::agents::AgentRecord;
-use crate::i18n::Translate;
 
 impl AgentPage {
     /// "Editar": the stored values, read when it opens.
@@ -74,12 +73,6 @@ impl AgentPage {
                 page.editor = None;
                 page.editing_proposal = None;
                 cx.notify();
-            }
-            // "Conversando": the room, asked to build one.
-            editor::EditorEvent::Talk => {
-                page.editor = None;
-                let draft = cx.t("agents.templates.talk.draft").to_string();
-                page.open_room(Some(draft), cx);
             }
             // The sidebar reads the agents again right away.
             editor::EditorEvent::Saved => page.reload_agents(cx),

@@ -42,6 +42,7 @@ mod editor_look;
 mod editor_projects;
 mod editor_role;
 mod editor_sections;
+mod editor_steps;
 mod editor_task_mode;
 mod editor_templates;
 mod execution;
