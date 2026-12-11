@@ -406,28 +406,38 @@ impl AgentPage {
     /// "Perfil": the page as it is, or its editor.
     fn settings_body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let colors = cx.theme().colors.clone();
-        let Some(data) = self.sidebar.read(cx).agent_page(&self.agent_id) else {
-            return div()
-                .debug_selector(|| "agent-page-missing".into())
-                .flex()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .bg(colors.background)
-                .text_size(px(13.0))
-                .text_color(colors.muted_foreground)
-                .child(cx.t("agents.page.missing"))
-                .into_any_element();
-        };
-        let Some((editor, _)) = &self.editor else {
-            return self.profile_body(&data, window, cx);
+        let data = self.sidebar.read(cx).agent_page(&self.agent_id);
+        let editor = self.editor.as_ref().map(|(editor, _)| editor.clone());
+        // "Editar" on the agent itself; "Novo agente" and a proposal edited
+        // stand on their own, the agent last on the page may be gone.
+        let own = editor
+            .as_ref()
+            .is_some_and(|editor| !editor.read(cx).is_new())
+            && self.editing_proposal.is_none();
+        let (data, editor) = match (data, editor) {
+            (Some(data), None) => return self.profile_body(&data, window, cx),
+            (Some(data), Some(editor)) => (Some(data), editor),
+            (None, Some(editor)) if !own => (None, editor),
+            _ => {
+                return div()
+                    .debug_selector(|| "agent-page-missing".into())
+                    .flex()
+                    .size_full()
+                    .items_center()
+                    .justify_center()
+                    .bg(colors.background)
+                    .text_size(px(13.0))
+                    .text_color(colors.muted_foreground)
+                    .child(cx.t("agents.page.missing"))
+                    .into_any_element();
+            }
         };
         // "Editar" takes the page, with a way back to it; on the agent
         // itself, what changes at once (triggers, routines, memory) follows
         // the form.
-        let editor = editor.clone();
-        let own = !editor.read(cx).is_new() && self.editing_proposal.is_none();
-        let live = own.then(|| self.live_settings(&data, window, cx));
+        let live = data
+            .filter(|_| own)
+            .map(|data| self.live_settings(&data, window, cx));
         div()
             .id("agent-editor-page")
             .size_full()

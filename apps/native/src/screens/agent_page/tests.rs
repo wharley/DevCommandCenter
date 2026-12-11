@@ -151,6 +151,11 @@ fn the_page_shows_the_agent_and_opens_its_conversations(cx: &mut TestAppContext)
     page.update(cx, |page, cx| page.show("gone".into(), cx));
     cx.run_until_parked();
     assert!(cx.debug_bounds("agent-page-missing").is_some());
+    // "Novo agente" does not lean on the agent last on the page.
+    page.update_in(cx, |page, window, cx| page.open_new_agent(window, cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("agent-page-missing").is_none());
+    assert!(cx.debug_bounds("agent-editor").is_some());
 }
 
 #[test]
