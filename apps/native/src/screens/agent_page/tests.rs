@@ -210,17 +210,14 @@ fn the_editor_saves_what_the_person_owns(cx: &mut TestAppContext) {
     // The Reviewer's role is DCC's.
     assert!(cx.debug_bounds("agent-editor-role").is_none());
     let editor = page.read_with(cx, |page, _| page.editor.as_ref().unwrap().0.clone());
-    let bounds = cx.debug_bounds("agent-editor-color-pink").unwrap();
-    cx.simulate_click(bounds.center(), Modifiers::none());
-    cx.run_until_parked();
-    // Arms are the octopus': another shape drops that row.
-    assert!(cx.debug_bounds("agent-editor-arms-4").is_some());
-    for tile in ["agent-editor-shape-ghost", "agent-editor-accessory-cap"] {
+    // The mascot is a shape and a color; nothing else to pick.
+    for tile in ["agent-editor-color-orange", "agent-editor-shape-ghost"] {
         let bounds = cx.debug_bounds(tile).unwrap();
         cx.simulate_click(bounds.center(), Modifiers::none());
         cx.run_until_parked();
     }
     assert!(cx.debug_bounds("agent-editor-arms-4").is_none());
+    assert!(cx.debug_bounds("agent-editor-accessory-cap").is_none());
     // Every project at first; picking one narrows it, "Todos" brings all back.
     assert!(cx.debug_bounds("agent-editor-project-all").is_some());
     assert!(cx.debug_bounds("agent-editor-project-1").is_some());
@@ -275,9 +272,8 @@ fn the_editor_saves_what_the_person_owns(cx: &mut TestAppContext) {
     let seen = desktop.join().unwrap();
     let body: serde_json::Value = serde_json::from_str(&seen[0].1).unwrap();
     assert_eq!(body["name"], "Crítico");
-    assert_eq!(body["avatar"]["color"], "pink");
+    assert_eq!(body["avatar"]["color"], "orange");
     assert_eq!(body["avatar"]["shape"], "ghost");
-    assert_eq!(body["avatar"]["accessory"], "cap");
     assert_eq!(body["providerId"], "codex");
     assert_eq!(body["projects"], serde_json::json!(["p-loja"]));
     assert_eq!(body["offerPrompt"], "");

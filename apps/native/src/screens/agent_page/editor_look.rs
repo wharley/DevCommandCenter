@@ -1,11 +1,7 @@
-//! The mascot part of "Editar …": the shape, the color, what it wears and,
-//! on the octopus, its arms; the eyes for every shape. Each tile is the
+//! The mascot part of "Editar …": the shape and the color. Each tile is the
 //! mascot as it would look, so the choice reads at a glance.
 
-use dcc_core::domain::agent::{
-    AGENT_AVATAR_ACCESSORIES, AGENT_AVATAR_COLORS, AGENT_AVATAR_EYES, AGENT_AVATAR_MAX_ARMS,
-    AGENT_AVATAR_MIN_ARMS, AGENT_AVATAR_SHAPES, AgentAvatar,
-};
+use dcc_core::domain::agent::{AGENT_AVATAR_COLORS, AGENT_AVATAR_SHAPES, AgentAvatar};
 use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
 
 use super::editor::AgentEditor;
@@ -45,13 +41,10 @@ impl AgentEditor {
                 cx.notify();
             }))
             .child(AgentAvatarView::new(
-                SharedString::from(format!(
-                    "{}-{}-{}-{}-{}",
-                    avatar.shape, avatar.color, avatar.arms, avatar.eyes, avatar.accessory
-                )),
+                SharedString::from(format!("{}-{}", avatar.shape, avatar.color)),
                 &avatar,
                 None,
-                28.0,
+                32.0,
             ))
             .into_any_element()
     }
@@ -81,7 +74,7 @@ impl AgentEditor {
             .collect()
     }
 
-    /// The four rows: shape, color, accessory, then arms (octopus) and eyes.
+    /// The two rows: shape, then color.
     pub(super) fn look_rows(&self, cx: &mut Context<Self>) -> AnyElement {
         let shapes = self.look_row(
             "shape",
@@ -95,38 +88,10 @@ impl AgentEditor {
             "color",
             AGENT_AVATAR_COLORS.iter().copied(),
             str::to_string,
-            |avatar, color| avatar.color == color,
+            |avatar, color| crate::agent::same_color(&avatar.color, color),
             |avatar, color| avatar.color = color.to_string(),
             cx,
         );
-        let accessories = self.look_row(
-            "accessory",
-            AGENT_AVATAR_ACCESSORIES.iter().copied(),
-            str::to_string,
-            |avatar, item| avatar.accessory == item,
-            |avatar, item| avatar.accessory = item.to_string(),
-            cx,
-        );
-        let mut details = if self.avatar.shape == "octopus" {
-            self.look_row(
-                "arms",
-                AGENT_AVATAR_MIN_ARMS..=AGENT_AVATAR_MAX_ARMS,
-                |arms| arms.to_string(),
-                |avatar, arms| avatar.arms == arms,
-                |avatar, arms| avatar.arms = arms,
-                cx,
-            )
-        } else {
-            Vec::new()
-        };
-        details.extend(self.look_row(
-            "eyes",
-            AGENT_AVATAR_EYES.iter().copied(),
-            str::to_string,
-            |avatar, eyes| avatar.eyes == eyes,
-            |avatar, eyes| avatar.eyes = eyes.to_string(),
-            cx,
-        ));
         let row = |tiles: Vec<AnyElement>| div().flex().flex_wrap().gap(px(6.0)).children(tiles);
         div()
             .flex()
@@ -134,8 +99,6 @@ impl AgentEditor {
             .gap(px(6.0))
             .child(row(shapes))
             .child(row(colors))
-            .child(row(accessories))
-            .child(row(details))
             .into_any_element()
     }
 }

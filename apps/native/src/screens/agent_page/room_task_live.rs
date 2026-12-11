@@ -190,8 +190,7 @@ impl TeamRoom {
                         &run.agent.avatar,
                         Mood::Working,
                         22.0,
-                    )
-                    .on_clock(),
+                    ),
                 )
                 .child(
                     div()

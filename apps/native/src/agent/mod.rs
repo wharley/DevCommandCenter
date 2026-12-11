@@ -1,11 +1,11 @@
-//! A resident agent's face: the DCC mascot in the agent's color, arms and
-//! eyes, showing what it is doing.
+//! A resident agent's face: the clay mascot in the agent's shape and
+//! color, showing what it is doing (`clay`).
 
 mod avatar;
+mod clay;
 mod mood;
 mod robot;
-mod shapes;
 
-pub use avatar::{AgentAvatarView, rgb as avatar_rgb};
+pub use avatar::{AgentAvatarView, rgb as avatar_rgb, same_color};
 pub use mood::{MascotBlink, Mood, MoodAvatarView};
 pub use robot::{AgentMascot, RobotState, robot_key};

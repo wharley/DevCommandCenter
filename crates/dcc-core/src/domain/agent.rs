@@ -19,7 +19,13 @@ pub const MAX_AGENT_KICKOFF_CHARS: usize = 2_000;
 pub const MAX_AGENT_OFFER_CHARS: usize = 200;
 pub const MAX_AGENT_EXTRA_CHARS: usize = 2_000;
 pub const MAX_AGENT_EFFORT_CHARS: usize = 32;
-pub const AGENT_AVATAR_COLORS: &[&str] = &["blue", "cyan", "violet", "amber", "green", "pink"];
+/// The mascot's eight colors (the clay mascot's palette).
+pub const AGENT_AVATAR_COLORS: &[&str] = &[
+    "blue", "orange", "green", "violet", "red", "teal", "yellow", "gray",
+];
+/// Colors offered before the clay mascot: still accepted (agents keep
+/// them), drawn as the closest of the eight.
+pub const AGENT_AVATAR_LEGACY_COLORS: &[&str] = &["cyan", "amber", "pink"];
 pub const AGENT_AVATAR_EYES: &[&str] = &["round", "smile", "visor"];
 pub const AGENT_AVATAR_MIN_ARMS: u8 = 3;
 pub const AGENT_AVATAR_MAX_ARMS: u8 = 5;
@@ -290,7 +296,8 @@ impl ResidentAgentDraft {
                 "agent extra instructions must have at most {MAX_AGENT_EXTRA_CHARS} characters"
             ));
         }
-        if !AGENT_AVATAR_COLORS.contains(&self.avatar.color.as_str())
+        let color = self.avatar.color.as_str();
+        if !(AGENT_AVATAR_COLORS.contains(&color) || AGENT_AVATAR_LEGACY_COLORS.contains(&color))
             || !AGENT_AVATAR_EYES.contains(&self.avatar.eyes.as_str())
             || !(AGENT_AVATAR_MIN_ARMS..=AGENT_AVATAR_MAX_ARMS).contains(&self.avatar.arms)
             || !AGENT_AVATAR_SHAPES.contains(&self.avatar.shape.as_str())

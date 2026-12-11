@@ -1,148 +1,136 @@
-//! `AgentAvatar`: the mascot drawn from the same SVG the desktop builds, as
-//! an image (gradient-free, but built per agent and state). It bobs while
-//! the agent works (`dcc-agent-bob`, 1.1s).
+//! `AgentAvatarView`: an agent's mascot (`clay`) in a session's state —
+//! working, needing the person, its result ready — at one of the scale's
+//! sizes. It moves on the shared clock (`ui::pulse`) only from 32 px up.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use dcc_core::domain::agent::AgentAvatar;
-use gpui::{App, Image, ImageFormat, Window, div, img, prelude::*, px};
+use gpui::{App, RenderImage, Window, div, img, prelude::*, px};
 
+use super::clay::{self, Badge, Inks, Look, Pose};
 use crate::data::agents::AgentState;
+use crate::theme::color::css_hex;
+use crate::theme::{ActiveTheme, Appearance};
+use crate::ui::pulse::Rate;
 
-const INK: &str = "#0b1220";
-/// One `dcc-agent-bob`.
-pub(super) const BOB: Duration = Duration::from_millis(1100);
-
-fn color(name: &str) -> &'static str {
-    match name {
-        "cyan" => "#20BEFF",
-        "violet" => "#8B5CF6",
-        "amber" => "#F2A93B",
-        "green" => "#34C28A",
-        "pink" => "#F472B6",
-        _ => "#356EFF",
-    }
+/// The tint of an agent's color, as `0xRRGGBB`.
+pub fn rgb(color: &str) -> u32 {
+    clay::rgb(color)
 }
 
-/// The color's value, as `0xRRGGBB`, for tints drawn from it.
-pub fn rgb(name: &str) -> u32 {
-    u32::from_str_radix(color(name).trim_start_matches('#'), 16).unwrap_or(0x356EFF)
+/// Whether two color names draw the same (an older name and its match).
+pub fn same_color(a: &str, b: &str) -> bool {
+    clay::base(a, false) == clay::base(b, false)
 }
 
-pub(super) fn eyes(style: &str) -> String {
-    match style {
-        "smile" => format!(
-            r##"<path d="M32 48q7 -9 14 0M54 48q7 -9 14 0" fill="none" stroke="{INK}" stroke-width="4.5" stroke-linecap="round"/>"##
-        ),
-        "resting" => format!(
-            r##"<path d="M32 46h14M54 46h14" fill="none" stroke="{INK}" stroke-width="4.5" stroke-linecap="round"/>"##
-        ),
-        "visor" => format!(
-            r##"<rect x="27" y="38" width="46" height="16" rx="8" fill="{INK}"/><circle cx="40" cy="46" r="3.2" fill="#fff"/><circle cx="60" cy="46" r="3.2" fill="#fff"/>"##
-        ),
-        _ => {
-            let (dx, y) = if style == "focus" {
-                (0.0, 50.0)
-            } else {
-                (1.5, 47.0)
-            };
-            format!(
-                r##"<ellipse cx="39" cy="46" rx="7.5" ry="8.5" fill="#fff"/><ellipse cx="61" cy="46" rx="7.5" ry="8.5" fill="#fff"/><circle cx="{}" cy="{y}" r="3.8" fill="{INK}"/><circle cx="{}" cy="{y}" r="3.8" fill="{INK}"/>"##,
-                39.0 + dx,
-                61.0 + dx
-            )
-        }
-    }
-}
+/// One frame rasterized here, at `pixels` square, kept for the app's life
+/// (a few per agent and size). Drawn now rather than handed to `img` as an
+/// SVG: GPUI loads a new image in the background and then redraws the view,
+/// which every frame of a loop would do once.
+type Rasters = Mutex<HashMap<(String, u32), Arc<RenderImage>>>;
 
-/// What sets one face apart: its eyes, how faint it is, the raised arm
-/// and the badge, and anything drawn over it (`mood`'s "z").
-pub(super) struct Face {
-    pub eyes: String,
-    pub opacity: f32,
-    pub raised_arm: bool,
-    pub badge: String,
-    pub extra: String,
-}
-
-/// The mascot's body in the agent's color and arms, with `face` on it.
-pub(super) fn draw(avatar: &AgentAvatar, face: Face) -> String {
-    let fill = color(&avatar.color);
-    let shape = super::shapes::silhouette(&avatar.shape, avatar.arms, fill);
-    let mut body = String::new();
-    if face.raised_arm && shape.raises_arm {
-        body.push_str(&format!(
-            r##"<rect x="78" y="14" width="13" height="40" rx="6.5" fill="{fill}" transform="rotate(24 84 52)"/>"##
-        ));
-    }
-    body.push_str(&shape.body);
-    // Eyes are drawn for the octopus' head; other shapes carry them lower.
-    body.push_str(&format!(
-        r##"<g transform="translate(0 {})">{}</g>"##,
-        shape.eyes_dy, face.eyes
-    ));
-    body.push_str(&super::shapes::accessory(
-        &avatar.accessory,
-        &avatar.shape,
-        shape.eyes_dy,
-    ));
-    format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><g opacity="{}">{body}</g>{}{}</svg>"##,
-        face.opacity, face.badge, face.extra
-    )
-}
-
-/// The badge of a finished result or of a wait on the person.
-pub(super) fn badge(state: Option<AgentState>) -> String {
-    match state {
-        Some(AgentState::NeedsYou) => format!(
-            r##"<circle cx="82" cy="80" r="15" fill="#F2A93B"/><path d="M82 72v9" stroke="{INK}" stroke-width="4" stroke-linecap="round"/><circle cx="82" cy="87" r="2.3" fill="{INK}"/>"##
-        ),
-        Some(AgentState::Done) => format!(
-            r##"<circle cx="82" cy="80" r="15" fill="#34C28A"/><path d="M75.5 80.5l4.5 4.5 8-9" fill="none" stroke="{INK}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>"##
-        ),
-        _ => String::new(),
-    }
-}
-
-/// The desktop's SVG, element for element.
-pub fn avatar_svg(avatar: &AgentAvatar, state: Option<AgentState>) -> String {
-    let eye_style = match state {
-        Some(AgentState::Idle) => "resting",
-        Some(AgentState::Working) => "focus",
-        Some(AgentState::Done) => "smile",
-        Some(AgentState::NeedsYou) => "round",
-        None => avatar.eyes.as_str(),
-    };
-    draw(
-        avatar,
-        Face {
-            eyes: eyes(eye_style),
-            opacity: if state == Some(AgentState::Idle) {
-                0.6
-            } else {
-                1.0
-            },
-            raised_arm: state == Some(AgentState::NeedsYou),
-            badge: badge(state),
-            extra: String::new(),
-        },
-    )
-}
-
-/// One image per distinct face, kept for the app's life (a handful).
-pub(super) fn image(svg: String) -> Arc<Image> {
-    static CACHE: OnceLock<Mutex<HashMap<String, Arc<Image>>>> = OnceLock::new();
+fn raster(svg: String, pixels: u32) -> Option<Arc<RenderImage>> {
+    static CACHE: OnceLock<Rasters> = OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
     let mut cache = cache.lock().expect("avatar cache");
-    cache
-        .entry(svg)
-        .or_insert_with_key(|svg| {
-            Arc::new(Image::from_bytes(ImageFormat::Svg, svg.as_bytes().to_vec()))
-        })
-        .clone()
+    if let Some(image) = cache.get(&(svg.clone(), pixels)) {
+        return Some(image.clone());
+    }
+    let tree = resvg::usvg::Tree::from_str(&svg, &Default::default()).ok()?;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(pixels, pixels)?;
+    let scale = pixels as f32 / tree.size().width();
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
+    // GPUI draws BGRA, premultiplied as tiny-skia leaves it.
+    let mut bytes = pixmap.take();
+    for pixel in bytes.chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+    }
+    let frame = image::RgbaImage::from_raw(pixels, pixels, bytes)?;
+    let image = Arc::new(RenderImage::new(vec![image::Frame::new(frame)]));
+    cache.insert((svg, pixels), image.clone());
+    Some(image)
+}
+
+/// The theme's colors a mascot is drawn with.
+pub(super) fn inks(cx: &App) -> (Inks, bool) {
+    let theme = cx.theme();
+    let colors = &theme.colors;
+    (
+        Inks {
+            ground: css_hex(colors.background),
+            attention: css_hex(colors.warning),
+            success: css_hex(colors.success),
+            running: css_hex(colors.info),
+            muted: css_hex(colors.muted),
+            muted_fg: css_hex(colors.muted_foreground),
+        },
+        theme.appearance == Appearance::Dark,
+    )
+}
+
+/// A mascot drawn at `size` in `pose`, moving on the shared clock when the
+/// pose moves and the size allows. `blink` shuts the eyes of a still one.
+pub(super) fn mascot(
+    id: gpui::ElementId,
+    avatar: &AgentAvatar,
+    (pose, badge): (Pose, Option<Badge>),
+    blink: bool,
+    size: f32,
+    window: &Window,
+    cx: &App,
+) -> gpui::AnyElement {
+    let size = clay::snap(size);
+    let pixels = (size * window.scale_factor()).ceil() as u32;
+    let (inks, dark) = inks(cx);
+    let (shape, color) = (avatar.shape.clone(), avatar.color.clone());
+    let grain = clay::seed(&format!("{shape}{color}"));
+    let draw = move |phase: f32, blink: bool| {
+        let look = Look {
+            shape: &shape,
+            color: &color,
+            dark,
+            pose,
+            badge,
+            blink,
+            phase,
+            inks: &inks,
+            seed: grain,
+        };
+        div().size(px(size)).flex_shrink_0().children(
+            raster(clay::frame(&look, size), pixels).map(|image| img(image).size(px(size))),
+        )
+    };
+    let frame = div().flex_shrink_0().size(px(size));
+    match pose.motion() {
+        Some((period, frames)) if size >= clay::STILL_BELOW => {
+            // Each placement starts its loop somewhere else.
+            let offset = (clay::seed(&format!("{id:?}")) % 1000) as f32 / 1000.0;
+            crate::ui::pulse_loop(
+                id,
+                Duration::from_millis(period),
+                Rate::Half,
+                move |phase| frame.child(draw(clay::quantize(phase + offset, frames), false)),
+            )
+            .into_any_element()
+        }
+        _ => frame.child(draw(0.0, blink)).into_any_element(),
+    }
+}
+
+/// The pose and badge of a session in `state`.
+fn session_pose(state: Option<AgentState>) -> (Pose, Option<Badge>) {
+    match state {
+        Some(AgentState::Working) => (Pose::Working, Some(Badge::Running)),
+        Some(AgentState::NeedsYou) => (Pose::NeedsYou, Some(Badge::NeedsYou)),
+        Some(AgentState::Done) => (Pose::Done, Some(Badge::Done)),
+        Some(AgentState::Idle) | None => (Pose::Idle, None),
+    }
 }
 
 #[derive(IntoElement)]
@@ -170,26 +158,10 @@ impl AgentAvatarView {
 }
 
 impl RenderOnce for AgentAvatarView {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let size = self.size;
-        let face = img(image(avatar_svg(&self.avatar, self.state)))
-            .size(px(size))
-            .flex_shrink_0();
-        let frame = div().relative().size(px(size)).child(face);
-        if self.state != Some(AgentState::Working) {
-            return frame.into_any_element();
-        }
-        // `dcc-agent-bob`: 6% down → 8% up → 6% down, eased both ways.
-        crate::ui::animated(
-            frame,
-            self.id,
-            crate::ui::looping(BOB),
-            cx,
-            move |frame, delta| {
-                let wave = (1.0 - (delta * std::f32::consts::TAU).cos()) / 2.0;
-                frame.top(px(size * (0.06 - 0.14 * wave)))
-            },
-        )
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let look = session_pose(self.state);
+        let blink = look.0 == Pose::Idle && super::mood::blinking(cx);
+        mascot(self.id, &self.avatar, look, blink, self.size, window, cx)
     }
 }
 
@@ -197,28 +169,20 @@ impl RenderOnce for AgentAvatarView {
 mod tests {
     use super::*;
 
-    fn avatar(arms: u8) -> AgentAvatar {
-        AgentAvatar {
-            shape: "octopus".to_string(),
-            accessory: "none".to_string(),
-            color: "violet".into(),
-            arms,
-            eyes: "round".into(),
-        }
-    }
-
     #[test]
-    fn the_svg_follows_arms_and_state() {
-        let idle = avatar_svg(&avatar(4), Some(AgentState::Idle));
-        assert_eq!(idle.matches(r##"y="56""##).count(), 4);
-        assert!(idle.contains(r##"opacity="0.6""##));
-        let waiting = avatar_svg(&avatar(9), Some(AgentState::NeedsYou));
+    fn a_session_state_has_its_pose_and_badge() {
+        assert_eq!(session_pose(None), (Pose::Idle, None));
         assert_eq!(
-            waiting.matches(r##"y="56""##).count(),
-            5,
-            "at most five arms"
+            session_pose(Some(AgentState::Working)),
+            (Pose::Working, Some(Badge::Running))
         );
-        assert!(waiting.contains("#F2A93B"));
-        assert!(resvg::usvg::Tree::from_str(&waiting, &Default::default()).is_ok());
+        assert_eq!(
+            session_pose(Some(AgentState::NeedsYou)),
+            (Pose::NeedsYou, Some(Badge::NeedsYou))
+        );
+        assert_eq!(
+            session_pose(Some(AgentState::Done)),
+            (Pose::Done, Some(Badge::Done))
+        );
     }
 }

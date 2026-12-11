@@ -182,8 +182,7 @@ impl TeamRoom {
                     &agent.avatar,
                     Mood::Working,
                     32.0,
-                )
-                .on_clock(),
+                ),
                 window,
                 cx,
             ))

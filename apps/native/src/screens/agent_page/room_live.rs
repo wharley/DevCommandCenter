@@ -46,8 +46,7 @@ impl TeamRoom {
                         Mood::Working
                     },
                     28.0,
-                )
-                .on_clock(),
+                ),
             )
             .child(
                 div()

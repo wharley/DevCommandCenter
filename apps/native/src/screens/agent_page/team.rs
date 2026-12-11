@@ -173,8 +173,7 @@ impl AgentPage {
                             avatar,
                             mood,
                             30.0,
-                        )
-                        .on_clock(),
+                        ),
                     ),
                 window,
                 cx,

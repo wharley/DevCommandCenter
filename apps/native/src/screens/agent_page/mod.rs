@@ -615,8 +615,7 @@ impl AgentPage {
             .gap(px(20.0))
             // On the room's clock, as the column's and the room's mascots.
             .child(
-                crate::agent::MoodAvatarView::new("agent-page-avatar", &agent.avatar, mood, 88.0)
-                    .on_clock(),
+                crate::agent::MoodAvatarView::new("agent-page-avatar", &agent.avatar, mood, 88.0),
             )
             .child(
                 div()

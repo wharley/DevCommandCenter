@@ -17,7 +17,7 @@ pub(crate) fn blank_agent() -> AgentRecord {
         name: String::new(),
         preset: None,
         avatar: AgentAvatar {
-            color: "cyan".to_string(),
+            color: "blue".to_string(),
             arms: 4,
             eyes: "round".to_string(),
             shape: "octopus".to_string(),
