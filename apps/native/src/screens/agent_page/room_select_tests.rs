@@ -190,4 +190,13 @@ fn the_coordinator_leads_the_column_and_opens_the_teams_conversation(cx: &mut Te
         assert_eq!(room.coordinator_name(cx).as_ref(), "Coordenador");
     });
     assert!(cx.debug_bounds("room-title").is_some());
+    // What it runs on sits in the head, and its face opens its profile.
+    assert!(cx.debug_bounds("room-runs-on").is_some());
+    let face = cx.debug_bounds("room-coordinator-profile").unwrap();
+    cx.simulate_click(face.center(), Modifiers::none());
+    cx.run_until_parked();
+    page.read_with(cx, |page, _| {
+        assert_eq!(page.agent_id, "dcc-guide");
+        assert!(!page.room_open);
+    });
 }

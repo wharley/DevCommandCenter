@@ -140,6 +140,8 @@ pub struct TeamRoom {
     pub(crate) jump: super::room_jump::Jump,
     /// The agent card open on a face or a name (`agent_card`).
     pub(crate) card: super::agent_card::AgentCards,
+    /// The Coordinator's "Roda em" in the head (`room_engine`).
+    pub(crate) engine: Option<super::room_engine::Engine>,
     _subscriptions: [Subscription; 7],
 }
 
@@ -256,6 +258,7 @@ impl TeamRoom {
             drafts: Default::default(),
             jump: Default::default(),
             card: Default::default(),
+            engine: None,
             _subscriptions: subscriptions,
         };
         room.reload_cleanup();

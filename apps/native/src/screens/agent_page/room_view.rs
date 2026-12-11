@@ -187,6 +187,11 @@ impl Render for TeamRoom {
         let dock = self.approval_dock(self.approvals(&self.list.model().agents), question, cx);
         let whole = self.focus.is_none();
         let away = if whole { self.away_block(cx) } else { None };
+        let engine = if whole {
+            self.coordinator_engine(window, cx)
+        } else {
+            None
+        };
         let header = whole.then(|| {
             div()
                 .flex()
@@ -204,9 +209,15 @@ impl Render for TeamRoom {
                         .justify_between()
                         .child(
                             div()
+                                .id("room-coordinator-profile")
+                                .debug_selector(|| "room-coordinator-profile".into())
                                 .flex()
                                 .items_center()
                                 .gap(px(10.0))
+                                .cursor_pointer()
+                                .on_click(
+                                    cx.listener(|room, _, _, cx| room.open_coordinator_profile(cx)),
+                                )
                                 .children(coordinator.as_ref().map(|(agent, mood)| {
                                     MoodAvatarView::new("room-coordinator-face", agent, *mood, 24.0)
                                 }))
@@ -225,6 +236,7 @@ impl Render for TeamRoom {
                                 .items_center()
                                 .gap(px(8.0))
                                 .children(self.status_chips(cx))
+                                .children(engine)
                                 .child(find_button)
                                 .children(self.pause_button(cx)),
                         ),

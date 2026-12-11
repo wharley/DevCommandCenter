@@ -66,7 +66,7 @@ impl AgentEditor {
         cx.notify();
     }
 
-    fn open_runs_on(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_runs_on(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.runs_on.open = open;
         if open {
             let tab = self
@@ -266,7 +266,10 @@ impl AgentEditor {
         });
         [
             Some(provider.label.clone()),
-            model.map(|model| model.label.clone()),
+            // A model the catalog does not list (yet) still shows by its id.
+            model
+                .map(|model| model.label.clone())
+                .or_else(|| self.model.clone()),
             effort.map(|effort| cx.t(&format!("composer.effort.{effort}")).to_string()),
             account,
         ]
@@ -505,7 +508,7 @@ impl AgentEditor {
         )
     }
 
-    fn runs_on_panel(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn runs_on_panel(&self, cx: &mut Context<Self>) -> AnyElement {
         let colors = cx.theme().colors.clone();
         div()
             .debug_selector(|| "agent-runs-panel".into())

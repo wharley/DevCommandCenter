@@ -91,6 +91,8 @@ pub struct AgentEditor {
     pub(crate) account_id: Option<String>,
     pub(crate) accounts: Vec<dcc_core::domain::provider::ProviderAccount>,
     pub(crate) saving: bool,
+    /// Only "Roda em", as a pill in the team's conversation (`runs_on_pill`).
+    pub(crate) pill: bool,
     /// "Excluir agente" asked, and while it goes (`editor_delete`).
     pub(crate) confirm_delete: bool,
     pub(crate) deleting: bool,
@@ -215,6 +217,7 @@ impl AgentEditor {
             runs_on: super::runs_on::RunsOn::new(window, cx),
             accounts: crate::data::account_selection::known().unwrap_or_default(),
             saving: false,
+            pill: false,
             confirm_delete: false,
             deleting: false,
             api: if cfg!(test) { None } else { DesktopApi::load() },
@@ -358,6 +361,9 @@ impl AgentEditor {
 
 impl Render for AgentEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.pill {
+            return self.runs_on_pill(cx);
+        }
         // "Novo agente" is asked in steps; "Editar" is the whole form.
         if self.is_new() {
             return self.steps_view(cx);

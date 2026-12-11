@@ -86,6 +86,7 @@ mod room_find;
 mod room_day;
 mod room_delivery;
 mod room_dock;
+mod room_engine;
 mod room_drafts;
 #[cfg(test)]
 mod room_drafts_tests;
@@ -167,6 +168,7 @@ mod room_waiting;
 mod routine_tools;
 mod routines;
 mod runs_on;
+mod runs_on_pill;
 #[cfg(test)]
 mod runs_on_tests;
 mod spend;
