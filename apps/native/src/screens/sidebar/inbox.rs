@@ -47,8 +47,8 @@ impl Sidebar {
         &self.state.data.opened_tasks
     }
 
-    /// Beside "Agentes": the unread cards (the day's recap, the check-in's
-    /// and the replies to send among them), and whether one waits on the
+    /// Beside "Agentes": the unread cards (the check-in's and the replies
+    /// to send among them), and whether one waits on the
     /// person (amber).
     pub(crate) fn agents_waiting(&self, cx: &gpui::App) -> (usize, bool) {
         let (count, waiting) = unread_count(&self.inbox(&[]));
@@ -57,14 +57,7 @@ impl Sidebar {
             .map_or(0, |checks| checks.unread());
         // A reply an agent proposed waits on the person to send it.
         let replies = self.replies_waiting;
-        (
-            count
-                + usize::from(self.recap_unread())
-                + usize::from(self.bulletin_unread())
-                + checks
-                + replies,
-            waiting || replies > 0,
-        )
+        (count + checks + replies, waiting || replies > 0)
     }
 
     /// A card opened: its result is read (a pull request review is read
@@ -91,8 +84,6 @@ impl Sidebar {
                 _ => self.mark_card_read(&card, cx),
             }
         }
-        self.agent_markers.recap.mark_seen();
-        self.agent_markers.bulletin.mark_seen(chrono::Local::now());
         if cx.has_global::<crate::data::check_ins::CheckIns>() {
             gpui::BorrowAppContext::update_global::<crate::data::check_ins::CheckIns, _>(
                 cx,

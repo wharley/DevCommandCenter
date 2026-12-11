@@ -186,7 +186,7 @@ impl Render for TeamRoom {
         let question = self.question_card(self.questions(&self.list.model().agents), cx);
         let dock = self.approval_dock(self.approvals(&self.list.model().agents), question, cx);
         let whole = self.focus.is_none();
-        let unread_bar = self.unread_bar(self.list.model().unread, cx);
+        let away = if whole { self.away_block(cx) } else { None };
         let header = whole.then(|| {
             div()
                 .flex()
@@ -235,7 +235,7 @@ impl Render for TeamRoom {
                         .text_color(colors.muted_foreground)
                         .child(cx.t("agents.room.subtitle")),
                 )
-                .children(unread_bar)
+                .children(away)
         });
         // Away from the end: back down, with the lines new since.
         let jump = self.jump_button(cx);
@@ -246,6 +246,7 @@ impl Render for TeamRoom {
         div()
             .debug_selector(|| "team-room".into())
             .track_focus(&self.copy.keys)
+            .capture_key_down(cx.listener(Self::question_key))
             .on_key_down(cx.listener(Self::find_key))
             .on_action(
                 cx.listener(|room, _: &crate::app::menus::EditCopy, _, cx| room.copy_selection(cx)),

@@ -132,7 +132,31 @@ impl AgentPage {
             !self.room_open && self.agent_id == id && self.editor_is_for_agent(cx)
         };
         let (line, tone) = line;
-        div()
+        // Waiting on the person, the whole row shows what it needs
+        // (`agent_card_needs`); else the face shows who it is.
+        let needs = !coordinator && mood == Mood::NeedsYou;
+        let face = div()
+            .debug_selector(move || format!("team-face-{index}"))
+            .child(MoodAvatarView::new(
+                SharedString::from(format!("team-face-{index}")),
+                avatar,
+                mood,
+                30.0,
+            ));
+        let face = if needs {
+            face.into_any_element()
+        } else {
+            card_trigger(
+                self,
+                format!("team-face-{index}"),
+                &agent_id,
+                true,
+                face,
+                window,
+                cx,
+            )
+        };
+        let row = div()
             .id(SharedString::from(format!("team-agent-{index}")))
             .debug_selector(move || format!("team-agent-{index}"))
             .flex()
@@ -155,22 +179,7 @@ impl AgentPage {
             }))
             // On the room's clock: the column's bob and the room's land in
             // one frame.
-            .child(card_trigger(
-                self,
-                format!("team-face-{index}"),
-                &agent_id,
-                true,
-                div()
-                    .debug_selector(move || format!("team-face-{index}"))
-                    .child(MoodAvatarView::new(
-                        SharedString::from(format!("team-face-{index}")),
-                        avatar,
-                        mood,
-                        30.0,
-                    )),
-                window,
-                cx,
-            ))
+            .child(face)
             .child(
                 div()
                     .flex()
@@ -195,8 +204,20 @@ impl AgentPage {
                             })
                             .child(line),
                     ),
+            );
+        if needs {
+            card_trigger(
+                self,
+                format!("team-row-{index}"),
+                &agent_id,
+                false,
+                row,
+                window,
+                cx,
             )
-            .into_any_element()
+        } else {
+            row.into_any_element()
+        }
     }
 
     /// The agent picked is shown (not "Novo agente" in the editor).

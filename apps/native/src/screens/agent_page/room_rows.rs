@@ -1,6 +1,6 @@
-//! What the team's conversation is made of, as data: the lines, the cards
-//! and check-ins, DCC's own cards at their time
-//! (`room_timeline`). Read again only when the room's data moves
+//! What the team's conversation is made of, as data: its lines in time
+//! order (`room_timeline`), with the days between them (`room_flow`). What
+//! DCC itself has for the person sits above them (`room_away`). Read again only when the room's data moves
 //! (`room_list`); each row is drawn when it shows (`room_items`).
 
 use dcc_core::domain::agent_routine::is_quiet;
@@ -11,11 +11,8 @@ use std::rc::Rc;
 use super::room::TeamRoom;
 use super::room_said::Said;
 use super::room_steps::StepsRow;
-use super::room_timeline::Slot;
 use crate::data::agent_mentions::MentionNames;
 use crate::data::agents::AgentRecord;
-use crate::data::check_ins::CheckIn;
-use crate::data::room_inbox::InboxCard;
 use crate::data::team_room::{RoomLine, Speaker};
 
 /// What the rows were built for: the agent shown alone, if one is.
@@ -24,20 +21,10 @@ pub(crate) struct Scope {
     pub focus: Option<String>,
 }
 
-/// One row of the conversation. `index` is its place among its kind, as
-/// the tests know it (`room-said-3`, `room-card-0`).
+/// One row of the conversation. `index` is its place among the lines, as
+/// the tests know it (`room-said-3`).
 #[derive(Clone, Debug)]
 pub(crate) enum Row {
-    CheckIn {
-        index: usize,
-        check: CheckIn,
-    },
-    Card {
-        index: usize,
-        card: InboxCard,
-    },
-    Recap,
-    Bulletin,
     /// A line; `first` when an answer opens a group (face, name and time),
     /// `said` the person's message split once (`room_flow`, `room_said`).
     Line {
@@ -49,9 +36,7 @@ pub(crate) enum Row {
         steps: Option<Rc<StepsRow>>,
     },
     /// Where the local day changes (`room_flow`).
-    Day {
-        day: chrono::NaiveDate,
-    },
+    Day { day: chrono::NaiveDate },
 }
 
 impl Row {
@@ -59,9 +44,6 @@ impl Row {
     /// down keeps its height.
     pub(crate) fn same(&self, other: &Row) -> bool {
         match (self, other) {
-            (Row::CheckIn { check: a, .. }, Row::CheckIn { check: b, .. }) => a == b,
-            (Row::Card { card: a, .. }, Row::Card { card: b, .. }) => a == b,
-            (Row::Recap, Row::Recap) | (Row::Bulletin, Row::Bulletin) => true,
             (
                 Row::Line {
                     line: a,
@@ -91,8 +73,6 @@ pub(crate) struct RoomModel {
     /// The team's names, for the mentions in what is drawn.
     pub mentions: Rc<MentionNames>,
     pub rows: Vec<Row>,
-    /// Unread cards and check-ins, for "Marcar tudo como lido".
-    pub unread: usize,
     /// The person's and the agents' lines, for "3 novas" (`room_jump`).
     pub talk: usize,
     /// The last answer that reports each task, by the task's id: a task's
@@ -133,31 +113,8 @@ impl TeamRoom {
             .filter(|line| self.shows(&line.agent_id))
             .map(|line| Some(line.clone()))
             .collect();
-        let mut cards = self.cards(cx);
-        cards.retain(|card| self.shows(&card.agent_id) && !self.asked_in(card, cx));
-        // On one agent, only what is its own; the room's cards stay there.
-        let whole = self.focus.is_none();
-        let checks: Vec<CheckIn> = if whole {
-            self.check_ins(cx)
-        } else {
-            Vec::new()
-        };
-        let unread = cards.iter().filter(|card| card.unread).count()
-            + checks.iter().filter(|card| card.unread).count();
-        // DCC's own cards sit at their time (`room_timeline`).
-        let recap_at = whole
-            .then(|| self.sidebar.read(cx).recap_window())
-            .flatten()
-            .map(|window| window.to);
-        let bulletin_at = whole
-            .then(|| dcc_core::domain::agent_bulletin::week_before(chrono::Local::now(), 1).to);
-        let timeline = super::room_timeline::order(
-            lines.iter().flatten().map(|line| line.at.as_str()),
-            cards.iter().map(|card| card.at.as_str()),
-            checks.iter().map(|card| card.at.as_str()),
-            recap_at.as_deref(),
-            bulletin_at.as_deref(),
-        );
+        let timeline =
+            super::room_timeline::order(lines.iter().flatten().map(|line| line.at.as_str()));
         let mentions = Rc::new(MentionNames::new(
             agents
                 .iter()
@@ -165,44 +122,26 @@ impl TeamRoom {
             crate::agent::avatar_rgb,
         ));
         let known = |id: &str| agents.iter().any(|agent| agent.id == id);
-        let mut cards: Vec<Option<InboxCard>> = cards.into_iter().map(Some).collect();
-        let mut checks: Vec<Option<CheckIn>> = checks.into_iter().map(Some).collect();
         let mut rows = Vec::with_capacity(timeline.len());
-        for slot in timeline {
-            match slot {
-                Slot::CheckIn(index) => {
-                    if let Some(check) = checks[index].take() {
-                        rows.push(Row::CheckIn { index, check });
-                    }
-                }
-                Slot::Card(index) => {
-                    if let Some(card) = cards[index].take().filter(|card| known(&card.agent_id)) {
-                        rows.push(Row::Card { index, card });
-                    }
-                }
-                Slot::Recap => rows.push(Row::Recap),
-                Slot::Bulletin => rows.push(Row::Bulletin),
-                Slot::Line(index) => {
-                    let Some(line) = lines[index].take() else {
-                        continue;
-                    };
-                    // A routine with nothing to report stays quiet.
-                    let quiet = line.speaker == Speaker::Agent && is_quiet(&line.text);
-                    if known(&line.agent_id) && !quiet {
-                        let said = super::room_said::is_message(&line)
-                            .then(|| Rc::new(Said::new(&line.text, &mentions)));
-                        let steps = (line.speaker == Speaker::Agent)
-                            .then(|| self.steps_row(&line, cx))
-                            .flatten();
-                        rows.push(Row::Line {
-                            index,
-                            line,
-                            first: true,
-                            said,
-                            steps,
-                        });
-                    }
-                }
+        for index in timeline {
+            let Some(line) = lines[index].take() else {
+                continue;
+            };
+            // A routine with nothing to report stays quiet.
+            let quiet = line.speaker == Speaker::Agent && is_quiet(&line.text);
+            if known(&line.agent_id) && !quiet {
+                let said = super::room_said::is_message(&line)
+                    .then(|| Rc::new(Said::new(&line.text, &mentions)));
+                let steps = (line.speaker == Speaker::Agent)
+                    .then(|| self.steps_row(&line, cx))
+                    .flatten();
+                rows.push(Row::Line {
+                    index,
+                    line,
+                    first: true,
+                    said,
+                    steps,
+                });
             }
         }
         let rows = super::room_flow::arrange(rows);
@@ -212,7 +151,6 @@ impl TeamRoom {
             agents,
             mentions,
             rows,
-            unread,
             talk,
             reports: Default::default(),
         };

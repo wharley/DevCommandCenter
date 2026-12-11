@@ -1,10 +1,13 @@
 //! Tucano's notices for the team: a resident agent asking for an approval,
 //! asking a question, finishing or stopping in its conversation is told while the person looks elsewhere. It rides on the
 //! sidebar's own reads (`RoomWatch`), reads only a moved conversation's last
-//! turn, off the UI thread, and delivers:
-//! - DCC in the back: a system notification (approvals and questions bounce
-//!   the Dock once); coming back to DCC within `RETURN_WINDOW`, without having
-//!   moved elsewhere since, opens the team's conversation;
+//! turn, off the UI thread, and delivers by Compozy's rules — a request at
+//! once and alone, turns that end within `BATCH` as one ("Dev e QA
+//! terminaram"):
+//! - DCC in the back: a system notification with the agent's name and face
+//!   (requests bounce the Dock once); coming back to DCC within
+//!   `RETURN_WINDOW`, without having moved elsewhere since, opens the team's
+//!   conversation;
 //! - DCC in front, it not in sight: a toast with "Abrir sala";
 //! - the team's conversation, the agent's "Conversa" or the conversation
 //!   itself on screen:
@@ -20,9 +23,8 @@ use dcc_infra::db::SqliteSessionRepo;
 use gpui::{AnyWindowHandle, App, Context, Window};
 
 use super::{Shell, Surface};
-use crate::data::agents::AgentState;
 use crate::data::room_notices_pref::RoomNoticesPref;
-use crate::data::room_watch::{Notice, Probe, RoomWatch};
+use crate::data::room_watch::{BATCH, Notice, Offered, Probe, RoomWatch};
 use crate::i18n::{Args, Translate};
 use crate::screens::agent_page::RoomOnScreen;
 use crate::ui::Toaster;
@@ -96,19 +98,6 @@ impl Shell {
                 .is_some_and(|triggers| triggers.paused());
         let sidebar = self.sidebar.read(cx);
         let probes = self.room_notices.watch.observe(sidebar.agents(), muted);
-        if self.room_notices.watch.holding() {
-            let waiting = |session_id: &str| {
-                sidebar.agents().iter().any(|agent| {
-                    agent.sessions.iter().any(|session| {
-                        session.session_id == session_id && session.state == AgentState::NeedsYou
-                    })
-                })
-            };
-            let due = self.room_notices.watch.flush(Instant::now(), waiting);
-            for notice in due {
-                self.deliver_room_notice(notice, cx);
-            }
-        }
         if probes.is_empty() {
             return;
         }
@@ -128,8 +117,10 @@ impl Shell {
                 .await;
             let _ = this.update(cx, |shell, cx| {
                 for notice in found {
-                    if let Some(notice) = shell.room_notices.watch.offer(notice, Instant::now()) {
-                        shell.deliver_room_notice(notice, cx);
+                    match shell.room_notices.watch.offer(notice) {
+                        Offered::Now(notice) => shell.deliver_room_notices(vec![notice], cx),
+                        Offered::Joined { opened: true } => shell.close_batch_later(cx),
+                        Offered::Joined { opened: false } | Offered::Quiet => {}
                     }
                 }
             });
@@ -137,21 +128,42 @@ impl Shell {
         .detach();
     }
 
-    fn deliver_room_notice(&mut self, notice: Notice, cx: &mut Context<Self>) {
-        let (title, body) = notice_text(&notice, cx);
+    /// The ends joined since now go out together once `BATCH` passed.
+    fn close_batch_later(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(BATCH).await;
+            let _ = this.update(cx, |shell, cx| {
+                let batch = shell.room_notices.watch.close_batch();
+                shell.deliver_room_notices(batch, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// One notice for `notices`: a request alone, or a batch of ends.
+    fn deliver_room_notices(&mut self, mut notices: Vec<Notice>, cx: &mut Context<Self>) {
+        if crate::data::foreground::is_foreground(cx) {
+            // What the person already looks at stays quiet.
+            notices.retain(|notice| !self.in_sight(&notice.probe, cx));
+        }
+        let Some(first) = notices.first() else {
+            return;
+        };
+        let asks = first.notice.asks();
+        let face = self
+            .sidebar
+            .read(cx)
+            .agents()
+            .iter()
+            .find(|agent| agent.id == first.probe.agent_id)
+            .map(|agent| crate::agent::FaceFile::new(&agent.avatar, asks));
+        let (title, body) = batch_text(&notices, cx);
         if !crate::data::foreground::is_foreground(cx) {
-            if notice.notice.asks() {
-                crate::ui::attention::request_attention(&title, &body);
-            } else {
-                crate::ui::attention::notify_away(&title, &body);
-            }
+            crate::ui::attention::notify_agent(&title, &body, asks, face);
             self.room_notices.away = Some(Away {
                 at: Instant::now(),
                 view: self.view(cx),
             });
-            return;
-        }
-        if self.in_sight(&notice.probe, cx) {
             return;
         }
         let (shell, window) = (cx.entity().downgrade(), self.room_notices.window);
@@ -213,6 +225,73 @@ impl Shell {
     pub(super) fn set_room_reader(&mut self, reader: Reader) {
         self.room_notices = RoomNotices::with_reader(self.room_notices.window, reader);
     }
+}
+
+/// One notice's text, or the batch's: "Dev e QA terminaram" over a line
+/// per end.
+fn batch_text(notices: &[Notice], cx: &App) -> (String, String) {
+    if let [one] = notices {
+        return notice_text(one, cx);
+    }
+    let mut names: Vec<String> = Vec::new();
+    for notice in notices {
+        if !names.contains(&notice.probe.agent_name) {
+            names.push(notice.probe.agent_name.clone());
+        }
+    }
+    let title = match names.as_slice() {
+        [one] => cx
+            .t_with(
+                "agents.notices.done",
+                &Args::default().with("agent", one.clone()),
+            )
+            .to_string(),
+        _ if names.len() <= 3 => {
+            let and = cx.t("agents.room.and").to_string();
+            cx.t_with(
+                "agents.notices.doneMany",
+                &Args::default().with(
+                    "names",
+                    crate::screens::agent_page::names_list(&names, &and),
+                ),
+            )
+            .to_string()
+        }
+        _ => cx
+            .t_with(
+                "agents.notices.doneCount",
+                &Args::default().with("count", names.len().to_string()),
+            )
+            .to_string(),
+    };
+    let body = notices
+        .iter()
+        .map(|notice| {
+            let said = match &notice.notice {
+                RoomNotice::Done { first_line, .. } => first_line.clone(),
+                RoomNotice::Stopped { reason, .. } => {
+                    let stopped = cx.t("agents.notices.stoppedShort").to_string();
+                    match reason {
+                        Some(reason) => format!("{stopped} · {reason}"),
+                        None => stopped,
+                    }
+                }
+                other => {
+                    notice_text(
+                        &Notice {
+                            probe: notice.probe.clone(),
+                            notice: other.clone(),
+                        },
+                        cx,
+                    )
+                    .1
+                }
+            };
+            format!("{}: {said}", notice.probe.agent_name)
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    (title, body)
 }
 
 /// The notice's title and body, in the person's language.

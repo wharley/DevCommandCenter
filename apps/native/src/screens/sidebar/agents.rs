@@ -3,11 +3,8 @@
 
 use std::path::Path;
 
-use gpui::Context;
-
 use super::Sidebar;
 use crate::data::agents::{AgentRecord, AgentState, REVIEWER_PRESET, aggregate, lead};
-use crate::data::daily_recap::DailyRecap;
 use crate::data::pr_review_jobs::{JobStatus, PrReviewJob};
 use crate::data::seen::SeenResults;
 
@@ -15,10 +12,6 @@ use crate::data::seen::SeenResults;
 pub struct AgentMarkers {
     /// Finished agent results the person opened (`agent-seen-results.ts`).
     pub seen: SeenResults,
-    /// The daily recap's window (`daily-recap.ts`), a card in the team room.
-    pub recap: DailyRecap,
-    /// The weekly bulletin's last week opened, a card in the team room.
-    pub bulletin: crate::data::weekly_bulletin::WeeklyBulletin,
 }
 
 impl AgentMarkers {
@@ -28,11 +21,6 @@ impl AgentMarkers {
             seen: SeenResults::load(
                 &dir.join("agent-seen-results.json"),
                 &now.to_utc().to_rfc3339(),
-            ),
-            recap: DailyRecap::load(&dir.join("daily-recap.json"), now),
-            bulletin: crate::data::weekly_bulletin::WeeklyBulletin::load(
-                &dir.join("weekly-bulletin.json"),
-                now,
             ),
         }
     }
@@ -160,55 +148,6 @@ impl Sidebar {
             .iter()
             .find(|agent| agent.preset.as_deref() == Some(REVIEWER_PRESET))
             .cloned()
-    }
-
-    /// The daily recap's current window.
-    pub fn recap_window(&self) -> Option<crate::data::daily_recap::RecapWindow> {
-        self.agent_markers.recap.current.clone()
-    }
-
-    pub fn recap_unread(&self) -> bool {
-        self.agent_markers.recap.is_unread()
-    }
-
-    pub fn bulletin_unread(&self) -> bool {
-        self.agent_markers.bulletin.is_unread(chrono::Local::now())
-    }
-
-    /// The bulletin's card opened in the team room.
-    pub fn mark_bulletin_seen(&mut self, cx: &mut Context<Self>) {
-        if self.agent_markers.bulletin.mark_seen(chrono::Local::now()) {
-            cx.notify();
-        }
-    }
-
-    /// `markDailyRecapSeen`: its card is open in the team room.
-    pub fn mark_recap_seen(&mut self, cx: &mut Context<Self>) {
-        if self.agent_markers.recap.mark_seen() {
-            cx.notify();
-        }
-    }
-
-    /// `RECAP_BLOCKING_REASONS`: what blocks the person now (an unread result
-    /// is "moved" instead).
-    pub fn recap_blocked(&self) -> Vec<dcc_core::domain::attention::AttentionItem> {
-        use dcc_core::domain::attention::AttentionReason as R;
-        self.state
-            .attention()
-            .into_iter()
-            .filter(|item| {
-                matches!(
-                    item.reason,
-                    R::Permission
-                        | R::Input
-                        | R::Conflicts
-                        | R::PrConflicts
-                        | R::ChecksFailing
-                        | R::DelegatedReview
-                        | R::Setup
-                )
-            })
-            .collect()
     }
 
     /// A listed task's project id.

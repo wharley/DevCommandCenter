@@ -23,6 +23,7 @@ use crate::theme::{ActiveTheme, Appearance};
 use crate::ui::{Icon, Tracked};
 
 mod agent_card;
+mod agent_card_needs;
 mod agent_card_hosts;
 #[cfg(test)]
 mod agent_card_tests;
@@ -67,10 +68,10 @@ mod report_tests;
 mod room;
 mod room_answer_fold;
 mod room_approvals;
+mod room_away;
 #[cfg(test)]
 mod room_approvals_tests;
 mod room_bubble;
-mod room_bulletin;
 mod room_cards;
 mod room_change_card;
 mod room_changes;
@@ -113,6 +114,7 @@ mod room_live_tests;
 mod room_live_text;
 mod room_live_turn;
 pub(crate) use room_live_turn::step_text;
+pub(crate) use room_waiting::names_list;
 mod room_markdown;
 mod room_mentions;
 mod room_adjust;
@@ -120,6 +122,7 @@ mod room_grant;
 mod room_proposals;
 mod room_question;
 mod room_question_card;
+mod room_question_keys;
 mod room_question_steps;
 #[cfg(test)]
 mod room_question_tests;
@@ -127,7 +130,6 @@ mod room_queue;
 #[cfg(test)]
 mod room_queue_tests;
 mod room_reactions;
-mod room_recap;
 mod room_receipt;
 mod room_refresh;
 mod room_replies;
@@ -182,7 +184,7 @@ mod triggers_wake;
 pub enum AgentPageEvent {
     /// A conversation of the agent: its task, on that session.
     OpenSession { task_id: String, session_id: String },
-    /// A task from the day's recap in the team room.
+    /// A task, on its conversation.
     OpenTask(String),
     /// One of the reviewer's pull request reviews: the hub on its code tab.
     OpenPullRequest(String),

@@ -125,6 +125,12 @@ fn a_finished_turn_in_the_back_is_a_system_notice(cx: &mut TestAppContext) {
     crate::ui::attention::take_sent();
     read(&shell, dev(AgentState::Working, None, "1"), cx);
     read(&shell, dev(AgentState::Done, Some("2"), "2"), cx);
+    assert!(
+        crate::ui::attention::take_sent().is_empty(),
+        "an end waits for its batch"
+    );
+    cx.executor().advance_clock(crate::data::room_watch::BATCH);
+    cx.run_until_parked();
     assert_eq!(
         crate::ui::attention::take_sent(),
         vec![(
@@ -134,4 +140,46 @@ fn a_finished_turn_in_the_back_is_a_system_notice(cx: &mut TestAppContext) {
         )]
     );
     cx.update(|_, cx| assert!(Toaster::messages(cx).is_empty()));
+}
+
+/// Dev and QA as one read sees them.
+fn team(state: AgentState, completed: Option<&str>, at: &str) -> Vec<AgentRecord> {
+    let mut qa = dev(state, completed, at);
+    qa.id = "qa".into();
+    qa.name = "QA".into();
+    qa.sessions[0].session_id = "q".into();
+    qa.sessions[0].project_id = home_project_id("qa");
+    vec![dev(state, completed, at), qa]
+}
+
+fn read_team(shell: &Entity<Shell>, agents: Vec<AgentRecord>, cx: &mut VisualTestContext) {
+    let sidebar = shell.read_with(cx, |shell, _| shell.sidebar.clone());
+    sidebar.update(cx, |sidebar, cx| {
+        sidebar.apply_for_tests(
+            SidebarData {
+                agents,
+                ..Default::default()
+            },
+            cx,
+        )
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn turns_ending_together_are_one_notice(cx: &mut TestAppContext) {
+    let (shell, cx) = open(cx, false);
+    crate::ui::attention::take_sent();
+    read_team(&shell, team(AgentState::Working, None, "1"), cx);
+    read_team(&shell, team(AgentState::Done, Some("2"), "2"), cx);
+    cx.executor().advance_clock(crate::data::room_watch::BATCH);
+    cx.run_until_parked();
+    assert_eq!(
+        crate::ui::attention::take_sent(),
+        vec![(
+            "Dev e QA terminaram".to_string(),
+            "Dev: Troquei o TTL do cache.\nQA: Troquei o TTL do cache.".to_string(),
+            false
+        )]
+    );
 }

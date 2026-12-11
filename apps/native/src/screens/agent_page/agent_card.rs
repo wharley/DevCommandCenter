@@ -62,6 +62,11 @@ pub(crate) trait CardHost: Sized + 'static {
     fn card_profile(&mut self, agent_id: &str, cx: &mut Context<Self>);
     /// A click on the agent's face or name: its conversation.
     fn card_conversation(&mut self, agent_id: &str, cx: &mut Context<Self>);
+    /// The card while the agent waits on the person, where the host can
+    /// answer it (`agent_card_needs`); none shows the agent's own card.
+    fn card_needs_body(&self, _agent_id: &str, _cx: &mut Context<Self>) -> Option<AnyElement> {
+        None
+    }
     /// Draws again for the card alone (the room keeps its rows).
     fn card_redraw(&mut self, cx: &mut Context<Self>) {
         cx.notify();

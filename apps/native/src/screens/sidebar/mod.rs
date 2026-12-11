@@ -380,9 +380,7 @@ impl Sidebar {
                         return;
                     }
                     sidebar.state.now_ms = now;
-                    // The next daily recap opens at the first look after 4am.
                     if stale {
-                        sidebar.agent_markers.recap.refresh(chrono::Local::now());
                         sidebar.refresh_skill_count(cx);
                     }
                     sidebar.mascot_frame = animating && !sidebar.mascot_frame;

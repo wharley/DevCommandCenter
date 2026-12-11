@@ -4,19 +4,20 @@
 //! records what is already there; nothing is read while agents are paused or
 //! the notices are off. What a moved conversation holds is read afterwards,
 //! off the UI thread (`dcc_core::domain::room_notice`); here it is only
-//! told once per request or turn, and at most once per agent every
-//! `WINDOW`, the newest held back until the window passes.
+//! told once per request or turn, by Compozy's rules: a request (an
+//! approval, a question) goes out at once and is never joined with another;
+//! turns that end within `BATCH` of the first go out together, as one.
 
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use dcc_core::domain::agent_conversation::home_project_id;
 use dcc_core::domain::room_notice::RoomNotice;
 
 use super::agents::{AgentRecord, AgentState};
 
-/// One notice per agent within this.
-pub const WINDOW: Duration = Duration::from_secs(30);
+/// Ends told within this of the first go out as one notice.
+pub const BATCH: Duration = Duration::from_secs(5);
 
 /// A conversation as one read saw it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -52,8 +53,17 @@ pub struct Notice {
     pub notice: RoomNotice,
 }
 
-/// The agent a notice is about.
-type RoomKey = String;
+/// What `offer` did with a notice.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Offered {
+    /// Told already, or nothing to tell.
+    Quiet,
+    /// A request: deliver it now.
+    Now(Notice),
+    /// An end, joined to the batch; `opened` when it starts one, so its
+    /// `BATCH` starts counting.
+    Joined { opened: bool },
+}
 
 #[derive(Default)]
 pub struct RoomWatch {
@@ -61,8 +71,8 @@ pub struct RoomWatch {
     seen: Option<HashMap<String, Seen>>,
     /// The request or turn last told, by conversation.
     told: HashMap<String, String>,
-    sent_at: HashMap<RoomKey, Instant>,
-    held: HashMap<RoomKey, Notice>,
+    /// Ends waiting for the batch to close.
+    ending: Vec<Notice>,
 }
 
 /// What changed from `before` to `now` worth reading: `Some(true)` it waits
@@ -111,59 +121,26 @@ impl RoomWatch {
         probes
     }
 
-    /// The notice to deliver now, if any: once per request or turn, and the
-    /// first in `WINDOW` for its agent (a later one waits, the
-    /// newest winning, for `flush`).
-    pub fn offer(&mut self, notice: Notice, now: Instant) -> Option<Notice> {
+    /// What to do with `notice`: once per request or turn; a request goes
+    /// out now, an end joins the batch.
+    pub fn offer(&mut self, notice: Notice) -> Offered {
         let session = &notice.probe.session_id;
         if self.told.get(session).map(String::as_str) == Some(notice.notice.key()) {
-            return None;
+            return Offered::Quiet;
         }
         self.told
             .insert(session.clone(), notice.notice.key().to_string());
-        let key = notice.probe.agent_id.clone();
-        match self.sent_at.get(&key) {
-            Some(at) if now.duration_since(*at) < WINDOW => {
-                self.held.insert(key, notice);
-                None
-            }
-            _ => {
-                self.sent_at.insert(key, now);
-                Some(notice)
-            }
+        if notice.notice.asks() {
+            return Offered::Now(notice);
         }
+        let opened = self.ending.is_empty();
+        self.ending.push(notice);
+        Offered::Joined { opened }
     }
 
-    /// The held notices whose window passed; a request no longer waited on
-    /// (`still_waiting` of its conversation) is dropped.
-    pub fn flush(&mut self, now: Instant, still_waiting: impl Fn(&str) -> bool) -> Vec<Notice> {
-        let due: Vec<RoomKey> = self
-            .held
-            .keys()
-            .filter(|key| {
-                self.sent_at
-                    .get(*key)
-                    .is_none_or(|at| now.duration_since(*at) >= WINDOW)
-            })
-            .cloned()
-            .collect();
-        let mut out = Vec::new();
-        for key in due {
-            let Some(notice) = self.held.remove(&key) else {
-                continue;
-            };
-            if notice.notice.asks() && !still_waiting(&notice.probe.session_id) {
-                continue;
-            }
-            self.sent_at.insert(key, now);
-            out.push(notice);
-        }
-        out
-    }
-
-    /// Whether something is held back.
-    pub fn holding(&self) -> bool {
-        !self.held.is_empty()
+    /// The batch, closed: every end joined since it opened.
+    pub fn close_batch(&mut self) -> Vec<Notice> {
+        std::mem::take(&mut self.ending)
     }
 }
 
@@ -271,7 +248,7 @@ mod tests {
     }
 
     #[test]
-    fn one_notice_per_agent_every_window_the_newest_held() {
+    fn a_request_goes_out_at_once_and_ends_join_one_batch() {
         let mut watch = RoomWatch::default();
         watch.observe(&[agent(AgentState::Idle, None, "1")], false);
         let probe = watch.observe(&[agent(AgentState::Working, None, "2")], false);
@@ -279,40 +256,39 @@ mod tests {
         let probe = watch
             .observe(&[agent(AgentState::Done, Some("3"), "3")], false)
             .remove(0);
-        let start = Instant::now();
-        assert!(watch.offer(notice(&probe, done("t1")), start).is_some());
-        assert!(
-            watch.offer(notice(&probe, done("t1")), start).is_none(),
+        assert_eq!(
+            watch.offer(notice(&probe, done("t1"))),
+            Offered::Joined { opened: true }
+        );
+        assert_eq!(
+            watch.offer(notice(&probe, done("t1"))),
+            Offered::Quiet,
             "the same turn is told once"
         );
-        let soon = start + Duration::from_secs(5);
-        assert!(watch.offer(notice(&probe, done("t2")), soon).is_none());
-        assert!(watch.offer(notice(&probe, done("t3")), soon).is_none());
-        assert!(watch.holding());
-        assert!(watch.flush(soon, |_| true).is_empty());
-        let later = start + WINDOW;
-        let flushed = watch.flush(later, |_| true);
-        assert_eq!(flushed.len(), 1);
-        assert_eq!(flushed[0].notice.key(), "t3", "the newest wins");
-        assert!(!watch.holding());
-    }
-
-    #[test]
-    fn a_held_request_answered_meanwhile_is_dropped() {
-        let mut watch = RoomWatch::default();
-        let probe = Probe {
-            agent_id: "dev".into(),
-            agent_name: "Dev".into(),
-            session_id: "s".into(),
-            waiting: true,
+        let qa = Probe {
+            agent_id: "qa".into(),
+            agent_name: "QA".into(),
+            session_id: "q".into(),
+            waiting: false,
         };
-        let start = Instant::now();
-        assert!(watch.offer(notice(&probe, done("t1")), start).is_some());
+        assert_eq!(
+            watch.offer(notice(&qa, done("t9"))),
+            Offered::Joined { opened: false }
+        );
         let question = RoomNotice::Question {
-            request_id: "q".into(),
+            request_id: "r".into(),
             text: "Qual?".into(),
         };
-        assert!(watch.offer(notice(&probe, question), start).is_none());
-        assert!(watch.flush(start + WINDOW, |_| false).is_empty());
+        let asked = Probe {
+            waiting: true,
+            ..qa.clone()
+        };
+        assert!(
+            matches!(watch.offer(notice(&asked, question)), Offered::Now(_)),
+            "a request is never held nor joined"
+        );
+        let batch = watch.close_batch();
+        assert_eq!(batch.len(), 2);
+        assert!(watch.close_batch().is_empty());
     }
 }

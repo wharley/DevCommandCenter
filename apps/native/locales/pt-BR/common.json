@@ -270,8 +270,7 @@
       "ruleAsk": "Guardar como regra?",
       "keep": "Guardar",
       "skip": "Agora não",
-      "kept": "Regra guardada na memória do agente.",
-      "useful": "{{up}} útil · {{down}} não"
+      "kept": "Regra guardada na memória do agente."
     },
     "change": {
       "grantsOf": "O que {{agent}} faz sem perguntar",
@@ -536,23 +535,6 @@
       "agentSessions": "Em tarefas",
       "agentNoSessions": "Nenhuma tarefa ainda. Quando você o chamar numa tarefa, ela aparece aqui."
     },
-    "recap": {
-      "title": "Resumo desde {{from}}",
-      "howItWorks": "Montado pelo DCC a partir do que ficou registrado, sem modelo. Um resumo novo começa na primeira abertura depois das 4h e cobre tudo desde o anterior.",
-      "loading": "Lendo o que aconteceu…",
-      "failed": "Não consegui montar o resumo.",
-      "empty": "Nada andou nas tarefas desde {{from}}.",
-      "blocked": "Travado agora",
-      "moved": "Andou",
-      "completed": "Concluídas",
-      "created": "Novas",
-      "turns_one": "{{count}} turno concluído",
-      "turns_other": "{{count}} turnos concluídos",
-      "aborted_one": "{{count}} interrompido",
-      "aborted_other": "{{count}} interrompidos",
-      "removedTask": "Tarefa removida",
-      "since": "desde {{time}}"
-    },
     "tabs": {
       "conversation": "Conversa",
       "settings": "Configuração",
@@ -586,8 +568,6 @@
         "ignore": "Ignorar",
         "passed": "Passado para {{teammate}}"
       },
-      "unread": "{{count}} novas",
-      "markRead": "Marcar tudo como lido",
       "card": {
         "done": "{{agent}} terminou em {{task}}",
         "waiting": "{{agent}} precisa de você em {{task}}",
@@ -629,7 +609,9 @@
         "sending": "Enviando…",
         "more_one": "+{{count}} pergunta esperando",
         "more_other": "+{{count}} perguntas esperando",
-        "failed": "Não foi possível enviar a resposta."
+        "failed": "Não foi possível enviar a resposta.",
+        "keys_one": "1 escolhe · Enter envia a recomendada",
+        "keys_other": "1–{{count}} escolhe · Enter envia a recomendada"
       },
       "steps": {
         "worked": "Trabalhou {{duration}}",
@@ -737,9 +719,31 @@
       }
     },
     "card": {
+      "needs": {
+        "title": "{{agent}} precisa de você",
+        "count": "{{count}} coisas precisam de você",
+        "inConversation": "na conversa dele",
+        "task": "Tarefa esperando você",
+        "approval": "Pede aprovação",
+        "openTask": "Abrir tarefa",
+        "hereHint": "Responde aqui sem sair da tela"
+      },
       "runsOn": "Roda em",
       "message": "Mensagem",
       "profile": "Ver perfil"
+    },
+    "away": {
+      "title": "Enquanto você esteve fora",
+      "window": "de {{when}} até agora",
+      "seen": "Marcar como visto",
+      "quiet": "nada novo",
+      "told": "avisou",
+      "need": "precisou de você",
+      "error": "deu errado",
+      "more_one": "Mostrar mais 1",
+      "more_other": "Mostrar mais {{count}}",
+      "wrong_one": "1 coisa deu errado",
+      "wrong_other": "{{count}} coisas deram errado"
     },
     "editor": {
       "extra": "Instruções extras",
@@ -822,22 +826,6 @@
       "continue": "Continuar mesmo assim",
       "letThrough": "Liberado até o fim do mês."
     },
-    "bulletin": {
-      "title": "Boletim da semana · {{week}}",
-      "loading": "Somando a semana…",
-      "empty": "Nenhum agente trabalhou nessa semana.",
-      "howItWorks": "Montado pelo DCC a partir do que ficou registrado, sem modelo: a semana vai de segunda a domingo e cada número é comparado com a semana anterior.",
-      "answers_one": "{{count}} resposta",
-      "answers_other": "{{count}} respostas",
-      "tasks_one": "{{count}} tarefa",
-      "tasks_other": "{{count}} tarefas",
-      "stopped_one": "{{count}} interrompida",
-      "stopped_other": "{{count}} interrompidas",
-      "triggers_one": "{{count}} gatilho",
-      "triggers_other": "{{count}} gatilhos",
-      "answersTrend": "respostas {{change}}",
-      "tokensTrend": "tokens {{change}} vs semana anterior"
-    },
     "routines": {
       "runNow": "Rodar agora",
       "running": "Rotina enviada ao agente; a resposta chega na conversa dele.",
@@ -906,7 +894,10 @@
       "question": "{{agent}} pergunta",
       "done": "{{agent}} terminou",
       "stopped": "{{agent}} parou antes de terminar",
-      "openRoom": "Abrir conversa"
+      "openRoom": "Abrir conversa",
+      "doneMany": "{{names}} terminaram",
+      "doneCount": "{{count}} agentes terminaram",
+      "stoppedShort": "parou antes de terminar"
     }
   },
   "sidebar": {

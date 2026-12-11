@@ -42,6 +42,31 @@ pub fn notify_away(title: &str, body: &str) {
     record(title, body, false);
 }
 
+/// An agent's notice in the system, with its face: a request bounces the
+/// Dock, news does not. Nothing while DCC is in front.
+pub fn notify_agent(title: &str, body: &str, asks: bool, face: Option<crate::agent::FaceFile>) {
+    #[cfg(not(test))]
+    {
+        if app_is_active() {
+            return;
+        }
+        if asks {
+            bounce();
+        }
+        let (title, body) = clipped(title, body);
+        // Drawing the face and posting can wait; never on the UI thread.
+        std::thread::spawn(move || {
+            let image = face.and_then(|face| face.path());
+            notify_with(&title, &body, image.as_deref());
+        });
+    }
+    #[cfg(test)]
+    {
+        let _ = face;
+        record(title, body, asks);
+    }
+}
+
 #[cfg(test)]
 thread_local! {
     static SENT: std::cell::RefCell<Vec<(String, String, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -89,6 +114,11 @@ fn bounce() {}
 
 #[cfg(not(test))]
 fn notify(title: &str, body: &str) {
+    notify_with(title, body, None);
+}
+
+#[cfg(not(test))]
+fn notify_with(title: &str, body: &str, image: Option<&std::path::Path>) {
     #[cfg(target_os = "macos")]
     {
         // Outside a bundle (`cargo run`) the system has no app to post
@@ -100,11 +130,12 @@ fn notify(title: &str, body: &str) {
             .unwrap_or_else(|| "com.apple.Terminal".to_string());
         let _ = notify_rust::set_application(&identifier);
     }
-    let _ = notify_rust::Notification::new()
-        .summary(title)
-        .body(body)
-        .auto_icon()
-        .show();
+    let mut notification = notify_rust::Notification::new();
+    notification.summary(title).body(body).auto_icon();
+    if let Some(image) = image.and_then(|path| path.to_str()) {
+        notification.image_path(image);
+    }
+    let _ = notification.show();
 }
 
 #[cfg(test)]

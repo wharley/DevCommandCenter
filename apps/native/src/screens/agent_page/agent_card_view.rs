@@ -56,6 +56,9 @@ pub(super) fn card_body<T: CardHost>(
     _window: &mut Window,
     cx: &mut Context<T>,
 ) -> AnyElement {
+    if let Some(needs) = host.card_needs_body(agent_id, cx) {
+        return needs;
+    }
     let (sidebar, composer) = host.card_sources();
     let Some(agent) = agent_of(&sidebar, agent_id, cx) else {
         return div().into_any_element();

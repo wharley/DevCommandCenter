@@ -170,3 +170,102 @@ fn a_question_is_stepped_through_and_sent_from_the_room(cx: &mut TestAppContext)
     // Sent: the card leaves before the history says so.
     assert!(cx.debug_bounds("room-question").is_none());
 }
+
+#[gpui::test]
+fn the_keys_pick_and_enter_sends_while_the_field_is_empty(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
+        crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
+        crate::ui::text_input::bind_keys(cx);
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let seen = dir.path().join("seen.json");
+    let (port, desktop) = fake_desktop_routes(vec![(
+        "/api/v1/sessions/s-sup/respond-user-input",
+        200,
+        "{}".into(),
+    )]);
+    let (page, cx) = cx.add_window_view(move |window, cx| {
+        let sidebar = cx.new(|cx| Sidebar::new(false, false, false, seen, cx));
+        let composer = cx.new(|cx| Composer::new(window, cx));
+        AgentPage::new("sup".into(), sidebar, composer, cx)
+    });
+    cx.simulate_resize(gpui::size(gpui::px(1200.0), gpui::px(1400.0)));
+    page.update(cx, |page, cx| {
+        page.sidebar.update(cx, |sidebar, cx| {
+            sidebar.apply_for_tests(
+                SidebarData {
+                    agents: vec![suporte()],
+                    ..SidebarData::default()
+                },
+                cx,
+            )
+        });
+        page.open_room(None, cx);
+    });
+    cx.run_until_parked();
+    let room = page.update(cx, |page, _| page.room.as_ref().unwrap().0.clone());
+    let started = serde_json::from_value::<SessionEventKind>(serde_json::json!({
+        "type": "turn_started", "turnId": "t", "prompt": "testa o checkout",
+        "planMode": false, "model": null, "evidence": null, "retryOfTurnId": null,
+        "approvalPolicy": "ask"
+    }))
+    .unwrap();
+    let asked = serde_json::from_value::<SessionEventKind>(serde_json::json!({
+        "type": "turn_user_input_requested", "turnId": "t", "requestId": "q-2",
+        "questions": [
+            { "id": "browsers", "header": "", "question": "Testo no Safari também?",
+              "options": [{ "label": "Só Chrome", "description": "" },
+                          { "label": "Chrome e Safari (Recommended)", "description": "" }] }
+        ]
+    }))
+    .unwrap();
+    room.update(cx, |room, cx| {
+        room.api = Some(crate::data::desktop_api::DesktopApi::new(port, "k"));
+        room.feeds = vec![HomeFeed::with_events(
+            "sup",
+            "s-sup",
+            vec![event(1, started), event(2, asked)],
+        )];
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("room-question-star").is_some());
+    assert!(cx.debug_bounds("room-question-keys").is_some());
+    let picked = |cx: &mut gpui::VisualTestContext| {
+        room.update(cx, |room, _| {
+            let agents = room.list.model().agents.clone();
+            let question = room.questions(&agents).remove(0);
+            room.questions.draft(&question).picks[0].clone()
+        })
+    };
+    room.update_in(cx, |room, window, cx| {
+        let handle = gpui::Focusable::focus_handle(room.input.read(cx), cx);
+        window.focus(&handle, cx);
+    });
+    // Words in the field are the person's: the keys only type.
+    cx.simulate_keystrokes("a 1");
+    assert_eq!(picked(cx), None);
+    room.update(cx, |room, cx| {
+        room.input.update(cx, |input, cx| input.set_text("", cx))
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("1");
+    assert_eq!(
+        picked(cx),
+        Some(super::room_question_steps::Pick::Option("Só Chrome".into()))
+    );
+    cx.simulate_keystrokes("2 enter");
+    assert!(
+        crate::test_support::desktop_done(&desktop, || cx.run_until_parked()),
+        "the desktop never got the call"
+    );
+    let seen = desktop.join().unwrap();
+    let sent: serde_json::Value = serde_json::from_str(&seen[0].1).unwrap();
+    assert_eq!(
+        sent["answers"],
+        serde_json::json!([
+            { "question": "Testo no Safari também?", "answer": "Chrome e Safari (Recommended)" }
+        ])
+    );
+}

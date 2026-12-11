@@ -2,12 +2,14 @@
 //! agent's face and "Dev pergunta", one decision at a time ("1 de 3") with
 //! the agent's options and "Outra coisa", then a short review of the answers
 //! and "Enviar". Calm on purpose: the same amber edge as the approvals it
-//! sits above, one decision on screen, nothing that scrolls the list.
+//! sits above, one decision on screen, nothing that scrolls the list. Each
+//! option carries its key and the recommended one a ★ (`room_question_keys`).
 
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
 
 use super::room::TeamRoom;
 use super::room_question::RoomQuestion;
+use super::room_question_keys::{recommended, shown_label};
 use super::room_question_steps::{Pick, QuestionDraft};
 use crate::agent::AgentAvatarView;
 use crate::i18n::{Args, Translate};
@@ -173,7 +175,12 @@ impl TeamRoom {
         let amber = crate::theme::tailwind::AMBER_500.hsla();
         let asked = &question.request.questions[index];
         let picked = draft.picks.get(index).cloned().flatten();
-        let choice = |id: String, label: SharedString, detail: Option<String>, on: bool| {
+        let star = recommended(&asked.options);
+        let choice = |id: String,
+                      key: Option<usize>,
+                      label: SharedString,
+                      detail: Option<String>,
+                      on: bool| {
             div()
                 .id(SharedString::from(id.clone()))
                 .debug_selector(move || id.clone())
@@ -198,12 +205,18 @@ impl TeamRoom {
                 .child(
                     div()
                         .flex_none()
-                        .mt(px(3.0))
-                        .size(px(10.0))
-                        .rounded_full()
+                        .mt(px(1.0))
+                        .size(px(16.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(4.0))
                         .border_1()
-                        .border_color(if on { amber } else { colors.muted_foreground })
-                        .when(on, |dot| dot.bg(amber)),
+                        .border_color(if on { amber } else { colors.border })
+                        .when(on, |key| key.bg(amber.opacity(0.18)))
+                        .text_size(px(10.5))
+                        .text_color(colors.muted_foreground)
+                        .children(key.map(|key| (key + 1).to_string())),
                 )
                 .child(
                     div()
@@ -213,9 +226,20 @@ impl TeamRoom {
                         .flex_col()
                         .child(
                             div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.0))
                                 .text_size(px(12.5))
                                 .text_color(colors.foreground)
-                                .child(label),
+                                .child(label)
+                                .when(key.is_some() && key == star, |line| {
+                                    line.child(
+                                        div()
+                                            .debug_selector(|| "room-question-star".into())
+                                            .text_color(amber)
+                                            .child("★"),
+                                    )
+                                }),
                         )
                         .children(detail.filter(|detail| !detail.trim().is_empty()).map(
                             |detail| {
@@ -234,7 +258,8 @@ impl TeamRoom {
             options.push(
                 choice(
                     format!("room-question-option-{option_index}"),
-                    SharedString::from(option.label.clone()),
+                    (option_index < 9).then_some(option_index),
+                    SharedString::from(shown_label(&option.label)),
                     Some(option.description.clone()),
                     on,
                 )
@@ -251,6 +276,7 @@ impl TeamRoom {
         options.push(
             choice(
                 "room-question-other".into(),
+                None,
                 cx.t("agents.room.question.other"),
                 None,
                 other_on,
@@ -299,6 +325,18 @@ impl TeamRoom {
             )
             .children(options)
             .children(field)
+            .when(star.is_some(), |step| {
+                step.child(
+                    div()
+                        .debug_selector(|| "room-question-keys".into())
+                        .text_size(px(11.0))
+                        .text_color(colors.muted_foreground)
+                        .child(cx.t_with(
+                            "agents.room.question.keys",
+                            &Args::count(asked.options.len().min(9) as i64),
+                        )),
+                )
+            })
             .into_any_element()
     }
 

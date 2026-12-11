@@ -12,13 +12,10 @@ use crate::data::team_room::Speaker;
 const GROUP_WINDOW_MINUTES: i64 = 5;
 
 fn when(row: &Row) -> Option<DateTime<Utc>> {
-    let at = match row {
-        Row::Line { line, .. } => &line.at,
-        Row::Card { card, .. } => &card.at,
-        Row::CheckIn { check, .. } => &check.at,
-        _ => return None,
+    let Row::Line { line, .. } = row else {
+        return None;
     };
-    DateTime::parse_from_rfc3339(at)
+    DateTime::parse_from_rfc3339(&line.at)
         .ok()
         .map(|at| at.with_timezone(&Utc))
 }
@@ -146,7 +143,6 @@ mod tests {
                 Row::Line { index, first, .. } => {
                     format!("{index}{}", if *first { "*" } else { "" })
                 }
-                _ => "?".into(),
             })
             .collect()
     }

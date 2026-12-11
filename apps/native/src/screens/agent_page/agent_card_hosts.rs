@@ -95,4 +95,9 @@ impl CardHost for AgentPage {
     fn card_conversation(&mut self, agent_id: &str, cx: &mut Context<Self>) {
         self.show_conversation(agent_id.to_string(), cx);
     }
+
+    fn card_needs_body(&self, agent_id: &str, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let needs = self.needs(agent_id, cx);
+        (!needs.is_empty()).then(|| super::agent_card_needs::needs_body(self, agent_id, needs, cx))
+    }
 }

@@ -42,19 +42,9 @@ pub(crate) struct RoomFind {
     _events: Subscription,
 }
 
-/// What a row is named by in the search: a line's key, a card's, a
-/// check-in's place.
+/// What a row is named by in the search: a line's key.
 pub(crate) fn row_has(row: &Row, id: &str) -> bool {
-    match row {
-        Row::Line { line, .. } => line.key == id,
-        Row::Card { card, .. } => card.key == id,
-        Row::CheckIn { index, .. } => check_in_id(*index) == id,
-        Row::Recap | Row::Bulletin | Row::Day { .. } => false,
-    }
-}
-
-fn check_in_id(index: usize) -> String {
-    format!("check-in-{index}")
+    matches!(row, Row::Line { line, .. } if line.key == id)
 }
 
 /// A line's words as the room shows them: the person's message as written,
@@ -80,9 +70,8 @@ fn line_text(line: &RoomLine, said: Option<&Said>) -> Option<String> {
 }
 
 /// Everything in the room that can be found, in order, each with what
-/// names its row: the lines, the cards by their task or pull request, the
-/// check-ins by their title. The room's own cards (the recap, the bulletin)
-/// are not searched.
+/// names its row: the lines. What sits above them ("Enquanto você esteve
+/// fora") is not searched.
 pub(crate) fn texts(model: &RoomModel) -> Vec<(String, String)> {
     let mut found = Vec::new();
     for row in &model.rows {
@@ -92,8 +81,6 @@ pub(crate) fn texts(model: &RoomModel) -> Vec<(String, String)> {
                     found.push((line.key.clone(), text));
                 }
             }
-            Row::Card { card, .. } => found.push((card.key.clone(), card.title.clone())),
-            Row::CheckIn { index, check } => found.push((check_in_id(*index), check.title.clone())),
             _ => {}
         }
     }

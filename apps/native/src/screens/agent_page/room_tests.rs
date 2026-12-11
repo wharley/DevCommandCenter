@@ -130,25 +130,10 @@ fn the_room_shows_the_team_together_and_sends_to_who_answers(cx: &mut TestAppCon
     cx.run_until_parked();
     assert!(cx.debug_bounds("team-room").is_some());
     assert!(
-        cx.debug_bounds("room-empty").is_none(),
-        "the day's recap is there"
+        cx.debug_bounds("room-away").is_none(),
+        "nothing happened while away"
     );
-    // The day's recap opens in place and reads what moved.
-    let db = dir.path().join("database.sqlite");
-    drop(dcc_infra::db::SqliteSessionRepo::open(&db).unwrap());
-    page.update(cx, |page, cx| {
-        let room = page.room.as_ref().unwrap().0.clone();
-        room.update(cx, |room, _| room.db_path = db);
-    });
-    let recap = cx.debug_bounds("room-recap").unwrap();
-    cx.simulate_click(recap.center(), Modifiers::none());
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("recap-card").is_some());
-    assert!(cx.debug_bounds("recap-empty").is_some());
-    let recap = cx.debug_bounds("room-recap").unwrap();
-    cx.simulate_click(recap.center(), Modifiers::none());
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("recap-card").is_none());
+    assert!(cx.debug_bounds("room-empty").is_some());
 
     let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let sink = events.clone();
@@ -269,7 +254,7 @@ fn the_room_shows_the_team_together_and_sends_to_who_answers(cx: &mut TestAppCon
 }
 
 #[gpui::test]
-fn what_an_agent_finished_in_a_task_is_a_card_until_it_is_read(cx: &mut TestAppContext) {
+fn what_an_agent_finished_while_away_is_a_beat_until_seen(cx: &mut TestAppContext) {
     cx.update(|cx| {
         cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
         crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
@@ -307,29 +292,20 @@ fn what_an_agent_finished_in_a_task_is_a_card_until_it_is_read(cx: &mut TestAppC
         page.open_room(None, cx);
     });
     cx.run_until_parked();
-    let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-    let sink = events.clone();
-    page.update(cx, |_, cx| {
-        cx.subscribe_self(move |_, event: &AgentPageEvent, _| {
-            if let AgentPageEvent::OpenSession {
-                task_id,
-                session_id,
-            } = event
-            {
-                sink.borrow_mut().push(format!("{task_id} {session_id}"));
-            }
-        })
-        .detach();
-    });
-    assert!(cx.debug_bounds("room-card-0").is_some());
-    assert!(cx.debug_bounds("room-unread").is_some());
-    let card = cx.debug_bounds("room-card-0").unwrap();
-    cx.simulate_click(card.center(), Modifiers::none());
+    // A beat in its agent's strip, not a card among the lines.
+    assert!(cx.debug_bounds("room-away").is_some());
+    assert!(cx.debug_bounds("room-away-strip-rev").is_some());
+    assert!(cx.debug_bounds("room-card-0").is_none());
+    let unread = |cx: &mut gpui::VisualTestContext| {
+        page.update(cx, |page, cx| page.sidebar.read(cx).agents_waiting(cx).0)
+    };
+    assert_eq!(unread(cx), 1);
+    // "Marcar como visto" reads it, and the block goes until more happens.
+    let seen = cx.debug_bounds("room-away-seen").unwrap();
+    cx.simulate_click(seen.center(), Modifiers::none());
     cx.run_until_parked();
-    assert_eq!(events.borrow().as_slice(), ["w-1 s-task"]);
-    // Read now: the card stays, the count goes.
-    assert!(cx.debug_bounds("room-card-0").is_some());
-    assert!(cx.debug_bounds("room-unread").is_none());
+    assert!(cx.debug_bounds("room-away").is_none());
+    assert_eq!(unread(cx), 0);
 }
 
 #[gpui::test]
@@ -455,7 +431,7 @@ fn an_agent_suggests_a_teammate_and_only_the_persons_click_passes_it(cx: &mut Te
 }
 
 #[gpui::test]
-fn the_check_in_is_a_card_and_the_room_pauses_every_trigger(cx: &mut TestAppContext) {
+fn the_check_in_is_your_turn_and_the_room_pauses_every_trigger(cx: &mut TestAppContext) {
     use crate::data::agent_triggers::AgentTriggers;
     use crate::data::check_ins::{CheckInKind, CheckIns, Running, stalled};
     let dir = tempfile::tempdir().unwrap();
@@ -501,8 +477,9 @@ fn the_check_in_is_a_card_and_the_room_pauses_every_trigger(cx: &mut TestAppCont
         page.open_room(None, cx);
     });
     cx.run_until_parked();
+    // The person's turn, in "Enquanto você esteve fora".
+    assert!(cx.debug_bounds("room-away").is_some());
     assert!(cx.debug_bounds("room-check-in-0").is_some());
-    assert!(cx.debug_bounds("room-unread").is_some());
     let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let sink = events.clone();
     page.update(cx, |_, cx| {
@@ -578,49 +555,6 @@ fn an_agent_past_its_limit_is_a_card_that_opens_its_page(cx: &mut TestAppContext
         assert_eq!(page.agent_id, "qa");
         assert!(!page.room_open);
     });
-}
-
-#[gpui::test]
-fn the_weekly_bulletin_opens_in_place_and_reads_the_week(cx: &mut TestAppContext) {
-    cx.update(|cx| {
-        cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
-        crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
-        crate::ui::text_input::bind_keys(cx);
-    });
-    let dir = tempfile::tempdir().unwrap();
-    let seen = dir.path().join("seen.json");
-    let db = dir.path().join("database.sqlite");
-    drop(dcc_infra::db::SqliteSessionRepo::open(&db).unwrap());
-    let (page, cx) = cx.add_window_view(move |window, cx| {
-        let sidebar = cx.new(|cx| Sidebar::new(false, false, false, seen, cx));
-        let composer = cx.new(|cx| Composer::new(window, cx));
-        AgentPage::new("rev".into(), sidebar, composer, cx)
-    });
-    cx.simulate_resize(gpui::size(gpui::px(1200.0), gpui::px(1400.0)));
-    page.update(cx, |page, cx| {
-        page.sidebar.update(cx, |sidebar, cx| {
-            sidebar.apply_for_tests(
-                SidebarData {
-                    agents: vec![agent("rev", "Revisor", "reviewer", Vec::new())],
-                    ..SidebarData::default()
-                },
-                cx,
-            )
-        });
-        page.open_room(None, cx);
-    });
-    cx.run_until_parked();
-    page.update(cx, |page, cx| {
-        let room = page.room.as_ref().unwrap().0.clone();
-        room.update(cx, |room, _| room.db_path = db);
-    });
-    assert!(cx.debug_bounds("room-bulletin-body").is_none());
-    let card = cx.debug_bounds("room-bulletin").unwrap();
-    cx.simulate_click(card.center(), Modifiers::none());
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("room-bulletin-body").is_some());
-    // Nobody worked in an empty database.
-    assert!(cx.debug_bounds("room-bulletin-empty").is_some());
 }
 
 #[gpui::test]

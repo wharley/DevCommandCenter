@@ -270,8 +270,7 @@
       "ruleAsk": "Keep as a rule?",
       "keep": "Keep",
       "skip": "Not now",
-      "kept": "Rule kept in the agent's memory.",
-      "useful": "{{up}} useful · {{down}} not"
+      "kept": "Rule kept in the agent's memory."
     },
     "change": {
       "grantsOf": "What {{agent}} does without asking",
@@ -536,23 +535,6 @@
       "agentSessions": "In tasks",
       "agentNoSessions": "No tasks yet. When you call it in a task, it shows here."
     },
-    "recap": {
-      "title": "Recap since {{from}}",
-      "howItWorks": "Built by DCC from what it recorded, without a model. A new recap starts at the first opening after 4am and covers everything since the previous one.",
-      "loading": "Reading what happened…",
-      "failed": "Couldn't build the recap.",
-      "empty": "Nothing moved in your tasks since {{from}}.",
-      "blocked": "Blocked now",
-      "moved": "Moved",
-      "completed": "Completed",
-      "created": "New",
-      "turns_one": "{{count}} turn finished",
-      "turns_other": "{{count}} turns finished",
-      "aborted_one": "{{count}} interrupted",
-      "aborted_other": "{{count}} interrupted",
-      "removedTask": "Removed task",
-      "since": "since {{time}}"
-    },
     "tabs": {
       "conversation": "Conversation",
       "settings": "Settings",
@@ -586,8 +568,6 @@
         "ignore": "Ignore",
         "passed": "Passed to {{teammate}}"
       },
-      "unread": "{{count}} new",
-      "markRead": "Mark all as read",
       "card": {
         "done": "{{agent}} finished in {{task}}",
         "waiting": "{{agent}} needs you in {{task}}",
@@ -629,7 +609,9 @@
         "sending": "Sending…",
         "more_one": "+{{count}} question waiting",
         "more_other": "+{{count}} questions waiting",
-        "failed": "Couldn't send the answer."
+        "failed": "Couldn't send the answer.",
+        "keys_one": "1 picks · Enter sends the recommended one",
+        "keys_other": "1–{{count}} pick · Enter sends the recommended one"
       },
       "steps": {
         "worked": "Worked {{duration}}",
@@ -737,9 +719,31 @@
       }
     },
     "card": {
+      "needs": {
+        "title": "{{agent}} needs you",
+        "count": "{{count}} things need you",
+        "inConversation": "in its conversation",
+        "task": "A task waits on you",
+        "approval": "Asks for approval",
+        "openTask": "Open task",
+        "hereHint": "Answer here without leaving"
+      },
       "runsOn": "Runs on",
       "message": "Message",
       "profile": "View profile"
+    },
+    "away": {
+      "title": "While you were away",
+      "window": "from {{when}} until now",
+      "seen": "Mark as seen",
+      "quiet": "nothing new",
+      "told": "told you",
+      "need": "needed you",
+      "error": "went wrong",
+      "more_one": "Show 1 more",
+      "more_other": "Show {{count}} more",
+      "wrong_one": "1 thing went wrong",
+      "wrong_other": "{{count}} things went wrong"
     },
     "editor": {
       "extra": "Extra instructions",
@@ -822,22 +826,6 @@
       "continue": "Continue anyway",
       "letThrough": "Let through until the month ends."
     },
-    "bulletin": {
-      "title": "Weekly bulletin · {{week}}",
-      "loading": "Adding up the week…",
-      "empty": "No agent worked that week.",
-      "howItWorks": "Built by DCC from what it recorded, with no model: the week runs Monday to Sunday and each number is compared with the week before.",
-      "answers_one": "{{count}} answer",
-      "answers_other": "{{count}} answers",
-      "tasks_one": "{{count}} task",
-      "tasks_other": "{{count}} tasks",
-      "stopped_one": "{{count}} stopped",
-      "stopped_other": "{{count}} stopped",
-      "triggers_one": "{{count}} trigger",
-      "triggers_other": "{{count}} triggers",
-      "answersTrend": "answers {{change}}",
-      "tokensTrend": "tokens {{change}} vs the week before"
-    },
     "routines": {
       "runNow": "Run now",
       "running": "Routine sent to the agent; the answer arrives in its conversation.",
@@ -906,7 +894,10 @@
       "question": "{{agent}} asks",
       "done": "{{agent}} finished",
       "stopped": "{{agent}} stopped before finishing",
-      "openRoom": "Open conversation"
+      "openRoom": "Open conversation",
+      "doneMany": "{{names}} finished",
+      "doneCount": "{{count}} agents finished",
+      "stoppedShort": "stopped before finishing"
     }
   },
   "sidebar": {

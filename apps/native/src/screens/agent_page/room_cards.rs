@@ -14,7 +14,7 @@ use crate::data::room_inbox::{CardKind, InboxCard};
 use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
 use crate::theme::tailwind as tw;
-use crate::ui::{Button, ButtonSize, ButtonVariant, pulse_spinner};
+use crate::ui::pulse_spinner;
 
 impl TeamRoom {
     /// The inbox's cards now, with what woke each agent.
@@ -211,31 +211,5 @@ impl TeamRoom {
             .children(working)
             .children(dot)
             .into_any_element()
-    }
-
-    /// "3 novas · Marcar tudo como lido", while any card is unread.
-    pub(super) fn unread_bar(&self, unread: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
-        (unread > 0).then(|| {
-            let colors = cx.theme().colors.clone();
-            div()
-                .debug_selector(|| "room-unread".into())
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .text_size(px(11.0))
-                .text_color(colors.muted_foreground)
-                .child(cx.t_with(
-                    "agents.room.unread",
-                    &Args::default().with("count", unread.to_string()),
-                ))
-                .child(
-                    Button::new("room-mark-read")
-                        .variant(ButtonVariant::Ghost)
-                        .size(ButtonSize::Xs)
-                        .on_click(cx.listener(|room, _, _, cx| room.mark_all_read(cx)))
-                        .child(cx.t("agents.room.markRead")),
-                )
-                .into_any_element()
-        })
     }
 }

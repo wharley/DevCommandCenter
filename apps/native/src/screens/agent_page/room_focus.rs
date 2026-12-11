@@ -1,9 +1,8 @@
 //! The team room on one agent: the "Conversa" tab of the agent's page. The
 //! same room — its lines, its cards, the field — showing only that agent:
 //! what the person sent it and what it answered, its own results and
-//! reviews, and the field sends straight to it with no routing. The room's
-//! own cards (the recap, the bulletin, the space, the check-in) stay in the
-//! room.
+//! reviews, and the field sends straight to it with no routing. "Enquanto
+//! você esteve fora" stays in the Coordinator's conversation.
 
 use gpui::Context;
 

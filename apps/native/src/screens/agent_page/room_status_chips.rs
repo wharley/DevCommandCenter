@@ -6,7 +6,6 @@
 use gpui::{AnyElement, Context, FontWeight, Hsla, SharedString, div, prelude::*, px};
 
 use super::room::TeamRoom;
-use super::room_rows::Row;
 use crate::data::room_inbox::CardKind;
 use crate::i18n::{Args, Translate};
 use crate::theme::tailwind as tw;
@@ -23,12 +22,10 @@ impl TeamRoom {
             .collect();
         working.sort_unstable();
         working.dedup();
-        let tasks = model
-            .rows
+        let tasks = self
+            .cards(cx)
             .iter()
-            .filter(|row| {
-                matches!(row, Row::Card { card, .. } if matches!(card.kind, CardKind::TaskWaiting { .. }))
-            })
+            .filter(|card| matches!(card.kind, CardKind::TaskWaiting { .. }))
             .count();
         let replies = cx
             .try_global::<crate::data::agent_replies::Replies>()

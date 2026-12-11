@@ -29,7 +29,7 @@ pub enum RoomEvent {
     OpenSession { task_id: String, session_id: String },
     /// A pull request review's code tab.
     OpenPullRequest(String),
-    /// A task from the day's recap.
+    /// A task, on its conversation.
     OpenTask(String),
     /// A task on its "Mudanças" (the change card).
     OpenTaskChanges(String),
@@ -86,16 +86,14 @@ pub struct TeamRoom {
     pub(super) opened_answers: std::cell::RefCell<std::collections::HashSet<String>>,
     /// The change cards' files, read as they show (`room_changes`).
     pub(crate) changes: std::cell::RefCell<super::room_changes::RoomChanges>,
-    /// The day's recap, read when its card opens.
-    pub(crate) recap: super::room_recap::RecapRead,
-    pub(crate) recap_open: bool,
     /// The team above the field while an `@` is typed.
     pub(crate) mention: Option<super::room_mentions::AgentMention>,
     /// The agents with a limit that are past it now (`room_limits`).
     pub(crate) limits: Vec<String>,
-    /// The weekly bulletin, read when its card opens (`room_bulletin`).
-    pub(crate) bulletin: super::room_bulletin::BulletinRead,
-    pub(crate) bulletin_open: bool,
+    /// "Enquanto você esteve fora": when the person last looked, and what
+    /// is unfolded (`room_away`).
+    pub(crate) away_seen: crate::data::away::AwaySeen,
+    pub(crate) away_open: super::room_away::AwayOpen,
     /// When the completed tasks' space shows, and where that is kept
     /// (none in tests).
     pub(crate) cleanup: crate::data::cleanup_alert::CleanupAlert,
@@ -220,12 +218,15 @@ impl TeamRoom {
             markdown: Default::default(),
             opened_answers: Default::default(),
             changes: Default::default(),
-            recap: Default::default(),
-            recap_open: false,
             mention: None,
             limits: Vec::new(),
-            bulletin: Default::default(),
-            bulletin_open: false,
+            away_seen: crate::data::away::AwaySeen::load(
+                (!cfg!(test))
+                    .then(|| crate::prefs::native_file("away-seen.json"))
+                    .as_deref(),
+                chrono::Utc::now(),
+            ),
+            away_open: Default::default(),
             cleanup: Default::default(),
             cleanup_path: (!cfg!(test)).then(|| crate::prefs::native_file("cleanup-alert.json")),
             copy: super::room_copy::RoomCopy::new(cx),

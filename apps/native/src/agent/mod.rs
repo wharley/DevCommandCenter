@@ -3,9 +3,11 @@
 
 mod avatar;
 mod clay;
+mod face_file;
 mod mood;
 mod robot;
 
 pub use avatar::{AgentAvatarView, rgb as avatar_rgb, same_color};
+pub use face_file::FaceFile;
 pub use mood::{MascotBlink, Mood, MoodAvatarView};
 pub use robot::{AgentMascot, RobotState, robot_key};

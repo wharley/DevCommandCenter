@@ -33,7 +33,7 @@ pub(crate) struct RoomQuestions {
     others: HashMap<(String, usize), Entity<TextInput>>,
     pub(super) sending: HashSet<String>,
     /// Sent and accepted: hidden until the history says it is answered.
-    sent: HashSet<String>,
+    pub(super) sent: HashSet<String>,
 }
 
 impl RoomQuestions {

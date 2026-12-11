@@ -188,3 +188,72 @@ fn the_team_columns_face_shows_the_card_on_hover_too(cx: &mut TestAppContext) {
     );
     assert!(cx.debug_bounds("agent-card").is_none());
 }
+
+#[gpui::test]
+fn a_waiting_agents_row_answers_its_question_from_the_card(cx: &mut TestAppContext) {
+    use dcc_core::domain::session::{SessionEventKind, SessionEventRecord, SessionId};
+    let (_page, room, cx) = room_with_lines(cx, Vec::new(), AgentState::NeedsYou);
+    let (port, desktop) = crate::test_support::fake_desktop_routes(vec![(
+        "/api/v1/sessions/s-geral/respond-user-input",
+        200,
+        "{}".into(),
+    )]);
+    let event = |sequence: u64, kind: serde_json::Value| SessionEventRecord {
+        event_id: format!("e-{sequence}"),
+        session_id: SessionId("s-geral".into()),
+        sequence,
+        occurred_at: format!("2026-11-10T10:1{sequence}:00Z"),
+        kind: serde_json::from_value::<SessionEventKind>(kind).unwrap(),
+    };
+    let events = vec![
+        event(
+            1,
+            serde_json::json!({
+                "type": "turn_started", "turnId": "t", "prompt": "testa o checkout",
+                "planMode": false, "model": null, "evidence": null, "retryOfTurnId": null,
+                "approvalPolicy": "ask"
+            }),
+        ),
+        event(
+            2,
+            serde_json::json!({
+                "type": "turn_user_input_requested", "turnId": "t", "requestId": "q-3",
+                "questions": [{ "id": "b", "header": "", "question": "Testo no Safari também?",
+                    "options": [{ "label": "Sim, Chrome e Safari (Recommended)", "description": "" },
+                                { "label": "Só Chrome", "description": "" }] }]
+            }),
+        ),
+    ];
+    room.update(cx, |room, cx| {
+        room.api = Some(crate::data::desktop_api::DesktopApi::new(port, "k"));
+        room.feeds = vec![crate::data::team_room::HomeFeed::with_events(
+            "dev", "s-geral", events,
+        )];
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let row = cx.debug_bounds("team-agent-0").unwrap().center();
+    hover(cx, row);
+    assert!(cx.debug_bounds("agent-card-needs").is_some());
+    assert!(
+        cx.debug_bounds("agent-card-name").is_none(),
+        "not the profile card"
+    );
+    let option = cx.debug_bounds("agent-card-option-1").unwrap().center();
+    cx.simulate_click(option, Modifiers::none());
+    cx.run_until_parked();
+    assert!(
+        crate::test_support::desktop_done(&desktop, || cx.run_until_parked()),
+        "the desktop never got the answer"
+    );
+    let seen = desktop.join().unwrap();
+    let sent: serde_json::Value = serde_json::from_str(&seen[0].1).unwrap();
+    assert_eq!(
+        sent["answers"],
+        serde_json::json!([{ "question": "Testo no Safari também?", "answer": "Só Chrome" }])
+    );
+    assert!(
+        cx.debug_bounds("agent-card").is_none(),
+        "answered, it closes"
+    );
+}

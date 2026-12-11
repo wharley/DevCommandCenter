@@ -69,29 +69,6 @@ impl SqliteSessionRepo {
             .filter_map(|(key, reaction)| Some((key, Reaction::from_key(&reaction)?)))
             .collect())
     }
-
-    /// 👍 and 👎 by agent between `from` and `to`.
-    pub(super) fn reactions_between(
-        conn: &Connection,
-        from: &str,
-        to: &str,
-    ) -> Result<Vec<(String, Reaction)>> {
-        let mut statement = conn
-            .prepare(
-                "SELECT agent_id, reaction FROM dcc_agent_reactions WHERE reacted_at >= ?1 AND reacted_at < ?2",
-            )
-            .map_err(repository_error)?;
-        let rows = statement
-            .query_map(params![from, to], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })
-            .and_then(|rows| rows.collect::<rusqlite::Result<Vec<_>>>())
-            .map_err(repository_error)?;
-        Ok(rows
-            .into_iter()
-            .filter_map(|(agent, reaction)| Some((agent, Reaction::from_key(&reaction)?)))
-            .collect())
-    }
 }
 
 #[cfg(test)]
@@ -122,8 +99,5 @@ mod tests {
         repo.set_agent_reaction("rev", "s-1", "s-1:t-1", None)
             .unwrap();
         assert_eq!(repo.session_reactions("s-1").unwrap().len(), 1);
-        let conn = repo.conn.lock().unwrap();
-        let week = SqliteSessionRepo::reactions_between(&conn, "2000-01-01", "2999-01-01").unwrap();
-        assert_eq!(week, [("rev".to_string(), Reaction::Down)]);
     }
 }

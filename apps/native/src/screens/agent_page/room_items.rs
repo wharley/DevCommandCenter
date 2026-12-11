@@ -1,8 +1,8 @@
 //! Each row of the room's list drawn when it shows (`room_list`): a line
 //! (the person's, a turn passed, a routine's or a source's, an answer with
-//! its handoff), a card, a check-in, the day's recap, the week; and under
-//! them all the live part, drawn fresh each frame: DCC's own cards for now,
-//! the messages on their way, who is at work, the approvals, who is busy.
+//! its handoff), a day; and under them all the live part, drawn fresh each
+//! frame: the limits, the routines' and the proposals' cards, the messages
+//! on their way, who is at work, who is busy.
 
 use std::rc::Rc;
 
@@ -88,14 +88,6 @@ impl TeamRoom {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         match row {
-            Row::CheckIn { index, check } => vec![self.check_in_row(*index, check, cx)],
-            Row::Card { index, card } => model
-                .agent(&card.agent_id)
-                .map(|agent| self.card_row(*index, card, agent, cx))
-                .into_iter()
-                .collect(),
-            Row::Recap => self.recap_card(cx).into_iter().collect(),
-            Row::Bulletin => vec![self.bulletin_card(&model.agents, cx)],
             Row::Day { day } => vec![self.day_row(*day, cx)],
             Row::Line {
                 index,
@@ -188,10 +180,6 @@ impl TeamRoom {
             .cloned()
             .collect();
         let mut rows: Vec<AnyElement> = Vec::new();
-        // What DCC itself has for the person now: the space.
-        if whole {
-            rows.extend(self.cleanup_card(cx));
-        }
         rows.extend(self.limit_rows(&shown, cx));
         rows.extend(self.routine_cards(&shown, cx));
         rows.extend(self.proposal_cards(agents, cx));
