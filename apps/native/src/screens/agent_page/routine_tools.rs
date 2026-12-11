@@ -206,7 +206,7 @@ mod tests {
             page.show("sup".into(), cx);
         });
         cx.run_until_parked();
-        super::super::tests::open_edit(&page, cx);
+        super::super::tests::open_edit(&page, super::super::agent_sheet::SheetView::Routines, cx);
         let click = |cx: &mut gpui::VisualTestContext, selector: &'static str| {
             let bounds = cx
                 .debug_bounds(selector)

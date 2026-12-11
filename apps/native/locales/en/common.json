@@ -512,15 +512,9 @@
     },
     "page": {
       "missing": "This agent no longer exists.",
-      "edit": "Edit",
-      "runsOnCurrent": "uses the provider selected in the composer",
-      "noSessions": "No reviews yet. Its reviews in any project appear here.",
-      "agentNoSessions": "No tasks yet. When you call it in a task, it shows here.",
-      "liveHint": "These apply at once, no saving: triggers, routines and memory."
+      "runsOnCurrent": "uses the provider selected in the composer"
     },
     "tabs": {
-      "conversation": "Conversation",
-      "profile": "Profile",
       "whole": "Whole conversation"
     },
     "room": {
@@ -567,7 +561,6 @@
           "routine": "Trigger · routine"
         }
       },
-      "title": "Coordinator",
       "task": {
         "working": "working",
         "done": "done",
@@ -666,8 +659,7 @@
       "unqueueFailed": "Could not remove it from the queue: {{error}}",
       "jumpTip": "Jump to the end",
       "find": {
-        "placeholder": "Find in this conversation…",
-        "open": "Find in the conversation (⌘F)"
+        "placeholder": "Find in this conversation…"
       },
       "newLines_one": "{{count}} new",
       "newLines_other": "{{count}} new",
@@ -736,14 +728,9 @@
     "editor": {
       "extra": "Extra instructions",
       "extraHint": "Added to DCC's role on every turn. For example: your project's conventions or folders to ignore.",
-      "mayCall": "May call by itself",
-      "mayCallHint": "The teammates it passes the turn to without waiting for your click, its answer as their brief. At most 5 passes in a row without you. The Reviewer stays out: it joins by the offer at the end of a turn or when you call it.",
       "autoStart": "May start tasks itself",
       "autoStartHint": "When a trigger or a routine wakes it, the task it opens starts at once instead of waiting for you to click Start. What you ask for always starts.",
-      "offerSwitch": "Offer after a turn",
-      "offerSwitchHint": "When a turn ends with changes, the agent appears above the composer asking whether it may act.",
       "name": "Name",
-      "avatar": "Avatar",
       "colors": {
         "blue": "Blue",
         "cyan": "Cyan",
@@ -759,23 +746,13 @@
         "visor": "Visor"
       },
       "runsOn": "Runs on",
-      "sections": {
-        "who": "Who it is",
-        "how": "How it works",
-        "may": "What it may do",
-        "more": "More"
-      },
       "account": "Account",
       "providerPick": "Pick a model (follows the composer for now)",
       "runsOnHint": "This agent's provider, model and effort: each its own, so the team does not change when you switch a task's model.",
       "projects": "Projects",
       "projectsHint": "Where it shows in tasks and where its triggers act.",
       "projectsAll": "All",
-      "back": "Back to {{agent}}",
       "role": "Role",
-      "roleHint": "Who it is and what it does. Sent with each of its turns, as instructions.",
-      "kickoff": "When called",
-      "kickoffHint": "What it does first when you call it in a task. Empty: it waits for your request.",
       "runsOnWithSelection": "Runs on: {{selection}}",
       "cancel": "Cancel",
       "save": "Save",
@@ -784,8 +761,6 @@
       "deleteBody": "It leaves the team: its routines and triggers stop. Its conversations and tasks stay.",
       "deleteReviewerBody": "It leaves the team and pull request reviews stop. The Reviewer does not come back on its own; its conversations and tasks stay.",
       "deleteConfirm": "Delete",
-      "title": "Edit {{agent}}",
-      "description": "This agent is DCC's. You choose the provider, model and avatar, and can add your own instructions to its role.",
       "limit": "Monthly limit",
       "limitHint": "Tokens a month in its conversations (cached reads count 10%). Past the limit, its turns wait until you let it go on.",
       "limitNone": "No limit"
@@ -820,13 +795,7 @@
       }
     },
     "spend": {
-      "title": "This month's cost",
-      "tokens": "{{tokens}} tokens",
-      "ofLimit": "of {{limit}} this month",
-      "over": "Reached its limit: its turns wait for you.",
-      "continue": "Continue anyway",
-      "letThrough": "Let through until the month ends.",
-      "nothing": "Nothing spent this month."
+      "continue": "Continue anyway"
     },
     "routines": {
       "runNow": "Run now",
@@ -902,24 +871,7 @@
       "stoppedShort": "stopped before finishing"
     },
     "profile": {
-      "everyProject": "Works in every project",
-      "worksIn": "Works in {{projects}}",
-      "seeNeeds": "See what it needs",
-      "openConversation": "Open conversation",
-      "startsAlone": "Starts tasks on its own",
-      "asksFirst": "Asks before starting",
-      "limit": "{{limit}} tokens a month",
-      "going": "How it's going",
-      "days_one": "{{count}} day",
-      "days_other": "{{count}} days",
-      "alone": "worked alone",
-      "delivered": "delivered",
-      "neededYou": "needed you",
-      "recent": "Recent work",
-      "now": "now",
-      "ownConversation": "Its conversation",
-      "quiet_one": "Nothing in the last day.",
-      "quiet_other": "Nothing in the last {{count}} days."
+      "now": "now"
     },
     "newAgent": {
       "stepOf": "New agent · {{current}} of {{total}}",
@@ -955,6 +907,59 @@
       "emptyTitle": "Give someone a job",
       "emptyHint": "Frontend, Backend, QA… each in its own corner of the code.",
       "newAgent": "+ New agent"
+    },
+    "info": {
+      "roleGuide": "Takes your requests and passes them to whoever fits",
+      "roleReviewer": "Reviews changes and PRs before you approve",
+      "settings": "Settings",
+      "close": "Close",
+      "activity": "Activity",
+      "library": "Library",
+      "wakes": "Triggers and routines",
+      "trigger": "Trigger on",
+      "routineOff": "Paused",
+      "week": "This week",
+      "older": "Older",
+      "more": "Show more",
+      "empty": "Nothing here yet. What it does shows up here.",
+      "libraryEmpty": "Links it sends in the conversation land here.",
+      "state": {
+        "working": "Working",
+        "needsYou": "Needs you",
+        "done": "Done",
+        "idle": "Idle"
+      },
+      "review": {
+        "running": "Reviewing",
+        "failed": "Failed",
+        "done": "Reviewed"
+      }
+    },
+    "sheet": {
+      "specialty": "Specialty",
+      "specialtyHint": "The Coordinator reads this to pass each request to whoever fits.",
+      "allProjects": "All projects",
+      "paths": "Folders",
+      "skills": "Skills",
+      "noSkills": "None",
+      "noProjectSkills": "No skills in its projects",
+      "newWork": "New work",
+      "startsAlone": "Starts on its own",
+      "asksFirst": "Asks first",
+      "startsAloneDetail": "Opens the task and starts as soon as it gets the request",
+      "asksFirstDetail": "Shows the plan and waits for your OK to open the task",
+      "accessDefault": "Default",
+      "accessCustom": "Custom",
+      "instructions": "Instructions",
+      "instructionsHint": "Sent with each of its turns.",
+      "coordinatorLocked": "The Coordinator is DCC's: its name, role and projects stay as they are. Here you change how it runs, what it may use and what it should know.",
+      "on_one": "{{count}} on",
+      "on_other": "{{count}} on",
+      "off": "Off",
+      "routines_one": "{{count}} routine",
+      "routines_other": "{{count}} routines",
+      "none": "None",
+      "done": "Done"
     }
   },
   "sidebar": {

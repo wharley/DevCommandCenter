@@ -4,7 +4,9 @@
 
 use gpui::{AppContext, Context, Window};
 
-use super::{AgentPage, editor, editor_chain, editor_projects, editor_role};
+use super::{
+    AgentPage, agent_sheet, editor, editor_chain, editor_projects, editor_role, editor_sheet,
+};
 use dcc_core::domain::agent_guide::GUIDE_PRESET;
 use dcc_core::domain::agent_proposal::AgentProposal;
 
@@ -12,14 +14,6 @@ use crate::data::agent_proposals::draft_record;
 use crate::data::agents::AgentRecord;
 
 impl AgentPage {
-    /// "Editar": the stored values, read when it opens.
-    pub(crate) fn open_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(data) = self.sidebar.read(cx).agent_page(&self.agent_id) else {
-            return;
-        };
-        self.edit(data.agent, window, cx);
-    }
-
     /// The sidebar reads DCC's database again (tests feed it themselves).
     fn reload_agents(&mut self, cx: &mut Context<Self>) {
         if !cfg!(test) {
@@ -56,6 +50,21 @@ impl AgentPage {
             .cloned()
             .unwrap_or_default();
         let options = editor_projects::project_options(self.sidebar.read(cx).projects());
+        // The skills of the projects it works in (every one when it works
+        // in all of them), to pin.
+        let roots: Vec<String> = self
+            .sidebar
+            .read(cx)
+            .projects()
+            .iter()
+            .filter(|project| agent.works_in(&project.project_id))
+            .map(|project| project.root_path.clone())
+            .collect();
+        let skills = if cfg!(test) {
+            Vec::new()
+        } else {
+            editor_sheet::skill_options(&roots)
+        };
         let teammates = editor_chain::callable(self.sidebar.read(cx).agents(), &agent.id);
         // A new agent starts on the model the composer has now, as its own.
         let mut agent = agent;
@@ -68,13 +77,16 @@ impl AgentPage {
             editor::AgentEditor::new(agent, catalog, window, cx)
                 .with_projects(options)
                 .with_teammates(teammates)
+                .with_skill_options(skills)
         });
         let events = cx.subscribe(&editor, |page, _, event, cx| match event {
             editor::EditorEvent::Closed => {
                 page.editor = None;
                 page.editing_proposal = None;
+                page.sheet_view = agent_sheet::SheetView::Form;
                 cx.notify();
             }
+            editor::EditorEvent::More(view) => page.set_sheet_view(*view, cx),
             // The sidebar reads the agents again right away.
             editor::EditorEvent::Saved => page.reload_agents(cx),
             // Off the team: the Coordinator's page, who is always there.

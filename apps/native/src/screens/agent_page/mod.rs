@@ -1,8 +1,7 @@
-//! A DCC agent's page (`AgentPage`), in the center: its conversation and
-//! its profile (`profile`: face, line "agora", how it is going, cost and
-//! recent work). It reads the sidebar, which reads the agents every few
-//! seconds; "Editar" changes what the person owns, with its triggers,
-//! routines and memory under the form.
+//! A DCC agent's page (`AgentPage`), in the center: its conversation, with
+//! the panel its name opens beside it (`agent_info`, Synara's mate info)
+//! and the sheet the panel's gear opens (`agent_sheet`). It reads the
+//! sidebar, which reads the agents every few seconds.
 
 use gpui::{
     AnyElement, Context, Entity, EventEmitter, FontWeight, IntoElement, SharedString, Subscription,
@@ -15,16 +14,20 @@ use crate::data::agents::AgentRecord;
 use crate::data::composer_settings::clamp_effort;
 use crate::i18n::Translate;
 use crate::screens::composer::Composer;
-use crate::screens::sidebar::{AgentPageData, Sidebar};
+use crate::screens::sidebar::Sidebar;
 use crate::theme::ActiveTheme;
 use crate::ui::Tracked;
 
+mod agent_activity;
 mod agent_card;
 mod agent_card_needs;
 mod agent_card_hosts;
 #[cfg(test)]
 mod agent_card_tests;
 mod agent_card_view;
+mod agent_info;
+mod agent_library;
+mod agent_sheet;
 mod auto_send;
 #[cfg(test)]
 mod chain_tests;
@@ -42,7 +45,7 @@ mod editor_delete;
 mod editor_look;
 mod editor_projects;
 mod editor_role;
-mod editor_sections;
+mod editor_sheet;
 mod editor_steps;
 mod editor_task_mode;
 mod editor_templates;
@@ -53,9 +56,6 @@ mod memory_layers;
 #[cfg(test)]
 mod memory_tests;
 mod on_screen;
-mod page_tabs;
-mod pr_reviews;
-mod profile;
 #[cfg(test)]
 mod adjust_tests;
 #[cfg(test)]
@@ -210,10 +210,10 @@ pub struct AgentPage {
     composer: Entity<Composer>,
     /// "Editar …", while open.
     pub(crate) editor: Option<(Entity<editor::AgentEditor>, Subscription)>,
-    /// The shown agent's month (`spend`), read when it shows.
-    pub(crate) spend: spend::SpendRead,
-    /// The shown agent's last days and cost by project (`profile`).
-    pub(crate) profile: profile::ProfileRead,
+    /// The panel beside the conversation (`agent_info`).
+    pub(crate) info: agent_info::InfoPanel,
+    /// What the sheet shows (`agent_sheet`).
+    pub(crate) sheet_view: agent_sheet::SheetView,
     /// "Nova rotina", while open (`routines`).
     pub(crate) routine_form: Option<routines::RoutineForm>,
     /// The desktop the memory goes through (tests point it elsewhere).
@@ -230,8 +230,6 @@ pub struct AgentPage {
     pub(crate) confirm_stop_all: bool,
     /// What the room's find bar opens on, once the room draws (`room_find`).
     pub(crate) room_find: Option<String>,
-    /// The agent's page on its conversation or its settings (`page_tabs`).
-    pub(crate) tab: page_tabs::AgentTab,
     /// The agent proposed the editor holds ("Editar antes").
     pub(crate) editing_proposal: Option<dcc_core::domain::agent_proposal::AgentProposal>,
     /// What the room's field starts with when it opens ("@Revisor ").
@@ -299,8 +297,8 @@ impl AgentPage {
             } else {
                 crate::data::desktop_api::DesktopApi::load()
             },
-            spend: Default::default(),
-            profile: Default::default(),
+            info: Default::default(),
+            sheet_view: Default::default(),
             routine_form: None,
             memory: None,
             deliver_note: None,
@@ -308,7 +306,6 @@ impl AgentPage {
             room_open: false,
             confirm_stop_all: false,
             room_find: None,
-            tab: Default::default(),
             editing_proposal: None,
             room_draft: None,
             arrival: {
@@ -332,12 +329,15 @@ impl AgentPage {
         }
     }
 
+    /// The agent's conversation (its face in the team's column, a pass).
+    pub fn show_conversation(&mut self, agent_id: String, cx: &mut Context<Self>) {
+        self.show(agent_id, cx);
+    }
+
+    /// The agent's conversation.
     pub fn show(&mut self, agent_id: String, cx: &mut Context<Self>) {
         self.room_open = false;
-        self.tab = page_tabs::AgentTab::Profile;
-        // Read again: the month moves while the page is away.
-        self.spend = Default::default();
-        self.profile = Default::default();
+        self.info.shown = [0, 0];
         self.routine_form = None;
         if self.agent_id != agent_id {
             self.agent_id = agent_id;
@@ -394,104 +394,67 @@ impl AgentPage {
 }
 
 impl AgentPage {
-    /// The agent's page, or its editor, beside the team (`team`).
+    /// Beside the team (`team`): the conversation with its panel, or "Novo
+    /// agente" asked in steps.
     fn page_body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        if self.room_open && self.editor.is_none() {
-            return self.room_element(None, window, cx);
+        if let Some((editor, _)) = &self.editor
+            && editor.read(cx).is_new()
+        {
+            return self.new_agent_body(editor.clone(), cx);
         }
-        // "Novo agente" has no conversation yet.
-        if self.editor_is_for_agent(cx) {
-            return self.tabbed_body(window, cx);
+        let colors = cx.theme().colors.clone();
+        let focus = (!self.room_open).then(|| self.agent_id.clone());
+        let known = focus.as_ref().is_none_or(|id| {
+            self.sidebar
+                .read(cx)
+                .agents()
+                .iter()
+                .any(|agent| agent.id == *id)
+        });
+        if !known {
+            return div()
+                .debug_selector(|| "agent-page-missing".into())
+                .flex()
+                .size_full()
+                .items_center()
+                .justify_center()
+                .bg(colors.background)
+                .text_size(px(13.0))
+                .text_color(colors.muted_foreground)
+                .child(cx.t("agents.page.missing"))
+                .into_any_element();
         }
-        self.settings_body(window, cx)
+        let room = self.room_element(focus, window, cx);
+        let info = self.info_panel(cx);
+        div()
+            .flex()
+            .size_full()
+            .min_h_0()
+            .child(div().flex_1().min_w_0().h_full().child(room))
+            .children(info)
+            .into_any_element()
     }
 
-    /// "Perfil": the page as it is, or its editor.
-    fn settings_body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let colors = cx.theme().colors.clone();
-        let data = self.sidebar.read(cx).agent_page(&self.agent_id);
-        let editor = self.editor.as_ref().map(|(editor, _)| editor.clone());
-        // "Editar" on the agent itself; "Novo agente" and a proposal edited
-        // stand on their own, the agent last on the page may be gone.
-        let own = editor
-            .as_ref()
-            .is_some_and(|editor| !editor.read(cx).is_new())
-            && self.editing_proposal.is_none();
-        let (data, editor) = match (data, editor) {
-            (Some(data), None) => return self.profile_body(&data, window, cx),
-            (Some(data), Some(editor)) => (Some(data), editor),
-            (None, Some(editor)) if !own => (None, editor),
-            _ => {
-                return div()
-                    .debug_selector(|| "agent-page-missing".into())
-                    .flex()
-                    .size_full()
-                    .items_center()
-                    .justify_center()
-                    .bg(colors.background)
-                    .text_size(px(13.0))
-                    .text_color(colors.muted_foreground)
-                    .child(cx.t("agents.page.missing"))
-                    .into_any_element();
-            }
-        };
-        // "Editar" takes the page, with a way back to it; on the agent
-        // itself, what changes at once (triggers, routines, memory) follows
-        // the form.
-        let live = data
-            .filter(|_| own)
-            .map(|data| self.live_settings(&data, window, cx));
+    /// "Novo agente" (or an agent proposed), on the page in its steps.
+    fn new_agent_body(
+        &mut self,
+        editor: gpui::Entity<editor::AgentEditor>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         div()
             .id("agent-editor-page")
             .size_full()
             .min_h_0()
             .overflow_y_scroll()
-            .bg(colors.background)
+            .bg(cx.theme().colors.background)
             .child(
                 div()
                     .mx_auto()
-                    .flex()
-                    .flex_col()
-                    .gap(px(32.0))
                     .max_w(px(640.0))
                     .px(px(32.0))
                     .py(px(32.0))
-                    .child(editor)
-                    .children(live),
+                    .child(editor),
             )
-            .into_any_element()
-    }
-
-    /// Under "Editar" on the agent: what takes effect at once.
-    fn live_settings(
-        &mut self,
-        data: &AgentPageData,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let colors = cx.theme().colors.clone();
-        let triggers = self.triggers_card(data, cx);
-        let auto_send = self.auto_send_card(data, window, cx);
-        let routines = self.routines_card(cx);
-        let memory = self.memory_card(window, cx);
-        div()
-            .debug_selector(|| "agent-live-settings".into())
-            .flex()
-            .flex_col()
-            .gap(px(32.0))
-            .pt(px(24.0))
-            .border_t_1()
-            .border_color(colors.border.opacity(0.7))
-            .child(
-                div()
-                    .text_size(px(12.0))
-                    .text_color(colors.muted_foreground)
-                    .child(cx.t("agents.page.liveHint")),
-            )
-            .children(triggers)
-            .children(auto_send)
-            .child(routines)
-            .child(memory)
             .into_any_element()
     }
 }

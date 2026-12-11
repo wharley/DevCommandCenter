@@ -5,7 +5,6 @@ use gpui::{Context, Entity, Window};
 
 use super::AgentPage;
 use super::agent_card::{AgentCards, CardHost, agent_of};
-use super::page_tabs::AgentTab;
 use super::room::{RoomEvent, TeamRoom};
 use crate::screens::composer::Composer;
 use crate::screens::sidebar::Sidebar;
@@ -74,7 +73,8 @@ impl CardHost for AgentPage {
     /// In the conversation on screen when there is one; else the team's
     /// opens with it.
     fn card_message(&mut self, agent_id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let shown = self.room_open || self.tab == AgentTab::Conversation;
+        // The conversation is on screen unless "Novo agente" took the page.
+        let shown = self.editor_is_for_agent(cx);
         match self.room.as_ref().map(|(room, _)| room.clone()) {
             Some(room) if shown => {
                 room.update(cx, |room, cx| room.address(agent_id, window, cx));
@@ -89,7 +89,7 @@ impl CardHost for AgentPage {
     }
 
     fn card_profile(&mut self, agent_id: &str, cx: &mut Context<Self>) {
-        self.show(agent_id.to_string(), cx);
+        self.show_info(agent_id.to_string(), cx);
     }
 
     fn card_conversation(&mut self, agent_id: &str, cx: &mut Context<Self>) {

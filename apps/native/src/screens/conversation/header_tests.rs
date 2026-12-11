@@ -465,6 +465,8 @@ fn agent(id: &str, name: &str, preset: Option<&str>) -> crate::data::agents::Age
         auto_start_tasks: false,
         may_call: Vec::new(),
         account_id: None,
+        paths: Vec::new(),
+        skills: Vec::new(),
         id: id.into(),
         name: name.into(),
         preset: preset.map(str::to_string),

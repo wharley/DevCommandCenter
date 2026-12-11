@@ -42,8 +42,11 @@ pub enum RoomEvent {
     },
     /// The page of an agent on its conversation (a click on its face).
     OpenAgentConversation(String),
-    /// An agent's page ("Ajustar" on its limit card).
+    /// An agent's conversation with its panel open ("Ver perfil", "Ajustar"
+    /// on its limit card).
     OpenAgent(String),
+    /// The name at the top of the conversation: its panel opens or closes.
+    ToggleInfo,
     /// "Criar" on an agent proposed: its conversation, the first request
     /// in the field.
     AgentCreated {
@@ -113,6 +116,9 @@ pub struct TeamRoom {
     pub(crate) reply: Option<super::room_reply::ReplyTo>,
     /// The one agent shown, on its page's "Conversa" (`room_focus`).
     pub(crate) focus: Option<String>,
+    /// The agent's panel is open beside the conversation (the strip's name
+    /// stays lit).
+    pub(crate) info_open: bool,
     /// Approvals being answered from the room (`room_approvals`).
     pub(crate) answering: std::collections::HashSet<String>,
     /// "Recusar com motivo" open on a request, with its field.
@@ -242,6 +248,7 @@ impl TeamRoom {
             find: None,
             reply: None,
             focus: None,
+            info_open: false,
             answering: Default::default(),
             approval_reason: None,
             questions: Default::default(),

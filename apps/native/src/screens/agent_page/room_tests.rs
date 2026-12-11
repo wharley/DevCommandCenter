@@ -42,6 +42,8 @@ pub(super) fn agent(
         auto_start_tasks: false,
         may_call: Vec::new(),
         account_id: None,
+        paths: Vec::new(),
+        skills: Vec::new(),
         sessions,
     }
 }

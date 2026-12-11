@@ -85,12 +85,14 @@ struct Agent {
     projects: Vec<String>,
     may_call: Vec<String>,
     starts_tasks: bool,
+    paths: Vec<String>,
+    skills: Vec<String>,
 }
 
 fn agents(conn: &Connection) -> Result<Vec<Agent>, rusqlite::Error> {
     let mut statement = conn.prepare(
         "SELECT id, name, role, provider_id, model, effort, projects_json, may_call_json,
-                auto_start_tasks
+                auto_start_tasks, paths_json, skills_json
          FROM dcc_agents WHERE deleted_at IS NULL ORDER BY created_at",
     )?;
     let agents = statement
@@ -105,6 +107,8 @@ fn agents(conn: &Connection) -> Result<Vec<Agent>, rusqlite::Error> {
                 projects: string_list(row.get(6)?),
                 may_call: string_list(row.get(7)?),
                 starts_tasks: row.get::<_, i64>(8)? != 0,
+                paths: string_list(row.get(9)?),
+                skills: string_list(row.get(10)?),
             })
         })?
         .collect();
@@ -195,6 +199,8 @@ pub fn read_team_state(db_path: &Path) -> Result<Value, String> {
             } else {
                 json!(agent.projects.iter().map(|id| project_name(id, &projects)).collect::<Vec<_>>())
             },
+            "folders": agent.paths,
+            "skills": agent.skills,
             "startsTasksByItself": agent.starts_tasks,
             "mayPassWorkTo": agent
                 .may_call
@@ -273,13 +279,13 @@ mod tests {
         let conn = Connection::open(&db).unwrap();
         conn.execute_batch(
             "CREATE TABLE dcc_repositories (project_id TEXT, display_name TEXT, name TEXT);
-            CREATE TABLE dcc_agents (id TEXT, name TEXT, role TEXT, provider_id TEXT, model TEXT, effort TEXT, projects_json TEXT, may_call_json TEXT, auto_start_tasks INTEGER, deleted_at TEXT, created_at TEXT);
+            CREATE TABLE dcc_agents (id TEXT, name TEXT, role TEXT, provider_id TEXT, model TEXT, effort TEXT, projects_json TEXT, may_call_json TEXT, auto_start_tasks INTEGER, paths_json TEXT, skills_json TEXT, deleted_at TEXT, created_at TEXT);
             CREATE TABLE dcc_agent_routines (agent_id TEXT, days TEXT, hour INTEGER, minute INTEGER, enabled INTEGER, proposed INTEGER, last_run_at TEXT);
             INSERT INTO dcc_repositories VALUES ('app', 'Checkout', 'vendeagora-app');
             INSERT INTO dcc_repositories VALUES ('dcc-agent-sup', NULL, 'sup');
-            INSERT INTO dcc_agents VALUES ('sup', 'Suporte', 'Suporte', 'codex', 'gpt', 'medium', NULL, '[\"dev\"]', 0, NULL, '1');
-            INSERT INTO dcc_agents VALUES ('dev', 'Dev', 'Dev', NULL, NULL, NULL, '[\"app\"]', NULL, 1, NULL, '2');
-            INSERT INTO dcc_agents VALUES ('old', 'Repórter', 'x', NULL, NULL, NULL, NULL, NULL, 0, '2026-01-01', '3');
+            INSERT INTO dcc_agents VALUES ('sup', 'Suporte', 'Suporte', 'codex', 'gpt', 'medium', NULL, '[\"dev\"]', 0, NULL, NULL, NULL, '1');
+            INSERT INTO dcc_agents VALUES ('dev', 'Dev', 'Dev', NULL, NULL, NULL, '[\"app\"]', NULL, 1, '[\"apps/web/**\"]', '[\"tailwind\"]', NULL, '2');
+            INSERT INTO dcc_agents VALUES ('old', 'Repórter', 'x', NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL, '2026-01-01', '3');
             INSERT INTO dcc_agent_routines VALUES ('dev', 'mon,tue', 9, 5, 1, 0, NULL);",
         )
         .unwrap();
@@ -316,6 +322,8 @@ mod tests {
         let dev = &agents[1];
         assert_eq!(dev["projects"], json!(["Checkout"]));
         assert_eq!(dev["startsTasksByItself"], true);
+        assert_eq!(dev["folders"], json!(["apps/web/**"]));
+        assert_eq!(dev["skills"], json!(["tailwind"]));
         assert_eq!(dev["triggersOn"], json!(["ciFailed"]));
         assert_eq!(dev["triggerRunsADay"], 10);
         assert_eq!(dev["routines"][0]["time"], "09:05");

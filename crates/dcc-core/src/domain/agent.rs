@@ -206,6 +206,12 @@ pub struct ResidentAgentDraft {
     /// login (the person's own).
     #[serde(default)]
     pub account_id: Option<String>,
+    /// Its part of the code (`agent_specialty`): folders like `apps/web/**`.
+    #[serde(default)]
+    pub paths: Vec<String>,
+    /// The project skills it always applies (`agent_specialty`).
+    #[serde(default)]
+    pub skills: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -242,6 +248,12 @@ pub struct ResidentAgent {
     /// See `ResidentAgentDraft::account_id`.
     #[serde(default)]
     pub account_id: Option<String>,
+    /// See `ResidentAgentDraft::paths`.
+    #[serde(default)]
+    pub paths: Vec<String>,
+    /// See `ResidentAgentDraft::skills`.
+    #[serde(default)]
+    pub skills: Vec<String>,
     pub preset: Option<String>,
     pub created_at: String,
     pub updated_at: String,
@@ -344,6 +356,8 @@ impl ResidentAgentDraft {
                 ids.dedup();
                 ids
             },
+            paths: crate::domain::agent_specialty::clean_paths(self.paths)?,
+            skills: crate::domain::agent_specialty::clean_skills(self.skills)?,
         })
     }
 
@@ -381,6 +395,8 @@ impl ResidentAgentDraft {
             auto_start_tasks: false,
             may_call: Vec::new(),
             account_id: None,
+            paths: Vec::new(),
+            skills: Vec::new(),
         }
     }
 }
@@ -444,8 +460,15 @@ impl ResidentAgent {
                 escape(&self.extra_instructions)
             )
         };
+        let specialty =
+            super::agent_specialty::specialty_block(&self.paths, &self.skills);
+        let specialty = if specialty.is_empty() {
+            String::new()
+        } else {
+            format!("\n\n{}", escape(&specialty))
+        };
         format!(
-            "<{AGENT_TAG} name=\"{name}\">\nThis session runs as the DCC resident agent named above. The role below is standing context; the current message takes precedence when they conflict.\n\n{}{extra}\n</{AGENT_TAG}>",
+            "<{AGENT_TAG} name=\"{name}\">\nThis session runs as the DCC resident agent named above. The role below is standing context; the current message takes precedence when they conflict.\n\n{}{specialty}{extra}\n</{AGENT_TAG}>",
             escape(&self.role)
         )
     }
@@ -494,6 +517,8 @@ mod tests {
             auto_start_tasks: false,
             may_call: Vec::new(),
             account_id: None,
+            paths: Vec::new(),
+            skills: Vec::new(),
             limit_override_month: None,
             preset: Some(REVIEWER_PRESET.to_string()),
             created_at: "now".to_string(),

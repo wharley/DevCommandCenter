@@ -1,7 +1,7 @@
-//! The head of the team's conversation as Synara's mate thread has it: the
-//! Coordinator's face and name open its profile, and what it runs on sits
-//! at the right as a pill (`runs_on_pill`), changed there without leaving
-//! the conversation.
+//! The head of a conversation as Synara's mate thread has it: the agent's
+//! face and name (the Coordinator's on the team's conversation) open its
+//! panel, and what it runs on sits at the right as a pill (`runs_on_pill`),
+//! changed there without leaving the conversation.
 
 use gpui::{AnyElement, AppContext, Context, Entity, Subscription, Window, prelude::*};
 
@@ -34,37 +34,31 @@ fn stored(agent: &AgentRecord, catalog: &[ProviderDescriptor]) -> String {
 }
 
 impl TeamRoom {
-    /// The Coordinator's id, when it is on the team.
-    pub(super) fn coordinator_id(&self, cx: &gpui::App) -> Option<String> {
-        self.sidebar
-            .read(cx)
-            .agents()
-            .iter()
-            .find(|agent| agent.preset.as_deref() == Some(GUIDE_PRESET))
-            .map(|agent| agent.id.clone())
+    /// Its face or name clicked: its panel.
+    pub(super) fn toggle_info(&mut self, cx: &mut Context<Self>) {
+        cx.emit(RoomEvent::ToggleInfo);
     }
 
-    /// Its face or name clicked: its profile.
-    pub(super) fn open_coordinator_profile(&mut self, cx: &mut Context<Self>) {
-        if let Some(id) = self.coordinator_id(cx) {
-            cx.emit(RoomEvent::OpenAgent(id));
+    /// Who the conversation is with: the agent in focus, or the Coordinator
+    /// on the team's.
+    pub(super) fn strip_agent(&self, cx: &gpui::App) -> Option<AgentRecord> {
+        let agents = self.sidebar.read(cx).agents();
+        match &self.focus {
+            Some(id) => agents.iter().find(|agent| agent.id == *id).cloned(),
+            None => agents
+                .iter()
+                .find(|agent| agent.preset.as_deref() == Some(GUIDE_PRESET))
+                .cloned(),
         }
     }
 
-    /// "Roda em" for the Coordinator; none while it is not on the team.
-    pub(super) fn coordinator_engine(
+    /// "Roda em" for who the conversation is with; none while it is gone.
+    pub(super) fn strip_engine(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let agent = self
-            .sidebar
-            .read(cx)
-            .agents()
-            .iter()
-            .find(|agent| agent.preset.as_deref() == Some(GUIDE_PRESET))
-            .cloned();
-        let Some(agent) = agent else {
+        let Some(agent) = self.strip_agent(cx) else {
             self.engine = None;
             return None;
         };

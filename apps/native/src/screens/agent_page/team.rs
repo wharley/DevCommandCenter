@@ -74,7 +74,10 @@ impl AgentPage {
                                 step: *step,
                             })
                         }
-                        room::RoomEvent::OpenAgent(agent_id) => page.show(agent_id.clone(), cx),
+                        room::RoomEvent::OpenAgent(agent_id) => {
+                            page.show_info(agent_id.clone(), cx)
+                        }
+                        room::RoomEvent::ToggleInfo => page.toggle_info(cx),
                         room::RoomEvent::OpenAgentConversation(agent_id) => {
                             page.show_conversation(agent_id.clone(), cx)
                         }
@@ -98,7 +101,11 @@ impl AgentPage {
                 room
             }
         };
-        room.update(cx, |room, cx| room.set_focus(focus, cx));
+        let info_open = self.info.open;
+        room.update(cx, |room, cx| {
+            room.info_open = info_open;
+            room.set_focus(focus, cx)
+        });
         if let Some(query) = self.room_find.take() {
             room.update(cx, |room, cx| room.open_find_on(&query, window, cx));
         }
@@ -380,6 +387,7 @@ impl Render for AgentPage {
         let body = self.page_body(window, cx);
         let hello = self.hello_sheet(window, cx);
         let stop_all = self.stop_all_dialog(cx);
+        let sheet = self.agent_sheet(window, cx);
         div()
             .relative()
             .flex()
@@ -390,5 +398,6 @@ impl Render for AgentPage {
             .child(div().flex_1().min_w_0().h_full().child(body))
             .children(hello)
             .children(stop_all)
+            .children(sheet)
     }
 }

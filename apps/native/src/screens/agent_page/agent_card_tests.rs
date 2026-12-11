@@ -7,7 +7,6 @@ use std::time::Duration;
 
 use gpui::{Modifiers, TestAppContext, point, px};
 
-use super::page_tabs::AgentTab;
 use super::room_list_tests::room_with_lines;
 use crate::data::agents::AgentState;
 use crate::data::team_room::{RoomLine, Speaker};
@@ -141,7 +140,7 @@ fn a_hover_that_leaves_early_opens_nothing(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_cards_profile_button_opens_the_agents_configuration(cx: &mut TestAppContext) {
+fn the_cards_profile_button_opens_the_agents_panel(cx: &mut TestAppContext) {
     let (page, _room, cx, face) = room_and_face(cx);
     hover(cx, face);
     let profile = cx.debug_bounds("agent-card-profile").unwrap();
@@ -150,7 +149,7 @@ fn the_cards_profile_button_opens_the_agents_configuration(cx: &mut TestAppConte
     page.read_with(cx, |page, _| {
         assert!(!page.room_open);
         assert_eq!(page.agent_id, "dev");
-        assert_eq!(page.tab, AgentTab::Profile);
+        assert!(page.info.open, "its panel opens beside the conversation");
     });
 }
 
@@ -165,8 +164,8 @@ fn a_click_on_an_agents_face_goes_to_its_conversation(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("agent-card").is_none());
     page.read_with(cx, |page, _| {
         assert_eq!(page.agent_id, "dev");
-        assert_eq!(page.tab, AgentTab::Conversation);
         assert!(!page.room_open);
+        assert!(!page.info.open);
     });
 }
 

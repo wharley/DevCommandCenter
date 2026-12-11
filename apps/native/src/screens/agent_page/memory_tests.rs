@@ -21,6 +21,8 @@ fn agent(id: &str, preset: &str) -> AgentRecord {
         auto_start_tasks: false,
         may_call: Vec::new(),
         account_id: None,
+        paths: Vec::new(),
+        skills: Vec::new(),
         id: id.into(),
         name: "Revisor".into(),
         preset: Some(preset.into()),
@@ -81,7 +83,7 @@ fn the_memory_lists_filters_edits_and_shows_its_history(cx: &mut TestAppContext)
         })
     });
     cx.run_until_parked();
-    super::tests::open_edit(&page, cx);
+    super::tests::open_edit(&page, super::agent_sheet::SheetView::Memory, cx);
     // No answer yet: the card shows how the agent learns.
     assert!(cx.debug_bounds("agent-memory").is_some());
     assert!(cx.debug_bounds("agent-memory-note-0").is_none());
@@ -163,7 +165,7 @@ fn the_memory_lists_filters_edits_and_shows_its_history(cx: &mut TestAppContext)
         page.show("a-3".into(), cx);
     });
     cx.run_until_parked();
-    super::tests::open_edit(&page, cx);
+    super::tests::open_edit(&page, super::agent_sheet::SheetView::Memory, cx);
     assert!(cx.debug_bounds("agent-memory").is_some());
 }
 
@@ -214,7 +216,7 @@ fn each_project_keeps_its_own_layer(cx: &mut TestAppContext) {
         })
     });
     cx.run_until_parked();
-    super::tests::open_edit(&page, cx);
+    super::tests::open_edit(&page, super::agent_sheet::SheetView::Memory, cx);
     let pnpm = MemoryNote {
         project_id: Some("p-loja".into()),
         ..note("n-2", "Usar pnpm", "learned")

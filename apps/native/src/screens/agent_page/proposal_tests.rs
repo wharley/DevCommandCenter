@@ -7,7 +7,6 @@ use dcc_core::domain::agent_proposal::{AgentProposal, proposal_draft};
 use gpui::{AppContext, Modifiers, TestAppContext, WindowAppearance};
 
 use super::AgentPage;
-use super::page_tabs::AgentTab;
 use crate::data::agents::AgentRecord;
 use crate::data::loader::SidebarData;
 use crate::screens::composer::Composer;
@@ -108,7 +107,7 @@ fn an_agent_proposed_is_created_or_edited_from_its_card(cx: &mut TestAppContext)
     assert_eq!(seen[0].0, "POST /api/v1/agents/rev/proposals/p-1/accept");
     page.update(cx, |page, _| {
         assert_eq!(page.agent_id, "qa-1");
-        assert_eq!(page.tab, AgentTab::Conversation);
+        assert!(!page.room_open);
         assert_eq!(
             page.room_draft.as_deref(),
             Some("Rode o fluxo de compra no staging.")

@@ -117,8 +117,7 @@ fn a_pass_dcc_made_shows_as_done_and_the_editor_offers_teammates(cx: &mut TestAp
 
     // The editor offers Dev to call by itself, not the Reviewer.
     page.update_in(cx, |page, window, cx| {
-        page.show("sup".into(), cx);
-        page.open_editor(window, cx);
+        page.open_sheet("sup".into(), window, cx);
     });
     cx.run_until_parked();
     page.update(cx, |page, cx| {

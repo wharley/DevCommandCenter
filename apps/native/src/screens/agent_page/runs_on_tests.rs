@@ -60,13 +60,13 @@ fn a_model_and_its_effort_are_picked_from_the_panel(cx: &mut TestAppContext) {
         cx.simulate_click(at.center(), Modifiers::none());
         cx.run_until_parked();
     };
-    click(cx, "agent-editor-runs-on");
+    click(cx, "agent-sheet-runs-on");
     assert!(cx.debug_bounds("model-picker").is_some());
     click(cx, "picker-tab-codex");
     click(cx, "picker-row-0");
     // The pick closes the picker, as in the composer; the effort is the
     // slider's.
-    click(cx, "agent-editor-runs-on");
+    click(cx, "agent-sheet-runs-on");
     editor.update(cx, |editor, cx| editor.commit_step("high", cx));
     editor.update(cx, |editor, _| {
         assert_eq!(editor.provider_id.as_deref(), Some("codex"));
@@ -99,7 +99,7 @@ fn a_model_and_its_effort_are_picked_from_the_panel(cx: &mut TestAppContext) {
         assert!(editor.summary(cx).ends_with("Zedy"));
     });
     // Back on Codex, the Claude account does not follow.
-    click(cx, "agent-editor-runs-on");
+    click(cx, "agent-sheet-runs-on");
     click(cx, "picker-tab-codex");
     click(cx, "picker-row-0");
     editor.update(cx, |editor, _| assert_eq!(editor.account_id, None));
@@ -117,6 +117,11 @@ fn the_tasks_mode_shows_while_the_agent_opens_tasks(cx: &mut TestAppContext) {
     let (editor, cx) =
         cx.add_window_view(|window, cx| AgentEditor::new(saved_agent(), catalog(), window, cx));
     cx.simulate_resize(gpui::size(gpui::px(1100.0), gpui::px(4000.0)));
+    cx.run_until_parked();
+    // The modes are in "Acesso", under its row.
+    assert!(cx.debug_bounds("agent-editor-task-mode").is_none());
+    let access = cx.debug_bounds("agent-sheet-access").unwrap();
+    cx.simulate_click(access.center(), gpui::Modifiers::none());
     cx.run_until_parked();
     // It opens tasks by default: the mode is there, on "Perguntar".
     assert!(cx.debug_bounds("agent-editor-task-mode").is_some());

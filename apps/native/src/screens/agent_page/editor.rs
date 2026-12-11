@@ -1,10 +1,12 @@
-//! "Editar …": a screen of the agent page, with "Voltar" to it, for what
-//! the person can change on a DCC agent — its name, its mascot (color, arms,
-//! eyes), what it runs on (provider → model → effort in one menu), the
-//! projects it works in, extra instructions and whether the Reviewer offers
-//! itself. The Reviewer's role is DCC's.
+//! The agent's form: "Novo agente" asks it in steps (`editor_steps`); an
+//! agent on the team changes it in its sheet (`agent_sheet`, Synara's
+//! MateSheet) — its look, name and role, its specialty, what it runs on,
+//! whether it starts by itself, what it may use and its instructions
+//! (`editor_sheet`). DCC's agents keep their role; the Coordinator keeps its
+//! name, look and projects too.
 
-use dcc_core::domain::agent::{AgentAvatar, REVIEWER_PRESET};
+use dcc_core::domain::agent::AgentAvatar;
+use dcc_core::domain::agent_guide::GUIDE_PRESET;
 use dcc_core::domain::provider::ProviderDescriptor;
 use gpui::{
     AnyElement, AppContext, Context, Entity, EventEmitter, FontWeight, IntoElement, Render,
@@ -12,16 +14,15 @@ use gpui::{
 };
 use serde_json::json;
 
-use super::editor_sections::section;
 use crate::agent::AgentAvatarView;
 use crate::data::agents::AgentRecord;
 use crate::data::desktop_api::{ApiError, DesktopApi, encode};
-use crate::i18n::{Args, Translate};
+use crate::i18n::Translate;
 use crate::theme::ActiveTheme;
 use crate::ui::text_input::{TextInput, TextInputEvent};
 use crate::ui::{
-    Button, ButtonSize, ButtonVariant, Icon, Switch, TextArea, TextAreaEvent, Toaster,
-    dialog_footer, dialog_footer_split, spinner,
+    Button, ButtonSize, ButtonVariant, Switch, TextArea, TextAreaEvent, Toaster, dialog_footer,
+    dialog_footer_split, spinner,
 };
 
 pub enum EditorEvent {
@@ -32,6 +33,8 @@ pub enum EditorEvent {
     Created(String),
     /// "Excluir agente": it left the team (`editor_delete`).
     Deleted,
+    /// A row at the end of the sheet: what takes effect at once.
+    More(super::agent_sheet::SheetView),
 }
 
 impl DesktopApi {
@@ -101,6 +104,15 @@ pub struct AgentEditor {
     pub(crate) confirm_delete: bool,
     pub(crate) deleting: bool,
     pub(crate) api: Option<DesktopApi>,
+    /// "Pastas": `apps/web/**, packages/ui/**` (`agent_specialty`).
+    pub(crate) paths: Entity<TextInput>,
+    /// The skills it always applies, and the projects' skills to pick from.
+    pub(crate) skills: Vec<String>,
+    pub(crate) skill_options: Vec<(String, String)>,
+    /// The rows of what takes effect at once, from the page.
+    pub(crate) more: Vec<super::agent_sheet::SheetMore>,
+    /// "Acesso" opened under its row.
+    pub(crate) access_open: bool,
     _inputs: Vec<Subscription>,
 }
 
@@ -168,6 +180,12 @@ impl AgentEditor {
         role.update(cx, |area, cx| area.set_text(&agent.role, cx));
         let kickoff = cx.new(|cx| TextArea::new(window, cx));
         kickoff.update(cx, |area, cx| area.set_text(&agent.kickoff_prompt, cx));
+        let paths = cx.new(|cx| {
+            TextInput::new(window, cx)
+                .with_max_len(2000)
+                .with_placeholder("apps/web/**, packages/ui/**")
+        });
+        paths.update(cx, |input, cx| input.set_text(agent.paths.join(", "), cx));
         let multiline = |_: &mut Self,
                          area: Entity<TextArea>,
                          event: &TextAreaEvent,
@@ -183,6 +201,11 @@ impl AgentEditor {
             cx.subscribe(&role, multiline),
             cx.subscribe(&kickoff, multiline),
             cx.subscribe(&name, |_, _, event, cx| {
+                if matches!(event, TextInputEvent::Changed) {
+                    cx.notify();
+                }
+            }),
+            cx.subscribe(&paths, |_, _, event, cx| {
                 if matches!(event, TextInputEvent::Changed) {
                     cx.notify();
                 }
@@ -210,6 +233,11 @@ impl AgentEditor {
             auto_start_tasks: agent.auto_start_tasks,
             may_call: agent.may_call.clone(),
             account_id: agent.account_id.clone(),
+            skills: agent.skills.clone(),
+            skill_options: Vec::new(),
+            more: Vec::new(),
+            access_open: false,
+            paths,
             teammates: Vec::new(),
             connector_names: Vec::new(),
             agent,
@@ -232,6 +260,19 @@ impl AgentEditor {
         };
         editor.load_connectors(cx);
         editor
+    }
+
+    /// The projects' skills it can pick from (`editor_sheet::skill_options`).
+    /// A skill it keeps that is no longer in its projects still shows, so
+    /// it can be dropped.
+    pub(crate) fn with_skill_options(mut self, options: Vec<(String, String)>) -> Self {
+        self.skill_options = options;
+        for skill in self.skills.clone() {
+            if !self.skill_options.iter().any(|(name, _)| *name == skill) {
+                self.skill_options.push((skill, String::new()));
+            }
+        }
+        self
     }
 
     /// The projects the person can pick; a project the agent keeps that is
@@ -283,6 +324,8 @@ impl AgentEditor {
             "autoStartTasks": self.auto_start_tasks,
             "mayCall": self.may_call,
             "accountId": self.account_id,
+            "paths": dcc_core::domain::agent_specialty::split_paths(self.paths.read(cx).text()),
+            "skills": self.skills,
         })
     }
 
@@ -375,152 +418,155 @@ impl Render for AgentEditor {
         if self.is_new() {
             return self.steps_view(cx);
         }
+        self.sheet_view(cx)
+    }
+}
+
+impl AgentEditor {
+    /// "Nome" and, for the person's own agent, "Papel"; DCC's agents keep
+    /// theirs, shown quiet.
+    fn identity(&self, cx: &mut Context<Self>) -> AnyElement {
         let colors = cx.theme().colors.clone();
-        let preset = self.agent.preset.clone();
-        let cannot_save = !self.can_save(cx);
-        let mut body = div()
-            .flex()
-            .flex_col()
-            .gap(px(16.0))
-            .child(section(cx.t("agents.editor.sections.who"), true, cx))
-            .child(
+        let name = field(
+            cx.t("agents.editor.name"),
+            None,
+            boxed(self.name.clone().into_any_element(), cx)
+                .debug_selector(|| "agent-editor-name".into())
+                .h(px(32.0))
+                .flex()
+                .items_center()
+                .into_any_element(),
+            cx,
+        );
+        let role = if self.agent.preset.is_none() {
+            boxed(self.role.clone().into_any_element(), cx)
+                .debug_selector(|| "agent-editor-role".into())
+                .min_h(px(32.0))
+                .py(px(6.0))
+                .into_any_element()
+        } else {
+            boxed(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(16.0))
-                    .child(AgentAvatarView::new(
-                        "agent-editor-avatar",
-                        &self.avatar,
-                        None,
-                        72.0,
-                    ))
-                    .child(
-                        div().flex_1().min_w_0().child(field(
-                            cx.t("agents.editor.name"),
-                            None,
-                            boxed(self.name.clone().into_any_element(), cx)
-                                .debug_selector(|| "agent-editor-name".into())
-                                .h(px(32.0))
-                                .flex()
-                                .items_center()
-                                .into_any_element(),
-                            cx,
-                        )),
-                    ),
-            )
-            .children(self.role_fields(cx))
-            .child(field(
-                cx.t("agents.editor.avatar"),
-                None,
-                self.look_rows(cx),
-                cx,
-            ))
-            .child(section(cx.t("agents.editor.sections.how"), false, cx))
-            .child(field(
-                cx.t("agents.editor.runsOn"),
-                Some(cx.t("agents.editor.runsOnHint")),
-                self.runs_on_field(cx),
-                cx,
-            ))
-            .child(field(
-                cx.t("agents.editor.projects"),
-                Some(cx.t("agents.editor.projectsHint")),
-                self.project_chips(cx),
-                cx,
-            ))
-            .child(self.limit_field(cx))
-            .child(section(cx.t("agents.editor.sections.may"), false, cx))
-            .child(self.access_field(cx))
-            .children(self.chain_field(cx))
-            .child(self.switch_row(
-                "agent-editor-auto-start",
-                cx.t("agents.editor.autoStart"),
-                cx.t("agents.editor.autoStartHint"),
-                self.auto_start_tasks,
-                |editor, on| editor.auto_start_tasks = on,
-                cx,
-            ))
-            .child(section(cx.t("agents.editor.sections.more"), false, cx))
-            .child(field(
-                cx.t("agents.editor.extra"),
-                Some(cx.t("agents.editor.extraHint")),
-                boxed(self.extra.clone().into_any_element(), cx)
-                    .debug_selector(|| "agent-editor-extra".into())
-                    .min_h(px(96.0))
-                    .py(px(8.0))
+                    .truncate()
+                    .child(cx.t("agents.info.roleReviewer"))
                     .into_any_element(),
                 cx,
-            ));
-        // Only the Reviewer offers itself.
-        if preset.as_deref() == Some(REVIEWER_PRESET) {
-            body = body.child(self.switch_row(
-                "agent-editor-offer",
-                cx.t("agents.editor.offerSwitch"),
-                cx.t("agents.editor.offerSwitchHint"),
-                self.offer,
-                |editor, on| editor.offer = on,
+            )
+            .h(px(32.0))
+            .flex()
+            .items_center()
+            .bg(colors.foreground.opacity(0.04))
+            .text_color(colors.muted_foreground)
+            .into_any_element()
+        };
+        div()
+            .flex()
+            .gap(px(10.0))
+            .child(div().w(px(180.0)).flex_none().child(name))
+            .child(div().flex_1().min_w_0().child(field(
+                cx.t("agents.editor.role"),
+                None,
+                role,
                 cx,
-            ));
+            )))
+            .into_any_element()
+    }
+
+    /// The sheet: the form in a scroll, Cancelar and Salvar under it.
+    fn sheet_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let colors = cx.theme().colors.clone();
+        let coordinator = self.agent.preset.as_deref() == Some(GUIDE_PRESET);
+        let cannot_save = !self.can_save(cx);
+        let mut body = div().flex().flex_col().gap(px(16.0)).pb(px(4.0));
+        if coordinator {
+            body = body.child(
+                div()
+                    .debug_selector(|| "agent-sheet-locked".into())
+                    .px(px(12.0))
+                    .py(px(10.0))
+                    .rounded(px(10.0))
+                    .bg(colors.foreground.opacity(0.05))
+                    .text_size(px(12.0))
+                    .text_color(colors.muted_foreground)
+                    .child(cx.t("agents.sheet.coordinatorLocked")),
+            );
+        } else {
+            body = body
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(16.0))
+                        .child(AgentAvatarView::new(
+                            "agent-editor-avatar",
+                            &self.avatar,
+                            None,
+                            56.0,
+                        ))
+                        .child(div().flex_1().min_w_0().child(self.look_rows(cx))),
+                )
+                .child(self.identity(cx))
+                .child(self.specialty(cx));
         }
-        let back = cx.entity().downgrade();
-        let cancel = back.clone();
+        body = body.child(self.how_box(cx));
+        if self.access_open {
+            body = body.child(self.access_field(cx));
+        }
+        // A limit set before the sheet stays reachable, to drop it.
+        if self.monthly_token_limit.is_some() {
+            body = body.child(self.limit_field(cx));
+        }
+        body = body
+            .child(self.instructions(cx))
+            .children(self.more_box(cx));
+        let cancel = cx.entity().downgrade();
         let saving = self.saving || self.deleting;
         let delete = self.delete_button(cx);
         let confirm_delete = self.delete_dialog(cx);
-        let title = cx.t_with(
-            "agents.editor.title",
-            &Args::default().with("agent", self.agent.name.clone()),
-        );
-        let back_label = cx.t_with(
-            "agents.editor.back",
-            &Args::default().with("agent", self.agent.name.clone()),
-        );
         div()
             .debug_selector(|| "agent-editor".into())
             .flex()
             .flex_col()
-            .gap(px(16.0))
-            .child(
-                div()
-                    .id("agent-editor-back")
-                    .debug_selector(|| "agent-editor-back".into())
-                    .flex()
-                    .items_center()
-                    .gap(px(6.0))
-                    .py(px(4.0))
-                    .text_size(px(11.0))
-                    .text_color(colors.muted_foreground)
-                    .cursor_pointer()
-                    .hover(|row| row.text_color(colors.foreground))
-                    .on_click(move |_, _, cx| {
-                        let _ = back.update(cx, |_, cx| cx.emit(EditorEvent::Closed));
-                    })
-                    .child(Icon::new("arrow-left").size(14.0))
-                    .child(back_label),
-            )
+            .flex_1()
+            .min_h_0()
+            .gap(px(14.0))
             .child(
                 div()
                     .debug_selector(|| "agent-editor-heading".into())
                     .flex()
-                    .flex_col()
-                    .gap(px(4.0))
+                    .items_center()
+                    .gap(px(10.0))
+                    .pr(px(28.0))
+                    .when(coordinator, |head| {
+                        head.child(AgentAvatarView::new(
+                            "agent-editor-avatar",
+                            &self.avatar,
+                            None,
+                            28.0,
+                        ))
+                    })
                     .child(
                         div()
-                            .text_size(px(20.0))
+                            .text_size(px(15.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(colors.foreground)
-                            .child(title),
-                    )
-                    .child(hint(cx.t("agents.editor.description"), cx)),
+                            .child(self.agent.name.clone()),
+                    ),
             )
-            .child(body)
+            .child(
+                div()
+                    .id("agent-sheet-body")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(body),
+            )
             .child(footer(
                 delete,
                 [
                     Button::new("agent-editor-cancel")
                         .variant(ButtonVariant::Ghost)
                         .size(ButtonSize::Default)
-                        .text_size(14.0)
                         .on_click(move |_, _, cx| {
                             let _ = cancel.update(cx, |_, cx| cx.emit(EditorEvent::Closed));
                         })
@@ -528,7 +574,6 @@ impl Render for AgentEditor {
                         .into_any_element(),
                     Button::new("agent-editor-save")
                         .size(ButtonSize::Default)
-                        .text_size(14.0)
                         .disabled(cannot_save || saving)
                         .on_click(cx.listener(|editor, _, _, cx| editor.save(cx)))
                         .child(

@@ -174,6 +174,8 @@ mod tests {
             auto_start_tasks: false,
             may_call: Vec::new(),
             account_id: None,
+            paths: Vec::new(),
+            skills: Vec::new(),
             sessions: vec![AgentSession {
                 session_id: "s".into(),
                 workspace_id: "w".into(),

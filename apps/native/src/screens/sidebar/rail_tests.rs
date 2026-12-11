@@ -95,6 +95,8 @@ fn agents_waiting_are_counted_beside_agentes(cx: &mut TestAppContext) {
         auto_start_tasks: false,
         may_call: Vec::new(),
         account_id: None,
+        paths: Vec::new(),
+        skills: Vec::new(),
         sessions: state
             .map(|state| AgentSession {
                 session_id: format!("s-{id}"),
@@ -243,6 +245,8 @@ fn a_task_shows_the_mascot_of_the_agent_it_belongs_to(cx: &mut TestAppContext) {
         auto_start_tasks: false,
         may_call: Vec::new(),
         account_id: None,
+        paths: Vec::new(),
+        skills: Vec::new(),
         sessions: Vec::new(),
     };
     let data = SidebarData {

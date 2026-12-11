@@ -150,18 +150,16 @@ impl TeamRoom {
             .flex()
             .flex_col()
             .children(head)
+            // Synara's message: the bubble fits its text up to BUBBLE_WIDTH,
+            // and what can be done with it sits under it, on hover.
             .child(
                 div()
                     .flex()
-                    .items_end()
-                    .gap(px(6.0))
-                    .child(div().min_w_0().max_w(relative(BUBBLE_WIDTH)).child(bubble))
-                    .child(
-                        div()
-                            .flex_none()
-                            .child(self.answer_footer(index, line, &group, cx)),
-                    ),
+                    .min_w_0()
+                    .max_w(relative(BUBBLE_WIDTH))
+                    .child(bubble),
             )
+            .child(self.answer_footer(index, line, &group, cx))
             .children(self.report_card(index, line, window, cx))
             .children(self.rule_field(line, cx))
             .into_any_element()
@@ -187,70 +185,74 @@ impl Render for TeamRoom {
             self.list.take(model);
         }
         self.sync_find(rebuilt, cx);
-        let coordinator = self.coordinator(cx);
+        let strip = self.strip_agent(cx).map(|agent| {
+            let mood = self
+                .sidebar
+                .read(cx)
+                .mood(&agent.id, cx)
+                .unwrap_or_else(|| {
+                    crate::agent::Mood::of(crate::data::agents::AgentState::Idle, false, false)
+                });
+            (agent, mood)
+        });
         let find_bar = self.find_bar(cx);
         // The questions and approvals wait on the field, not in the list.
         let question = self.question_card(self.questions(&self.list.model().agents), cx);
         let dock = self.approval_dock(self.approvals(&self.list.model().agents), question, cx);
         let whole = self.focus.is_none();
         let away = if whole { self.away_block(cx) } else { None };
-        let engine = if whole {
-            self.coordinator_engine(window, cx)
-        } else {
-            None
-        };
-        // Synara's thread strip: the Coordinator's face and name (its
-        // profile on a click) and, at the right, the model it runs on.
+        let engine = self.strip_engine(window, cx);
+        // Synara's thread strip: the agent's face and name (its panel on a
+        // click) and, at the right, the model it runs on.
         let hover = colors.foreground.opacity(0.07);
-        let header = whole.then(|| {
+        let info_open = self.info_open;
+        let strip = strip.map(|(agent, mood)| {
             div()
+                .h(px(48.0))
+                .px(px(16.0))
                 .flex()
-                .flex_col()
+                .items_center()
+                .justify_between()
+                .gap(px(6.0))
                 .child(
                     div()
-                        .h(px(48.0))
-                        .px(px(16.0))
+                        .id("room-coordinator-profile")
+                        .debug_selector(|| "room-coordinator-profile".into())
                         .flex()
                         .items_center()
-                        .justify_between()
                         .gap(px(6.0))
+                        .h(px(32.0))
+                        .pl(px(4.0))
+                        .pr(px(8.0))
+                        .rounded_full()
+                        .cursor_pointer()
+                        .hover(move |pill| pill.bg(hover))
+                        .when(info_open, move |pill| pill.bg(hover))
+                        .on_click(cx.listener(|room, _, _, cx| room.toggle_info(cx)))
+                        .child(MoodAvatarView::new(
+                            "room-coordinator-face",
+                            &agent.avatar,
+                            mood,
+                            22.0,
+                        ))
                         .child(
                             div()
-                                .id("room-coordinator-profile")
-                                .debug_selector(|| "room-coordinator-profile".into())
-                                .flex()
-                                .items_center()
-                                .gap(px(6.0))
-                                .h(px(32.0))
-                                .pl(px(4.0))
-                                .pr(px(8.0))
-                                .rounded_full()
-                                .cursor_pointer()
-                                .hover(move |pill| pill.bg(hover))
-                                .on_click(
-                                    cx.listener(|room, _, _, cx| room.open_coordinator_profile(cx)),
-                                )
-                                .children(coordinator.as_ref().map(|(agent, mood)| {
-                                    MoodAvatarView::new("room-coordinator-face", agent, *mood, 22.0)
-                                }))
-                                .child(
-                                    div()
-                                        .text_size(px(13.0))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(colors.foreground)
-                                        .debug_selector(|| "room-title".into())
-                                        .child(self.coordinator_name(cx)),
-                                )
-                                .child(
-                                    Icon::new("chevron-right")
-                                        .size(12.0)
-                                        .color(colors.muted_foreground),
-                                ),
+                                .text_size(px(13.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(colors.foreground)
+                                .debug_selector(|| "room-title".into())
+                                .child(agent.name.clone()),
                         )
-                        .children(engine),
+                        .child(
+                            Icon::new("chevron-right")
+                                .size(12.0)
+                                .color(colors.muted_foreground),
+                        ),
                 )
-                .children(away)
+                .children(engine)
         });
+        let header = (strip.is_some() || away.is_some())
+            .then(|| div().flex().flex_col().children(strip).children(away));
         // Away from the end: back down, with the lines new since.
         let jump = self.jump_button(cx);
         let room = cx.entity();
@@ -270,7 +272,6 @@ impl Render for TeamRoom {
             .size_full()
             .min_h_0()
             .bg(colors.background)
-            // On one agent, its page draws the head.
             .children(header)
             .children(find_bar)
             .child(

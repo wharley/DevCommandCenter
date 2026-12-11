@@ -54,6 +54,8 @@ pub(super) fn dev(state: AgentState) -> AgentRecord {
         auto_start_tasks: false,
         may_call: Vec::new(),
         account_id: None,
+        paths: Vec::new(),
+        skills: Vec::new(),
         sessions: vec![session("s-geral", state)],
     }
 }
@@ -239,4 +241,37 @@ fn it_keeps_to_the_bottom_until_scrolled_up_and_a_switch_starts_over(cx: &mut Te
     cx.run_until_parked();
     assert!(room.read_with(cx, |room, _| room.focus.is_some()));
     assert!(following(cx));
+}
+
+#[gpui::test]
+fn a_long_answer_fills_its_row_and_a_short_one_stays_short(cx: &mut TestAppContext) {
+    let long = RoomLine {
+        text: "O Dev começou a corrigir os 2 pontos do PR #1090. As correções terão testes \
+               para o cartão de débito sem parcelas cobrando em 1x e para o retry manter a \
+               parcela escolhida."
+            .into(),
+        ..line(1)
+    };
+    let short = RoomLine {
+        key: "l-3".into(),
+        text: "Feito.".into(),
+        ..line(3)
+    };
+    let (_page, _room, cx) =
+        room_with_lines(cx, vec![line(0), long, line(2), short], AgentState::Idle);
+    let row = cx.debug_bounds("room-answer-1").unwrap();
+    let long = cx.debug_bounds("room-bubble-1").unwrap();
+    let short = cx.debug_bounds("room-bubble-3").unwrap();
+    // Wrapped at BUBBLE_WIDTH of its row, its actions under it, not beside.
+    assert!(
+        f32::from(long.size.width) > f32::from(row.size.width) * 0.7,
+        "{:?} of {:?}",
+        long.size.width,
+        row.size.width
+    );
+    assert!(
+        f32::from(short.size.width) < 160.0,
+        "{:?}",
+        short.size.width
+    );
 }

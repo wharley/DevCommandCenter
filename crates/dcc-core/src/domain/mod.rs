@@ -15,6 +15,7 @@ pub mod agent_projects;
 pub mod agent_proposal;
 pub mod agent_reaction;
 pub mod agent_routine;
+pub mod agent_specialty;
 pub mod old_source_line;
 pub mod agent_run;
 pub mod claude_usage;

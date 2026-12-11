@@ -32,6 +32,8 @@ fn agent(id: &str, preset: &str, sessions: Vec<AgentSession>) -> AgentRecord {
         auto_start_tasks: false,
         may_call: Vec::new(),
         account_id: None,
+        paths: Vec::new(),
+        skills: Vec::new(),
         id: id.into(),
         name: "Revisor".into(),
         preset: Some(preset.into()),
@@ -54,7 +56,7 @@ fn agent(id: &str, preset: &str, sessions: Vec<AgentSession>) -> AgentRecord {
 }
 
 #[gpui::test]
-fn picking_an_agent_opens_its_conversation_tab(cx: &mut TestAppContext) {
+fn the_page_is_the_agents_conversation_and_its_name_opens_the_panel(cx: &mut TestAppContext) {
     cx.update(|cx| {
         cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
         crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
@@ -104,8 +106,14 @@ fn picking_an_agent_opens_its_conversation_tab(cx: &mut TestAppContext) {
         .detach();
     });
     cx.run_until_parked();
-    // Built on its own, the page shows its settings: only the task
-    // conversation is a row, the home ones are the "Conversa" tab.
+    // Built on its own, the page is the agent's conversation; its name at
+    // the top opens its panel, where only the task conversation is a row —
+    // the home ones are the conversation itself.
+    assert!(cx.debug_bounds("team-room").is_some());
+    assert!(cx.debug_bounds("agent-session-0").is_none());
+    let name = cx.debug_bounds("room-coordinator-profile").unwrap();
+    cx.simulate_click(name.center(), Modifiers::none());
+    cx.run_until_parked();
     assert!(cx.debug_bounds("agent-session-0").is_some());
     assert!(cx.debug_bounds("agent-session-1").is_none());
     page.update(cx, |page, cx| {
@@ -119,30 +127,18 @@ fn picking_an_agent_opens_its_conversation_tab(cx: &mut TestAppContext) {
             Some("w-home")
         );
     });
-
-    // Picking it in the team column opens its conversation.
-    let row = cx.debug_bounds("team-agent-0").unwrap();
-    cx.simulate_click(row.center(), Modifiers::none());
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("team-room").is_some());
-    assert!(cx.debug_bounds("agent-session-0").is_none());
-    let whole = cx.debug_bounds("agent-tab-whole").unwrap();
+    // "Ver conversa inteira" opens the home session.
+    let whole = cx.debug_bounds("agent-info-whole").unwrap();
     cx.simulate_click(whole.center(), Modifiers::none());
     cx.run_until_parked();
     assert_eq!(events.borrow().as_slice(), ["w-home s-home"]);
 
-    // "Configuração" is the page again.
-    let settings = cx.debug_bounds("agent-tabs-1").unwrap();
-    cx.simulate_click(settings.center(), Modifiers::none());
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("agent-session-0").is_some());
-    assert!(cx.debug_bounds("team-room").is_none());
-
+    // Another agent's conversation: the panel stays, about it now.
     // A person's agent with no conversation yet: the field waits for it.
     page.update(cx, |page, cx| page.show_conversation("a-3".into(), cx));
     cx.run_until_parked();
     assert!(cx.debug_bounds("room-empty").is_some());
-    assert!(cx.debug_bounds("agent-tab-whole").is_none());
+    assert!(cx.debug_bounds("agent-info-whole").is_none());
     page.update(cx, |page, cx| {
         let room = page.room.as_ref().unwrap().0.read(cx);
         assert_eq!(room.focus.as_deref(), Some("a-3"));

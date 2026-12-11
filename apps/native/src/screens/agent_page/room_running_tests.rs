@@ -31,6 +31,8 @@ fn revisor() -> AgentRecord {
         auto_start_tasks: false,
         may_call: Vec::new(),
         account_id: None,
+        paths: Vec::new(),
+        skills: Vec::new(),
         // Called by the CI trigger into the task's own conversation.
         sessions: vec![AgentSession {
             session_id: "s-task".into(),

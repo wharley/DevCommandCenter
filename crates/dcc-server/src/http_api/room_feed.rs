@@ -315,6 +315,8 @@ pub(super) mod tests {
             auto_start_tasks: false,
             may_call: Vec::new(),
             account_id: None,
+            paths: Vec::new(),
+            skills: Vec::new(),
             limit_override_month: None,
             preset: None,
             created_at: String::new(),

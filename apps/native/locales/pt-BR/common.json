@@ -512,15 +512,9 @@
     },
     "page": {
       "missing": "Este agente não existe mais.",
-      "edit": "Editar",
-      "runsOnCurrent": "usa o provider selecionado no composer",
-      "noSessions": "Nenhuma revisão ainda. As revisões dele em qualquer projeto aparecem aqui.",
-      "agentNoSessions": "Nenhuma tarefa ainda. Quando você o chamar numa tarefa, ela aparece aqui.",
-      "liveHint": "Valem na hora, sem salvar: gatilhos, rotinas e memória."
+      "runsOnCurrent": "usa o provider selecionado no composer"
     },
     "tabs": {
-      "conversation": "Conversa",
-      "profile": "Perfil",
       "whole": "Conversa completa"
     },
     "room": {
@@ -567,7 +561,6 @@
           "routine": "Gatilho · rotina"
         }
       },
-      "title": "Coordenador",
       "task": {
         "working": "trabalhando",
         "done": "pronto",
@@ -666,8 +659,7 @@
       "unqueueFailed": "Não deu para tirar da fila: {{error}}",
       "jumpTip": "Ir para o fim",
       "find": {
-        "placeholder": "Buscar nesta conversa…",
-        "open": "Buscar na conversa (⌘F)"
+        "placeholder": "Buscar nesta conversa…"
       },
       "newLines_one": "{{count}} nova",
       "newLines_other": "{{count}} novas",
@@ -736,14 +728,9 @@
     "editor": {
       "extra": "Instruções extras",
       "extraHint": "Somadas ao papel do DCC a cada turno. Exemplo: convenções do seu projeto ou pastas a ignorar.",
-      "mayCall": "Pode chamar sozinho",
-      "mayCallHint": "Os colegas para quem ele passa a vez sem esperar seu clique, com a resposta dele como briefing. No máximo 5 passagens seguidas sem você. O Revisor fica de fora: ele entra pela oferta no fim do turno ou quando você chama.",
       "autoStart": "Pode começar tarefas sozinho",
       "autoStartHint": "Quando um gatilho ou rotina o acorda, a tarefa que ele abre já começa, sem esperar você clicar em Começar. O que você pede começa sempre.",
-      "offerSwitch": "Oferecer ao terminar um turno",
-      "offerSwitchHint": "Quando um turno termina com mudanças, o agente aparece acima do composer perguntando se pode agir.",
       "name": "Nome",
-      "avatar": "Avatar",
       "colors": {
         "blue": "Azul",
         "cyan": "Ciano",
@@ -759,23 +746,13 @@
         "visor": "Visor"
       },
       "runsOn": "Roda em",
-      "sections": {
-        "who": "Quem é",
-        "how": "Como trabalha",
-        "may": "O que pode fazer",
-        "more": "Ajustes"
-      },
       "account": "Conta",
       "providerPick": "Escolha o modelo (hoje segue o composer)",
       "runsOnHint": "O provider, o modelo e o esforço deste agente: cada um com o seu, para o time não mudar quando você troca o modelo de uma tarefa.",
       "projects": "Projetos",
       "projectsHint": "Onde ele aparece nas tarefas e onde os gatilhos agem.",
       "projectsAll": "Todos",
-      "back": "Voltar para {{agent}}",
       "role": "Papel",
-      "roleHint": "Quem ele é e o que faz. Vai com cada turno dele, como instrução.",
-      "kickoff": "Ao chamar",
-      "kickoffHint": "O que ele faz primeiro quando você o chama numa tarefa. Em branco: ele espera seu pedido.",
       "runsOnWithSelection": "Roda em: {{selection}}",
       "cancel": "Cancelar",
       "save": "Salvar",
@@ -784,8 +761,6 @@
       "deleteBody": "Sai da equipe: as rotinas e os gatilhos dele param. As conversas e as tarefas dele ficam.",
       "deleteReviewerBody": "Sai da equipe e as revisões de PR param. O Revisor não volta sozinho; as conversas e as tarefas dele ficam.",
       "deleteConfirm": "Excluir",
-      "title": "Editar {{agent}}",
-      "description": "Este agente é do DCC. Você escolhe o provider, o modelo e o avatar, e pode somar instruções suas ao papel.",
       "limit": "Limite mensal",
       "limitHint": "Tokens por mês nas conversas dele (leitura de cache conta 10%). Passou do limite, os turnos dele esperam você liberar.",
       "limitNone": "Sem limite"
@@ -820,13 +795,7 @@
       }
     },
     "spend": {
-      "title": "Custo do mês",
-      "tokens": "{{tokens}} tokens",
-      "ofLimit": "de {{limit}} no mês",
-      "over": "Chegou ao limite: os turnos dele esperam você.",
-      "continue": "Continuar mesmo assim",
-      "letThrough": "Liberado até o fim do mês.",
-      "nothing": "Nada gasto neste mês."
+      "continue": "Continuar mesmo assim"
     },
     "routines": {
       "runNow": "Rodar agora",
@@ -902,24 +871,7 @@
       "stoppedShort": "parou antes de terminar"
     },
     "profile": {
-      "everyProject": "Trabalha em todos os projetos",
-      "worksIn": "Trabalha em {{projects}}",
-      "seeNeeds": "Ver o que precisa",
-      "openConversation": "Abrir conversa",
-      "startsAlone": "Começa as tarefas sozinho",
-      "asksFirst": "Pergunta antes de começar",
-      "limit": "Limite de {{limit}} tokens no mês",
-      "going": "Como está indo",
-      "days_one": "{{count}} dia",
-      "days_other": "{{count}} dias",
-      "alone": "trabalhou sozinho",
-      "delivered": "entregou",
-      "neededYou": "precisou de você",
-      "recent": "Trabalho recente",
-      "now": "agora",
-      "ownConversation": "Conversa dele",
-      "quiet_one": "Nada no último dia.",
-      "quiet_other": "Nada nos últimos {{count}} dias."
+      "now": "agora"
     },
     "newAgent": {
       "stepOf": "Novo agente · {{current}} de {{total}}",
@@ -955,6 +907,59 @@
       "emptyTitle": "Dê um trabalho a alguém",
       "emptyHint": "Frontend, Backend, QA… cada um no seu canto do código.",
       "newAgent": "+ Novo agente"
+    },
+    "info": {
+      "roleGuide": "Recebe seus pedidos e passa para quem é do assunto",
+      "roleReviewer": "Revisa as mudanças e os PRs antes de você aprovar",
+      "settings": "Configurações",
+      "close": "Fechar",
+      "activity": "Atividade",
+      "library": "Biblioteca",
+      "wakes": "Gatilhos e rotinas",
+      "trigger": "Gatilho ligado",
+      "routineOff": "Pausada",
+      "week": "Esta semana",
+      "older": "Antigas",
+      "more": "Mostrar mais",
+      "empty": "Nada por aqui ainda. O que ele fizer aparece aqui.",
+      "libraryEmpty": "Os links que ele mandar na conversa ficam aqui.",
+      "state": {
+        "working": "Trabalhando",
+        "needsYou": "Precisa de você",
+        "done": "Concluída",
+        "idle": "Parada"
+      },
+      "review": {
+        "running": "Revisando",
+        "failed": "Falhou",
+        "done": "Revisado"
+      }
+    },
+    "sheet": {
+      "specialty": "Especialidade",
+      "specialtyHint": "O Coordenador lê isto para passar cada pedido a quem é do assunto.",
+      "allProjects": "Todos os projetos",
+      "paths": "Pastas",
+      "skills": "Skills",
+      "noSkills": "Nenhuma",
+      "noProjectSkills": "Nenhuma skill nos projetos dele",
+      "newWork": "Trabalho novo",
+      "startsAlone": "Começa sozinho",
+      "asksFirst": "Pergunta antes",
+      "startsAloneDetail": "Abre a tarefa e começa assim que recebe o pedido",
+      "asksFirstDetail": "Mostra o plano e espera seu OK para abrir a tarefa",
+      "accessDefault": "Padrão",
+      "accessCustom": "Personalizado",
+      "instructions": "Instruções",
+      "instructionsHint": "Vai junto com cada turno dele.",
+      "coordinatorLocked": "O Coordenador é do DCC: nome, papel e projetos ficam como estão. Aqui você muda como ele roda, o que pode usar e o que ele deve saber.",
+      "on_one": "{{count}} ligado",
+      "on_other": "{{count}} ligados",
+      "off": "Desligados",
+      "routines_one": "{{count}} rotina",
+      "routines_other": "{{count}} rotinas",
+      "none": "Nenhuma",
+      "done": "Pronto"
     }
   },
   "sidebar": {

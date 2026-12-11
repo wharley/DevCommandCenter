@@ -12,10 +12,16 @@ use crate::screens::composer::Composer;
 use crate::screens::sidebar::Sidebar;
 use crate::theme::{Theme, ThemePreference};
 
-/// "Editar" on the agent on screen: triggers, routines and memory live
-/// under its form.
-pub(super) fn open_edit(page: &gpui::Entity<AgentPage>, cx: &mut gpui::VisualTestContext) {
-    page.update_in(cx, |page, window, cx| page.open_editor(window, cx));
+/// The sheet of the agent on screen, on `view` (its triggers, routines or
+/// memory open from the sheet's last rows).
+pub(super) fn open_edit(
+    page: &gpui::Entity<AgentPage>,
+    view: super::agent_sheet::SheetView,
+    cx: &mut gpui::VisualTestContext,
+) {
+    page.update_in(cx, |page, window, cx| {
+        page.open_sheet_on(page.agent_id.clone(), view, window, cx)
+    });
     cx.run_until_parked();
 }
 
@@ -39,6 +45,8 @@ fn agent(id: &str, preset: &str, sessions: Vec<AgentSession>) -> AgentRecord {
         auto_start_tasks: false,
         may_call: Vec::new(),
         account_id: None,
+        paths: Vec::new(),
+        skills: Vec::new(),
         id: id.into(),
         name: "Revisor".into(),
         preset: Some(preset.into()),
@@ -126,19 +134,19 @@ fn the_page_shows_the_agent_and_opens_its_conversations(cx: &mut TestAppContext)
         .detach();
     });
     cx.run_until_parked();
-    assert!(cx.debug_bounds("agent-page").is_some());
-    assert!(cx.debug_bounds("agent-session-0").is_some());
-    assert!(cx.debug_bounds("agent-session-1").is_some());
-    // The profile: its line "agora", how it is going and its recent work.
+    // The agent's conversation; its panel lists its work, read only.
+    assert!(cx.debug_bounds("team-room").is_some());
+    page.update(cx, |page, cx| page.toggle_info(cx));
+    cx.run_until_parked();
     for selector in [
-        "agent-page-mood",
-        "agent-profile-going",
-        "agent-profile-day-13",
-        "agent-profile-recent",
-        "agent-profile-main",
+        "agent-info-name",
+        "agent-info-activity",
+        "agent-info-settings",
     ] {
         assert!(cx.debug_bounds(selector).is_some(), "{selector}");
     }
+    assert!(cx.debug_bounds("agent-session-0").is_some());
+    assert!(cx.debug_bounds("agent-session-1").is_some());
     let bounds = cx.debug_bounds("agent-session-0").unwrap();
     cx.simulate_click(bounds.center(), Modifiers::none());
     cx.run_until_parked();
@@ -212,13 +220,25 @@ fn the_editor_saves_what_the_person_owns(cx: &mut TestAppContext) {
         })
     });
     cx.run_until_parked();
-    page.update_in(cx, |page, window, cx| page.open_editor(window, cx));
+    page.update_in(cx, |page, window, cx| {
+        page.open_sheet(page.agent_id.clone(), window, cx)
+    });
     cx.run_until_parked();
     assert!(cx.debug_bounds("agent-editor").is_some());
-    // It takes the page's place, with the way back on top.
-    assert!(cx.debug_bounds("agent-page").is_none());
-    assert!(cx.debug_bounds("agent-editor-back").is_some());
-    assert!(cx.debug_bounds("agent-editor-offer").is_some());
+    // A sheet over the conversation, Synara's flat list: no sections, no
+    // kickoff, no offer switch.
+    assert!(cx.debug_bounds("team-room").is_some());
+    for row in [
+        "agent-sheet-specialty",
+        "agent-sheet-runs-on",
+        "agent-sheet-new-work-row",
+        "agent-sheet-access",
+        "agent-sheet-more-0",
+    ] {
+        assert!(cx.debug_bounds(row).is_some(), "{row}");
+    }
+    assert!(cx.debug_bounds("agent-editor-offer").is_none());
+    assert!(cx.debug_bounds("agent-editor-kickoff").is_none());
     // The Reviewer's role is DCC's.
     assert!(cx.debug_bounds("agent-editor-role").is_none());
     let editor = page.read_with(cx, |page, _| page.editor.as_ref().unwrap().0.clone());
@@ -230,9 +250,8 @@ fn the_editor_saves_what_the_person_owns(cx: &mut TestAppContext) {
     }
     assert!(cx.debug_bounds("agent-editor-arms-4").is_none());
     assert!(cx.debug_bounds("agent-editor-accessory-cap").is_none());
-    // Every project at first; picking one narrows it, "Todos" brings all back.
-    assert!(cx.debug_bounds("agent-editor-project-all").is_some());
-    assert!(cx.debug_bounds("agent-editor-project-1").is_some());
+    // Every project at first; picking one narrows it.
+    assert!(cx.debug_bounds("agent-sheet-projects-row").is_some());
     editor.update(cx, |editor, _| {
         assert!(editor.projects.is_empty());
         editor.toggle_project("p-site");
@@ -246,6 +265,11 @@ fn the_editor_saves_what_the_person_owns(cx: &mut TestAppContext) {
             .update(cx, |input, cx| input.set_text(" Crítico ", cx));
         editor.set_execution(Some("codex".into()), None, None, cx);
         editor.offer = false;
+        editor
+            .paths
+            .update(cx, |input, cx| input.set_text("apps/web/**, README.md", cx));
+        editor.skill_options = vec![("tailwind".into(), String::new())];
+        editor.toggle_skill("tailwind");
         editor.save(cx);
     });
     cx.run_until_parked();
@@ -253,20 +277,23 @@ fn the_editor_saves_what_the_person_owns(cx: &mut TestAppContext) {
         page.read_with(cx, |page, _| page.editor.is_none()),
         "closed after saving"
     );
-    // A person's agent writes its role, picks its projects, never offers.
+    // A person's agent writes its role.
     page.update(cx, |page, cx| page.show("a-3".into(), cx));
-    page.update_in(cx, |page, window, cx| page.open_editor(window, cx));
+    page.update_in(cx, |page, window, cx| {
+        page.open_sheet(page.agent_id.clone(), window, cx)
+    });
     cx.run_until_parked();
     assert!(cx.debug_bounds("agent-editor-role").is_some());
-    assert!(cx.debug_bounds("agent-editor-offer").is_none());
-    assert!(cx.debug_bounds("agent-editor-project-all").is_some());
-    // "Voltar" brings the page back without saving.
-    let back = cx.debug_bounds("agent-editor-back").unwrap();
-    cx.simulate_click(back.center(), Modifiers::none());
+    assert!(cx.debug_bounds("agent-sheet-specialty").is_some());
+    // "Cancelar" closes it without saving.
+    let cancel = cx.debug_bounds("agent-editor-cancel").unwrap();
+    cx.simulate_click(cancel.center(), Modifiers::none());
     cx.run_until_parked();
     assert!(page.read_with(cx, |page, _| page.editor.is_none()));
-    assert!(cx.debug_bounds("agent-page").is_some());
-    page.update_in(cx, |page, window, cx| page.open_editor(window, cx));
+    assert!(cx.debug_bounds("agent-editor").is_none());
+    page.update_in(cx, |page, window, cx| {
+        page.open_sheet(page.agent_id.clone(), window, cx)
+    });
     cx.run_until_parked();
     let editor = page.read_with(cx, |page, _| page.editor.as_ref().unwrap().0.clone());
     editor.update(cx, |editor, cx| {
@@ -291,6 +318,11 @@ fn the_editor_saves_what_the_person_owns(cx: &mut TestAppContext) {
     assert_eq!(body["offerPrompt"], "");
     assert_eq!(body["role"], "Revise o diff.");
     assert_eq!(body["extraInstructions"], "Seja breve.");
+    assert_eq!(
+        body["paths"],
+        serde_json::json!(["apps/web/**", "README.md"])
+    );
+    assert_eq!(body["skills"], serde_json::json!(["tailwind"]));
     let body: serde_json::Value = serde_json::from_str(&seen[1].1).unwrap();
     assert_eq!(body["role"], "Teste o caminho mudado.");
 }
@@ -319,7 +351,7 @@ fn the_reviewers_pull_request_reviews_show_and_open(cx: &mut TestAppContext) {
         let composer = cx.new(|cx| Composer::new(window, cx));
         AgentPage::new("a-1".into(), sidebar, composer, cx)
     });
-    // Tall enough for the reviews below the triggers.
+    // Tall enough for the reviews below the wakes.
     cx.simulate_resize(gpui::size(gpui::px(1100.0), gpui::px(2400.0)));
     cx.run_until_parked();
     page.update(cx, |page, cx| {
@@ -341,6 +373,9 @@ fn the_reviewers_pull_request_reviews_show_and_open(cx: &mut TestAppContext) {
         page.sidebar.read(cx).agent_page("a-1").unwrap().state
     });
     assert_eq!(state, AgentState::Working, "a review running counts");
+    // Its reviews are rows in its panel.
+    page.update(cx, |page, cx| page.toggle_info(cx));
+    cx.run_until_parked();
     assert!(cx.debug_bounds("agent-pr-review-0").is_some());
     cx.update(|_, cx| PrReviewJobs::finish(cx, "pr-7", Ok("{}".into())));
     cx.run_until_parked();
@@ -537,7 +572,7 @@ fn the_agents_routines_list_and_open_a_new_one(cx: &mut TestAppContext) {
         })
     });
     cx.run_until_parked();
-    open_edit(&page, cx);
+    open_edit(&page, super::agent_sheet::SheetView::Routines, cx);
     assert!(cx.debug_bounds("agent-routines").is_some());
     assert!(cx.debug_bounds("agent-routine-0").is_some());
     let new = cx.debug_bounds("agent-routine-new").unwrap();
@@ -555,4 +590,57 @@ fn the_agents_routines_list_and_open_a_new_one(cx: &mut TestAppContext) {
     cx.simulate_click(cancel.center(), Modifiers::none());
     cx.run_until_parked();
     assert!(cx.debug_bounds("agent-routine-form").is_none());
+}
+
+#[gpui::test]
+fn the_coordinators_sheet_keeps_its_name_look_and_place(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
+        crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
+        crate::ui::text_input::bind_keys(cx);
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let seen = dir.path().join("seen.json");
+    let (page, cx) = cx.add_window_view(move |window, cx| {
+        let sidebar = cx.new(|cx| Sidebar::new(false, false, false, seen, cx));
+        let composer = cx.new(|cx| Composer::new(window, cx));
+        AgentPage::new("dcc-guide".into(), sidebar, composer, cx)
+    });
+    cx.simulate_resize(gpui::size(gpui::px(1100.0), gpui::px(1600.0)));
+    page.update(cx, |page, cx| {
+        page.sidebar.update(cx, |sidebar, cx| {
+            sidebar.apply_for_tests(
+                SidebarData {
+                    agents: vec![AgentRecord {
+                        name: "Coordenador".into(),
+                        ..agent("dcc-guide", "guide", Vec::new())
+                    }],
+                    ..SidebarData::default()
+                },
+                cx,
+            )
+        })
+    });
+    cx.run_until_parked();
+    page.update_in(cx, |page, window, cx| {
+        page.open_sheet("dcc-guide".into(), window, cx)
+    });
+    cx.run_until_parked();
+    // Only how it runs, may start, may use and what it is told.
+    assert!(cx.debug_bounds("agent-sheet-locked").is_some());
+    for row in [
+        "agent-sheet-runs-on",
+        "agent-sheet-access",
+        "agent-editor-extra",
+    ] {
+        assert!(cx.debug_bounds(row).is_some(), "{row}");
+    }
+    for row in [
+        "agent-editor-name",
+        "agent-editor-role",
+        "agent-sheet-specialty",
+        "agent-editor-delete",
+    ] {
+        assert!(cx.debug_bounds(row).is_none(), "{row}");
+    }
 }

@@ -48,6 +48,8 @@ fn dev() -> AgentRecord {
         auto_start_tasks: false,
         may_call: Vec::new(),
         account_id: None,
+        paths: Vec::new(),
+        skills: Vec::new(),
         sessions: vec![session("s-first"), session("s-later")],
     }
 }
@@ -187,18 +189,24 @@ fn the_coordinator_leads_the_column_and_opens_the_teams_conversation(cx: &mut Te
     page.update(cx, |page, cx| {
         assert!(page.room_open);
         let room = page.room.as_ref().unwrap().0.read(cx);
-        assert_eq!(room.coordinator_name(cx).as_ref(), "Coordenador");
+        assert_eq!(room.strip_agent(cx).unwrap().name, "Coordenador");
     });
     assert!(cx.debug_bounds("room-title").is_some());
-    // What it runs on sits in the head, and its face opens its profile.
+    // What it runs on sits in the head, and its face opens its panel
+    // beside the conversation; a second click closes it.
     assert!(cx.debug_bounds("room-runs-on").is_some());
     let face = cx.debug_bounds("room-coordinator-profile").unwrap();
     cx.simulate_click(face.center(), Modifiers::none());
     cx.run_until_parked();
     page.read_with(cx, |page, _| {
-        assert_eq!(page.agent_id, "dcc-guide");
-        assert!(!page.room_open);
+        assert!(page.info.open);
+        assert!(page.room_open);
     });
+    assert!(cx.debug_bounds("agent-info-name").is_some());
+    let face = cx.debug_bounds("room-coordinator-profile").unwrap();
+    cx.simulate_click(face.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("agent-info-name").is_none());
 
     // "Pausar agentes" sits at the column's foot and holds every trigger
     // until "Retomar"; nothing runs, so no "Parar tudo".

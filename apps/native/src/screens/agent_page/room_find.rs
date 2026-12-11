@@ -19,7 +19,6 @@ use crate::screens::conversation::find::{FindMatch, MIN_QUERY_CHARS, find_in_tex
 use crate::theme::ActiveTheme;
 use crate::ui::find_strip::{FindIds, FindStrip, find_strip};
 use crate::ui::text_input::{TextInput, TextInputEvent};
-use crate::ui::{Button, ButtonSize, ButtonVariant, Icon, Tooltip};
 use dcc_core::domain::agent_routine::routine_request;
 use dcc_core::domain::old_source_line::source_request;
 use dcc_core::domain::team_room::handoff_heading;
@@ -304,8 +303,8 @@ impl super::AgentPage {
     /// ⌘F with the keys outside the room: finds in the room on screen (the
     /// team's, or the agent's "Conversa"), if one is.
     pub(crate) fn open_room_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let on_screen = self.editor.is_none()
-            && (self.room_open || self.tab == super::page_tabs::AgentTab::Conversation);
+        // Not under the sheet nor on "Novo agente".
+        let on_screen = self.editor.is_none();
         if let Some((room, _)) = self.room.as_ref().filter(|_| on_screen) {
             room.update(cx, |room, cx| room.open_find(window, cx));
         }
@@ -319,25 +318,11 @@ impl super::AgentPage {
         self.room_find = (query.chars().count() >= MIN_QUERY_CHARS).then(|| query.to_string());
         cx.notify();
     }
-
-    /// The magnifier in the head of the agent's "Conversa".
-    pub(super) fn conversation_find_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        Tooltip::text(
-            "agent-find-open-tip",
-            Button::new("agent-find-open")
-                .variant(ButtonVariant::Ghost)
-                .size(ButtonSize::IconSm)
-                .on_click(cx.listener(|page, _, window, cx| page.open_room_find(window, cx)))
-                .child(Icon::new("search").size(14.0)),
-            cx.t("agents.room.find.open"),
-        )
-        .into_any_element()
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    use gpui::{Modifiers, TestAppContext};
+    use gpui::TestAppContext;
 
     use super::super::room_list_tests::room_with_lines;
     use crate::data::agents::AgentState;
@@ -415,12 +400,11 @@ mod tests {
         assert!(room.read_with(cx, |room, _| room.find_open()));
 
         // On one agent it is another conversation: the bar goes away, and
-        // the magnifier in that page's head opens its own.
+        // ⌘F opens its own.
         page.update(cx, |page, cx| page.show_conversation("dev".into(), cx));
         cx.run_until_parked();
         assert!(!room.read_with(cx, |room, _| room.find_open()));
-        let open = cx.debug_bounds("agent-find-open").unwrap();
-        cx.simulate_click(open.center(), Modifiers::none());
+        page.update_in(cx, |page, window, cx| page.open_room_find(window, cx));
         cx.run_until_parked();
         assert!(room.read_with(cx, |room, _| room.find_open()));
     }

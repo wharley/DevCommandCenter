@@ -78,6 +78,9 @@ pub struct AgentRecord {
     pub may_call: Vec<String>,
     /// The account its conversations start on; none: the system login.
     pub account_id: Option<String>,
+    /// Its specialty (`agent_specialty`): its folders and pinned skills.
+    pub paths: Vec<String>,
+    pub skills: Vec<String>,
     pub sessions: Vec<AgentSession>,
 }
 
@@ -288,6 +291,8 @@ pub fn load(sessions: &SqliteSessionRepo) -> anyhow::Result<Vec<AgentRecord>> {
                 auto_start_tasks: agent.auto_start_tasks,
                 may_call: agent.may_call,
                 account_id: agent.account_id,
+                paths: agent.paths,
+                skills: agent.skills,
                 sessions,
             }
         })

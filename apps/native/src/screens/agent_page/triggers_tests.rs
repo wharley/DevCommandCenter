@@ -21,6 +21,8 @@ fn agent(id: &str, preset: &str) -> AgentRecord {
         auto_start_tasks: false,
         may_call: Vec::new(),
         account_id: None,
+        paths: Vec::new(),
+        skills: Vec::new(),
         id: id.into(),
         name: "Revisor".into(),
         preset: Some(preset.into()),
@@ -72,7 +74,7 @@ fn the_reviewers_trigger_is_off_until_turned_on(cx: &mut TestAppContext) {
         })
     });
     cx.run_until_parked();
-    super::tests::open_edit(&page, cx);
+    super::tests::open_edit(&page, super::agent_sheet::SheetView::Triggers, cx);
     assert!(cx.debug_bounds("agent-triggers").is_some());
     assert!(cx.debug_bounds("agent-triggers-limits").is_some());
     // "Teto por dia": 5 by default, with 10, 20 and no ceiling to pick.
@@ -120,6 +122,11 @@ fn the_reviewers_trigger_is_off_until_turned_on(cx: &mut TestAppContext) {
     let send = |cx: &mut gpui::VisualTestContext| {
         cx.update(|_, cx| cx.global::<AgentTriggers>().review_send_choice("a-1"))
     };
+    // It has its own row in the sheet.
+    page.update(cx, |page, cx| {
+        page.set_sheet_view(super::agent_sheet::SheetView::AutoSend, cx)
+    });
+    cx.run_until_parked();
     assert!(cx.debug_bounds("agent-auto-send").is_some());
     assert_eq!(send(cx), ReviewSend::Ask);
     assert!(cx.debug_bounds("agent-auto-send-review-places").is_none());
@@ -143,7 +150,7 @@ fn the_reviewers_trigger_is_off_until_turned_on(cx: &mut TestAppContext) {
     // Any agent has triggers; the hub's reviews stay the Reviewer's.
     page.update(cx, |page, cx| page.show("a-2".into(), cx));
     cx.run_until_parked();
-    super::tests::open_edit(&page, cx);
+    super::tests::open_edit(&page, super::agent_sheet::SheetView::AutoSend, cx);
     // Another agent has no review to send, only the delivery of the tasks
     // it opens: asking, and no reply grant (a reply always waits).
     assert!(cx.debug_bounds("agent-auto-send").is_some());
@@ -160,6 +167,10 @@ fn the_reviewers_trigger_is_off_until_turned_on(cx: &mut TestAppContext) {
     // "Conferir" says it: delivering with no project holds nowhere.
     assert!(cx.debug_bounds("agent-auto-send-gaps").is_some());
     assert!(cx.debug_bounds("agent-auto-send-deliver-nowhere").is_some());
+    page.update(cx, |page, cx| {
+        page.set_sheet_view(super::agent_sheet::SheetView::Triggers, cx)
+    });
+    cx.run_until_parked();
     assert!(cx.debug_bounds("agent-triggers").is_some());
     assert!(cx.debug_bounds("agent-trigger-prUpdated").is_none());
     assert!(cx.debug_bounds("agent-trigger-ciFailed").is_some());

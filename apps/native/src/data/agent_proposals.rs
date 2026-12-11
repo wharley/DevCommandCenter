@@ -65,6 +65,8 @@ pub fn new_record(draft: dcc_core::domain::agent::ResidentAgentDraft) -> AgentRe
         auto_start_tasks: draft.auto_start_tasks,
         may_call: draft.may_call,
         account_id: draft.account_id,
+        paths: draft.paths,
+        skills: draft.skills,
         sessions: Vec::new(),
     }
 }

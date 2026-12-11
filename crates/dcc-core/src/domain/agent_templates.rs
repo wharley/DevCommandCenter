@@ -66,6 +66,8 @@ pub fn template_draft(template: &str, name: &str) -> Option<ResidentAgentDraft> 
         auto_start_tasks: false,
         may_call: Vec::new(),
         account_id: None,
+        paths: Vec::new(),
+        skills: Vec::new(),
     })
 }
 

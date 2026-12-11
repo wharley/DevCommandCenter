@@ -99,6 +99,8 @@ fn dev() -> AgentRecord {
         auto_start_tasks: false,
         may_call: Vec::new(),
         account_id: None,
+        paths: Vec::new(),
+        skills: Vec::new(),
         sessions: vec![AgentSession {
             session_id: "s-geral".into(),
             workspace_id: "w-home".into(),

@@ -53,6 +53,12 @@ impl SessionCommandState {
             Some(team) => format!("{}\n\n{team}", conversation_block()),
             None => conversation_block(),
         };
+        // What each one is for (`agent_specialty`), to pick who gets it.
+        let conversation =
+            match dcc_core::domain::agent_specialty::teammates_block(&teammates) {
+                Some(specialties) => format!("{conversation}\n\n{specialties}"),
+                None => conversation,
+            };
         // What it did in tasks since its last turn here, which this
         // conversation did not see.
         let conversation = match self.recent_work(session_id, agent_id)? {
