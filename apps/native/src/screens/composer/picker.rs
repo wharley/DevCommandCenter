@@ -39,6 +39,8 @@ pub(crate) struct PickerState {
     pub search: gpui::Entity<TextInput>,
     pub slider: Rc<Cell<Option<Bounds<Pixels>>>>,
     pub dragging: bool,
+    /// What had the keyboard before it opened, to get it back.
+    pub before: Option<gpui::FocusHandle>,
     _search_events: gpui::Subscription,
 }
 
@@ -71,6 +73,7 @@ impl PickerState {
             search,
             slider: Rc::new(Cell::new(None)),
             dragging: false,
+            before: None,
             _search_events: events,
         }
     }

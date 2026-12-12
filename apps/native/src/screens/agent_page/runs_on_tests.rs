@@ -103,6 +103,18 @@ fn a_model_and_its_effort_are_picked_from_the_panel(cx: &mut TestAppContext) {
     click(cx, "picker-tab-codex");
     click(cx, "picker-row-0");
     editor.update(cx, |editor, _| assert_eq!(editor.account_id, None));
+    // Esc closes the picker and the keyboard goes back to where it was.
+    let before = editor.update_in(cx, |editor, window, cx| {
+        let name = gpui::Focusable::focus_handle(editor.name.read(cx), cx);
+        window.focus(&name, cx);
+        name
+    });
+    click(cx, "agent-sheet-runs-on");
+    assert!(!cx.update(|window, _| before.is_focused(window)));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("model-picker").is_none());
+    assert!(cx.update(|window, _| before.is_focused(window)));
 }
 
 #[gpui::test]

@@ -121,6 +121,7 @@ pub(crate) trait ModelPickerHost: Sized + 'static {
         }
         self.picker_mut().open = open;
         if open {
+            self.picker_mut().before = window.focused(cx);
             self.picker_opened(window, cx);
             if let Some(catalog) = self.picker_catalog() {
                 let tab = model_picker::initial_tab(
@@ -136,6 +137,13 @@ pub(crate) trait ModelPickerHost: Sized + 'static {
             let handle = search.read(cx).focus_handle(cx);
             window.focus(&handle, cx);
         } else {
+            // Back to what had it: the dialog around the picker keeps
+            // hearing its keys.
+            let search = self.picker().search.read(cx).focus_handle(cx);
+            let before = self.picker_mut().before.take();
+            if let Some(before) = before.filter(|_| search.is_focused(window)) {
+                window.focus(&before, cx);
+            }
             self.picker_closed(window, cx);
         }
         cx.notify();

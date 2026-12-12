@@ -14,6 +14,8 @@ use gpui::{
 use super::Icon;
 
 mod row;
+#[cfg(test)]
+mod tests;
 use crate::theme::ActiveTheme;
 use row::{Label, row};
 
@@ -143,6 +145,8 @@ struct MenuState {
     highlighted: Option<usize>,
     open_submenu: Option<usize>,
     focus: Option<FocusHandle>,
+    /// What had the keyboard before the menu, to get it back.
+    before: Option<FocusHandle>,
     on_open_change: Option<OnOpenChange>,
 }
 
@@ -325,14 +329,25 @@ fn set_open(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let focused = window.focused(cx);
     let (focus, changed) = state.update(cx, |state, cx| {
         let changed = state.open != open;
+        if changed && open {
+            state.before = focused.clone();
+        }
         state.open = open;
         state.at = at;
         state.highlighted = None;
         state.open_submenu = None;
         cx.notify();
-        let focus = open.then(|| state.focus.get_or_insert_with(|| cx.focus_handle()).clone());
+        let focus = if open {
+            Some(state.focus.get_or_insert_with(|| cx.focus_handle()).clone())
+        } else {
+            // Back to what had it, unless it already went elsewhere: the
+            // dialog around the menu keeps hearing its keys.
+            let before = state.before.take();
+            before.filter(|_| focused.is_some() && focused == state.focus)
+        };
         (
             focus,
             changed.then(|| state.on_open_change.clone()).flatten(),
@@ -498,7 +513,9 @@ fn panel(
             let current = key_state.read(cx).highlighted;
             let position = current.and_then(|index| rows.iter().position(|row| *row == index));
             let next = match key {
+                // Only the menu closes, not the dialog it opened in.
                 "escape" => {
+                    cx.stop_propagation();
                     set_open(&key_root, false, None, window, cx);
                     return;
                 }
@@ -509,6 +526,7 @@ fn panel(
                     rows.get((at + rows.len() - 1) % rows.len()).copied()
                 }),
                 "right" => {
+                    cx.stop_propagation();
                     key_state.update(cx, |state, cx| {
                         state.open_submenu = state.highlighted;
                         cx.notify();
@@ -516,6 +534,7 @@ fn panel(
                     return;
                 }
                 "enter" | "space" => {
+                    cx.stop_propagation();
                     if let Some(on_select) =
                         current.and_then(|index| selects.get(index).cloned().flatten())
                     {
