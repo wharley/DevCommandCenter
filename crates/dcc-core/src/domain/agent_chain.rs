@@ -9,7 +9,8 @@
 //! When the chain ends — the last agent answers without passing on — what
 //! it answered goes back once to the agent the chain started with, so that
 //! one closes it with the person (Tucano's `pedir`, where the result returns
-//! to who asked). A return never starts another chain.
+//! to who asked). An answer that opened a task waits for it
+//! (`agent_chain_tasks`). A return never starts another chain.
 
 use super::agent::REVIEWER_PRESET;
 use super::team_room::{handoff_prompt, HANDOFF_MARK};
@@ -20,7 +21,7 @@ const ANSWER_LINE: &str = "Answer passed on: ";
 /// The line that marks a chain's result going back to who started it.
 const RETURN_LINE: &str = "Returned by DCC at the end of the chain.";
 /// How much of the last answer goes back.
-const RETURN_CHARS: usize = 2_000;
+const RETURN_CHARS: usize = 12_000;
 
 /// Which step of a chain the turn `prompt` started is; 0 for the person's.
 pub fn chain_step(prompt: &str) -> u32 {
@@ -79,7 +80,7 @@ pub fn is_return(prompt: &str) -> bool {
 pub fn return_prompt(from: &str, to: &str, answer: &str, answer_key: &str) -> String {
     let said: String = answer.chars().take(RETURN_CHARS).collect();
     format!(
-        "{HANDOFF_MARK}{from} → {to}: returned\n\n{RETURN_LINE}\nWhat you passed on reached {from}, who answered:\n{said}\n\nClose it with the person: say where it stands in one or two sentences, in their language. Do not pass it on again. If it adds nothing they need to know, answer exactly {} and nothing else.\n{ANSWER_LINE}{answer_key}",
+        "{HANDOFF_MARK}{from} → {to}: returned\n\n{RETURN_LINE}\nWhat you passed on reached {from}, who answered:\n{said}\n\nClose it with the person, in their language, in one to three sentences: what came out of it and what waits on them, if anything. They already see {from}'s answer whole in this conversation, so do not repeat it or promise it. Do not pass it on again. If it adds nothing they need to know, answer exactly {} and nothing else.\n{ANSWER_LINE}{answer_key}",
         super::agent_routine::QUIET_ANSWER
     )
 }
@@ -157,7 +158,7 @@ mod tests {
         assert_eq!(next_step(&back, &may, "dev", None), None);
         assert!(!is_return(&passed));
         // A long answer goes back cut.
-        let long = return_prompt("Dev", "Suporte", &"a".repeat(5_000), "s:t");
-        assert!(long.chars().count() < 3_000);
+        let long = return_prompt("Dev", "Suporte", &"a".repeat(20_000), "s:t");
+        assert!(long.chars().count() < 13_000);
     }
 }

@@ -1,4 +1,5 @@
 pub mod agent_chain_runtime;
+mod agent_chain_tasks;
 pub mod agent_conversation_start;
 pub mod agent_task;
 pub mod agent_triggers;
@@ -25,6 +26,7 @@ pub mod connector_request;
 pub mod reply_send;
 pub mod state;
 pub mod task_gate;
+pub mod task_answer;
 pub mod task_group;
 mod task_same_work;
 mod task_finished;

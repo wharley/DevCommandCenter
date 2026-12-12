@@ -10,7 +10,8 @@
 //! And the way back: when the turn that ended was itself a pass and passes
 //! nothing on, the chain is over, and what its agent answered goes once to
 //! the agent the chain started with, in that one's own conversation, to
-//! close it with the person.
+//! close it with the person. When that agent opened a task for it, the
+//! return waits for the task to end (`agent_chain_tasks`).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
@@ -21,6 +22,7 @@ use dcc_core::domain::agent_chain::{
     auto_handoff_prompt, next_step, owes_return, passed_answer, passed_by, return_prompt,
     MAX_CHAIN_STEPS,
 };
+use dcc_core::domain::agent_chain_tasks::owed_pass;
 use dcc_core::domain::agent_routine::QUIET_ANSWER;
 use dcc_core::domain::provider::ProviderApprovalPolicy;
 use dcc_core::domain::session::{SessionEventKind, SessionId, SessionProjection};
@@ -116,7 +118,21 @@ async fn pass_if_allowed(
         next_step(&prompt, &may_call, mate.id, mate.preset).map(|step| (mate, request, step))
     });
     let Some((mate, request, step)) = handed else {
-        return return_if_owed(state, session_id, &agent, &prompt, &answer, &key, &team).await;
+        let turns: Vec<(&str, &str)> = events
+            .iter()
+            .filter_map(|event| match &event.kind {
+                SessionEventKind::TurnStarted {
+                    turn_id, prompt, ..
+                } => Some((turn_id.0.as_str(), prompt.as_str())),
+                _ => None,
+            })
+            .collect();
+        let tasks = crate::agent_chain_tasks::chain_tasks(state, session_id).await?;
+        // A task opened for the pass still works: its end brings the return.
+        let Some(pass) = owed_pass(&turns, &turn_id, &tasks) else {
+            return Ok(());
+        };
+        return return_if_owed(state, session_id, &agent, pass, &answer, &key, &team).await;
     };
     if !passed()
         .lock()
@@ -148,8 +164,8 @@ async fn pass_if_allowed(
         .map(|_| ())
 }
 
-/// The turn `key` of `agent` ended a chain: its answer goes back, once, to
-/// the agent the chain started with.
+/// The turn `key` of `agent` ended the chain `prompt` passed on: its answer
+/// goes back, once, to the agent the chain started with.
 async fn return_if_owed(
     state: &SessionCommandState,
     session_id: &SessionId,

@@ -37,6 +37,7 @@ use dcc_core::{
     },
 };
 
+use crate::task_answer::{answer_chars, is_the_result};
 use crate::{
     commands::{
         delegation_commands::{
@@ -1701,7 +1702,7 @@ pub fn task_result_turn(
                 .as_deref()
                 .filter(|summary| !summary.trim().is_empty())
                 .unwrap_or("The task returned no text."),
-            TASK_HAND_BACK_CHARS,
+            answer_chars(delegation, TASK_HAND_BACK_CHARS),
         )),
     }
     if !delegation.touched_files.is_empty() {
@@ -1744,6 +1745,13 @@ pub fn task_result_turn(
         lines.push(String::new());
         lines.push("Your tasks:".to_string());
         lines.extend(listed);
+    }
+    if interrupted.is_none() && is_the_result(delegation) {
+        lines.extend([
+            String::new(),
+            "It changed nothing: its answer above is the result. Bring it whole to the human in this conversation, then stop: this message cannot propose or start tasks.".to_string(),
+        ]);
+        return lines.join("\n");
     }
     lines.extend([
         String::new(),
@@ -1848,17 +1856,21 @@ async fn report_task_turn(state: &SessionCommandState, task: Delegation) {
         }
     }
     touched.sort();
+    let mut answer = None;
     if interrupted.is_none() {
         if let Some(text) = summarize_child_turn(&events)
             .assistant_text
             .filter(|text| !text.trim().is_empty())
         {
-            task.result_summary = Some(clip(&text, MAX_SUMMARY_CHARS));
+            answer = Some(text);
         }
     }
     task.diff_summary = (!touched.is_empty())
         .then(|| format!("{} file(s), +{additions}/-{deletions}", touched.len()));
     task.touched_files = touched;
+    if let Some(text) = answer {
+        task.result_summary = Some(clip(&text, answer_chars(&task, MAX_SUMMARY_CHARS)));
+    }
     task.reported_turn_id = Some(turn_id);
     task.updated_at = Utc::now().to_rfc3339();
     if let Err(error) = DelegationRepo::save_delegation(state, &task).await {

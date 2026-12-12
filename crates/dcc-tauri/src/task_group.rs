@@ -6,7 +6,8 @@
 
 use dcc_core::domain::delegation::{Delegation, DelegationKind, DelegationStatus};
 
-/// How much of each other task's answer goes along.
+/// How much of each other task's answer goes along, when its changes are
+/// the result (`task_answer`).
 const SIBLING_CHARS: usize = 400;
 
 /// The other tasks opened in the same parent turn as `task`, started.
@@ -62,7 +63,7 @@ pub fn with_siblings(base: String, task: &Delegation, tasks: &[Delegation]) -> S
             .filter(|summary| !summary.trim().is_empty())
             .unwrap_or("It returned no text.")
             .chars()
-            .take(SIBLING_CHARS)
+            .take(crate::task_answer::answer_chars(other, SIBLING_CHARS))
             .collect();
         block.push(format!(
             "- \"{title}\" (task {}): {}",
@@ -75,6 +76,7 @@ pub fn with_siblings(base: String, task: &Delegation, tasks: &[Delegation]) -> S
     let at = base
         .find("\n\nYour tasks:")
         .or_else(|| base.find("\n\nThe human can open the task"))
+        .or_else(|| base.find("\n\nIt changed nothing:"))
         .unwrap_or(base.len());
     let mut text = base;
     text.insert_str(at, &block.join("\n"));
