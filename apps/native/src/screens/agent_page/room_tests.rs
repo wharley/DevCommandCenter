@@ -291,6 +291,11 @@ fn what_an_agent_finished_while_away_is_a_beat_until_seen(cx: &mut TestAppContex
     assert!(cx.debug_bounds("room-away").is_some());
     assert!(cx.debug_bounds("room-away-strip-rev").is_some());
     assert!(cx.debug_bounds("room-card-0").is_none());
+    // On the conversation's column, never against the edge.
+    let column = cx.debug_bounds("room-away-column").unwrap();
+    let room = cx.debug_bounds("team-room").unwrap();
+    assert!(column.left() >= room.left() + gpui::px(24.0));
+    assert!(column.size.width <= gpui::px(super::room_composer::MAX_WIDTH));
     let unread = |cx: &mut gpui::VisualTestContext| {
         page.update(cx, |page, cx| page.sidebar.read(cx).agents_waiting(cx).0)
     };

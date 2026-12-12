@@ -49,9 +49,13 @@ impl SessionCommandState {
             })
             .map(|agent| agent.name.as_str())
             .collect();
+        let coordinator = agents
+            .iter()
+            .find(|agent| agent.id == agent_id)
+            .is_some_and(dcc_core::domain::agent_guide::is_coordinator);
         let conversation = match handoff_block(&names, &direct) {
-            Some(team) => format!("{}\n\n{team}", conversation_block()),
-            None => conversation_block(),
+            Some(team) => format!("{}\n\n{team}", conversation_block(coordinator)),
+            None => conversation_block(coordinator),
         };
         // What each one is for (`agent_specialty`), to pick who gets it.
         let conversation =

@@ -251,8 +251,20 @@ impl Render for TeamRoom {
                 )
                 .children(engine)
         });
-        let header = (strip.is_some() || away.is_some())
-            .then(|| div().flex().flex_col().children(strip).children(away));
+        let header = (strip.is_some() || away.is_some()).then(|| {
+            // What happened while away, on the conversation's column.
+            let away = away.map(|away| {
+                div().px(px(24.0)).py(px(8.0)).child(
+                    div()
+                        .debug_selector(|| "room-away-column".into())
+                        .mx_auto()
+                        .w_full()
+                        .max_w(px(super::room_composer::MAX_WIDTH))
+                        .child(away),
+                )
+            });
+            div().flex().flex_col().children(strip).children(away)
+        });
         // Away from the end: back down, with the lines new since.
         let jump = self.jump_button(cx);
         let room = cx.entity();
