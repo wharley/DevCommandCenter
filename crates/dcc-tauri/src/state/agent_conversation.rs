@@ -58,8 +58,10 @@ impl SessionCommandState {
             None => conversation_block(coordinator),
         };
         // What each one is for (`agent_specialty`), to pick who gets it.
+        // Without the names the ids still say which project it is.
+        let projects = self.session_repo.project_display_names().unwrap_or_default();
         let conversation =
-            match dcc_core::domain::agent_specialty::teammates_block(&teammates) {
+            match dcc_core::domain::agent_specialty::teammates_block(&teammates, &projects) {
                 Some(specialties) => format!("{conversation}\n\n{specialties}"),
                 None => conversation,
             };

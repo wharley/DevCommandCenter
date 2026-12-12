@@ -31,6 +31,8 @@ mod agent_replies;
 mod agent_spend;
 mod agent_profile;
 mod pr_review_requests;
+mod project_display_names;
+pub use project_display_names::project_display_names;
 mod reviewer_access;
 mod last_turn_events;
 mod session_stall;

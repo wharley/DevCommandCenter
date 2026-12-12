@@ -6,6 +6,7 @@
 //! workspace mutation queue).
 
 mod import;
+mod project_skills;
 #[cfg(test)]
 mod tests;
 
@@ -19,6 +20,7 @@ use crate::skills_context::{
     read_managed_names, AGENTS_BLOCK_END, AGENTS_BLOCK_START, MANAGED_MARKER_FILE,
 };
 pub use import::{import_skill, preview};
+pub use project_skills::project_skills;
 
 pub type SkillResult<T> = Result<T, String>;
 

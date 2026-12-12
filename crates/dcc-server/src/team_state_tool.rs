@@ -63,18 +63,6 @@ fn string_list(json: Option<String>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Every project's name, by id; the agents' homes are left out.
-fn project_names(conn: &Connection) -> Result<HashMap<String, String>, rusqlite::Error> {
-    let mut statement = conn.prepare(
-        "SELECT project_id, MIN(COALESCE(NULLIF(display_name, ''), name))
-         FROM dcc_repositories WHERE project_id NOT LIKE 'dcc-agent-%' GROUP BY project_id",
-    )?;
-    let names = statement
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect();
-    names
-}
-
 struct Agent {
     id: String,
     name: String,
@@ -181,7 +169,7 @@ pub fn read_team_state(db_path: &Path) -> Result<Value, String> {
     conn.busy_timeout(Duration::from_millis(300))
         .map_err(|error| error.to_string())?;
     let file = beside(db_path, TRIGGERS_FILE);
-    let projects = project_names(&conn).map_err(|error| error.to_string())?;
+    let projects = dcc_infra::db::project_display_names(&conn).map_err(|error| error.to_string())?;
     let team = agents(&conn).map_err(|error| error.to_string())?;
     let names: HashMap<&str, &str> = team
         .iter()

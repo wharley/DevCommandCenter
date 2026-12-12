@@ -17,14 +17,14 @@ use crate::ui::{Icon, Menu, MenuEntry, MenuItem};
 /// A row's height (Synara's menu rows).
 const ROW_HEIGHT: f32 = 40.0;
 
-/// The skills of the projects an agent works in: name and description,
-/// each once, by name.
+/// The skills of the projects an agent works in (DCC's and the ones in an
+/// agent's own folder): name and description, each once, by name.
 pub(crate) fn skill_options(roots: &[String]) -> Vec<(String, String)> {
     let mut options: Vec<(String, String)> = Vec::new();
     for root in roots {
-        for skill in dcc_infra::skills::load_skills(root) {
-            if !options.iter().any(|(name, _)| *name == skill.name) {
-                options.push((skill.name, skill.description));
+        for skill in dcc_infra::skills::project_skills(root) {
+            if !options.iter().any(|(name, _)| *name == skill.0) {
+                options.push(skill);
             }
         }
     }

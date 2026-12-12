@@ -3,6 +3,8 @@
 //! always applies. The Coordinator reads both to pick who gets a request,
 //! and both go with every turn of the agent.
 
+use std::collections::HashMap;
+
 /// At most this many folders and this many skills (Synara pins 16).
 pub const MAX_AGENT_PATHS: usize = 20;
 pub const MAX_AGENT_SKILLS: usize = 16;
@@ -77,17 +79,38 @@ pub fn specialty_block(paths: &[String], skills: &[String]) -> String {
     }
     if !skills.is_empty() {
         lines.push(format!(
-            "Always apply these project skills, reading each one's SKILL.md before you start: {}.",
+            "Always apply these project skills, reading each one's SKILL.md before you start (in .devcommandcenter/skills, .claude/skills or .agents/skills): {}.",
             skills.join(", ")
         ));
     }
     lines.join("\n")
 }
 
+/// A teammate's projects as the person calls them, with the id (the folder's
+/// name) when it differs: a request may name either.
+fn projects_label(projects: &[String], names: &HashMap<String, String>) -> String {
+    if projects.is_empty() {
+        return "every project".to_string();
+    }
+    projects
+        .iter()
+        .map(|id| match names.get(id) {
+            Some(name) if !name.eq_ignore_ascii_case(id) => format!("{name} ({id})"),
+            Some(name) => name.clone(),
+            None => id.clone(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// For whoever passes work on (the Coordinator first): each teammate's first
-/// sentence of role, folders and skills, one line each, so the request goes
-/// to the one whose specialty fits. `None` without teammates.
-pub fn teammates_block(teammates: &[&super::agent::ResidentAgent]) -> Option<String> {
+/// sentence of role, projects, folders and skills, one line each, so the
+/// request goes to the one whose project and specialty fit. `names`: the
+/// projects' names by id. `None` without teammates.
+pub fn teammates_block(
+    teammates: &[&super::agent::ResidentAgent],
+    names: &HashMap<String, String>,
+) -> Option<String> {
     if teammates.is_empty() {
         return None;
     }
@@ -96,7 +119,11 @@ pub fn teammates_block(teammates: &[&super::agent::ResidentAgent]) -> Option<Str
         .map(|mate| {
             let role = mate.role.split(['\n', '.']).next().unwrap_or("").trim();
             let role: String = role.chars().take(160).collect();
-            let mut line = format!("- {}: {role}", mate.name);
+            let mut line = format!(
+                "- {}: {role}; projects: {}",
+                mate.name,
+                projects_label(&mate.projects, names)
+            );
             if !mate.paths.is_empty() {
                 line.push_str(&format!("; folders: {}", mate.paths.join(", ")));
             }
@@ -107,7 +134,7 @@ pub fn teammates_block(teammates: &[&super::agent::ResidentAgent]) -> Option<Str
         })
         .collect();
     Some(format!(
-        "What each teammate is for. Pass a request to the one whose specialty fits it best; when it spans two, split it and say who goes first:\n{}",
+        "What each teammate is for. Pass a request only to one who works in its project, the one whose specialty fits it best; when nobody works in that project, say so instead of passing it. When it spans two, split it and say who goes first:\n{}",
         lines.join("\n")
     ))
 }
@@ -143,7 +170,7 @@ mod tests {
 
     #[test]
     fn the_coordinator_reads_each_specialty() {
-        assert!(teammates_block(&[]).is_none());
+        assert!(teammates_block(&[], &HashMap::new()).is_none());
         let mut frontend: super::super::agent::ResidentAgent = serde_json::from_value(serde_json::json!({
             "id": "f", "name": "Frontend", "role": "You own the user interface. More.",
             "kickoffPrompt": "", "offerPrompt": "", "extraInstructions": "",
@@ -154,8 +181,16 @@ mod tests {
         .unwrap();
         frontend.paths = strings(&["apps/web/**"]);
         frontend.skills = strings(&["tailwind"]);
-        let block = teammates_block(&[&frontend]).unwrap();
-        assert!(block.ends_with("- Frontend: You own the user interface; folders: apps/web/**; skills: tailwind"), "{block}");
+        let names = HashMap::from([
+            ("loja-app".to_string(), "Checkout".to_string()),
+            ("site".to_string(), "Site".to_string()),
+        ]);
+        let block = teammates_block(&[&frontend], &names).unwrap();
+        assert!(block.ends_with("- Frontend: You own the user interface; projects: every project; folders: apps/web/**; skills: tailwind"), "{block}");
+        // Two of a kind are told apart by their project.
+        frontend.projects = strings(&["loja-app", "site", "gone"]);
+        let block = teammates_block(&[&frontend], &names).unwrap();
+        assert!(block.contains("; projects: Checkout (loja-app), Site, gone; folders:"), "{block}");
     }
 
     #[test]
@@ -163,6 +198,6 @@ mod tests {
         assert_eq!(specialty_block(&[], &[]), "");
         let block = specialty_block(&strings(&["apps/web/**"]), &strings(&["tailwind"]));
         assert!(block.contains("Your part of the code: apps/web/**."));
-        assert!(block.contains("project skills, reading each one's SKILL.md before you start: tailwind."));
+        assert!(block.contains("project skills, reading each one's SKILL.md before you start ("));
     }
 }
