@@ -52,6 +52,7 @@ impl AgentEditor {
         self.kickoff
             .update(cx, |area, cx| area.set_text(&kickoff, cx));
         self.avatar = avatar;
+        self.fill_paths(cx);
         cx.notify();
     }
 

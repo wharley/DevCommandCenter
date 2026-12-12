@@ -888,7 +888,8 @@
       "role": "What it does",
       "shape": "Shape",
       "color": "Color",
-      "teamHint": "Each with its own role and face. The ones you already have are left out; change anything later in Edit."
+      "teamHint": "Each with its own role and face. The ones you already have are left out; change anything later in Edit.",
+      "pathsHint": "Starts with the template's folders in these projects; separate with commas."
     },
     "suggest": {
       "intro": "{{project}} has {{folders}}. Set up a team for it?",
@@ -896,8 +897,7 @@
       "now": "now",
       "create": "Create…",
       "notNow": "Not now",
-      "note": "Suggested from the folders, no model. Nothing is made without your click.",
-      "foldersLine": "In this project, look after {{folders}} first."
+      "note": "Suggested from the folders, no model. Nothing is made without your click."
     },
     "hello": {
       "title": "Say hi to your team",

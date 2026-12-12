@@ -102,22 +102,16 @@ impl TeamRoom {
     ) -> Option<Suggestion> {
         let suggested: Vec<SuggestedAgent> = suggest_agents(folders);
         let taken: Vec<String> = agents.iter().map(|agent| agent.name.clone()).collect();
-        let and = cx.t("agents.suggest.and");
         let rows: Vec<SuggestionRow> = suggested
             .iter()
             .filter_map(|suggestion| {
                 let id = suggestion.template;
                 let base = cx.t(&format!("agents.templates.{id}.name")).to_string();
                 let name = free_name(&base, project_name, &taken)?;
-                let line = cx.t_with(
-                    "agents.suggest.foldersLine",
-                    &Args::default().with("folders", listed(&suggestion.folders, &and)),
-                );
                 let draft = suggested_draft(
                     suggestion,
                     &name,
                     &cx.t(&format!("agents.templates.{id}.does")),
-                    &line,
                     project_id,
                 )?;
                 Some(SuggestionRow {
@@ -578,11 +572,13 @@ mod tests {
         assert_eq!(body["name"], "Frontend");
         assert_eq!(body["role"], "Cuida de telas, componentes e CSS");
         assert_eq!(body["projects"], serde_json::json!(["shop"]));
+        // Its folders are its own, not a line in its instructions.
+        assert_eq!(body["paths"], serde_json::json!(["apps/web/**"]));
         assert!(
-            body["extraInstructions"]
+            !body["extraInstructions"]
                 .as_str()
                 .unwrap()
-                .ends_with("apps/web.")
+                .contains("apps/web")
         );
         // Made: the card goes for good.
         cx.run_until_parked();

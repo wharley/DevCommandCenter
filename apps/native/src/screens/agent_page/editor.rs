@@ -106,6 +106,10 @@ pub struct AgentEditor {
     pub(crate) api: Option<DesktopApi>,
     /// "Pastas": `apps/web/**, packages/ui/**` (`agent_specialty`).
     pub(crate) paths: Entity<TextInput>,
+    /// What "Pastas" was last filled with by a template (`editor_paths`),
+    /// and the scan of each project it reads.
+    pub(crate) paths_filled: String,
+    pub(crate) project_folders: Vec<(String, dcc_core::domain::agent_suggestions::ProjectFolders)>,
     /// The skills it always applies, and the projects' skills to pick from.
     pub(crate) skills: Vec<String>,
     pub(crate) skill_options: Vec<(String, String)>,
@@ -235,6 +239,8 @@ impl AgentEditor {
             account_id: agent.account_id.clone(),
             skills: agent.skills.clone(),
             skill_options: Vec::new(),
+            paths_filled: String::new(),
+            project_folders: Vec::new(),
             more: Vec::new(),
             access_open: false,
             paths,

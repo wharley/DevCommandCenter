@@ -2,6 +2,9 @@
 //! scan): Frontend, Backend and Mobile by folder name at the top or under
 //! `apps/`, CI from `.github/workflows`; at most three, no model involved.
 //! The Coordinator shows it as a card and nothing is made before a click.
+//! The folders become the agent's own ("Pastas", `agent_specialty`), as
+//! Synara's scan fills a mate's scope; "Novo agente" asks the same scan
+//! for the template picked (`template_paths`).
 
 use super::agent::ResidentAgentDraft;
 use super::agent_templates::template_draft;
@@ -44,6 +47,44 @@ pub fn visible_folder(name: &str) -> bool {
 
 /// What `folders` suggest, in the order Frontend, Backend, Mobile, CI.
 pub fn suggest_agents(folders: &ProjectFolders) -> Vec<SuggestedAgent> {
+    let mut suggested = every_kind(folders);
+    suggested.truncate(MAX_SUGGESTED_AGENTS);
+    suggested
+}
+
+/// The paths of an agent about `folders`: `apps/web/**`; CI watches all
+/// of `.github` (Synara's scope).
+pub fn folder_paths(folders: &[String]) -> Vec<String> {
+    folders
+        .iter()
+        .map(|folder| match folder.as_str() {
+            WORKFLOWS_FOLDER => ".github/**".to_string(),
+            folder => format!("{folder}/**"),
+        })
+        .collect()
+}
+
+/// The paths the scan of each project finds for `template`, once each;
+/// none when the projects have no folder of that kind.
+pub fn template_paths(template: &str, projects: &[ProjectFolders]) -> Vec<String> {
+    let mut paths: Vec<String> = Vec::new();
+    for folders in projects {
+        for agent in every_kind(folders) {
+            if agent.template != template {
+                continue;
+            }
+            for path in folder_paths(&agent.folders) {
+                if !paths.contains(&path) {
+                    paths.push(path);
+                }
+            }
+        }
+    }
+    paths
+}
+
+/// Every kind the folders show, CI last, none left out.
+fn every_kind(folders: &ProjectFolders) -> Vec<SuggestedAgent> {
     let kinds: [(&'static str, &[&str]); 3] = [
         ("frontend", FRONTEND_FOLDERS),
         ("backend", BACKEND_FOLDERS),
@@ -88,7 +129,6 @@ pub fn suggest_agents(folders: &ProjectFolders) -> Vec<SuggestedAgent> {
             folders: vec![WORKFLOWS_FOLDER.to_string()],
         });
     }
-    suggested.truncate(MAX_SUGGESTED_AGENTS);
     suggested
 }
 
@@ -108,18 +148,18 @@ pub fn free_name(name: &str, project: &str, taken: &[String]) -> Option<String> 
 }
 
 /// The agent a suggestion makes for `project_id`: the template's look and
-/// guidance, `does` as its one line, the folders named in its instructions.
+/// guidance, `does` as its one line, its folders as its own.
 pub fn suggested_draft(
     suggestion: &SuggestedAgent,
     name: &str,
     does: &str,
-    folders_line: &str,
     project_id: &str,
 ) -> Option<ResidentAgentDraft> {
     let mut draft = template_draft(suggestion.template, name)?;
-    draft.extra_instructions = format!("{}\n\n{folders_line}", draft.role);
+    draft.extra_instructions = draft.role;
     draft.role = does.trim().to_string();
     draft.projects = vec![project_id.to_string()];
+    draft.paths = folder_paths(&suggestion.folders);
     Some(draft)
 }
 
@@ -160,11 +200,13 @@ mod tests {
         assert_eq!(suggested[0].folders, names(&["Server"]));
         assert_eq!(suggested[1].template, "ci");
         // Nothing known: nothing suggested.
-        assert!(suggest_agents(&ProjectFolders {
-            top: names(&["src", "lib"]),
-            ..Default::default()
-        })
-        .is_empty());
+        assert!(
+            suggest_agents(&ProjectFolders {
+                top: names(&["src", "lib"]),
+                ..Default::default()
+            })
+            .is_empty()
+        );
     }
 
     #[test]
@@ -183,28 +225,47 @@ mod tests {
     }
 
     #[test]
-    fn a_suggestion_works_in_its_project_and_names_its_folders() {
+    fn a_suggestion_works_in_its_project_and_its_folders() {
         let suggestion = SuggestedAgent {
             template: "frontend",
-            folders: names(&["apps/web"]),
+            folders: names(&["apps/web", "site"]),
         };
-        let draft = suggested_draft(
-            &suggestion,
-            "Frontend",
-            "Cuida de telas",
-            "Neste projeto: apps/web.",
-            "p-1",
-        )
-        .unwrap();
+        let draft = suggested_draft(&suggestion, "Frontend", "Cuida de telas", "p-1").unwrap();
         assert_eq!(draft.role, "Cuida de telas");
-        assert!(draft
-            .extra_instructions
-            .starts_with("You own the user interface"));
-        assert!(draft
-            .extra_instructions
-            .ends_with("Neste projeto: apps/web."));
+        assert!(
+            draft
+                .extra_instructions
+                .starts_with("You own the user interface")
+        );
         assert_eq!(draft.projects, names(&["p-1"]));
+        assert_eq!(draft.paths, names(&["apps/web/**", "site/**"]));
         assert_eq!(draft.avatar.shape, "drop");
         draft.normalized().unwrap();
+    }
+
+    #[test]
+    fn a_template_finds_its_folders_in_each_project_even_past_three() {
+        let shop = ProjectFolders {
+            top: names(&["apps", "api", "server"]),
+            apps: names(&["web", "ios"]),
+            workflows: true,
+        };
+        let site = ProjectFolders {
+            top: names(&["web"]),
+            ..Default::default()
+        };
+        let both = [shop.clone(), site];
+        assert_eq!(
+            template_paths("frontend", &both),
+            names(&["apps/web/**", "web/**"])
+        );
+        assert_eq!(
+            template_paths("backend", &both),
+            names(&["api/**", "server/**"])
+        );
+        // CI is the fourth kind in the shop: not suggested, still found.
+        assert_eq!(suggest_agents(&shop).len(), 3);
+        assert_eq!(template_paths("ci", &[shop]), names(&[".github/**"]));
+        assert!(template_paths("qa", &both).is_empty());
     }
 }

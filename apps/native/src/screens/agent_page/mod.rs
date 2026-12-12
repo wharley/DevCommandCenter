@@ -43,6 +43,7 @@ mod editor_budget;
 mod editor_chain;
 mod editor_delete;
 mod editor_look;
+mod editor_paths;
 mod editor_projects;
 mod editor_role;
 mod editor_sheet;

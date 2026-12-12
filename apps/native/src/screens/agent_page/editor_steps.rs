@@ -307,6 +307,7 @@ impl AgentEditor {
                 self.project_chips(cx),
                 cx,
             ))
+            .child(self.paths_field(cx))
             .child(field(
                 cx.t("agents.editor.runsOn"),
                 Some(cx.t("agents.editor.runsOnHint")),
@@ -377,6 +378,8 @@ impl AgentEditor {
                 draft["extraInstructions"] = extra.into();
                 draft["kickoffPrompt"] = template.kickoff_prompt.into();
                 draft["avatar"] = serde_json::to_value(&template.avatar).ok()?;
+                // Each one its own part of the code, in the projects picked.
+                draft["paths"] = serde_json::json!(self.paths_for(id));
                 Some(draft)
             })
             .collect();
@@ -437,6 +440,7 @@ mod tests {
             let backend = blank_agent().avatar;
             AgentEditor::new(blank_agent(), Vec::new(), window, cx)
                 .with_projects(vec![("p-shop".into(), "Shop".into())])
+                .with_project_folders(vec![("p-shop".into(), shop_folders())])
                 .with_teammates(vec![("a-back".into(), "Backend".into(), backend)])
         });
         cx.simulate_resize(gpui::size(gpui::px(1100.0), gpui::px(2400.0)));
@@ -474,6 +478,9 @@ mod tests {
             .collect();
         assert_eq!(bodies[0]["name"], "Frontend");
         assert_eq!(bodies[0]["avatar"]["shape"], "drop");
+        // Each with its own part of the shop; QA has no folder of its kind.
+        assert_eq!(bodies[0]["paths"], serde_json::json!(["apps/web/**"]));
+        assert_eq!(bodies[1]["paths"], serde_json::json!([]));
         assert_eq!(bodies[1]["name"], "QA");
         assert_eq!(bodies[1]["role"], "Testa e confere as mudanças, com prova");
         assert!(
@@ -486,5 +493,66 @@ mod tests {
             assert_eq!(body["projects"], serde_json::json!(["p-shop"]));
             assert_eq!(body["autoStartTasks"], true);
         }
+    }
+
+    fn shop_folders() -> dcc_core::domain::agent_suggestions::ProjectFolders {
+        dcc_core::domain::agent_suggestions::ProjectFolders {
+            top: vec!["apps".into(), "api".into()],
+            apps: vec!["web".into()],
+            workflows: false,
+        }
+    }
+
+    #[gpui::test]
+    fn a_template_fills_its_folders_and_what_the_person_typed_stays(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
+            crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
+            crate::ui::text_input::bind_keys(cx);
+        });
+        let site = dcc_core::domain::agent_suggestions::ProjectFolders {
+            top: vec!["web".into()],
+            ..Default::default()
+        };
+        let (editor, cx) = cx.add_window_view(|window, cx| {
+            AgentEditor::new(blank_agent(), Vec::new(), window, cx)
+                .with_projects(vec![
+                    ("p-shop".into(), "Shop".into()),
+                    ("p-site".into(), "Site".into()),
+                ])
+                .with_project_folders(vec![
+                    ("p-shop".into(), shop_folders()),
+                    ("p-site".into(), site),
+                ])
+        });
+        cx.run_until_parked();
+        let paths = |cx: &mut gpui::VisualTestContext| {
+            editor.read_with(cx, |editor, cx| editor.paths.read(cx).text().to_string())
+        };
+        // Every project: the frontend of both.
+        editor.update(cx, |editor, cx| editor.apply_template(Some("frontend"), cx));
+        assert_eq!(paths(cx), "apps/web/**, web/**");
+        // One project picked: its folders only; Backend, its own.
+        editor.update(cx, |editor, cx| {
+            editor.toggle_project("p-shop");
+            editor.fill_paths(cx);
+        });
+        assert_eq!(paths(cx), "apps/web/**");
+        // On "Onde trabalha?", the field is as wide as its box.
+        editor.update(cx, |editor, cx| editor.go(1, cx));
+        cx.run_until_parked();
+        let field = cx.debug_bounds("agent-editor-paths").unwrap();
+        let input = cx.debug_bounds("agent-editor-paths-input").unwrap();
+        assert!(f32::from(input.size.width) > f32::from(field.size.width) * 0.8);
+        editor.update(cx, |editor, cx| editor.apply_template(Some("backend"), cx));
+        assert_eq!(paths(cx), "api/**");
+        // Typed by the person: another template leaves it.
+        editor.update(cx, |editor, cx| {
+            editor
+                .paths
+                .update(cx, |input, cx| input.set_text("packages/api/**", cx));
+            editor.apply_template(Some("frontend"), cx);
+        });
+        assert_eq!(paths(cx), "packages/api/**");
     }
 }

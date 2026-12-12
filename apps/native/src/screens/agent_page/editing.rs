@@ -65,6 +65,25 @@ impl AgentPage {
         } else {
             editor_sheet::skill_options(&roots)
         };
+        // "Novo agente" fills its folders from the template (`editor_paths`):
+        // the scan of each project, read once here.
+        let folders = if cfg!(test) || !agent.id.is_empty() {
+            Vec::new()
+        } else {
+            let mut seen: Vec<(String, dcc_core::domain::agent_suggestions::ProjectFolders)> =
+                Vec::new();
+            for project in self.sidebar.read(cx).projects() {
+                if !seen.iter().any(|(id, _)| *id == project.project_id) {
+                    seen.push((
+                        project.project_id.clone(),
+                        crate::data::team_arrival::scan_folders(std::path::Path::new(
+                            &project.root_path,
+                        )),
+                    ));
+                }
+            }
+            seen
+        };
         let teammates = editor_chain::callable(self.sidebar.read(cx).agents(), &agent.id);
         // A new agent starts on the model the composer has now, as its own.
         let mut agent = agent;
@@ -78,6 +97,7 @@ impl AgentPage {
                 .with_projects(options)
                 .with_teammates(teammates)
                 .with_skill_options(skills)
+                .with_project_folders(folders)
         });
         let events = cx.subscribe(&editor, |page, _, event, cx| match event {
             editor::EditorEvent::Closed => {

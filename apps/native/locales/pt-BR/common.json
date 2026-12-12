@@ -888,7 +888,8 @@
       "role": "O que faz",
       "shape": "Forma",
       "color": "Cor",
-      "teamHint": "Cada um com o seu papel e o seu bichinho. Os que você já tem ficam de fora; depois dá para mudar tudo em Editar."
+      "teamHint": "Cada um com o seu papel e o seu bichinho. Os que você já tem ficam de fora; depois dá para mudar tudo em Editar.",
+      "pathsHint": "Começa com as pastas do modelo neste projeto; separe com vírgula."
     },
     "suggest": {
       "intro": "O {{project}} tem {{folders}}. Quer montar a equipe dele?",
@@ -896,8 +897,7 @@
       "now": "agora",
       "create": "Criar…",
       "notNow": "Agora não",
-      "note": "Sugestão pelas pastas, sem modelo. Nada é criado sem o seu clique.",
-      "foldersLine": "Neste projeto, cuide principalmente de {{folders}}."
+      "note": "Sugestão pelas pastas, sem modelo. Nada é criado sem o seu clique."
     },
     "hello": {
       "title": "Diga oi para a sua equipe",

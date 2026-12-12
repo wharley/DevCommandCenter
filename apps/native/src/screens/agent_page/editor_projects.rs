@@ -65,6 +65,7 @@ impl AgentEditor {
                     Some(project) => editor.toggle_project(project),
                     None => editor.projects.clear(),
                 }
+                editor.fill_paths(cx);
                 cx.notify();
             }))
             .child(label)
