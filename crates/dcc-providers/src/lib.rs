@@ -569,7 +569,7 @@ mod tests {
             // provider, runtime home, binary path, shadow home, subagent concurrency, usage
             ("claude_code", true, false, false, false, true),
             ("codex", true, false, true, true, true),
-            ("antigravity", true, true, false, false, false),
+            ("antigravity", true, true, false, false, true),
             ("gemini", true, true, false, false, false),
             ("droid", false, false, false, false, false),
             ("cursor", false, false, false, false, false),
