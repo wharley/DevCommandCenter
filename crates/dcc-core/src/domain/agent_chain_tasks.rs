@@ -113,7 +113,7 @@ mod tests {
         ];
         assert_eq!(owed_pass(&taken, "m-3", &[task(false)]), None);
         // A return owes none, whoever it reached.
-        let back = return_prompt("Mobile", "Coordenador", "São 11.", "m:m-2");
+        let back = return_prompt("Mobile", "Coordenador", "São 11.", "m:m-2", Some(1));
         assert_eq!(owed_pass(&[("c-2", back.as_str())], "c-2", &[]), None);
     }
 }

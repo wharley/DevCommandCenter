@@ -304,7 +304,7 @@ mod tests {
 
     #[test]
     fn a_return_and_a_delivery_reach_the_phone_as_the_desktop_words_them() {
-        let back = dcc_core::domain::agent_chain::return_prompt("Dev", "Suporte", "Feito.", "s:t");
+        let back = dcc_core::domain::agent_chain::return_prompt("Dev", "Suporte", "Feito.", "s:t", None);
         let value = line_json(&said("a", Speaker::Person, &back), &HashMap::new());
         assert_eq!(value["text"], "↪ Dev devolveu o resultado para Suporte");
         let shipped = "[DCC] Delivered \"Corrigir CEP\" (#1014): live.\n\nThis is DCC…";

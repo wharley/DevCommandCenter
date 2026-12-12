@@ -2,7 +2,8 @@
 //! changed nothing (a survey, an analysis) is its answer, so the room shows
 //! it in place — a few lines, "Ler tudo" opening the rest — instead of a
 //! card of zeros that sends the person into the task to read it. A task
-//! with changes shows its answer's first lines above its files.
+//! with changes shows its answer's first lines above its files. An answer
+//! the agent already brought in its own line is not said twice.
 
 use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
 
@@ -34,18 +35,33 @@ pub(crate) fn folded(text: &str, lines: usize) -> (String, bool) {
     (short, cut)
 }
 
+/// Whether `said`, the agent's line the card hangs under, already brings
+/// `answer`: most of its lines are there, a word changed here and there.
+pub(crate) fn already_said(said: &str, answer: &str) -> bool {
+    let plain = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let said = plain(said);
+    let lines: Vec<String> = answer
+        .lines()
+        .map(plain)
+        .filter(|line| line.chars().any(char::is_alphanumeric))
+        .collect();
+    let there = lines.iter().filter(|line| said.contains(*line)).count();
+    !lines.is_empty() && there * 3 >= lines.len() * 2
+}
+
 impl TeamRoom {
     pub(super) fn task_answer(
         &self,
         index: usize,
         row: usize,
         task: &TaskReport,
+        said: &str,
         changed: bool,
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let answer = task.answer.as_deref()?.trim();
-        if answer.is_empty() {
+        if answer.is_empty() || already_said(said, answer) {
             return None;
         }
         let key = format!(

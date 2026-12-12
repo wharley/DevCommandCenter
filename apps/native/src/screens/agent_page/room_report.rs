@@ -106,7 +106,7 @@ impl TeamRoom {
                         }
                     }));
                 let mut body = vec![totals.into_any_element()];
-                body.extend(self.task_answer(index, row, task, changed, window, cx));
+                body.extend(self.task_answer(index, row, task, &line.text, changed, window, cx));
                 body.extend(
                     changed
                         .then(|| self.change_block(index, row, task, cx))

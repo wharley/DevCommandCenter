@@ -40,6 +40,7 @@ pub mod mcp_probe;
 pub mod mission_specs;
 pub mod native_mcp;
 pub mod notes;
+mod own_commits;
 pub mod past_sessions;
 pub mod process;
 pub mod project_actions;

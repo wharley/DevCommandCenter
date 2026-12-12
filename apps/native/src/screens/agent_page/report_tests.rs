@@ -148,6 +148,7 @@ fn a_task_without_changes_shows_its_answer_in_place(cx: &mut TestAppContext) {
         .map(|n| format!("- PR #{n} mesclado e em produção"))
         .collect::<Vec<_>>()
         .join("\n");
+    let brought = answer.clone();
     let report = TaskReport {
         title: "Levantar merges e deploys".into(),
         state: ReportState::TurnEnded,
@@ -206,4 +207,27 @@ fn a_task_without_changes_shows_its_answer_in_place(cx: &mut TestAppContext) {
         open.size.height > folded.size.height,
         "Ler tudo opens the rest"
     );
+    // The agent brought the list itself: the card does not repeat it.
+    page.update(cx, |page, cx| {
+        let room = page.room.as_ref().unwrap().0.clone();
+        room.update(cx, |room, cx| {
+            let mut feed = HomeFeed::new("dev", "s-home");
+            feed.lines = vec![RoomLine {
+                key: "s-home:t".into(),
+                agent_id: "dev".into(),
+                session_id: "s-home".into(),
+                speaker: Speaker::Agent,
+                text: format!("O levantamento terminou.\n\n{brought}"),
+                at: "2026-11-09T10:06:00Z".into(),
+                receipt: None,
+                tasks: vec!["t-1".into()],
+                steps: Default::default(),
+            }];
+            room.take(vec![feed]);
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("room-report-0").is_some());
+    assert!(cx.debug_bounds("room-answer-text-0-0").is_none());
 }

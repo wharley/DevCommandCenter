@@ -19,10 +19,11 @@ use std::sync::{Mutex, OnceLock};
 use dcc_core::application::SendTurnInput;
 use dcc_core::domain::agent::ReviewerPresetText;
 use dcc_core::domain::agent_chain::{
-    auto_handoff_prompt, next_step, owes_return, passed_answer, passed_by, return_prompt,
+    auto_handoff_prompt, carried_answer, chain_step, is_return, next_step, owes_return, passed_answer, passed_by, return_prompt,
     MAX_CHAIN_STEPS,
 };
 use dcc_core::domain::agent_chain_tasks::owed_pass;
+use dcc_core::domain::agent_guide::is_coordinator;
 use dcc_core::domain::agent_routine::QUIET_ANSWER;
 use dcc_core::domain::provider::ProviderApprovalPolicy;
 use dcc_core::domain::session::{SessionEventKind, SessionId, SessionProjection};
@@ -155,7 +156,8 @@ async fn pass_if_allowed(
         approval_policy: Some(ProviderApprovalPolicy::Ask),
         ..serde_json::from_value(serde_json::json!({
             "sessionId": to_session,
-            "prompt": auto_handoff_prompt(&agent.name, mate.name, &request, &answer, &key, step),
+            "prompt": auto_handoff_prompt(&agent.name, mate.name, &request, &answer, &key, step)
+                + &carried_answer(&prompt),
         }))
         .map_err(|error| error.to_string())?
     };
@@ -200,6 +202,11 @@ async fn return_if_owed(
             _ => None,
         });
         root = Some(from_session);
+        // Passed on from a return (the Coordinator's second teammate): it
+        // is the one who closes.
+        if started.as_deref().is_some_and(is_return) {
+            break;
+        }
         match started {
             Some(started) => current = started,
             None => break,
@@ -235,11 +242,13 @@ async fn return_if_owed(
     {
         return Ok(());
     }
+    // Only the Coordinator goes on to the next teammate from here.
+    let step = is_coordinator(&first).then(|| chain_step(prompt));
     let input = SendTurnInput {
         approval_policy: Some(ProviderApprovalPolicy::Ask),
         ..serde_json::from_value(serde_json::json!({
             "sessionId": root.0,
-            "prompt": return_prompt(&agent.name, &first.name, answer, key),
+            "prompt": return_prompt(&agent.name, &first.name, answer, key, step),
         }))
         .map_err(|error| error.to_string())?
     };

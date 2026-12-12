@@ -10,7 +10,9 @@
 //! it answered goes back once to the agent the chain started with, so that
 //! one closes it with the person (Tucano's `pedir`, where the result returns
 //! to who asked). An answer that opened a task waits for it
-//! (`agent_chain_tasks`). A return never starts another chain.
+//! (`agent_chain_tasks`). A return starts nothing, except with the
+//! Coordinator: a request for two teammates goes on to the second from
+//! there, within the same `MAX_CHAIN_STEPS`.
 
 use super::agent::REVIEWER_PRESET;
 use super::team_room::{handoff_prompt, HANDOFF_MARK};
@@ -28,16 +30,19 @@ pub fn chain_step(prompt: &str) -> u32 {
     if !prompt.starts_with(HANDOFF_MARK) {
         return 0;
     }
-    // A result that came back: the chain is over, nothing follows it.
-    if is_return(prompt) {
-        return MAX_CHAIN_STEPS;
-    }
+    // A result that came back ends the chain, unless it says how far it got:
+    // then who started it may pass what is left.
+    let unsaid = if is_return(prompt) {
+        MAX_CHAIN_STEPS
+    } else {
+        0
+    };
     prompt
         .lines()
         .find_map(|line| line.strip_prefix(STEP_LINE))
         .and_then(|rest| rest.split_once(" of "))
         .and_then(|(step, _)| step.trim().parse().ok())
-        .unwrap_or(0)
+        .unwrap_or(unsaid)
 }
 
 /// The step the next pass would be, when `to` may be called without the
@@ -77,12 +82,43 @@ pub fn is_return(prompt: &str) -> bool {
 
 /// The message that takes the last answer of a chain back to the agent it
 /// started with: the room shows its first line as a pass (`from → to`).
-pub fn return_prompt(from: &str, to: &str, answer: &str, answer_key: &str) -> String {
+/// `step`: how far the chain got, when `to` may pass what is left of the
+/// request to another teammate (the Coordinator); none closes it here.
+pub fn return_prompt(
+    from: &str,
+    to: &str,
+    answer: &str,
+    answer_key: &str,
+    step: Option<u32>,
+) -> String {
     let said: String = answer.chars().take(RETURN_CHARS).collect();
+    let (reached, next) = match step {
+        Some(step) => (
+            format!("{STEP_LINE}{step} of {MAX_CHAIN_STEPS}.\n"),
+            "When the person's request still has a part for another teammate, pass it now: one sentence on what came out, then the @ line saying what to do. DCC sends them this answer whole along with your line, so do not copy it. Their task starts from the project's base branch, without the code this one changed until it is merged: when this answer is not enough for them to work, tell the person the next part waits for the merge instead of passing it. Otherwise close it",
+        ),
+        None => (String::new(), "Do not pass it on again. Close it"),
+    };
     format!(
-        "{HANDOFF_MARK}{from} → {to}: returned\n\n{RETURN_LINE}\nWhat you passed on reached {from}, who answered:\n{said}\n\nClose it with the person, in their language, in one to three sentences: what came out of it and what waits on them, if anything. They already see {from}'s answer whole in this conversation, so do not repeat it or promise it. Do not pass it on again. If it adds nothing they need to know, answer exactly {} and nothing else.\n{ANSWER_LINE}{answer_key}",
+        "{HANDOFF_MARK}{from} → {to}: returned\n\n{RETURN_LINE}\n{reached}What you passed on reached {from}, who answered:\n{said}\n\n{next} with the person, in their language, in one to three sentences: what came out of it and what waits on them, if anything. They already see {from}'s answer whole in this conversation, so do not repeat it or promise it. If it adds nothing they need to know, answer exactly {} and nothing else.\n{ANSWER_LINE}{answer_key}",
         super::agent_routine::QUIET_ANSWER
     )
+}
+
+/// What goes along when the Coordinator passes the next part from a return:
+/// the answer it got, whole, so the second teammate works from it and not
+/// from a summary. Empty for any other prompt.
+pub fn carried_answer(prompt: &str) -> String {
+    let answer = is_return(prompt)
+        .then(|| prompt.split_once(" who answered:\n"))
+        .flatten()
+        .and_then(|(_, rest)| rest.rsplit_once("\n\nWhen the person's request"));
+    match (answer, passed_by(prompt)) {
+        (Some((answer, _)), Some(from)) => {
+            format!("\n\nWhat {from} answered before you, whole:\n{answer}")
+        }
+        _ => String::new(),
+    }
 }
 
 /// Whether a turn that `prompt` started and that passed nothing on owes a
@@ -146,7 +182,7 @@ mod tests {
         assert!(!owes_return("corrige isso"));
         assert_eq!(passed_by("corrige isso"), None);
 
-        let back = return_prompt("Dev", "Suporte", "Abri a tarefa e o PR.", "s-dev:t-9");
+        let back = return_prompt("Dev", "Suporte", "Abri a tarefa e o PR.", "s-dev:t-9", None);
         // It names the answer it brings, as a pass does (the room groups
         // them by it).
         assert_eq!(passed_answer(&back), Some("s-dev:t-9"));
@@ -157,8 +193,30 @@ mod tests {
         assert!(!owes_return(&back));
         assert_eq!(next_step(&back, &may, "dev", None), None);
         assert!(!is_return(&passed));
+        // With the Coordinator the chain goes on from where it was, and
+        // still ends.
+        let on = return_prompt("Backend", "Coordenador", "Fiz.", "s:t", Some(1));
+        assert!(is_return(&on) && !owes_return(&on));
+        assert_eq!(next_step(&on, &may, "dev", None), Some(2));
+        let end = return_prompt("B", "C", "Fiz.", "s:t", Some(MAX_CHAIN_STEPS));
+        assert_eq!(next_step(&end, &may, "dev", None), None);
+        // The next teammate gets the answer whole; a chain that closes, or
+        // a first pass, carries nothing.
+        assert!(carried_answer(&on).ends_with("What Backend answered before you, whole:\nFiz."));
+        let passed = format!(
+            "{}{}",
+            auto_handoff_prompt("Coordenador", "Mobile", "@Mobile tela", "x", "c:c", 2),
+            carried_answer(&on)
+        );
+        assert!(owes_return(&passed) && chain_step(&passed) == 2);
+        assert_eq!(passed_answer(&passed), Some("c:c"));
+        assert_eq!(
+            carried_answer(&return_prompt("B", "C", "Fiz.", "s:t", None)),
+            ""
+        );
+        assert_eq!(carried_answer(&passed), "");
         // A long answer goes back cut.
-        let long = return_prompt("Dev", "Suporte", &"a".repeat(20_000), "s:t");
+        let long = return_prompt("Dev", "Suporte", &"a".repeat(20_000), "s:t", None);
         assert!(long.chars().count() < 13_000);
     }
 }

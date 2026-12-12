@@ -600,6 +600,12 @@ pub async fn workspace_git_branch_diff(
         Some(ref base) => compute_branch_diff(root, base)?,
         None => vec![],
     };
+    // Made from a local base with commits not pushed yet, and nothing of
+    // its own: those are the base's, not the task's.
+    let changes = match protected_branch.as_deref() {
+        Some(local) if !changes.is_empty() && crate::own_commits::none_since(root, local) => vec![],
+        _ => changes,
+    };
     Ok(WorkspaceGitBranchDiffOutput {
         changes,
         base_branch: base,
