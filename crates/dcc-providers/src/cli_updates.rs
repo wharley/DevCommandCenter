@@ -127,6 +127,19 @@ fn quoted(word: &str) -> String {
     format!("'{}'", word.replace('\'', "'\\''"))
 }
 
+/// npm's arguments to update `package` in the very prefix it lives in. Said
+/// outright: a `PREFIX` in the environment (Homebrew's yarn sets one) sends
+/// a plain `npm install -g` to another copy.
+fn npm_install_args(prefix: &Path, package: &str) -> Vec<String> {
+    vec![
+        "install".into(),
+        "-g".into(),
+        "--prefix".into(),
+        prefix.to_string_lossy().into_owned(),
+        format!("{package}@latest"),
+    ]
+}
+
 fn terminal_command(
     cli: &Cli,
     source: &Source,
@@ -153,10 +166,7 @@ fn terminal_command(
     if let (Source::Npm { prefix }, Some(package)) = (source, cli.npm) {
         let npm = prefix.join("bin").join("npm");
         if npm.is_file() {
-            return format!(
-                "sudo {} install -g {package}@latest",
-                quoted(&npm.to_string_lossy())
-            );
+            return format!("sudo {}", words(&npm, &npm_install_args(prefix, package)));
         }
     }
     match (cli.self_update, cli.npm) {
@@ -331,20 +341,17 @@ fn action(cli: &Cli, source: &Source, found: &Path) -> Option<UpdateAction> {
             path_prepend: None,
         }),
         Source::Npm { prefix } => {
+            let package = cli.npm?;
             let bin = prefix.join("bin");
             let npm = bin.join("npm");
             // Root's prefix (`/usr`): only a terminal can ask for sudo.
-            (npm.is_file() && writable(&prefix.join("lib").join("node_modules")))
-                .then(|| UpdateAction {
+            (npm.is_file() && writable(&prefix.join("lib").join("node_modules"))).then(|| {
+                UpdateAction {
                     program: npm,
-                    args: vec![
-                        "install".into(),
-                        "-g".into(),
-                        format!("{}@latest", cli.npm.unwrap_or_default()),
-                    ],
+                    args: npm_install_args(prefix, package),
                     path_prepend: Some(bin),
-                })
-                .filter(|_| cli.npm.is_some())
+                }
+            })
         }
         Source::Homebrew { name, cask } => {
             let mut args = vec!["upgrade".to_string()];
@@ -680,7 +687,10 @@ mod tests {
     fn the_terminal_runs_the_action_or_the_clis_own_updater() {
         let npm = UpdateAction {
             program: PathBuf::from("/Users/w/.nvm/versions/node/v22.21.1/bin/npm"),
-            args: vec!["install".into(), "-g".into(), "@openai/codex@latest".into()],
+            args: npm_install_args(
+                Path::new("/Users/w/.nvm/versions/node/v22.21.1"),
+                "@openai/codex",
+            ),
             path_prepend: Some(PathBuf::from("/Users/w/.nvm/versions/node/v22.21.1/bin")),
         };
         assert_eq!(
@@ -690,7 +700,7 @@ mod tests {
                 Some(&npm),
                 Path::new("/x/codex")
             ),
-            "PATH=/Users/w/.nvm/versions/node/v22.21.1/bin:\"$PATH\" /Users/w/.nvm/versions/node/v22.21.1/bin/npm install -g @openai/codex@latest"
+            "PATH=/Users/w/.nvm/versions/node/v22.21.1/bin:\"$PATH\" /Users/w/.nvm/versions/node/v22.21.1/bin/npm install -g --prefix /Users/w/.nvm/versions/node/v22.21.1 @openai/codex@latest"
         );
         // Installed somewhere DCC does not know: the CLI's own updater, else npm.
         assert_eq!(
@@ -776,7 +786,8 @@ mod tests {
             prefix: prefix.clone(),
         };
         let found = Path::new("/usr/bin/codex");
-        assert!(action(cli("codex"), &source, found).is_some(), "writable");
+        let args = action(cli("codex"), &source, found).expect("writable").args;
+        assert_eq!(args, npm_install_args(&prefix, "@openai/codex"));
         std::fs::set_permissions(&modules, std::fs::Permissions::from_mode(0o555)).unwrap();
         let update = action(cli("codex"), &source, found);
         let command = terminal_command(cli("codex"), &source, update.as_ref(), found);
@@ -786,8 +797,9 @@ mod tests {
         assert_eq!(
             command,
             format!(
-                "sudo {} install -g @openai/codex@latest",
-                quoted(&npm.to_string_lossy())
+                "sudo {} install -g --prefix {} @openai/codex@latest",
+                quoted(&npm.to_string_lossy()),
+                quoted(&prefix.to_string_lossy())
             )
         );
     }
