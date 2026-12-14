@@ -3,6 +3,7 @@
 //! the oldest permission request of the open turn that is not resolved yet.
 //! Read the same way by the desktop's room and the phone's.
 
+use crate::domain::mcp_server_name::{server_name_of_wire, DCC_OWN_SERVER_NAME};
 use crate::domain::session::{SessionEventKind, SessionEventRecord, TurnId};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,7 +76,12 @@ pub fn pending_approval(events: &[SessionEventRecord]) -> Option<PendingApproval
 
 /// Whether "Sempre permitir" fits the tool: a connector's, not DCC's own.
 pub fn may_always_allow(tool_name: &str) -> bool {
-    tool_name.starts_with("mcp__dcc-") && !tool_name.starts_with("mcp__dcc-browser-webview__")
+    tool_name
+        .strip_prefix("mcp__")
+        .and_then(|rest| rest.split_once("__"))
+        .is_some_and(|(server, _)| {
+            server.starts_with("dcc-") && server_name_of_wire(server) != DCC_OWN_SERVER_NAME
+        })
 }
 
 /// A connector's tool by its own name (`slack_search_channels`), not the
@@ -163,7 +169,11 @@ mod tests {
         );
         assert_eq!(short_tool("Bash"), "Bash");
         assert!(may_always_allow("mcp__dcc-slack__slack_search"));
+        assert!(may_always_allow("mcp__dcc-slack-4f2a91c7__slack_search"));
         assert!(!may_always_allow("mcp__dcc-browser-webview__click"));
+        assert!(!may_always_allow(
+            "mcp__dcc-browser-webview-4f2a91c7__click"
+        ));
         assert!(!may_always_allow("Bash"));
     }
 

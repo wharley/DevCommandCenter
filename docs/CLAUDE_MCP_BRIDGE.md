@@ -66,8 +66,11 @@ When a Claude sidecar starts:
 2. The provider adapter validates a bounded list of DCC-owned server
    projections.
 3. Only names under the `dcc-` namespace are accepted, then the Claude wire
-   name receives a random per-session namespace to avoid colliding with an
-   inherited user entry.
+   name receives a tag of the session (`dcc-sentry-4f2a91c7`), so it does not
+   collide with an inherited user entry. The connector stays readable, because
+   Claude picks an on-demand tool by its name, and the name stays the same when
+   the conversation is resumed, because Claude keeps calling the tools it found
+   earlier by that name.
 4. stdio arguments, environment names, URLs, header names, and credential
    values are checked for invalid or injection-shaped input.
 5. Rust serializes one `configure_mcp` NDJSON message directly to the sidecar's
@@ -83,9 +86,12 @@ When a Claude sidecar starts:
 An empty DCC projection omits the `mcpServers` option. It does not clear,
 replace, or inspect inherited servers.
 
-stdio and HTTP projections set `alwaysLoad: true`. This gives the bounded
-startup window documented by the SDK and makes connection status observable
-before DCC treats tools as available.
+Only DCC's own server sets `alwaysLoad: true`: DCC's instructions name its
+tools, so they are in the first request. A connector never sets it. Claude
+receives the names of a connector's tools and loads the ones it needs with its
+own `ToolSearch`; always loading them puts every tool of every connector in
+each request. DCC still waits for the servers to attach before the turn starts
+(`mcp-readiness.mjs`), so connection status does not depend on the option.
 
 ### Remote HTTPS OAuth
 
@@ -192,7 +198,7 @@ normal explicit cancel path.
 
 Unknown MCP tools are absent from both `allowedTools` and `disallowedTools` and
 therefore default to the existing DCC `canUseTool` approval path. Explicit
-per-definition `Allow` and `Deny` overrides are projected to the exact random
+per-definition `Allow` and `Deny` overrides are projected to the exact
 session-qualified MCP tool name. The sidecar also validates the policy map and
 applies it in `canUseTool` when Claude requests a callback, so native tools and
 provider-owned MCP servers cannot inherit DCC policy by a display-name match.

@@ -2750,6 +2750,7 @@ impl SessionRuntime {
                     additional_working_directories,
                     model,
                     servers,
+                    &self.handle.session_id,
                 )?,
             ),
             None => (
@@ -2760,6 +2761,7 @@ impl SessionRuntime {
                     additional_working_directories,
                     model,
                     servers,
+                    &self.handle.session_id,
                 )?,
             ),
         };

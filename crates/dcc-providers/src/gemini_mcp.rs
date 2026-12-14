@@ -6,7 +6,11 @@ use std::{
 };
 
 use dcc_core::{
-    domain::mcp::{McpDefinitionId, McpToolPolicyDecision},
+    domain::{
+        mcp::{McpDefinitionId, McpToolPolicyDecision},
+        mcp_server_name::{server_name_of_wire, wire_server_name},
+        session::SessionId,
+    },
     ports::{
         ProviderMcpSecret, ProviderMcpServerConfig, ProviderMcpToolPolicy, ProviderMcpTransport,
     },
@@ -19,7 +23,6 @@ use reqwest::{
 use serde::Serialize;
 use serde_json::Value;
 use tokio::io::{AsyncWrite, AsyncWriteExt};
-use uuid::Uuid;
 use zeroize::Zeroize;
 
 const MAX_SERVER_COUNT: usize = 32;
@@ -143,6 +146,7 @@ pub(crate) fn prepare_gemini_acp_session_request(
     request_id: u64,
     cwd: &str,
     servers: &[ProviderMcpServerConfig],
+    session_id: &SessionId,
     initialize_result: &Value,
 ) -> Result<PreparedGeminiAcpSessionRequest> {
     validate_runtime_contract(initialize_result, servers)?;
@@ -151,7 +155,6 @@ pub(crate) fn prepare_gemini_acp_session_request(
         return Err(gemini_configuration_error());
     }
 
-    let namespace = Uuid::new_v4().simple().to_string();
     let mut seen_names = HashSet::with_capacity(servers.len());
     let mut seen_definition_ids = HashSet::with_capacity(servers.len());
     let mut definitions_by_wire_name = HashMap::with_capacity(servers.len());
@@ -159,9 +162,9 @@ pub(crate) fn prepare_gemini_acp_session_request(
     let mut allowed_server_names = Vec::with_capacity(servers.len());
     let mut wire_servers = Vec::with_capacity(servers.len());
 
-    for (index, server) in servers.iter().enumerate() {
+    for server in servers {
         validate_server(server, &mut seen_names, &mut seen_definition_ids)?;
-        let wire_name = format!("dcc-{namespace}-{index}");
+        let wire_name = wire_server_name(&server.server_name, &server.definition_id, session_id);
         definitions_by_wire_name.insert(wire_name.clone(), server.definition_id.clone());
         tool_policies_by_definition.insert(
             server.definition_id.clone(),
@@ -361,19 +364,7 @@ fn valid_definition_name(value: &str) -> bool {
 }
 
 fn valid_wire_name(value: &str) -> bool {
-    let Some(value) = value.strip_prefix("dcc-") else {
-        return false;
-    };
-    let Some((namespace, index)) = value.split_once('-') else {
-        return false;
-    };
-    namespace.len() == 32
-        && namespace.bytes().all(|byte| byte.is_ascii_hexdigit())
-        && !index.is_empty()
-        && index.bytes().all(|byte| byte.is_ascii_digit())
-        && index
-            .parse::<usize>()
-            .is_ok_and(|index| index < MAX_SERVER_COUNT)
+    valid_definition_name(value) && server_name_of_wire(value) != value
 }
 
 fn collect_tool_policies(
@@ -482,6 +473,10 @@ mod tests {
 
     use super::*;
 
+    fn session() -> SessionId {
+        SessionId("session-a".to_string())
+    }
+
     fn secret(name: &str, value: &str) -> ProviderMcpSecret {
         ProviderMcpSecret::new(
             name,
@@ -550,9 +545,14 @@ mod tests {
 
     #[tokio::test]
     async fn serializes_private_acp_transports_and_isolating_launch_args() {
-        let request =
-            prepare_gemini_acp_session_request(7, workspace(), &fixtures(), &initialize(true))
-                .expect("prepare Gemini ACP request");
+        let request = prepare_gemini_acp_session_request(
+            7,
+            workspace(),
+            &fixtures(),
+            &session(),
+            &initialize(true),
+        )
+        .expect("prepare Gemini ACP request");
 
         assert_eq!(
             format!("{request:?}"),
@@ -634,19 +634,37 @@ mod tests {
         let mut wrong_agent = initialize(true);
         wrong_agent["agentInfo"]["name"] = json!("other-agent");
         assert!(matches!(
-            prepare_gemini_acp_session_request(1, workspace(), &fixtures(), &wrong_agent),
+            prepare_gemini_acp_session_request(
+                1,
+                workspace(),
+                &fixtures(),
+                &session(),
+                &wrong_agent
+            ),
             Err(CoreError::Provider(_))
         ));
 
         let mut wrong_version = initialize(true);
         wrong_version["agentInfo"]["version"] = json!("0.32.2");
         assert!(matches!(
-            prepare_gemini_acp_session_request(1, workspace(), &fixtures(), &wrong_version),
+            prepare_gemini_acp_session_request(
+                1,
+                workspace(),
+                &fixtures(),
+                &session(),
+                &wrong_version
+            ),
             Err(CoreError::Provider(_))
         ));
 
         assert!(matches!(
-            prepare_gemini_acp_session_request(1, workspace(), &fixtures(), &initialize(false)),
+            prepare_gemini_acp_session_request(
+                1,
+                workspace(),
+                &fixtures(),
+                &session(),
+                &initialize(false)
+            ),
             Err(CoreError::Provider(_))
         ));
     }
@@ -662,6 +680,7 @@ mod tests {
             1,
             workspace(),
             &cwd_fixture,
+            &session(),
             &initialize(true)
         )
         .is_err());
@@ -672,6 +691,7 @@ mod tests {
             1,
             workspace(),
             &ask_fixture,
+            &session(),
             &initialize(true)
         )
         .is_err());
@@ -685,6 +705,7 @@ mod tests {
             1,
             workspace(),
             &duplicate_header,
+            &session(),
             &initialize(true)
         )
         .is_err());
@@ -697,10 +718,14 @@ mod tests {
             panic!("HTTP fixture");
         };
         *url = "https://user:secret@fixture.example/mcp".to_string();
-        assert!(
-            prepare_gemini_acp_session_request(1, workspace(), &unsafe_url, &initialize(true))
-                .is_err()
-        );
+        assert!(prepare_gemini_acp_session_request(
+            1,
+            workspace(),
+            &unsafe_url,
+            &session(),
+            &initialize(true)
+        )
+        .is_err());
 
         let policy_path = if cfg!(windows) {
             r"C:\dcc\policy"
@@ -728,6 +753,7 @@ mod tests {
             1,
             workspace(),
             &duplicate_definition,
+            &session(),
             &initialize(true)
         )
         .is_err());

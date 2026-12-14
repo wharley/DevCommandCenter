@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use super::{Annotation, ToolCall};
+use crate::domain::mcp_server_name::{server_name_of_wire, DCC_OWN_SERVER_NAME};
 use crate::domain::usage::ModelTokenUsage;
 
 /// What a tool call did, coarse enough to summarise a turn in one sentence.
@@ -92,13 +93,21 @@ fn short_path(path: &str) -> String {
     }
 }
 
-/// `mcpToolLabel`: `mcp__github__create_issue` → `github · create_issue`.
+/// `mcpToolLabel`: `mcp__github__create_issue` → `github · create_issue`, and
+/// a DCC connector by its own name (`mcp__dcc-sentry-4f2a91c7__search` →
+/// `sentry · search`).
 pub fn mcp_tool_label(action: &str) -> String {
     let mut parts = action.split("__");
     parts.next();
-    let server = parts.next();
+    let server = parts.next().map(|server| {
+        let name = server_name_of_wire(server);
+        name.strip_prefix("dcc-").unwrap_or(name)
+    });
     let rest: Vec<&str> = parts.collect();
     match server {
+        Some(server) if !rest.is_empty() && format!("dcc-{server}") == DCC_OWN_SERVER_NAME => {
+            rest.join("__")
+        }
         Some(server) if !rest.is_empty() => format!("{server} · {}", rest.join("__")),
         Some(server) => server.to_string(),
         None => action.to_string(),
@@ -416,6 +425,14 @@ mod tests {
             ToolKind::Mcp
         );
         assert_eq!(classify_tool_action("Whatever"), ToolKind::Other);
+        assert_eq!(
+            mcp_tool_label("mcp__dcc-sentry-4f2a91c7__search_issues"),
+            "sentry · search_issues"
+        );
+        assert_eq!(
+            mcp_tool_label("mcp__dcc-browser-webview-4f2a91c7__dcc_browser_open"),
+            "dcc_browser_open"
+        );
         assert_eq!(
             mcp_tool_label("mcp__github__create_issue"),
             "github · create_issue"

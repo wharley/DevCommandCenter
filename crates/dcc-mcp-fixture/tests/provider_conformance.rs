@@ -20,7 +20,9 @@ use dcc_core::{
             McpTrustFingerprint,
         },
         project::ProjectId,
-        provider::{HealthStatus, ProviderEvent, ProviderId, SessionHandle},
+        provider::{
+            HealthStatus, ProviderApprovalPolicy, ProviderEvent, ProviderId, SessionHandle,
+        },
         session::SessionId,
         workspace::WorkspaceId,
     },
@@ -363,7 +365,9 @@ where
                     plan_mode: Some(false),
                     effort: Some("low".to_string()),
                     fast_mode: Some(true),
-                    approval_policy: None,
+                    // A turn without a policy runs with full access: nothing
+                    // would ask, and the approval boundary would go untested.
+                    approval_policy: Some(ProviderApprovalPolicy::Ask),
                     resume_fallback_context: None,
                     keep_warm: false,
                 }),

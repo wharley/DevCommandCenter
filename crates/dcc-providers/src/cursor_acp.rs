@@ -141,6 +141,7 @@ impl CursorAcpSessionRuntime {
             cwd,
             &cfg.additional_working_directories,
             &cfg.mcp_servers,
+            &cfg.session_id,
             initialize_result,
             SUPPORTED_CURSOR_CLI_VERSION,
         )?;

@@ -52,6 +52,7 @@ pub mod guarded_undo;
 pub mod indentation;
 pub mod mcp;
 pub mod mcp_conformance;
+pub mod mcp_server_name;
 pub mod merge_conflict;
 pub mod model_registry;
 pub mod objective;

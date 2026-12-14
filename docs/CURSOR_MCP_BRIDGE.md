@@ -56,7 +56,7 @@ The projection builder:
   `sessionCapabilities.additionalDirectories`;
 - validates DCC-owned server names, arguments, environment names, URLs, and
   headers;
-- uses randomized wire names and keeps a backend-only mapping to DCC definition
+- uses session-tagged wire names and keeps a backend-only mapping to DCC definition
   IDs;
 - keeps explicit tool policies outside the vendor payload for later approval
   enforcement; and
@@ -93,7 +93,7 @@ to the existing Cursor CLI adapter unchanged. When definitions are present, it:
 5. cancels pending permission requests with the ACP `cancelled` outcome.
 
 MCP ownership is accepted only when structured ACP fields contain both the
-exact randomized DCC wire server name and a bounded tool name. Human-readable
+exact DCC wire server name and a bounded tool name. Human-readable
 titles, suffixes, annotations, and guessed naming conventions never establish
 ownership.
 

@@ -55,10 +55,10 @@ For an eligible session, the builder:
    paths;
 2. validates bounded server, argument, environment, header, URL, and explicit
    tool-policy inputs;
-3. replaces DCC display names with random per-session wire names;
+3. replaces DCC display names with session-tagged wire names;
 4. serializes credentials only inside a redacted, zeroizing one-shot
    `session/new` payload;
-5. returns an exact launch allowlist containing only those random wire names;
+5. returns an exact launch allowlist containing only those wire names;
    and
 6. retains definition ownership and explicit `Allow`/`Deny` policy maps only
    in backend memory.
@@ -70,13 +70,13 @@ The future runtime must launch with:
 --approval-mode default
 --allowed-tools ""  # neutralize the deprecated user settings allowlist
 --policy <absolute DCC-owned policy path>
---allowed-mcp-server-names <exact random DCC wire name>  # repeated
+--allowed-mcp-server-names <exact DCC wire name>  # repeated
 ```
 
 Additional workspace roots use repeated `--include-directories` arguments.
 Secrets never appear in argv. The MCP allowlist is mandatory because Gemini
 merges ACP-projected servers with servers discovered from its normal settings
-and extensions; only the random DCC names may be allowed to connect in a
+and extensions; only the DCC wire names may be allowed to connect in a
 DCC-owned projected session. The empty legacy tool allowlist and DCC-owned
 policy path prevent normal user-level auto-allow rules from silently bypassing
 the DCC approval boundary. System administrator policy remains authoritative
@@ -135,7 +135,7 @@ exact Gemini runtime can:
 
 1. identify the MCP server and exact tool in structured permission or
    lifecycle data;
-2. correlate the identity to a DCC-owned random wire name without titles or
+2. correlate the identity to a DCC-owned wire name without titles or
    suffix heuristics;
 3. enforce `Ask`, `Allow`, and `Deny` with one-call scope;
 4. publish provider-reported tool inventory without arguments, results, or

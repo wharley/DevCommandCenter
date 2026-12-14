@@ -9,6 +9,7 @@ use dcc_core::{
             McpErrorCategory, McpRuntimeError, McpRuntimeState, McpRuntimeStatus,
             McpToolAnnotations, McpToolSummary,
         },
+        mcp_server_name::wire_server_name,
         provider::ProviderId,
         session::SessionId,
     },
@@ -22,7 +23,6 @@ use reqwest::{
 use serde::Serialize;
 use serde_json::Value;
 use tokio::io::{AsyncWrite, AsyncWriteExt};
-use uuid::Uuid;
 use zeroize::Zeroize;
 
 const MAX_SERVER_COUNT: usize = 32;
@@ -103,11 +103,12 @@ impl Drop for SensitiveMcpPayload {
 pub(crate) async fn write_initial_mcp_configuration<W>(
     writer: &mut W,
     servers: &[ProviderMcpServerConfig],
+    session_id: &SessionId,
 ) -> Result<()>
 where
     W: AsyncWrite + Unpin,
 {
-    let payload = encode_mcp_configuration(servers)?;
+    let payload = encode_mcp_configuration(servers, session_id)?;
     writer
         .write_all(payload.as_bytes())
         .await
@@ -122,15 +123,17 @@ where
         .map_err(|_| CoreError::Provider("failed to configure Claude MCP servers".to_string()))
 }
 
-fn encode_mcp_configuration(servers: &[ProviderMcpServerConfig]) -> Result<SensitiveMcpPayload> {
+fn encode_mcp_configuration(
+    servers: &[ProviderMcpServerConfig],
+    session_id: &SessionId,
+) -> Result<SensitiveMcpPayload> {
     if servers.len() > MAX_SERVER_COUNT {
         return Err(invalid_configuration());
     }
 
     let mut names = HashSet::with_capacity(servers.len());
     let mut wire_servers = Vec::with_capacity(servers.len());
-    let session_namespace = Uuid::new_v4().simple().to_string();
-    for (index, server) in servers.iter().enumerate() {
+    for server in servers {
         validate_server_name(&server.server_name)?;
         if !names.insert(server.server_name.as_str()) {
             return Err(invalid_configuration());
@@ -180,7 +183,7 @@ fn encode_mcp_configuration(servers: &[ProviderMcpServerConfig]) -> Result<Sensi
 
         wire_servers.push(ClaudeMcpServer {
             definition_id: &server.definition_id.0,
-            name: format!("dcc-{session_namespace}-{index}"),
+            name: wire_server_name(&server.server_name, &server.definition_id, session_id),
             transport,
             tool_policies: &server.tool_policies,
         });
@@ -434,6 +437,10 @@ mod tests {
 
     use super::*;
 
+    fn session() -> SessionId {
+        SessionId("session-a".to_string())
+    }
+
     fn secret(name: &str, value: &str) -> ProviderMcpSecret {
         ProviderMcpSecret::new(
             name,
@@ -469,7 +476,8 @@ mod tests {
             },
         ];
 
-        let payload = encode_mcp_configuration(&servers).expect("encode MCP configuration");
+        let payload =
+            encode_mcp_configuration(&servers, &session()).expect("encode MCP configuration");
         let value: serde_json::Value =
             serde_json::from_slice(payload.as_bytes()).expect("parse payload");
 
@@ -477,13 +485,15 @@ mod tests {
         assert_eq!(value["servers"][0]["transport"]["type"], "stdio");
         assert_eq!(value["servers"][0]["toolPolicies"][0]["decision"], "deny");
         assert_eq!(value["servers"][1]["transport"]["type"], "http");
-        assert!(value["servers"][0]["name"]
-            .as_str()
-            .expect("generated name")
-            .starts_with("dcc-"));
-        assert_ne!(
+        // Claude picks a deferred tool by name: it says which connector it is
+        // and is the same when the conversation is resumed.
+        assert_eq!(
             value["servers"][0]["name"],
-            serde_json::json!("dcc-command-fixture")
+            serde_json::json!(wire_server_name(
+                "dcc-command-fixture",
+                &servers[0].definition_id,
+                &session()
+            ))
         );
         assert_eq!(format!("{payload:?}"), "SensitiveMcpPayload([REDACTED])");
         assert!(!format!("{servers:?}").contains("secret-canary"));
@@ -506,7 +516,7 @@ mod tests {
             tool_policies: Vec::new(),
         };
 
-        assert!(encode_mcp_configuration(&[server]).is_ok());
+        assert!(encode_mcp_configuration(&[server], &session()).is_ok());
     }
 
     #[test]
@@ -522,7 +532,7 @@ mod tests {
             tool_policies: Vec::new(),
         };
 
-        assert!(encode_mcp_configuration(&[server]).is_ok());
+        assert!(encode_mcp_configuration(&[server], &session()).is_ok());
     }
 
     #[test]
@@ -536,7 +546,7 @@ mod tests {
             },
             tool_policies: Vec::new(),
         };
-        assert!(encode_mcp_configuration(&[user_owned_name]).is_err());
+        assert!(encode_mcp_configuration(&[user_owned_name], &session()).is_err());
 
         let injected_header = ProviderMcpServerConfig {
             definition_id: McpDefinitionId("fixture".to_string()),
@@ -547,7 +557,7 @@ mod tests {
             },
             tool_policies: Vec::new(),
         };
-        assert!(encode_mcp_configuration(&[injected_header]).is_err());
+        assert!(encode_mcp_configuration(&[injected_header], &session()).is_err());
     }
 
     #[test]
@@ -564,7 +574,7 @@ mod tests {
             tool_policies: Vec::new(),
         };
 
-        assert!(encode_mcp_configuration(&[server]).is_err());
+        assert!(encode_mcp_configuration(&[server], &session()).is_err());
     }
 
     #[test]
@@ -717,7 +727,7 @@ mod tests {
     #[tokio::test]
     async fn one_shot_configuration_is_newline_delimited() {
         let mut output = Vec::new();
-        write_initial_mcp_configuration(&mut output, &[])
+        write_initial_mcp_configuration(&mut output, &[], &session())
             .await
             .expect("write empty config");
 

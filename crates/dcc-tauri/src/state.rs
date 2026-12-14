@@ -5604,11 +5604,6 @@ impl SessionCommandState {
         }
         let mut direct = Vec::with_capacity(servers.len());
         let mut connectors = Vec::new();
-        let mut taken = servers
-            .iter()
-            .map(|server| server.server_name.clone())
-            .collect::<HashSet<_>>();
-        taken.insert("dcc-browser-webview".to_string());
         for server in servers {
             let is_http = matches!(
                 server.transport,
@@ -5618,18 +5613,9 @@ impl SessionCommandState {
                 direct.push(server);
                 continue;
             }
-            let display_name = repo
-                .get_mcp_definition(&server.definition_id)
-                .await
-                .ok()
-                .flatten()
-                .map(|definition| definition.display_name)
-                .unwrap_or_default();
-            let server_name = connector_server_name(&display_name, &taken);
-            taken.insert(server_name.clone());
             connectors.push(ConnectorProjection {
                 definition_id: server.definition_id,
-                server_name,
+                server_name: server.server_name,
                 tool_policies: server.tool_policies,
             });
         }
@@ -7723,37 +7709,6 @@ fn append_ephemeral_mcp_servers(
     }
     servers.extend(projected);
     Ok(())
-}
-
-/// `dcc-<slug>` from a display name: lowercase ASCII letters, digits and
-/// dashes, bounded so `mcp__<name>__<tool>` stays short.
-pub fn connector_server_name(display_name: &str, taken: &HashSet<String>) -> String {
-    let mut slug = String::new();
-    for character in display_name.chars() {
-        let character = character.to_ascii_lowercase();
-        if character.is_ascii_alphanumeric() {
-            slug.push(character);
-        } else if !slug.is_empty() && !slug.ends_with('-') {
-            slug.push('-');
-        }
-    }
-    let mut slug = slug
-        .trim_end_matches('-')
-        .chars()
-        .take(32)
-        .collect::<String>();
-    slug = slug.trim_end_matches('-').to_string();
-    if slug.is_empty() || slug == "browser-webview" {
-        slug = "connector".to_string();
-    }
-    let base = format!("dcc-{slug}");
-    if !taken.contains(&base) {
-        return base;
-    }
-    (2..)
-        .map(|suffix| format!("{base}-{suffix}"))
-        .find(|candidate| !taken.contains(candidate))
-        .expect("an unused suffix exists")
 }
 
 #[async_trait]
@@ -11972,26 +11927,6 @@ mod tests {
         )
         .expect_err("connector name collision must fail closed");
         assert_eq!(servers.len(), 1);
-    }
-
-    #[test]
-    fn connector_server_names_are_readable_and_unique() {
-        let mut taken = HashSet::from(["dcc-browser-webview".to_string()]);
-        assert_eq!(connector_server_name("ClickUp", &taken), "dcc-clickup");
-        assert_eq!(
-            connector_server_name("Jira & Confluence (Atlassian)", &taken),
-            "dcc-jira-confluence-atlassian"
-        );
-        assert_eq!(connector_server_name("Ação!", &taken), "dcc-a-o");
-        assert_eq!(connector_server_name("   ", &taken), "dcc-connector");
-        assert_eq!(
-            connector_server_name("Browser Webview", &taken),
-            "dcc-connector"
-        );
-        taken.insert("dcc-clickup".to_string());
-        assert_eq!(connector_server_name("ClickUp", &taken), "dcc-clickup-2");
-        let long = connector_server_name(&"a".repeat(200), &taken);
-        assert!(long.len() <= 64, "{long}");
     }
 
     #[test]

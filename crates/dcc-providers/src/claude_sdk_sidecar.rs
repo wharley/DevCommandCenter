@@ -884,7 +884,9 @@ impl ClaudeSdkSidecarAdapter {
         let stderr = child.stderr.take().ok_or_else(|| {
             CoreError::Provider("Claude sidecar did not expose stderr".to_string())
         })?;
-        if let Err(error) = write_initial_mcp_configuration(&mut stdin, &cfg.mcp_servers).await {
+        if let Err(error) =
+            write_initial_mcp_configuration(&mut stdin, &cfg.mcp_servers, &cfg.session_id).await
+        {
             let _ = child.start_kill();
             return Err(error);
         }

@@ -6,7 +6,11 @@ use std::{
 };
 
 use dcc_core::{
-    domain::mcp::{McpDefinitionId, McpToolPolicyDecision},
+    domain::{
+        mcp::{McpDefinitionId, McpToolPolicyDecision},
+        mcp_server_name::wire_server_name,
+        session::SessionId,
+    },
     ports::{
         ProviderMcpSecret, ProviderMcpServerConfig, ProviderMcpToolPolicy, ProviderMcpTransport,
     },
@@ -19,7 +23,6 @@ use reqwest::{
 use serde::Serialize;
 use serde_json::Value;
 use tokio::io::{AsyncWrite, AsyncWriteExt};
-use uuid::Uuid;
 use zeroize::Zeroize;
 
 const MAX_SERVER_COUNT: usize = 32;
@@ -157,6 +160,7 @@ pub(crate) fn prepare_droid_jsonrpc_initialization(
     request_id: &str,
     cwd: &str,
     servers: &[ProviderMcpServerConfig],
+    session_id: &SessionId,
 ) -> Result<PreparedDroidJsonRpcInitialization> {
     validate_request_id(request_id)?;
     validate_absolute_path(cwd)?;
@@ -164,16 +168,15 @@ pub(crate) fn prepare_droid_jsonrpc_initialization(
         return Err(droid_configuration_error());
     }
 
-    let namespace = Uuid::new_v4().simple().to_string();
     let mut seen_names = HashSet::with_capacity(servers.len());
     let mut seen_definition_ids = HashSet::with_capacity(servers.len());
     let mut definitions_by_wire_name = HashMap::with_capacity(servers.len());
     let mut tool_policies_by_definition = HashMap::with_capacity(servers.len());
     let mut wire_servers = Vec::with_capacity(servers.len());
 
-    for (index, server) in servers.iter().enumerate() {
+    for server in servers {
         validate_server(server, &mut seen_names, &mut seen_definition_ids)?;
-        let wire_name = format!("dcc-{namespace}-{index}");
+        let wire_name = wire_server_name(&server.server_name, &server.definition_id, session_id);
         definitions_by_wire_name.insert(wire_name.clone(), server.definition_id.clone());
         tool_policies_by_definition.insert(
             server.definition_id.clone(),
@@ -425,6 +428,11 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use dcc_core::domain::mcp_server_name::server_name_of_wire;
+
+    fn session() -> SessionId {
+        SessionId("session-a".to_string())
+    }
 
     fn secret(name: &str, value: &str) -> ProviderMcpSecret {
         ProviderMcpSecret::new(
@@ -478,8 +486,9 @@ mod tests {
 
     #[tokio::test]
     async fn serializes_protocol_pinned_private_initialization() {
-        let request = prepare_droid_jsonrpc_initialization("request-7", workspace(), &fixtures())
-            .expect("prepare Droid initialization");
+        let request =
+            prepare_droid_jsonrpc_initialization("request-7", workspace(), &fixtures(), &session())
+                .expect("prepare Droid initialization");
 
         assert_eq!(
             format!("{request:?}"),
@@ -520,7 +529,8 @@ mod tests {
 
         for wire_name in request.definitions_by_wire_name().keys() {
             assert!(wire_name.starts_with("dcc-"));
-            assert!(!wire_name.contains("fixture"));
+            // Readable, and tagged so no outside config can take the name.
+            assert_ne!(server_name_of_wire(wire_name), wire_name.as_str());
         }
     }
 
@@ -582,37 +592,52 @@ mod tests {
     fn rejects_ask_policy_lossy_cwd_and_unsafe_configuration() {
         let mut ask_fixture = fixtures();
         ask_fixture[0].tool_policies[0].decision = McpToolPolicyDecision::Ask;
-        assert!(
-            prepare_droid_jsonrpc_initialization("request-1", workspace(), &ask_fixture).is_err()
-        );
+        assert!(prepare_droid_jsonrpc_initialization(
+            "request-1",
+            workspace(),
+            &ask_fixture,
+            &session()
+        )
+        .is_err());
 
         let mut cwd_fixture = fixtures();
         let ProviderMcpTransport::Stdio { cwd, .. } = &mut cwd_fixture[0].transport else {
             panic!("stdio fixture");
         };
         *cwd = Some(workspace().to_string());
-        assert!(
-            prepare_droid_jsonrpc_initialization("request-1", workspace(), &cwd_fixture).is_err()
-        );
+        assert!(prepare_droid_jsonrpc_initialization(
+            "request-1",
+            workspace(),
+            &cwd_fixture,
+            &session()
+        )
+        .is_err());
 
         let mut duplicate_header = fixtures();
         let ProviderMcpTransport::Http { headers, .. } = &mut duplicate_header[1].transport else {
             panic!("HTTP fixture");
         };
         headers.push(secret("Authorization", "other-secret"));
-        assert!(
-            prepare_droid_jsonrpc_initialization("request-1", workspace(), &duplicate_header)
-                .is_err()
-        );
+        assert!(prepare_droid_jsonrpc_initialization(
+            "request-1",
+            workspace(),
+            &duplicate_header,
+            &session()
+        )
+        .is_err());
 
         let mut unsafe_url = fixtures();
         let ProviderMcpTransport::Http { url, .. } = &mut unsafe_url[1].transport else {
             panic!("HTTP fixture");
         };
         *url = "https://user:secret@fixture.example/mcp".to_string();
-        assert!(
-            prepare_droid_jsonrpc_initialization("request-1", workspace(), &unsafe_url).is_err()
-        );
+        assert!(prepare_droid_jsonrpc_initialization(
+            "request-1",
+            workspace(),
+            &unsafe_url,
+            &session()
+        )
+        .is_err());
     }
 
     #[test]
@@ -622,15 +647,19 @@ mod tests {
         assert!(prepare_droid_jsonrpc_initialization(
             "request-1",
             workspace(),
-            &duplicate_definition
+            &duplicate_definition,
+            &session()
         )
         .is_err());
 
-        assert!(prepare_droid_jsonrpc_initialization("", workspace(), &fixtures()).is_err());
+        assert!(
+            prepare_droid_jsonrpc_initialization("", workspace(), &fixtures(), &session()).is_err()
+        );
         assert!(prepare_droid_jsonrpc_initialization(
             "request with spaces",
             workspace(),
-            &fixtures()
+            &fixtures(),
+            &session()
         )
         .is_err());
     }

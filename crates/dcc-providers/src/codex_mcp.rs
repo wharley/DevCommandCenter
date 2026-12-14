@@ -9,6 +9,7 @@ use dcc_core::{
             McpDefinitionId, McpErrorCategory, McpRuntimeError, McpRuntimeState, McpRuntimeStatus,
             McpToolAnnotations, McpToolPolicyDecision, McpToolSummary,
         },
+        mcp_server_name::wire_server_name,
         provider::ProviderId,
         session::SessionId,
     },
@@ -21,7 +22,6 @@ use reqwest::{
 };
 use serde::Serialize;
 use tokio::io::{AsyncWrite, AsyncWriteExt};
-use uuid::Uuid;
 use zeroize::Zeroize;
 
 const MAX_SERVER_COUNT: usize = 32;
@@ -202,6 +202,7 @@ pub(crate) fn prepare_thread_start_request(
     additional_working_directories: &[String],
     model: Option<&str>,
     servers: &[ProviderMcpServerConfig],
+    session_id: &SessionId,
 ) -> Result<PreparedCodexMcpThreadStartRequest> {
     prepare_thread_request(
         request_id,
@@ -210,6 +211,7 @@ pub(crate) fn prepare_thread_start_request(
         additional_working_directories,
         model,
         servers,
+        session_id,
     )
 }
 
@@ -222,6 +224,7 @@ pub(crate) fn prepare_thread_resume_request(
     additional_working_directories: &[String],
     model: Option<&str>,
     servers: &[ProviderMcpServerConfig],
+    session_id: &SessionId,
 ) -> Result<PreparedCodexMcpThreadStartRequest> {
     prepare_thread_request(
         request_id,
@@ -230,6 +233,7 @@ pub(crate) fn prepare_thread_resume_request(
         additional_working_directories,
         model,
         servers,
+        session_id,
     )
 }
 
@@ -240,6 +244,7 @@ fn prepare_thread_request(
     additional_working_directories: &[String],
     model: Option<&str>,
     servers: &[ProviderMcpServerConfig],
+    session_id: &SessionId,
 ) -> Result<PreparedCodexMcpThreadStartRequest> {
     if cwd.trim().is_empty()
         || cwd.contains('\0')
@@ -258,8 +263,7 @@ fn prepare_thread_request(
     let mut wire_servers = BTreeMap::new();
     let mut definitions_by_wire_name = HashMap::with_capacity(servers.len());
     let mut tool_policies_by_definition = HashMap::with_capacity(servers.len());
-    let session_namespace = Uuid::new_v4().simple().to_string();
-    for (index, server) in servers.iter().enumerate() {
+    for server in servers {
         validate_server_name(&server.server_name)?;
         if !names.insert(server.server_name.as_str())
             || server.definition_id.0.trim().is_empty()
@@ -330,7 +334,7 @@ fn prepare_thread_request(
             }
         };
 
-        let wire_name = format!("dcc-{session_namespace}-{index}");
+        let wire_name = wire_server_name(&server.server_name, &server.definition_id, session_id);
         definitions_by_wire_name.insert(wire_name.clone(), server.definition_id.clone());
         wire_servers.insert(wire_name, transport);
     }
@@ -794,6 +798,10 @@ mod tests {
 
     const TEST_RUNTIME_VERSION: &str = "codex-cli@0.146.0+app-server-protocol-v2";
 
+    fn session() -> SessionId {
+        SessionId("session-a".to_string())
+    }
+
     fn secret(name: &str, value: &str) -> ProviderMcpSecret {
         ProviderMcpSecret::new(
             name,
@@ -837,6 +845,7 @@ mod tests {
             &["/shared".to_string()],
             Some("gpt-5.6-terra"),
             &fixtures(),
+            &session(),
         )
         .expect("valid configuration");
         assert_eq!(
@@ -889,10 +898,13 @@ mod tests {
             .and_then(serde_json::Value::as_object)
             .expect("MCP config");
         assert_eq!(servers.len(), 2);
-        assert!(servers.keys().all(|name| name.starts_with("dcc-")));
-        assert!(servers
-            .keys()
-            .all(|name| { name != "dcc-stdio-fixture" && name != "dcc-http-fixture" }));
+        for fixture in fixtures() {
+            assert!(servers.contains_key(&wire_server_name(
+                &fixture.server_name,
+                &fixture.definition_id,
+                &session()
+            )));
+        }
         assert!(servers.values().any(|server| {
             server.get("command").and_then(serde_json::Value::as_str) == Some("fixture-bin")
                 && server.get("cwd").and_then(serde_json::Value::as_str) == Some("/workspace/tools")
@@ -928,7 +940,8 @@ mod tests {
             crate::codex_app_server::DCC_BROWSER_INTERNAL_MCP_DEFINITION_ID.to_string(),
         );
         let prepared =
-            prepare_thread_start_request(7, "/workspace", &[], None, &servers).expect("valid");
+            prepare_thread_start_request(7, "/workspace", &[], None, &servers, &session())
+                .expect("valid");
         let value: serde_json::Value =
             serde_json::from_slice(prepared.payload.as_bytes()).expect("valid JSON");
         let servers = value
@@ -950,44 +963,64 @@ mod tests {
     fn rejects_unsafe_or_ambiguous_configuration() {
         let mut duplicate = fixtures();
         duplicate[1].server_name = duplicate[0].server_name.clone();
-        assert!(prepare_thread_start_request(1, "/workspace", &[], None, &duplicate).is_err());
+        assert!(
+            prepare_thread_start_request(1, "/workspace", &[], None, &duplicate, &session())
+                .is_err()
+        );
 
         let mut duplicate_definition = fixtures();
         duplicate_definition[1].definition_id = duplicate_definition[0].definition_id.clone();
-        assert!(
-            prepare_thread_start_request(1, "/workspace", &[], None, &duplicate_definition)
-                .is_err()
-        );
+        assert!(prepare_thread_start_request(
+            1,
+            "/workspace",
+            &[],
+            None,
+            &duplicate_definition,
+            &session()
+        )
+        .is_err());
 
         let mut bad_header = fixtures();
         let ProviderMcpTransport::Http { headers, .. } = &mut bad_header[1].transport else {
             panic!("HTTP fixture");
         };
         *headers = vec![secret("X-Test", "safe\r\nInjected: value")];
-        assert!(prepare_thread_start_request(1, "/workspace", &[], None, &bad_header).is_err());
+        assert!(
+            prepare_thread_start_request(1, "/workspace", &[], None, &bad_header, &session())
+                .is_err()
+        );
 
         let mut reserved_header = fixtures();
         let ProviderMcpTransport::Http { headers, .. } = &mut reserved_header[1].transport else {
             panic!("HTTP fixture");
         };
         *headers = vec![secret("Mcp-Session-Id", "user-controlled")];
-        assert!(
-            prepare_thread_start_request(1, "/workspace", &[], None, &reserved_header).is_err()
-        );
+        assert!(prepare_thread_start_request(
+            1,
+            "/workspace",
+            &[],
+            None,
+            &reserved_header,
+            &session()
+        )
+        .is_err());
 
         let mut bad_cwd = fixtures();
         let ProviderMcpTransport::Stdio { cwd, .. } = &mut bad_cwd[0].transport else {
             panic!("stdio fixture");
         };
         *cwd = Some("bad\0path".to_string());
-        assert!(prepare_thread_start_request(1, "/workspace", &[], None, &bad_cwd).is_err());
+        assert!(
+            prepare_thread_start_request(1, "/workspace", &[], None, &bad_cwd, &session()).is_err()
+        );
     }
 
     #[tokio::test]
     async fn writes_one_json_rpc_line() {
         let mut output = Vec::new();
-        let prepared = prepare_thread_start_request(9, "/workspace", &[], None, &fixtures())
-            .expect("request should prepare");
+        let prepared =
+            prepare_thread_start_request(9, "/workspace", &[], None, &fixtures(), &session())
+                .expect("request should prepare");
         assert_eq!(prepared.definitions_by_wire_name().len(), 2);
         prepared
             .write_to(&mut output)

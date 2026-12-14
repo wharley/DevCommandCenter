@@ -197,9 +197,10 @@ pass MCP credentials in command-line arguments, persist them in a temporary
 Codex home, or return them to the renderer. The one-shot serialized request is
 redacted from debug output and its allocation is zeroized after writing.
 
-Every projected server receives a random per-session `dcc-` wire name. This
-prevents DCC definitions from overwriting or relying on a user-owned native
-entry. Configuration is bounded and validated before it reaches Codex:
+Every projected server receives a `dcc-` wire name with the connector's name and
+a tag of the session (`dcc-sentry-4f2a91c7`). This prevents DCC definitions from
+overwriting or relying on a user-owned native entry, stays the same when the
+thread is resumed, and lets the model pick a deferred tool by its name. Configuration is bounded and validated before it reaches Codex:
 
 - at most 32 servers;
 - at most 128 stdio arguments and 64 secret fields per server;
@@ -231,11 +232,11 @@ count are bounded. The result is normalized into a complete DCC snapshot:
 DCC also consumes `mcpServer/startupStatus/updated`. `starting`, `ready`,
 `failed`, and `cancelled` are mapped explicitly, including the documented
 `reauthenticationRequired` reason. Startup events that arrive before the
-`thread/start` response are retained by registering the random wire-name map
+`thread/start` response are retained by registering the wire-name map
 before the request is written. The latest complete snapshot is replayed when
 the DCC event subscriber attaches, avoiding a startup race.
 
-Only random names owned by the current DCC session are normalized. Native
+Only wire names owned by the current DCC session are normalized. Native
 user-configured Codex entries remain visible to Codex but are ignored by the
 DCC runtime-status projection. Once a thread ID is known, notifications for
 other threads are ignored.
@@ -254,7 +255,7 @@ inventory; notifications for unknown wire names or other threads are ignored.
 
 The schema-backed `mcpToolCall` item lifecycle becomes the existing DCC
 tool-started, tool-completed, and tool-failed events. Arguments, results, raw
-provider errors, and random server names do not cross that event boundary.
+provider errors, and wire server names do not cross that event boundary.
 
 ## Tool approval boundary
 
@@ -270,13 +271,13 @@ documented
 `mcp_tool_call`. DCC accepts that request only when:
 
 - its JSON-RPC ID, thread, server, turn, item, and tool fields are bounded;
-- the random server name belongs to the current DCC projection;
+- the wire server name belongs to the current DCC projection;
 - exactly one unclaimed active `mcpToolCall` item matches that server and turn;
 - the request uses the audited MCP tool-approval metadata.
 
 The prior `item/started` notification provides the tool identity. DCC does not
 parse the provider-controlled elicitation message or forward tool arguments,
-form content, metadata, or random server names into renderer events. An
+form content, metadata, or wire server names into renderer events. An
 unowned, malformed, out-of-thread, or ambiguous request is declined
 automatically.
 
@@ -292,7 +293,7 @@ Persisted per-definition tool policies are evaluated only after the same
 owned-server, active-item, thread, and tool correlation succeeds. Unknown tools
 default to `Ask`. An explicit `Allow` or `Deny` answers the one-call elicitation
 directly and emits bounded request/resolution metadata without arguments,
-results, provider form content, or random server names. Policies are captured
+results, provider form content, or wire server names. Policies are captured
 when the provider session starts, so changing one marks an existing session as
 requiring restart instead of claiming a live update.
 

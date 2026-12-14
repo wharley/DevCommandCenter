@@ -1,9 +1,4 @@
-use std::{
-    collections::{HashMap, HashSet},
-    fmt::Write,
-};
-
-use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
 
 use crate::{
     domain::{
@@ -11,6 +6,7 @@ use crate::{
             McpBindingScope, McpDefinition, McpDefinitionId, McpSecretTarget, McpToolPolicy,
             McpTransport,
         },
+        mcp_server_name::connector_server_name,
         project::ProjectId,
         provider::ProviderId,
         session::SessionId,
@@ -116,10 +112,8 @@ pub async fn resolve_session_mcp_servers(
     let mut server_names = HashSet::with_capacity(selected.len());
     let mut servers = Vec::with_capacity(selected.len());
     for definition in selected {
-        let server_name = provider_server_name(&definition);
-        if !server_names.insert(server_name.clone()) {
-            return Err(invalid_registry("definition"));
-        }
+        let server_name = connector_server_name(&definition.display_name, &server_names);
+        server_names.insert(server_name.clone());
         let policies = policies_by_definition
             .remove(&definition.id)
             .unwrap_or_default();
@@ -147,16 +141,6 @@ fn binding_applies(scope: &McpBindingScope, input: &ResolveSessionMcpInput) -> b
         McpBindingScope::Project { project_id } => project_id == &input.project_id,
         McpBindingScope::Global => true,
     }
-}
-
-fn provider_server_name(definition: &McpDefinition) -> String {
-    let digest = Sha256::digest(definition.id.0.as_bytes());
-    let mut name = String::with_capacity(36);
-    name.push_str("dcc-");
-    for byte in &digest[..16] {
-        write!(&mut name, "{byte:02x}").expect("writing to a String cannot fail");
-    }
-    name
 }
 
 async fn project_definition(

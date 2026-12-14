@@ -7,7 +7,11 @@ use std::{
 };
 
 use dcc_core::{
-    domain::mcp::{McpDefinitionId, McpToolPolicyDecision},
+    domain::{
+        mcp::{McpDefinitionId, McpToolPolicyDecision},
+        mcp_server_name::wire_server_name,
+        session::SessionId,
+    },
     ports::{
         ProviderMcpSecret, ProviderMcpServerConfig, ProviderMcpToolPolicy, ProviderMcpTransport,
     },
@@ -20,7 +24,6 @@ use reqwest::{
 use serde::Serialize;
 use serde_json::Value;
 use tokio::io::{AsyncWrite, AsyncWriteExt};
-use uuid::Uuid;
 use zeroize::Zeroize;
 
 use crate::common::augmented_path;
@@ -148,6 +151,7 @@ pub(crate) fn prepare_cursor_acp_session_request(
     cwd: &str,
     additional_working_directories: &[String],
     servers: &[ProviderMcpServerConfig],
+    session_id: &SessionId,
     initialize_result: &Value,
     cursor_cli_version: &str,
 ) -> Result<PreparedCursorAcpSessionRequest> {
@@ -157,15 +161,14 @@ pub(crate) fn prepare_cursor_acp_session_request(
         return Err(cursor_configuration_error());
     }
 
-    let namespace = Uuid::new_v4().simple().to_string();
     let mut seen_names = HashSet::with_capacity(servers.len());
     let mut definitions_by_wire_name = HashMap::with_capacity(servers.len());
     let mut tool_policies_by_definition = HashMap::with_capacity(servers.len());
     let mut wire_servers = Vec::with_capacity(servers.len());
 
-    for (index, server) in servers.iter().enumerate() {
+    for server in servers {
         validate_server(server, &mut seen_names)?;
-        let wire_name = format!("dcc-{namespace}-{index}");
+        let wire_name = wire_server_name(&server.server_name, &server.definition_id, session_id);
         definitions_by_wire_name.insert(wire_name.clone(), server.definition_id.clone());
         tool_policies_by_definition.insert(
             server.definition_id.clone(),
@@ -448,6 +451,10 @@ mod tests {
 
     use super::*;
 
+    fn session() -> SessionId {
+        SessionId("session-a".to_string())
+    }
+
     fn secret(name: &str, value: &str) -> ProviderMcpSecret {
         ProviderMcpSecret::new(
             name,
@@ -518,6 +525,7 @@ mod tests {
             },
             &[],
             &fixtures(),
+            &session(),
             &initialize(true, false),
             SUPPORTED_CURSOR_CLI_VERSION,
         )
@@ -528,6 +536,16 @@ mod tests {
             "PreparedCursorAcpSessionRequest([REDACTED])"
         );
         assert_eq!(request.definitions_by_wire_name().len(), 2);
+        for fixture in fixtures() {
+            assert_eq!(
+                request.definitions_by_wire_name().get(&wire_server_name(
+                    &fixture.server_name,
+                    &fixture.definition_id,
+                    &session()
+                )),
+                Some(&fixture.definition_id)
+            );
+        }
         assert_eq!(
             request
                 .tool_policies_by_definition()
@@ -590,6 +608,7 @@ mod tests {
             },
             &[],
             &fixtures(),
+            &session(),
             &initialize(false, false),
             SUPPORTED_CURSOR_CLI_VERSION,
         )
@@ -613,6 +632,7 @@ mod tests {
             },
             std::slice::from_ref(&root),
             &fixtures(),
+            &session(),
             &initialize(true, false),
             SUPPORTED_CURSOR_CLI_VERSION,
         )
@@ -628,6 +648,7 @@ mod tests {
             },
             &[root],
             &fixtures(),
+            &session(),
             &initialize(true, true),
             SUPPORTED_CURSOR_CLI_VERSION,
         )
@@ -654,6 +675,7 @@ mod tests {
             },
             &[],
             &cwd_fixture,
+            &session(),
             &initialize(true, false),
             SUPPORTED_CURSOR_CLI_VERSION,
         )
@@ -670,6 +692,7 @@ mod tests {
             },
             &[],
             &ask_fixture,
+            &session(),
             &initialize(true, false),
             SUPPORTED_CURSOR_CLI_VERSION,
         )
@@ -692,6 +715,7 @@ mod tests {
             },
             &[],
             &unsafe_url,
+            &session(),
             &initialize(true, false),
             SUPPORTED_CURSOR_CLI_VERSION,
         )
@@ -708,6 +732,7 @@ mod tests {
             },
             &[],
             &unsafe_name,
+            &session(),
             &initialize(true, false),
             SUPPORTED_CURSOR_CLI_VERSION,
         )
@@ -727,6 +752,7 @@ mod tests {
             },
             &[],
             &duplicate_secret,
+            &session(),
             &initialize(true, false),
             SUPPORTED_CURSOR_CLI_VERSION,
         )

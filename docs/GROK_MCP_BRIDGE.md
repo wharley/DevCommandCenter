@@ -63,7 +63,7 @@ For an eligible session, the inert builder:
    tool-policy inputs;
 3. rejects per-server stdio working directories because ACP represents only
    the session working directory;
-4. replaces DCC display names with random per-session wire names;
+4. replaces DCC display names with session-tagged wire names;
 5. serializes credentials only inside a redacted, zeroizing one-shot
    `session/new` payload; and
 6. retains definition ownership and explicit `Allow`/`Deny` policy maps only
@@ -83,7 +83,7 @@ Therefore:
 - appearing in Grok's catalog is not proof that DCC owns a server;
 - a display title or a guessed `<server>__<tool>` split is not authorization
   evidence;
-- DCC ownership must match an exact random wire name through structured ACP
+- DCC ownership must match an exact DCC wire name through structured ACP
   fields; and
 - DCC must never disable, remove, or overwrite provider-owned entries when a
   DCC integration is disabled or removed.
@@ -115,7 +115,7 @@ exact Grok runtime can:
 
 1. identify the MCP server and exact tool in structured permission and
    lifecycle data;
-2. correlate that identity to a DCC-owned random wire name without relying on
+2. correlate that identity to a DCC-owned wire name without relying on
    titles, catalog presence, or delimiter guessing;
 3. complete ACP reverse permission requests with one-call `Ask`, `Allow`, and
    `Deny` semantics;

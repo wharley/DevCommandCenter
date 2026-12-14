@@ -74,7 +74,6 @@ function normalizeTransport(value) {
 				/^[A-Za-z_][A-Za-z0-9_]*$/,
 				true,
 			),
-			alwaysLoad: true,
 		};
 	}
 	if (value.type === "http") {
@@ -99,7 +98,6 @@ function normalizeTransport(value) {
 				value.headers,
 				/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/,
 			),
-			alwaysLoad: true,
 		};
 	}
 	throw invalidConfiguration();
@@ -130,6 +128,17 @@ function normalizeToolPolicies(value) {
 const DCC_INTERNAL_DEFINITION_ID = "dcc-browser-webview-internal";
 export const DCC_INTERNAL_TOOL_TIMEOUT_MS = 690_000;
 
+// Only for DCC's own server. A connector never gets `alwaysLoad`: it puts
+// every tool the connector has in every request (a few connectors came to
+// 340k tokens), where Claude otherwise finds the ones it needs by name.
+const DCC_OWN_SERVER_OPTIONS = {
+	// DCC's instructions name these tools, so they are there from the start.
+	alwaysLoad: true,
+	// Claude Code's per-call MCP timeout would cut a blocking delegation
+	// wait (dcc_task_wait, up to 600s).
+	timeout: DCC_INTERNAL_TOOL_TIMEOUT_MS,
+};
+
 export function normalizeDccMcpServers(value) {
 	if (!Array.isArray(value) || value.length > MAX_SERVER_COUNT) {
 		throw invalidConfiguration();
@@ -148,11 +157,9 @@ export function normalizeDccMcpServers(value) {
 			throw invalidConfiguration();
 		}
 		const transport = normalizeTransport(entry.transport);
-		// Claude Code's per-call MCP timeout would cut a blocking delegation
-		// wait (dcc_task_wait, up to 600s). Raised only for DCC's own server.
 		servers[entry.name] =
 			entry.definitionId === DCC_INTERNAL_DEFINITION_ID && transport.type === "http"
-				? { ...transport, timeout: DCC_INTERNAL_TOOL_TIMEOUT_MS }
+				? { ...transport, ...DCC_OWN_SERVER_OPTIONS }
 				: transport;
 		definitionIds[entry.name] = entry.definitionId;
 		toolPolicies[entry.name] = normalizeToolPolicies(entry.toolPolicies ?? []);

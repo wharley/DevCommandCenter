@@ -37,7 +37,6 @@ test("normalizes DCC-owned stdio and HTTP servers for the Agent SDK", () => {
 		"dcc-command-fixture",
 		"dcc-http-fixture",
 	]);
-	assert.equal(projection.servers["dcc-command-fixture"].alwaysLoad, true);
 	assert.equal(projection.servers["dcc-http-fixture"].type, "http");
 });
 
@@ -368,7 +367,7 @@ test("keeps every projected server in a deterministic fail-closed snapshot", asy
 	);
 });
 
-test("only DCC's own HTTP server gets the long tool timeout", async () => {
+test("only DCC's own server is always loaded and gets the long tool timeout", async () => {
 	const { normalizeDccMcpServers, DCC_INTERNAL_TOOL_TIMEOUT_MS } = await import("./mcp-config.mjs");
 	const projection = normalizeDccMcpServers([
 		{
@@ -381,7 +380,17 @@ test("only DCC's own HTTP server gets the long tool timeout", async () => {
 			name: "dcc-user",
 			transport: { type: "http", url: "https://example.test/mcp", headers: {} },
 		},
+		{
+			definitionId: "user-stdio",
+			name: "dcc-local",
+			transport: { type: "stdio", command: "/absolute/server", args: [], env: {} },
+		},
 	]);
 	assert.equal(projection.servers["dcc-internal"].timeout, DCC_INTERNAL_TOOL_TIMEOUT_MS);
-	assert.equal(projection.servers["dcc-user"].timeout, undefined);
+	assert.equal(projection.servers["dcc-internal"].alwaysLoad, true);
+	for (const name of ["dcc-user", "dcc-local"]) {
+		assert.equal(projection.servers[name].timeout, undefined);
+		// A connector's tools are found on demand, never sent on every request.
+		assert.equal("alwaysLoad" in projection.servers[name], false);
+	}
 });

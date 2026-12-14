@@ -81,7 +81,7 @@ For a future eligible runtime, the inert builder:
    and explicit tool-policy inputs;
 3. rejects per-server stdio working directories because the public session
    schema represents only the session `cwd`;
-4. replaces DCC display names with random per-session wire names;
+4. replaces DCC display names with session-tagged wire names;
 5. serializes stdio and Streamable HTTP definitions only in the
    `droid.initialize_session` request;
 6. serializes credentials inside a redacted, zeroizing one-shot payload;
@@ -106,7 +106,7 @@ Consequently:
 - DCC must not use `droid.add_mcp_server` until its persistence and ownership
   semantics are proven by an exact runtime;
 - catalog or status presence is not proof that DCC owns a server;
-- random DCC wire names must be matched through structured fields; and
+- DCC wire names must be matched through structured fields; and
 - disabling or removing a DCC integration must never change provider-owned
   entries or global OAuth state.
 
@@ -163,7 +163,7 @@ The production adapter may expose a DCC MCP projection version only after:
 4. permission requests carry the exact MCP server and tool structurally;
 5. DCC responds only with `proceed_once` or `cancel`, never persistent or
    auto-run outcomes;
-6. status and inventory are filtered by exact random DCC wire names;
+6. status and inventory are filtered by exact DCC wire names;
 7. closing the session deterministically stops projected stdio children; and
 8. the shared stdio and HTTP conformance harness passes.
 

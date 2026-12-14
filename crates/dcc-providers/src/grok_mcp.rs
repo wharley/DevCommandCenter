@@ -6,7 +6,11 @@ use std::{
 };
 
 use dcc_core::{
-    domain::mcp::{McpDefinitionId, McpToolPolicyDecision},
+    domain::{
+        mcp::{McpDefinitionId, McpToolPolicyDecision},
+        mcp_server_name::wire_server_name,
+        session::SessionId,
+    },
     ports::{
         ProviderMcpSecret, ProviderMcpServerConfig, ProviderMcpToolPolicy, ProviderMcpTransport,
     },
@@ -19,7 +23,6 @@ use reqwest::{
 use serde::Serialize;
 use serde_json::Value;
 use tokio::io::{AsyncWrite, AsyncWriteExt};
-use uuid::Uuid;
 use zeroize::Zeroize;
 
 const MAX_SERVER_COUNT: usize = 32;
@@ -139,6 +142,7 @@ pub(crate) fn prepare_grok_acp_session_request(
     request_id: u64,
     cwd: &str,
     servers: &[ProviderMcpServerConfig],
+    session_id: &SessionId,
     initialize_result: &Value,
 ) -> Result<PreparedGrokAcpSessionRequest> {
     validate_runtime_contract(initialize_result, servers)?;
@@ -147,16 +151,15 @@ pub(crate) fn prepare_grok_acp_session_request(
         return Err(grok_configuration_error());
     }
 
-    let namespace = Uuid::new_v4().simple().to_string();
     let mut seen_names = HashSet::with_capacity(servers.len());
     let mut seen_definition_ids = HashSet::with_capacity(servers.len());
     let mut definitions_by_wire_name = HashMap::with_capacity(servers.len());
     let mut tool_policies_by_definition = HashMap::with_capacity(servers.len());
     let mut wire_servers = Vec::with_capacity(servers.len());
 
-    for (index, server) in servers.iter().enumerate() {
+    for server in servers {
         validate_server(server, &mut seen_names, &mut seen_definition_ids)?;
-        let wire_name = format!("dcc-{namespace}-{index}");
+        let wire_name = wire_server_name(&server.server_name, &server.definition_id, session_id);
         definitions_by_wire_name.insert(wire_name.clone(), server.definition_id.clone());
         tool_policies_by_definition.insert(
             server.definition_id.clone(),
@@ -402,6 +405,11 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use dcc_core::domain::mcp_server_name::server_name_of_wire;
+
+    fn session() -> SessionId {
+        SessionId("session-a".to_string())
+    }
 
     fn secret(name: &str, value: &str) -> ProviderMcpSecret {
         ProviderMcpSecret::new(
@@ -471,9 +479,14 @@ mod tests {
 
     #[tokio::test]
     async fn serializes_private_acp_transports_and_keeps_ownership_in_memory() {
-        let request =
-            prepare_grok_acp_session_request(7, workspace(), &fixtures(), &initialize(true))
-                .expect("prepare Grok ACP request");
+        let request = prepare_grok_acp_session_request(
+            7,
+            workspace(),
+            &fixtures(),
+            &session(),
+            &initialize(true),
+        )
+        .expect("prepare Grok ACP request");
 
         assert_eq!(
             format!("{request:?}"),
@@ -507,7 +520,8 @@ mod tests {
 
         for wire_name in request.definitions_by_wire_name().keys() {
             assert!(wire_name.starts_with("dcc-"));
-            assert!(!wire_name.contains("fixture"));
+            // Readable, and tagged so no outside config can take the name.
+            assert_ne!(server_name_of_wire(wire_name), wire_name.as_str());
         }
     }
 
@@ -533,16 +547,26 @@ mod tests {
     #[test]
     fn rejects_wrong_runtime_http_capability_and_ask_policy() {
         assert!(matches!(
-            prepare_grok_acp_session_request(1, workspace(), &fixtures(), &initialize(false)),
+            prepare_grok_acp_session_request(
+                1,
+                workspace(),
+                &fixtures(),
+                &session(),
+                &initialize(false)
+            ),
             Err(CoreError::Provider(_))
         ));
 
         let mut ask_fixture = fixtures();
         ask_fixture[0].tool_policies[0].decision = McpToolPolicyDecision::Ask;
-        assert!(
-            prepare_grok_acp_session_request(1, workspace(), &ask_fixture, &initialize(true))
-                .is_err()
-        );
+        assert!(prepare_grok_acp_session_request(
+            1,
+            workspace(),
+            &ask_fixture,
+            &session(),
+            &initialize(true)
+        )
+        .is_err());
     }
 
     #[test]
@@ -552,10 +576,14 @@ mod tests {
             panic!("stdio fixture");
         };
         *cwd = Some(workspace().to_string());
-        assert!(
-            prepare_grok_acp_session_request(1, workspace(), &cwd_fixture, &initialize(true))
-                .is_err()
-        );
+        assert!(prepare_grok_acp_session_request(
+            1,
+            workspace(),
+            &cwd_fixture,
+            &session(),
+            &initialize(true)
+        )
+        .is_err());
 
         let mut duplicate_header = fixtures();
         let ProviderMcpTransport::Http { headers, .. } = &mut duplicate_header[1].transport else {
@@ -566,6 +594,7 @@ mod tests {
             1,
             workspace(),
             &duplicate_header,
+            &session(),
             &initialize(true)
         )
         .is_err());
@@ -575,10 +604,14 @@ mod tests {
             panic!("HTTP fixture");
         };
         *url = "https://user:secret@fixture.example/mcp".to_string();
-        assert!(
-            prepare_grok_acp_session_request(1, workspace(), &unsafe_url, &initialize(true))
-                .is_err()
-        );
+        assert!(prepare_grok_acp_session_request(
+            1,
+            workspace(),
+            &unsafe_url,
+            &session(),
+            &initialize(true)
+        )
+        .is_err());
     }
 
     #[test]
@@ -589,6 +622,7 @@ mod tests {
             1,
             workspace(),
             &duplicate_definition,
+            &session(),
             &initialize(true)
         )
         .is_err());
