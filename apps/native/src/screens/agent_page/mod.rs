@@ -36,6 +36,8 @@ mod auto_send;
 mod chain_tests;
 #[cfg(test)]
 mod change_card_tests;
+#[cfg(test)]
+mod room_pr_ask_tests;
 mod conversation;
 #[cfg(test)]
 mod conversation_tests;
@@ -71,6 +73,8 @@ mod reaction_tests;
 mod report_tests;
 mod room;
 mod room_answer_fold;
+mod room_pr_ask;
+mod room_pr_ask_view;
 mod room_approvals;
 #[cfg(test)]
 mod room_approvals_tests;

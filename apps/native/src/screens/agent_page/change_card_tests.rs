@@ -51,7 +51,7 @@ fn fake_read(request: &ChangesRequest) -> ChangesRead {
     }
 }
 
-fn status() -> WorkspaceGitStatusOutput {
+pub(super) fn status() -> WorkspaceGitStatusOutput {
     WorkspaceGitStatusOutput {
         staged: vec![],
         unstaged: vec![WorkspaceGitChangeEntry {
@@ -72,7 +72,7 @@ fn status() -> WorkspaceGitStatusOutput {
     }
 }
 
-fn open_pr() -> WorkspacePrStatusOutput {
+pub(super) fn open_pr() -> WorkspacePrStatusOutput {
     WorkspacePrStatusOutput {
         checks_failing: None,
         provider: Some("github".into()),
@@ -89,7 +89,7 @@ fn open_pr() -> WorkspacePrStatusOutput {
     }
 }
 
-fn task(status: TaskStatus) -> TaskSummary {
+pub(super) fn task(status: TaskStatus) -> TaskSummary {
     TaskSummary {
         worktree_path: Some("/w/campo".into()),
         branch: "dcc/campo".into(),
@@ -115,7 +115,7 @@ fn running() -> TaskActivity {
 }
 
 /// The room with one answer reporting the task, its events collected.
-fn room_with_task(
+pub(super) fn room_with_task(
     cx: &mut TestAppContext,
     data: SidebarData,
     snapshot: Option<GitSnapshot>,
@@ -218,7 +218,7 @@ fn room_with_task(
     (page, cx, events)
 }
 
-fn snapshot(pr: Option<WorkspacePrStatusOutput>) -> GitSnapshot {
+pub(super) fn snapshot(pr: Option<WorkspacePrStatusOutput>) -> GitSnapshot {
     GitSnapshot {
         git: Some(status()),
         pr,
@@ -228,7 +228,7 @@ fn snapshot(pr: Option<WorkspacePrStatusOutput>) -> GitSnapshot {
     }
 }
 
-fn click(cx: &mut VisualTestContext, selector: &'static str) {
+pub(super) fn click(cx: &mut VisualTestContext, selector: &'static str) {
     let bounds = cx
         .debug_bounds(selector)
         .unwrap_or_else(|| panic!("{selector} is drawn"));

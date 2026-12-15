@@ -1001,6 +1001,36 @@
       "stopCount_one": "Parar {{count}} conversa",
       "stopCount_other": "Parar {{count}} conversas",
       "delete": "Excluir agente…"
+    },
+    "prAsk": {
+      "notNow": "Agora não",
+      "askAgain": "Perguntar de novo",
+      "refused": "✕ Não deu: {{reason}} · o cartão fica aberto",
+      "ship": {
+        "title": "Abrir PR de {{branch}} em {{project}}?",
+        "files_one": "{{count}} arquivo · +{{additions}} −{{deletions}}",
+        "files_other": "{{count}} arquivos · +{{additions}} −{{deletions}}",
+        "nothingSent": "Nada foi enviado ainda. \"Agora\" faz o commit, o push e abre o PR com o texto da tarefa.",
+        "now": "Agora",
+        "sending": "Abrindo…",
+        "opened": "✓ Agora · PR #{{number}} aberto, ligado à tarefa",
+        "sent": "✓ Agora · enviado; o PR aparece quando o GitHub responder",
+        "openRequest": "Abrir PR"
+      },
+      "merge": {
+        "title": "Fazer merge do PR #{{number}} em {{base}}?",
+        "reading": "Lendo o PR no GitHub…",
+        "checksGreen": "Checks verdes neste commit ({{commit}})",
+        "checksNone": "Nenhum check neste commit ({{commit}})",
+        "checksRunning": "Checks ainda rodando",
+        "checksFailing": "Check falhando: {{name}}",
+        "clean": "Sem conflito e em dia com {{base}}",
+        "now": "Sim, fazer merge",
+        "merging": "Fazendo merge…",
+        "merged": "✓ Sim, fazer merge · PR #{{number}} em {{base}}",
+        "later": "Agora não · o merge fica em Pull Requests",
+        "refused": "✕ Não deu: {{reason}} · nada foi feito"
+      }
     }
   },
   "sidebar": {
@@ -4837,6 +4867,7 @@
           "Quando o pedido vira trabalho em código, o agente abre uma tarefa no projeto. Ela aparece na sua lista de tarefas, e o resultado volta para a conversa em que você pediu.",
           "Um pedido que chega sozinho (um gatilho, uma rotina ou passado por outro agente) só começa uma tarefa sem você num projeto marcado em [Projetos], no [Editar] do agente. Fora disso, a tarefa espera como cartão para você iniciar.",
           "Para falar só com um agente, clique nele na coluna e use a aba [Conversa].",
+          "Quando a tarefa de um agente termina com mudanças, a conversa pergunta \"Abrir PR de … em …?\": [Agora] faz o commit, o push e abre o PR. Com o PR pronto, ela pergunta \"Fazer merge do PR #N em …?\" e [Sim, fazer merge] faz o merge só do commit mostrado, quando o GitHub aceita. Responder por texto não vale: só o botão.",
           "[Pausar agentes], no menu Agentes da barra do app, segura todos os gatilhos, rotinas, vigias e envios automáticos de uma vez. No mesmo menu fica [Parar todos os agentes…]; para parar um só, clique com o botão direito nele na coluna."
         ],
         "tip": "Se um agente abriu tarefa no projeto errado, diga o projeto no pedido ou marque só os projetos dele em [Projetos].",

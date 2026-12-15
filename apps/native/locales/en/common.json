@@ -1001,6 +1001,36 @@
       "stopCount_one": "Stop {{count}} conversation",
       "stopCount_other": "Stop {{count}} conversations",
       "delete": "Delete agent…"
+    },
+    "prAsk": {
+      "notNow": "Not now",
+      "askAgain": "Ask again",
+      "refused": "✕ It did not work: {{reason}} · the card stays open",
+      "ship": {
+        "title": "Open a PR for {{branch}} in {{project}}?",
+        "files_one": "{{count}} file · +{{additions}} −{{deletions}}",
+        "files_other": "{{count}} files · +{{additions}} −{{deletions}}",
+        "nothingSent": "Nothing was sent yet. \"Now\" commits, pushes and opens the PR with the task's text.",
+        "now": "Now",
+        "sending": "Opening…",
+        "opened": "✓ Now · PR #{{number}} opened, linked to the task",
+        "sent": "✓ Now · sent; the PR shows once GitHub answers",
+        "openRequest": "Open PR"
+      },
+      "merge": {
+        "title": "Merge PR #{{number}} into {{base}}?",
+        "reading": "Reading the PR on GitHub…",
+        "checksGreen": "Checks green on this commit ({{commit}})",
+        "checksNone": "No checks on this commit ({{commit}})",
+        "checksRunning": "Checks still running",
+        "checksFailing": "Failing check: {{name}}",
+        "clean": "No conflicts and up to date with {{base}}",
+        "now": "Yes, merge",
+        "merging": "Merging…",
+        "merged": "✓ Yes, merge · PR #{{number}} into {{base}}",
+        "later": "Not now · the merge stays in Pull Requests",
+        "refused": "✕ It did not work: {{reason}} · nothing was done"
+      }
     }
   },
   "sidebar": {
@@ -4837,6 +4867,7 @@
           "When the request becomes work on code, the agent opens a task in the project. It shows in your task list, and the result comes back to the conversation you asked in.",
           "A request that arrives by itself (a trigger, a routine or passed by another agent) starts a task without you only in a project picked under [Projects], in the agent's [Edit]. Anywhere else the task waits as a card for you to start.",
           "To talk to one agent alone, click it in the column and use the [Conversation] tab.",
+          "When an agent's task ends with changes, the conversation asks \"Open a PR for … in …?\": [Now] commits, pushes and opens the PR. With the PR ready it asks \"Merge PR #N into …?\" and [Yes, merge] merges only the commit shown, when GitHub accepts it. A typed answer does not count: only the button.",
           "[Pause agents], in the app's Agents menu, holds every trigger, routine, watch and automatic send at once. The same menu has [Stop all agents…]; to stop just one, right-click it in the column."
         ],
         "tip": "If an agent opened a task in the wrong project, name the project in the request or pick only its projects under [Projects].",

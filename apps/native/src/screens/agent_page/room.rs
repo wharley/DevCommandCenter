@@ -147,6 +147,8 @@ pub struct TeamRoom {
     pub(crate) card: super::agent_card::AgentCards,
     /// The Coordinator's "Roda em" in the head (`room_engine`).
     pub(crate) engine: Option<super::room_engine::Engine>,
+    /// The pull request cards' clicks and readings (`room_pr_ask`).
+    pub(crate) pr_ask: super::room_pr_ask::PrAskRoom,
     _subscriptions: [Subscription; 7],
 }
 
@@ -233,6 +235,7 @@ impl TeamRoom {
             markdown: Default::default(),
             opened_answers: Default::default(),
             changes: Default::default(),
+            pr_ask: Default::default(),
             mention: None,
             limits: Vec::new(),
             away_seen: crate::data::away::AwaySeen::load(

@@ -153,6 +153,8 @@ pub mod task_reports;
 pub mod tasks;
 pub mod team_arrival;
 pub mod team_made;
+pub mod pr_ask;
+pub mod pr_ask_store;
 pub mod team_room;
 pub mod team_room_poll;
 pub mod terminal_api;

@@ -623,7 +623,7 @@ mod tests {
             cx.notify();
         });
         cx.run_until_parked();
-        cx.update(|window, cx| window.refresh());
+        cx.update(|window, _| window.refresh());
         cx.run_until_parked();
         assert!(cx.debug_bounds("room-suggest").is_some());
         assert!(cx.debug_bounds("room-suggest-all").is_some());

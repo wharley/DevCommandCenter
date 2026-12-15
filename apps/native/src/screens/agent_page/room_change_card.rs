@@ -1,7 +1,8 @@
 //! Under each task of the report (Compozy's changed files, Monocode's git
 //! card): the files it changed — three, then "mais N arquivos" opening up
 //! to thirty in place, the rest left to "Mudanças" — and the delivery
-//! footer (`room_delivery`).
+//! footer (`room_delivery`), and the pull request cards that ask the
+//! person to open or merge it (`room_pr_ask_view`).
 
 use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
 
@@ -32,7 +33,12 @@ impl TeamRoom {
             .filter(|files| !files.is_empty())
             .map(|files| self.file_rows(index, row, &task_id, &files, cx));
         let footer = self.delivery_footer(index, row, task, &task_id, changes.read.as_deref(), cx);
-        if files.is_none() && footer.is_none() {
+        let committed = changes
+            .read
+            .as_deref()
+            .is_some_and(|read| read.from_checkout && !read.committed.is_empty());
+        let asks = self.ask_cards(task, &task_id, committed, cx);
+        if files.is_none() && footer.is_none() && asks.is_empty() {
             return None;
         }
         Some(
@@ -45,6 +51,7 @@ impl TeamRoom {
                 .pb(px(6.0))
                 .children(files)
                 .children(footer)
+                .children(asks)
                 .into_any_element(),
         )
     }

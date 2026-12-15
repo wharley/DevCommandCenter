@@ -70,6 +70,7 @@ pub fn run() {
         crate::ui::Toaster::init(cx);
         crate::data::pr_news::PrNews::init(cx);
         crate::data::agent_triggers::AgentTriggers::init(cx);
+        crate::data::pr_ask_store::PrAsks::init(cx);
         crate::data::check_ins::CheckIns::init(cx);
         crate::data::room_notices_pref::RoomNoticesPref::init(cx);
         cx.on_app_quit(|_| {
