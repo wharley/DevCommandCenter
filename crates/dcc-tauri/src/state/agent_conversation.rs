@@ -25,7 +25,15 @@ impl SessionCommandState {
         };
         let memory = self.agent_memory_block(agent_id, project.as_deref(), true)?;
         if !home {
-            return Ok(memory);
+            // What the team does in this project now (`project_notes`).
+            let notes = match project.as_deref() {
+                Some(project) => self.project_notes(session_id, agent_id, Some(project))?,
+                None => None,
+            };
+            return Ok(match (memory, notes) {
+                (Some(memory), Some(notes)) => Some(format!("{memory}\n\n{notes}")),
+                (memory, notes) => memory.or(notes),
+            });
         }
         // Its teammates, and how it suggests one of them takes over (or,
         // where the person allowed it, passes to one itself).
@@ -69,6 +77,11 @@ impl SessionCommandState {
         // conversation did not see.
         let conversation = match self.recent_work(session_id, agent_id)? {
             Some(work) => format!("{conversation}\n\n{work}"),
+            None => conversation,
+        };
+        // What the team does in its projects now (`project_notes`).
+        let conversation = match self.project_notes(session_id, agent_id, None)? {
+            Some(notes) => format!("{conversation}\n\n{notes}"),
             None => conversation,
         };
         Ok(Some(match memory {

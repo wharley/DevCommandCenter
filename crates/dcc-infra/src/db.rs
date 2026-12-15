@@ -41,6 +41,7 @@ mod side_questions;
 mod task_issues;
 mod setup_report_update;
 mod session_reads;
+pub use session_reads::TaskNoteRow;
 mod task_origin;
 use agent_memory::AGENT_MEMORY_TABLE_SQL;
 use agent_changes::AGENT_CHANGE_TABLE_SQL;

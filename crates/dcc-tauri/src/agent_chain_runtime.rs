@@ -19,15 +19,16 @@ use std::sync::{Mutex, OnceLock};
 use dcc_core::application::SendTurnInput;
 use dcc_core::domain::agent::ReviewerPresetText;
 use dcc_core::domain::agent_chain::{
-    auto_handoff_prompt, carried_answer, chain_step, is_return, next_step, owes_return, passed_answer, passed_by, return_prompt,
-    MAX_CHAIN_STEPS,
+    auto_handoff_prompt, carried_answer, chain_step, is_return, next_step, owes_return, passed_answer, passed_by,
+    return_prompt_with_work, MAX_CHAIN_STEPS,
 };
+use dcc_core::domain::agent_chain_parallel::{handoffs, passed_together, together_answer, together_line, PartEnd};
 use dcc_core::domain::agent_chain_tasks::owed_pass;
 use dcc_core::domain::agent_guide::is_coordinator;
 use dcc_core::domain::agent_routine::QUIET_ANSWER;
 use dcc_core::domain::provider::ProviderApprovalPolicy;
 use dcc_core::domain::session::{SessionEventKind, SessionId, SessionProjection};
-use dcc_core::domain::team_room::{handoff, Teammate};
+use dcc_core::domain::team_room::Teammate;
 use dcc_core::domain::team_room_lines::lines_of;
 use dcc_core::domain::timeline::project_session;
 use dcc_core::ports::SessionEventRepo;
@@ -115,10 +116,15 @@ async fn pass_if_allowed(
     // A pass the agent may make itself; none: the chain ends here, and
     // its result goes back to who started it.
     let may_call = dcc_core::domain::agent_guide::may_call(&agent, &team);
-    let handed = handoff(&answer, &mates, &agent.id).and_then(|(mate, request)| {
-        next_step(&prompt, &may_call, mate.id, mate.preset).map(|step| (mate, request, step))
-    });
-    let Some((mate, request, step)) = handed else {
+    // Several closing @ lines are parts passed together
+    // (`agent_chain_parallel`); each goes where it may.
+    let handed: Vec<_> = handoffs(&answer, &mates, &agent.id)
+        .into_iter()
+        .filter_map(|(mate, request)| {
+            next_step(&prompt, &may_call, mate.id, mate.preset).map(|step| (mate, request, step))
+        })
+        .collect();
+    if handed.is_empty() {
         let turns: Vec<(&str, &str)> = events
             .iter()
             .filter_map(|event| match &event.kind {
@@ -134,7 +140,7 @@ async fn pass_if_allowed(
             return Ok(());
         };
         return return_if_owed(state, session_id, &agent, pass, &answer, &key, &team).await;
-    };
+    }
     if !passed()
         .lock()
         .map_err(|error| error.to_string())?
@@ -142,8 +148,37 @@ async fn pass_if_allowed(
     {
         return Ok(());
     }
-    // The teammate's own conversation, started the first time.
-    let to_session = match state.agent_home_session(mate.id).map_err(text)? {
+    let names: Vec<&str> = handed.iter().map(|(mate, _, _)| mate.name).collect();
+    for (mate, request, step) in &handed {
+        let others: Vec<&str> = names.iter().copied().filter(|name| name != &mate.name).collect();
+        // One that cannot be passed does not keep the others from going.
+        if let Err(error) = pass_one(state, session_id, &team, mate, request, *step, &agent.name, &answer, &key, &prompt, &others).await {
+            eprintln!("[DCC] agent chain: pass to {}: {error}", mate.name);
+        }
+    }
+    Ok(())
+}
+
+/// One pass: the teammate's own conversation (started the first time) gets
+/// the request, with what is carried and who went with it.
+#[allow(clippy::too_many_arguments)]
+async fn pass_one(
+    state: &SessionCommandState,
+    session_id: &SessionId,
+    team: &[dcc_core::domain::agent::ResidentAgent],
+    mate: &Teammate<'_>,
+    request: &str,
+    step: u32,
+    from: &str,
+    answer: &str,
+    key: &str,
+    prompt: &str,
+    others: &[&str],
+) -> Result<(), String> {
+    let to_session = match state
+        .agent_home_session(mate.id)
+        .map_err(|error| error.to_string())?
+    {
         Some(session) => session,
         None => {
             let Some(colleague) = team.iter().find(|candidate| candidate.id == mate.id) else {
@@ -156,8 +191,9 @@ async fn pass_if_allowed(
         approval_policy: Some(ProviderApprovalPolicy::Ask),
         ..serde_json::from_value(serde_json::json!({
             "sessionId": to_session,
-            "prompt": auto_handoff_prompt(&agent.name, mate.name, &request, &answer, &key, step)
-                + &carried_answer(&prompt),
+            "prompt": auto_handoff_prompt(from, mate.name, request, answer, key, step)
+                + &together_line(others)
+                + &carried_answer(prompt),
         }))
         .map_err(|error| error.to_string())?
     };
@@ -235,20 +271,63 @@ async fn return_if_owed(
     if first.id == agent.id || root == *session_id {
         return Ok(());
     }
+    // Parts passed together go back together, when the last of them ends.
+    let together = passed_together(prompt);
+    let others = if together.is_empty() {
+        Vec::new()
+    } else {
+        match crate::agent_chain_parallel::others_done(state, team, prompt, &together).await? {
+            Some(others) => others,
+            None => return Ok(()),
+        }
+    };
+    let once = match passed_answer(prompt).filter(|_| !together.is_empty()) {
+        Some(group) => format!("return:together:{group}"),
+        None => format!("return:{key}"),
+    };
     if !passed()
         .lock()
         .map_err(|error| error.to_string())?
-        .insert(format!("return:{key}"))
+        .insert(once)
     {
         return Ok(());
     }
-    // Only the Coordinator goes on to the next teammate from here.
+    let (from, answer) = if others.is_empty() {
+        (agent.name.clone(), answer.to_string())
+    } else {
+        let mut parts = vec![(agent.name.clone(), PartEnd::Answered(answer.to_string()))];
+        parts.extend(others.iter().map(|part| (part.name.clone(), part.end.clone())));
+        let names: Vec<&str> = parts.iter().map(|(name, _)| name.as_str()).collect();
+        (names.join(", "), together_answer(&parts))
+    };
+    // Only the Coordinator goes on to the next teammate from here, and
+    // with it the tasks this request has, so the next part goes there.
     let step = is_coordinator(&first).then(|| chain_step(prompt));
+    let mut work = Vec::new();
+    if step.is_some() {
+        let mine = std::iter::once((session_id.clone(), prompt.to_string(), agent.name.clone()));
+        let theirs = others
+            .iter()
+            .filter(|part| matches!(part.end, PartEnd::Answered(_)))
+            .map(|part| (part.session_id.clone(), part.prompt.clone(), part.name.clone()));
+        for (session, pass, by) in mine.chain(theirs) {
+            match crate::agent_chain_work::work_of_pass(state, &session, &pass, &by).await {
+                Ok(found) => {
+                    for task in found {
+                        if work.iter().all(|known: &dcc_core::domain::agent_chain_work::PriorWork| known.task_id != task.task_id) {
+                            work.push(task);
+                        }
+                    }
+                }
+                Err(error) => eprintln!("[DCC] agent chain: the request's tasks: {error}"),
+            }
+        }
+    }
     let input = SendTurnInput {
         approval_policy: Some(ProviderApprovalPolicy::Ask),
         ..serde_json::from_value(serde_json::json!({
             "sessionId": root.0,
-            "prompt": return_prompt(&agent.name, &first.name, answer, key, step),
+            "prompt": return_prompt_with_work(&from, &first.name, &answer, key, step, &work),
         }))
         .map_err(|error| error.to_string())?
     };

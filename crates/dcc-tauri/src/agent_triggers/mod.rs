@@ -12,6 +12,7 @@ pub mod brake;
 pub mod ceiling;
 pub mod grants_check;
 pub mod quiet;
+pub mod task_limit;
 
 pub use auto_send::{AutoSend, ReviewSend, MAX_DELIVER_NOTE};
 pub use brake::UNATTENDED_LIMIT;
@@ -64,6 +65,10 @@ pub(crate) struct Stored {
     pub(crate) attended: BTreeMap<String, String>,
     /// What each agent may send without asking (`agent_auto_send`).
     pub(crate) auto_send: BTreeMap<String, auto_send::AutoSend>,
+    /// The tasks agents may run at once, once the person picked it
+    /// (`task_limit`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) task_limit: Option<usize>,
 }
 
 /// The runs this version knows: one of a trigger that is gone (a source's,

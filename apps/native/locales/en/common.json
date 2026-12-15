@@ -172,7 +172,8 @@
       "verified": "Checked in this conversation",
       "verifiedWithFailures": "Failures when checked in this conversation",
       "changedFiles_one": "{{count}} file changed",
-      "changedFiles_other": "{{count}} files changed"
+      "changedFiles_other": "{{count}} files changed",
+      "queuedNote": "{{limit}} of {{limit}} slots taken. It starts when one opens, in the order it came. Settings › Agents › Tasks at once"
     },
     "handBack": {
       "finished": "Delegation result handed to the agent",
@@ -670,7 +671,8 @@
         "returned": "handed back to {{to}}",
         "stopped": "stopped before finishing",
         "onIt": "is on it · {{project}}",
-        "onItHere": "is on it"
+        "onItHere": "is on it",
+        "continued": "continued in the task"
       },
       "pausedStrip": "Agents paused: no trigger or routine wakes anyone until you resume."
     },
@@ -3204,7 +3206,8 @@
         "git": "automation tasks scripts merge push repository workspace",
         "languages": "lsp languages server typescript rust python go errors definition completion rust-analyzer vtsls pyright gopls",
         "experimental": "metrics diagnostics ux preview",
-        "voice": "voice dictation microphone speak transcription whisper model audio vocabulary terms names words"
+        "voice": "voice dictation microphone speak transcription whisper model audio vocabulary terms names words",
+        "agents": "agents team tasks parallel at once queue limit slots"
       }
     },
     "title": "Settings",
@@ -3271,6 +3274,10 @@
       "voice": {
         "label": "Voice",
         "description": "Dictation in the message field, transcribed on your computer."
+      },
+      "agents": {
+        "label": "Agents",
+        "description": "How many tasks the agents run at once."
       }
     },
     "statusComingSoon": "Coming soon",
@@ -4261,6 +4268,12 @@
       "add": "Add",
       "alias": "Heard as",
       "aliasPlaceholder": "How it comes out wrong"
+    },
+    "agents": {
+      "taskLimit": {
+        "title": "Tasks at once",
+        "body": "Up to {{limit}} agent tasks running together. The ones past it wait \"Queued\" and start by themselves when one ends, in the order they came."
+      }
     }
   },
   "shortcutsSheet": {

@@ -160,6 +160,7 @@ fn room_with_task(
                             agent_id: "dev".into(),
                             session_id: "s-geral".into(),
                             task_session_id: Some("s-task".into()),
+                            continued: false,
                         },
                     )]
                     .into(),

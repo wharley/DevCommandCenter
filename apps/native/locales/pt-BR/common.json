@@ -172,7 +172,8 @@
       "verified": "Conferido nesta conversa",
       "verifiedWithFailures": "Falhas ao conferir nesta conversa",
       "changedFiles_one": "{{count}} arquivo alterado",
-      "changedFiles_other": "{{count}} arquivos alterados"
+      "changedFiles_other": "{{count}} arquivos alterados",
+      "queuedNote": "{{limit}} de {{limit}} vagas ocupadas. Começa quando uma abrir, na ordem em que chegou. Configurações › Agentes › Tarefas ao mesmo tempo"
     },
     "handBack": {
       "finished": "Resultado da delegação entregue ao agente",
@@ -670,7 +671,8 @@
         "returned": "devolveu para {{to}}",
         "stopped": "parou antes de terminar",
         "onIt": "está nisso · {{project}}",
-        "onItHere": "está nisso"
+        "onItHere": "está nisso",
+        "continued": "continuou na tarefa"
       },
       "pausedStrip": "Agentes pausados: nenhum gatilho ou rotina acorda ninguém até você retomar."
     },
@@ -3204,7 +3206,8 @@
         "git": "automação tarefas scripts merge push repositório workspace",
         "languages": "lsp linguagens servidor typescript rust python go erros definição completar rust-analyzer vtsls pyright gopls",
         "experimental": "métricas diagnóstico ux preview",
-        "voice": "voz ditado microfone falar transcrição whisper modelo áudio vocabulário termos nomes palavras"
+        "voice": "voz ditado microfone falar transcrição whisper modelo áudio vocabulário termos nomes palavras",
+        "agents": "agentes equipe tarefas paralelo ao mesmo tempo fila limite vagas"
       }
     },
     "title": "Configurações",
@@ -3271,6 +3274,10 @@
       "voice": {
         "label": "Voz",
         "description": "Ditado no campo de mensagem, transcrito no seu computador."
+      },
+      "agents": {
+        "label": "Agentes",
+        "description": "Quantas tarefas os agentes rodam ao mesmo tempo."
       }
     },
     "statusComingSoon": "Em breve",
@@ -4261,6 +4268,12 @@
       "add": "Adicionar",
       "alias": "Ouvido como",
       "aliasPlaceholder": "Como sai errado"
+    },
+    "agents": {
+      "taskLimit": {
+        "title": "Tarefas ao mesmo tempo",
+        "body": "Até {{limit}} tarefas de agentes rodando juntas. As que passam disso ficam \"Na fila\" e começam sozinhas quando uma termina, na ordem em que chegaram."
+      }
     }
   },
   "shortcutsSheet": {

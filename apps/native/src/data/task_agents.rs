@@ -19,9 +19,22 @@ pub struct OpenedTask {
     pub session_id: String,
     /// The task's own conversation, where its turns run.
     pub task_session_id: Option<String>,
+    /// Another teammate's task this one continued (`agent_chain_work`):
+    /// "→ Frontend continuou na tarefa" instead of "está nisso".
+    pub continued: bool,
 }
 
-/// Task id → who opened it and from which conversation.
+/// The delegations oldest first, so the last one into a task wins: a task
+/// a second teammate continued (`agent_chain_work`) is theirs now, its card
+/// in their conversation. The repository lists them newest first.
+fn oldest_first(delegations: &[Delegation]) -> Vec<&Delegation> {
+    let mut sorted: Vec<&Delegation> = delegations.iter().collect();
+    sorted.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+    sorted
+}
+
+/// Task id → who opened it (or continued it last) and from which
+/// conversation.
 pub fn opened_tasks(
     agents: &[AgentRecord],
     delegations: &[Delegation],
@@ -35,22 +48,34 @@ pub fn opened_tasks(
                 .map(move |session| (session.session_id.as_str(), agent.id.as_str()))
         })
         .collect();
-    delegations
-        .iter()
-        .filter_map(|delegation| {
-            let task = delegation.budget.new_task.as_ref()?.workspace_id.clone()?;
-            let parent = delegation.parent_session_id.0.as_str();
-            let agent = owner.get(parent)?;
-            Some((
-                task,
-                OpenedTask {
-                    agent_id: agent.to_string(),
-                    session_id: parent.to_string(),
-                    task_session_id: delegation.child_session_id.as_ref().map(|id| id.0.clone()),
-                },
-            ))
-        })
-        .collect()
+    let mut tasks: HashMap<String, OpenedTask> = HashMap::new();
+    for delegation in oldest_first(delegations) {
+        let Some(task) = delegation
+            .budget
+            .new_task
+            .as_ref()
+            .and_then(|target| target.workspace_id.clone())
+        else {
+            continue;
+        };
+        let parent = delegation.parent_session_id.0.as_str();
+        let Some(agent) = owner.get(parent) else {
+            continue;
+        };
+        let continued = tasks
+            .get(&task)
+            .is_some_and(|before| before.agent_id != *agent || before.continued);
+        tasks.insert(
+            task,
+            OpenedTask {
+                agent_id: agent.to_string(),
+                session_id: parent.to_string(),
+                task_session_id: delegation.child_session_id.as_ref().map(|id| id.0.clone()),
+                continued,
+            },
+        );
+    }
+    tasks
 }
 
 /// Task id → agent id.
@@ -65,7 +90,7 @@ pub fn by_task(agents: &[AgentRecord], delegations: &[Delegation]) -> HashMap<St
         })
         .collect();
     let mut tasks = HashMap::new();
-    for delegation in delegations {
+    for delegation in oldest_first(delegations) {
         let started = delegation
             .budget
             .new_task
@@ -134,6 +159,10 @@ mod tests {
     }
 
     fn opened(parent: &str, task: Option<&str>) -> Delegation {
+        opened_at(parent, task, "2026-11-09T10:00:00Z")
+    }
+
+    fn opened_at(parent: &str, task: Option<&str>, at: &str) -> Delegation {
         serde_json::from_value(serde_json::json!({
             "id": format!("d-{parent}"),
             "parentSessionId": parent,
@@ -155,8 +184,8 @@ mod tests {
             "resultSummary": null,
             "diffSummary": null,
             "validationSummary": null,
-            "createdAt": "2026-11-09T10:00:00Z",
-            "updatedAt": "2026-11-09T10:00:00Z",
+            "createdAt": at,
+            "updatedAt": at,
             "kind": "task"
         }))
         .expect("delegation")
@@ -188,6 +217,19 @@ mod tests {
         assert_eq!(tasks.get("w-shopify").map(String::as_str), Some("rev"));
         // A proposal not started yet has no task, and a home is no task.
         assert_eq!(tasks.len(), 2);
+        // A task a second teammate continued is theirs, however the
+        // repository lists them (newest first).
+        let pair = vec![
+            agent("backend", vec![session("s-back", "w-back-home", "dcc-agent-backend", AgentState::Idle)]),
+            agent("front", vec![session("s-front", "w-front-home", "dcc-agent-front", AgentState::Idle)]),
+        ];
+        let both = [
+            opened_at("s-front", Some("w-cupom"), "2026-12-15T11:00:00Z"),
+            opened_at("s-back", Some("w-cupom"), "2026-12-15T10:00:00Z"),
+        ];
+        assert_eq!(by_task(&pair, &both).get("w-cupom").map(String::as_str), Some("front"));
+        assert_eq!(opened_tasks(&pair, &both)["w-cupom"].session_id, "s-front");
+        assert!(opened_tasks(&pair, &both)["w-cupom"].continued);
         // Who opened which, and from which conversation.
         let by_opener = opened_tasks(&agents, &[opened("s-home", Some("w-campo"))]);
         assert_eq!(
@@ -197,6 +239,7 @@ mod tests {
                 session_id: "s-home".into(),
                 // The task's own conversation, where its turns run.
                 task_session_id: Some("child".into()),
+                continued: false,
             })
         );
     }

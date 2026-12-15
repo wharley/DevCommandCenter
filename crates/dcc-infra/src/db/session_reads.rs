@@ -13,6 +13,18 @@ DROP TABLE IF EXISTS dcc_room_leads;
 DROP TABLE IF EXISTS dcc_agent_sources;
 DELETE FROM dcc_agent_changes WHERE json_extract(change_json, '$.kind') = 'source';";
 
+/// A task's row as the project notes read it (`task_note_row`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TaskNoteRow {
+    pub name: String,
+    pub project_id: String,
+    /// As stored: ready, completed, archived…
+    pub state: String,
+    pub updated_at: String,
+    /// Empty when the task has no branch bound.
+    pub branch: String,
+}
+
 fn repository_error(error: impl ToString) -> dcc_core::CoreError {
     dcc_core::CoreError::Repository(error.to_string())
 }
@@ -32,6 +44,29 @@ impl SqliteSessionRepo {
         )
         .optional()
         .map_err(repository_error)
+    }
+
+    /// A task as the project notes tell it: its name, project, state, the
+    /// branch its conversation is on and when it last changed.
+    pub fn task_note_row(&self, workspace_id: &str) -> Option<TaskNoteRow> {
+        let conn = self.conn.lock().ok()?;
+        conn.query_row(
+            "SELECT w.name, w.project_id, w.state, w.updated_at, b.branch
+               FROM dcc_workspaces w
+               LEFT JOIN dcc_local_branch_bindings b ON b.workspace_id = w.id
+              WHERE w.id = ?1",
+            params![workspace_id],
+            |row| {
+                Ok(TaskNoteRow {
+                    name: row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                    project_id: row.get(1)?,
+                    state: row.get(2)?,
+                    updated_at: row.get(3)?,
+                    branch: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                })
+            },
+        )
+        .ok()
     }
 
     /// A task's name, as the sidebar shows it.

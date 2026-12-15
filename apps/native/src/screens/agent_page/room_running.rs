@@ -88,7 +88,9 @@ impl TeamRoom {
                     id: format!("room-on-it-{index}").into(),
                     face: Some(agent.avatar.clone()),
                     name: agent.name.clone().into(),
-                    text: if project.is_empty() {
+                    text: if task.continued {
+                        cx.t("agents.room.sys.continued")
+                    } else if project.is_empty() {
                         cx.t("agents.room.sys.onItHere")
                     } else {
                         cx.t_with(

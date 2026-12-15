@@ -21,6 +21,8 @@ pub struct RunningTask {
     pub project_id: String,
     /// When its running turn started.
     pub started_at: Option<String>,
+    /// It continues another teammate's task.
+    pub continued: bool,
 }
 
 /// Whether the task's own conversation (the one the agent opened) runs; a
@@ -61,6 +63,7 @@ impl Sidebar {
                 agent_id: opened.agent_id.clone(),
                 session_id: opened.session_id.clone(),
                 task_session_id: opened.task_session_id.clone(),
+                continued: opened.continued,
                 started_at: data
                     .activities
                     .get(task)
@@ -127,6 +130,7 @@ mod own_turn_tests {
             agent_id: "dev".into(),
             session_id: "s-geral".into(),
             task_session_id: Some("s-task".into()),
+            continued: false,
         };
         let running = |ids: &[&str]| TaskActivity {
             activity: AgentActivity {
@@ -147,6 +151,7 @@ mod own_turn_tests {
         assert!(!own_turn_runs(&opened, None));
         let unknown = OpenedTask {
             task_session_id: None,
+            continued: false,
             ..opened
         };
         assert!(own_turn_runs(&unknown, Some(&running(&["s-revisor"]))));

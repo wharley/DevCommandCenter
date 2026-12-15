@@ -146,6 +146,9 @@ pub async fn open(
 
 /// What the agent is told after the call, besides the task's view.
 pub fn delivery(task: &Delegation) -> &'static str {
+    if task.status == dcc_core::domain::delegation::DelegationStatus::Queued {
+        return dcc_tauri::agent_task_queue::QUEUED_NOTE;
+    }
     match task.child_session_id.is_some() {
         true => "The task started in the person's task list. When it ends a turn, DCC sends you a short status starting with [DCC]. Do not poll.",
         _ => "The proposal waits as a card in this conversation; nothing runs until the person starts it. Mention it in your reply and end your turn.",

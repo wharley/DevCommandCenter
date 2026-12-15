@@ -15,6 +15,7 @@
 //! there, within the same `MAX_CHAIN_STEPS`.
 
 use super::agent::REVIEWER_PRESET;
+use super::agent_chain_work::{prior_work, work_lines, PriorWork};
 use super::team_room::{handoff_prompt, HANDOFF_MARK};
 
 pub const MAX_CHAIN_STEPS: u32 = 5;
@@ -91,16 +92,31 @@ pub fn return_prompt(
     answer_key: &str,
     step: Option<u32>,
 ) -> String {
+    return_prompt_with_work(from, to, answer, answer_key, step, &[])
+}
+
+/// `return_prompt`, carrying the tasks the chain opened (`agent_chain_work`):
+/// the Coordinator passes them on with the next part, so it goes where that
+/// work is.
+pub fn return_prompt_with_work(
+    from: &str,
+    to: &str,
+    answer: &str,
+    answer_key: &str,
+    step: Option<u32>,
+    work: &[PriorWork],
+) -> String {
     let said: String = answer.chars().take(RETURN_CHARS).collect();
     let (reached, next) = match step {
         Some(step) => (
             format!("{STEP_LINE}{step} of {MAX_CHAIN_STEPS}.\n"),
-            "When the person's request still has a part for another teammate, pass it now: one sentence on what came out, then the @ line saying what to do. DCC sends them this answer whole along with your line, so do not copy it. Their task starts from the project's base branch, without the code this one changed until it is merged: when this answer is not enough for them to work, tell the person the next part waits for the merge instead of passing it. Otherwise close it",
+            "When the person's request still has a part for another teammate, pass it now: one sentence on what came out, then the @ line saying what to do. DCC sends them this answer whole along with your line, so do not copy it. A part passed now builds on this one: in the same project DCC puts that teammate in this same task, on its branch, so the request ends in one pull request; in another project their task gets this task's branch to work against. Do not wait for a merge. Otherwise close it",
         ),
         None => (String::new(), "Do not pass it on again. Close it"),
     };
+    let work = if step.is_some() { work_lines(work) } else { String::new() };
     format!(
-        "{HANDOFF_MARK}{from} → {to}: returned\n\n{RETURN_LINE}\n{reached}What you passed on reached {from}, who answered:\n{said}\n\n{next} with the person, in their language, in one to three sentences: what came out of it and what waits on them, if anything. They already see {from}'s answer whole in this conversation, so do not repeat it or promise it. If it adds nothing they need to know, answer exactly {} and nothing else.\n{ANSWER_LINE}{answer_key}",
+        "{HANDOFF_MARK}{from} → {to}: returned\n\n{RETURN_LINE}\n{reached}{work}What you passed on reached {from}, who answered:\n{said}\n\n{next} with the person, in their language, in one to three sentences: what came out of it and what waits on them, if anything. They already see {from}'s answer whole in this conversation, so do not repeat it or promise it. If it adds nothing they need to know, answer exactly {} and nothing else.\n{ANSWER_LINE}{answer_key}",
         super::agent_routine::QUIET_ANSWER
     )
 }
@@ -115,7 +131,9 @@ pub fn carried_answer(prompt: &str) -> String {
         .and_then(|(_, rest)| rest.rsplit_once("\n\nWhen the person's request"));
     match (answer, passed_by(prompt)) {
         (Some((answer, _)), Some(from)) => {
-            format!("\n\nWhat {from} answered before you, whole:\n{answer}")
+            let work = work_lines(&prior_work(prompt));
+            let work = if work.is_empty() { work } else { format!("\n\n{work}") };
+            format!("\n\nWhat {from} answered before you, whole:\n{answer}{}", work.trim_end())
         }
         _ => String::new(),
     }
@@ -215,6 +233,23 @@ mod tests {
             ""
         );
         assert_eq!(carried_answer(&passed), "");
+        // The tasks the chain opened go back with the Coordinator's return
+        // and on with its next pass, for DCC to read there.
+        let task = PriorWork {
+            task_id: "w-1".into(),
+            project_id: "p-loja".into(),
+            branch: "cupom".into(),
+            by: "Backend".into(),
+            folder: "/wt/w-1".into(),
+        };
+        let on = return_prompt_with_work("Backend", "Coordenador", "Fiz.", "s:t", Some(1), &[task.clone()]);
+        assert_eq!(prior_work(&on), vec![task.clone()]);
+        assert!(carried_answer(&on).contains("Fiz."));
+        assert_eq!(prior_work(&carried_answer(&on)), vec![task.clone()]);
+        assert!(!on.contains("waits for the merge"));
+        // Closing with no next step carries none.
+        let closed = return_prompt_with_work("B", "C", "Fiz.", "s:t", None, &[task]);
+        assert!(prior_work(&closed).is_empty());
         // A long answer goes back cut.
         let long = return_prompt("Dev", "Suporte", &"a".repeat(20_000), "s:t", None);
         assert!(long.chars().count() < 13_000);

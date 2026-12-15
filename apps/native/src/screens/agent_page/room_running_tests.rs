@@ -153,6 +153,7 @@ fn a_task_opened_from_its_conversation_runs_in_the_team(cx: &mut TestAppContext)
                             agent_id: "dev".into(),
                             session_id: "s-geral".into(),
                             task_session_id: Some("s-task".into()),
+                            continued: false,
                         },
                     )]
                     .into(),
@@ -239,6 +240,7 @@ fn a_task_opened_from_its_conversation_ends_there_not_as_a_card(cx: &mut TestApp
                             agent_id: "dev".into(),
                             session_id: "s-geral".into(),
                             task_session_id: Some("s-task".into()),
+                            continued: false,
                         },
                     )]
                     .into(),

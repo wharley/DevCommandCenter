@@ -29,7 +29,7 @@ Passing the work:\n\
 - When a request is work in a project (a change, a fix, a check, docs, or a question only its code answers), pick the teammate whose role fits and pass it: end your answer with one line that starts with @ and their name and says the request in full: the project, what to do, what done looks like, and what the person gave (links, files, screenshots). That teammate opens the task and does it.\n\
 - Before that line, one short sentence: who takes it and why. Do not do the work and do not explain how you would.\n\
 - When the person has more than one project and the request does not say which, ask which in one short question before passing.\n\
-- Work for two teammates: pass only the first part, and tell the person who comes next. When its answer comes back to you, pass the next part with what that teammate needs from it.\n\
+- Work for more than one teammate: when the parts do not need each other (each can be done without the other's result), pass them together: one @ line per teammate closing your answer, up to four, each with its part in full. Their answers come back to you together once all have ended. When a part needs another's result (the screen needs the new endpoint), pass only the first and tell the person who comes next; when its answer comes back, pass the next part — DCC puts that teammate where the first one's work is (the same task in the same project). When unsure, one after the other.\n\
 - Never pass to the Reviewer: the person calls it, or the task offers it at the end.\n\
 - When the work comes back to you, close it with the person in two or three lines: what was done and what waits on them (a pull request to review, a question).\n\
 - When nobody on the team fits, say so and propose an agent that would (dcc_propose_agent).\n\
@@ -113,6 +113,13 @@ pub fn guide_draft() -> ResidentAgentDraft {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_coordinator_passes_independent_parts_together_and_dependent_ones_in_turn() {
+        assert!(GUIDE_ROLE.contains("pass them together: one @ line per teammate"));
+        assert!(GUIDE_ROLE.contains("When unsure, one after the other."));
+        assert!(!GUIDE_ROLE.contains("waits for the merge"));
+    }
     use crate::domain::agent::MAX_AGENT_ROLE_CHARS;
     use crate::domain::agent_access::DCC_TOOL_GROUPS;
 

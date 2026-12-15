@@ -9,6 +9,7 @@
 use std::path::Path;
 
 use dcc_core::application::{CreateWorkspaceForRepoInput, WorkspaceIsolationMode};
+use dcc_core::domain::agent_chain_work::{alongside_note, continuation, continue_note, Continuation};
 use dcc_core::domain::agent_conversation::NewTaskTarget;
 use dcc_core::domain::delegation::Delegation;
 use dcc_core::domain::project::ProjectId;
@@ -132,6 +133,7 @@ pub async fn open_task(
     }
     let effort = input
         .effort
+        .as_deref()
         .map(|effort| effort.trim().to_lowercase())
         .filter(|effort| !effort.is_empty());
     if let Some(effort) = &effort {
@@ -142,7 +144,7 @@ pub async fn open_task(
     let db_path = state.db_path().to_path_buf();
     let project = input.project.clone();
     let worktree = input.worktree;
-    let target =
+    let mut target =
         tokio::task::spawn_blocking(move || find_project(&db_path, &project, worktree, effort))
             .await
             .map_err(|error| error.to_string())??;
@@ -158,8 +160,29 @@ pub async fn open_task(
             ));
         }
     }
+    // A part the Coordinator passed after another came back goes where
+    // that work is (`agent_chain_work`): the same task in the same project,
+    // told where the work is in another.
+    let (instruction, continues) = continue_where_the_work_is(state, &input, &mut target).await;
     // Work on a branch or pull request an open task already has gets no
-    // second task (`task_same_work`).
+    // second task (`task_same_work`); a task continued is that task.
+    if continues {
+        return propose_task(
+            state,
+            ProposeTaskInput {
+                parent_session_id: input.parent_session_id,
+                title: input.title,
+                instruction,
+                edits: true,
+                target_provider_id: input.target_provider_id,
+                target_model_id: input.target_model_id,
+                start_now: input.start_now,
+                start_when_allowed: input.start_when_allowed,
+                new_task: Some(target),
+            },
+        )
+        .await;
+    }
     let (db_path, named, looked) = (
         state.db_path().to_path_buf(),
         format!("{}\n{}", input.title, input.instruction),
@@ -191,7 +214,7 @@ pub async fn open_task(
         ProposeTaskInput {
             parent_session_id: input.parent_session_id,
             title: input.title,
-            instruction: input.instruction,
+            instruction,
             edits: true,
             target_provider_id: input.target_provider_id,
             target_model_id: input.target_model_id,
@@ -201,6 +224,40 @@ pub async fn open_task(
         },
     )
     .await
+}
+
+/// The brief as the task gets it, and whether it continues a task the
+/// request already has: then `target` names that task, which its start
+/// reuses (`delegation_runtime`) instead of making a worktree.
+async fn continue_where_the_work_is(
+    state: &SessionCommandState,
+    input: &OpenTaskInput,
+    target: &mut NewTaskTarget,
+) -> (String, bool) {
+    let carried = crate::agent_chain_work::carried_now(state, &input.parent_session_id)
+        .await
+        .unwrap_or_default();
+    match continuation(&carried, &target.project_id, target.worktree) {
+        Continuation::SameTask(prior) => {
+            if crate::agent_chain_work::live_task(state, &prior.task_id).await.is_some() {
+                target.workspace_id = Some(prior.task_id.clone());
+                let told = format!("{}\n\n{}", input.brief.trim_end(), continue_note(prior));
+                return (told, true);
+            }
+            (input.instruction.clone(), false)
+        }
+        Continuation::Alongside(prior) => {
+            let (db_path, id) = (state.db_path().to_path_buf(), prior.project_id.clone());
+            let project = tokio::task::spawn_blocking(move || find_project(&db_path, &id, true, None))
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .map_or_else(|| prior.project_id.clone(), |found| found.project);
+            let told = format!("{}\n\n{}", input.instruction.trim_end(), alongside_note(prior, &project));
+            (told, false)
+        }
+        Continuation::Fresh => (input.instruction.clone(), false),
+    }
 }
 
 /// The task a started proposal becomes, made like "Nova tarefa" makes one:

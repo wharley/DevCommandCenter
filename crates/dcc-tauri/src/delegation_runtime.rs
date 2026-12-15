@@ -1163,10 +1163,23 @@ pub async fn run_delegation(
 
     // A resident agent's task becomes a task of its own in the project the
     // person named; its conversation and brief live there.
+    // A task continued is someone else's too: a failed start never sets it
+    // aside.
+    let mut continues_task = false;
     let (workspace, workspace_path) = match &input.new_task {
         Some(target) => {
             let name = input.title.as_deref().unwrap_or(&instruction);
-            let created = crate::agent_task::create_task_workspace(state, target, name).await?;
+            // A teammate continuing the request's task works in it
+            // (`agent_chain_work`); gone since, it gets a task of its own.
+            let continued = match target.workspace_id.as_deref() {
+                Some(task) => crate::agent_chain_work::live_task(state, task).await,
+                None => None,
+            };
+            continues_task = continued.is_some();
+            let created = match continued {
+                Some(task) => task,
+                None => crate::agent_task::create_task_workspace(state, target, name).await?,
+            };
             if let Some(target) = budget.new_task.as_mut() {
                 target.workspace_id = Some(created.id.0.clone());
             }
@@ -1340,6 +1353,7 @@ pub async fn run_delegation(
                 .new_task
                 .as_ref()
                 .and_then(|t| t.workspace_id.as_deref())
+                .filter(|_| !continues_task)
             {
                 crate::agent_task::set_aside_unstarted_task(state, task).await;
             }
@@ -1475,7 +1489,11 @@ pub async fn on_session_turn_terminal(state: SessionCommandState, session_id: Se
     };
     if delegation.status == DelegationStatus::Running {
         match delegation.kind {
-            DelegationKind::Task => report_task_turn(&state, delegation).await,
+            DelegationKind::Task => {
+                report_task_turn(&state, delegation).await;
+                // A place freed: the next queued task starts.
+                crate::agent_task_queue::start_next(&state).await;
+            }
             DelegationKind::Delegation => finalize_running_delegation(&state, delegation).await,
         }
     }
@@ -1994,8 +2012,13 @@ pub async fn message_task(
         .and_then(|events| SessionProjection::fold(&events))
         .and_then(|projection| projection.active_turn_id)
         .is_some();
-    // Queued rather than steered: the message needs a turn of its own so
-    // that turn's end is reported back.
+    // With a turn at work, the message goes into it as guidance, as the
+    // composer's steer does, where the provider takes it: that turn's end is
+    // reported anyway, and the task keeps the one place it has. Where it
+    // does not (or the turn is closing), it waits for its own turn.
+    if child_busy && steer_into_open_turn(state, &child_session_id, &prompt).await.is_ok() {
+        return Ok(task);
+    }
     let mut turn = hand_back_turn(&child_session_id, prompt);
     turn.approval_policy = task.budget.approval_policy;
     if child_busy {
@@ -2191,6 +2214,11 @@ pub async fn propose_task(
     )
     .await?;
     if input.start_now || (input.start_when_allowed && may_start) {
+        // Past the person's limit an agent's task waits its turn
+        // (`agent_task_queue`).
+        if proposal.budget.new_task.is_some() && crate::agent_task_queue::full(state).await {
+            return crate::agent_task_queue::hold(state, &proposal.id).await;
+        }
         return start_task_proposal(state, &proposal.id, None).await;
     }
     Ok(proposal)

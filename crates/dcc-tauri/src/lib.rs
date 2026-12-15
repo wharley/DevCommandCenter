@@ -1,5 +1,8 @@
+pub mod agent_chain_parallel;
 pub mod agent_chain_runtime;
 mod agent_chain_tasks;
+pub mod agent_chain_work;
+pub mod agent_task_queue;
 pub mod agent_conversation_start;
 pub mod agent_task;
 pub mod agent_triggers;

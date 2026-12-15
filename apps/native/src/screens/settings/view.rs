@@ -21,6 +21,7 @@ impl Render for Settings {
         let navigation = self.navigation(window, cx);
         let content = match self.active {
             SectionId::General => self.general(cx),
+            SectionId::Agents => self.agents_section(cx),
             SectionId::Appearance => self.appearance(cx),
             SectionId::Model => self.providers_section(cx),
             SectionId::DecisionProvider => self.decision_section(cx),

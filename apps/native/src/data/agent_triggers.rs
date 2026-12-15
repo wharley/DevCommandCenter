@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use gpui::{App, Global};
 
+pub use dcc_tauri::agent_triggers::task_limit::{MAX_TASK_LIMIT, MIN_TASK_LIMIT};
 pub use dcc_tauri::agent_triggers::{
     CEILING_CHOICES, DAILY_RUNS, Held, QUIET_CHOICES, QuietHours, Run, TARGET_RUNS, Trigger,
     UNATTENDED_LIMIT,

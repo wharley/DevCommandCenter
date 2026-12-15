@@ -4,6 +4,7 @@
 //! native app has.
 
 pub(crate) mod account;
+mod agents;
 mod appearance;
 mod cleanup_alert;
 mod computer;
@@ -82,6 +83,7 @@ impl Group {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SectionId {
     General,
+    Agents,
     Appearance,
     Model,
     DecisionProvider,
@@ -102,6 +104,7 @@ impl SectionId {
     pub fn key(self) -> &'static str {
         match self {
             SectionId::General => "general",
+            SectionId::Agents => "agents",
             SectionId::Appearance => "appearance",
             SectionId::Model => "model",
             SectionId::DecisionProvider => "decisionProvider",
@@ -121,6 +124,7 @@ impl SectionId {
     pub fn group(self) -> Group {
         match self {
             SectionId::General
+            | SectionId::Agents
             | SectionId::Appearance
             | SectionId::Shortcuts
             | SectionId::Voice => Group::Workspace,
@@ -132,6 +136,7 @@ impl SectionId {
     pub fn icon(self) -> &'static str {
         match self {
             SectionId::General => "wrench",
+            SectionId::Agents => "bot",
             SectionId::Appearance => "sun-medium",
             SectionId::Model => "sparkles",
             SectionId::DecisionProvider => "brain-circuit",
@@ -150,8 +155,9 @@ impl SectionId {
 }
 
 /// The sections, in the desktop's array order (all of them now).
-pub const AVAILABLE: [SectionId; 14] = [
+pub const AVAILABLE: [SectionId; 15] = [
     SectionId::General,
+    SectionId::Agents,
     SectionId::Appearance,
     SectionId::Model,
     SectionId::DecisionProvider,

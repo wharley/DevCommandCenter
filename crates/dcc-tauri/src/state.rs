@@ -7,6 +7,7 @@ mod agent_memory;
 mod agent_changes;
 mod agent_grant_proposals;
 mod agent_proposals;
+mod agent_project_notes;
 mod agent_recent_work;
 mod agent_reactions;
 mod agent_reads;

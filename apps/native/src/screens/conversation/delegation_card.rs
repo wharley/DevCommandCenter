@@ -225,6 +225,20 @@ pub(super) fn delegation_card(
                 tw::AMBER_800.hsla()
             },
         ))
+    } else if is_task && status == DelegationStatus::Queued {
+        // Past the limit of tasks at once (`agent_task_queue`).
+        let limit = cx
+            .try_global::<crate::data::agent_triggers::AgentTriggers>()
+            .map_or(dcc_tauri::agent_triggers::task_limit::DEFAULT_TASK_LIMIT, |triggers| {
+                triggers.task_limit()
+            });
+        Some((
+            cx.t_with(
+                "delegation.card.queuedNote",
+                &Args::default().with("limit", limit.to_string()),
+            ),
+            colors.muted_foreground,
+        ))
     } else if running {
         Some((
             cx.t_with(
