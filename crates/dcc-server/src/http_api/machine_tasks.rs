@@ -117,7 +117,11 @@ async fn copy_rows(backend: &HttpBackend, task: &MirroredTask) -> Result<String,
     workspace.worktree_path = workspace
         .worktree_path
         .map(|path| machine_path(machine, &path));
-    WorkspaceRepo::save_workspace(&backend.sessions, &workspace)
+    // The sessions' state keeps no workspaces (its save does nothing):
+    // the task's row goes to the database the list reads.
+    let workspaces = dcc_infra::db::SqliteWorkspaceRepo::open(&backend.workspace.db_path)
+        .map_err(|error| error.to_string())?;
+    WorkspaceRepo::save_workspace(&workspaces, &workspace)
         .await
         .map_err(|error| error.to_string())?;
 
