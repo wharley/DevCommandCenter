@@ -105,6 +105,9 @@ fn a_finished_task_asks_to_open_its_pull_request_then_to_merge_it(cx: &mut TestA
     assert_eq!(body["draft"], false);
     cx.run_until_parked();
     assert_eq!(answer(cx, None), Some(Answer::Opened));
+    // The answer keeps the branch git read, for when the task is completed.
+    let kept = cx.update(|_, cx| cx.global::<PrAsks>().branch("w-campo"));
+    assert_eq!(kept.as_deref(), Some("dcc/campo"));
 
     // Its pull request open and ready: the merge question reads it, then
     // merges the commit it showed.
@@ -185,22 +188,15 @@ fn a_task_the_person_stopped_asks_nothing(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_completed_task_keeps_its_branch_in_the_answered_card(cx: &mut TestAppContext) {
+fn a_completed_task_keeps_the_branch_its_answer_named(cx: &mut TestAppContext) {
     cx.update(|cx| {
         let mut asks = PrAsks::load(None);
-        asks.put("w-campo", None, Answer::Opened);
+        asks.put("w-campo", None, Answer::Opened, Some("dcc/campo".into()));
         cx.set_global(asks);
     });
-    // Its worktree is gone: git is no longer read.
-    let (page, cx, _) = room_with_task(cx, data(AgentActivityState::Completed), None);
+    // Its worktree is gone: git is no longer read, the answer says it.
+    let (_, cx, _) = room_with_task(cx, data(AgentActivityState::Completed), None);
     assert!(cx.debug_bounds("pr-ask-ship-w-campo").is_some());
-    let room = room(&page, cx);
-    let branch = cx.update(|_, cx| {
-        let sidebar = room.read(cx).sidebar.clone();
-        sidebar
-            .read(cx)
-            .task_ask("w-campo", false)
-            .map(|ask| ask.branch)
-    });
+    let branch = cx.update(|_, cx| cx.global::<PrAsks>().branch("w-campo"));
     assert_eq!(branch.as_deref(), Some("dcc/campo"));
 }

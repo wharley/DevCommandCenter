@@ -43,10 +43,26 @@ impl PrAsks {
         }
     }
 
-    pub fn put(&mut self, task_id: &str, number: Option<u32>, answer: Answer) {
+    pub fn put(
+        &mut self,
+        task_id: &str,
+        number: Option<u32>,
+        answer: Answer,
+        branch: Option<String>,
+    ) {
         match &self.path {
-            Some(path) => dcc_tauri::pr_asks::put(path, task_id, number, answer),
-            None => self.memory.put(task_id, number, answer),
+            Some(path) => dcc_tauri::pr_asks::put(path, task_id, number, answer, branch),
+            None => self.memory.put(task_id, number, answer, branch),
+        }
+    }
+
+    /// The branch an answer about the task kept.
+    pub fn branch(&self, task_id: &str) -> Option<String> {
+        match &self.path {
+            Some(path) => {
+                dcc_tauri::pr_asks::read(path, |asks| asks.branch(task_id).map(str::to_string))
+            }
+            None => self.memory.branch(task_id).map(str::to_string),
         }
     }
 }

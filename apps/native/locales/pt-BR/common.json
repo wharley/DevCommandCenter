@@ -1013,6 +1013,7 @@
       "refused": "✕ Não deu: {{reason}} · o cartão fica aberto",
       "ship": {
         "title": "Abrir PR de {{branch}} em {{project}}?",
+        "titleNoBranch": "Abrir PR da tarefa em {{project}}?",
         "files_one": "{{count}} arquivo · +{{additions}} −{{deletions}}",
         "files_other": "{{count}} arquivos · +{{additions}} −{{deletions}}",
         "nothingSent": "Nada foi enviado ainda. \"Agora\" faz o commit, o push e abre o PR com o texto da tarefa.",

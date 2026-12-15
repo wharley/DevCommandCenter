@@ -59,6 +59,10 @@ pub struct Answered {
     pub number: Option<u32>,
     pub answer: Answer,
     pub at: DateTime<Utc>,
+    /// The task's branch when it was answered: a completed task's worktree
+    /// is no longer read, and its card still names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -104,7 +108,13 @@ impl PrAsks {
             .filter(move |answered| answered.task_id == task_id)
     }
 
-    pub fn put(&mut self, task_id: &str, number: Option<u32>, answer: Answer) {
+    pub fn put(
+        &mut self,
+        task_id: &str,
+        number: Option<u32>,
+        answer: Answer,
+        branch: Option<String>,
+    ) {
         self.answers
             .retain(|answered| !(answered.task_id == task_id && answered.number == number));
         self.answers.push(Answered {
@@ -112,7 +122,17 @@ impl PrAsks {
             number,
             answer,
             at: Utc::now(),
+            branch: branch.filter(|branch| !branch.trim().is_empty()),
         });
+    }
+
+    /// The branch named by any answer about the task, the latest first.
+    pub fn branch(&self, task_id: &str) -> Option<&str> {
+        self.answers
+            .iter()
+            .rev()
+            .filter(|answered| answered.task_id == task_id)
+            .find_map(|answered| answered.branch.as_deref())
     }
 
     /// The person asked again: its card may ask past the hour.
@@ -142,7 +162,13 @@ pub fn read<R>(path: &Path, f: impl FnOnce(&PrAsks) -> R) -> R {
 }
 
 /// Records an answer in the process's copy and on disk.
-pub fn put(path: &Path, task_id: &str, number: Option<u32>, answer: Answer) {
+pub fn put(
+    path: &Path,
+    task_id: &str,
+    number: Option<u32>,
+    answer: Answer,
+    branch: Option<String>,
+) {
     let mut held = shared()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -150,7 +176,7 @@ pub fn put(path: &Path, task_id: &str, number: Option<u32>, answer: Answer) {
         *held = Some((path.to_path_buf(), PrAsks::load(path)));
     }
     let asks = &mut held.as_mut().expect("loaded").1;
-    asks.put(task_id, number, answer);
+    asks.put(task_id, number, answer, branch);
     asks.save(path);
 }
 
@@ -162,8 +188,8 @@ mod tests {
     fn an_answer_is_kept_per_question_and_old_ones_go() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(FILE);
-        put(&path, "t1", None, Answer::NotNow);
-        put(&path, "t1", Some(214), Answer::Merged);
+        put(&path, "t1", None, Answer::NotNow, Some("dcc/cupom".into()));
+        put(&path, "t1", Some(214), Answer::Merged, None);
         // Both screens read the one copy; the file says the same.
         assert_eq!(
             read(&path, |asks| asks.answer("t1", None).map(|a| a.answer)),
@@ -175,9 +201,17 @@ mod tests {
             Answer::Merged
         );
         assert!(read_back.answer("t1", Some(215)).is_none());
-        put(&path, "t1", None, Answer::AskAgain);
+        put(&path, "t1", None, Answer::AskAgain, None);
         assert!(read(&path, |asks| asks.asked_again("t1")));
         assert_eq!(read(&path, |asks| asks.of_task("t1").count()), 2);
+        // "Perguntar de novo" named none: the branch an older answer kept holds.
+        assert_eq!(
+            read(&path, |asks| asks.branch("t1").map(str::to_string)),
+            None,
+            "the ship answer was replaced"
+        );
+        put(&path, "t1", None, Answer::Opened, Some("dcc/cupom".into()));
+        assert_eq!(PrAsks::load(&path).branch("t1"), Some("dcc/cupom"));
         // Two weeks on, the answers are history.
         let mut old = PrAsks::load(&path);
         for answered in &mut old.answers {

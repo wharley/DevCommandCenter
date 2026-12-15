@@ -176,16 +176,26 @@ impl TeamRoom {
             .map(|agent| agent.avatar.clone());
         let colors = cx.theme().colors.clone();
         let mut cards = Vec::new();
-        let branch = ask.branch.clone();
+        // Git's branch, else the one an answer kept (a completed task's
+        // worktree is no longer read): never the base a task falls back to.
+        let branch = ask
+            .facts
+            .git
+            .as_ref()
+            .map(|git| git.branch.clone())
+            .filter(|branch| !branch.trim().is_empty())
+            .or_else(|| stored.and_then(|asks| asks.branch(task_id)))
+            .unwrap_or_default();
         let ship_args = Args::default()
             .with("branch", branch.clone())
             .with("project", ask.project_name.clone());
         let ship_question = |cx: &Context<Self>| {
-            question(
-                cx.t_with("agents.prAsk.ship.title", &ship_args),
-                &branch,
-                &colors,
-            )
+            let key = if branch.is_empty() {
+                "agents.prAsk.ship.titleNoBranch"
+            } else {
+                "agents.prAsk.ship.title"
+            };
+            question(cx.t_with(key, &ship_args), &branch, &colors)
         };
         // "Abrir PR?": pending, refused, or answered.
         let key = ship_key(task_id);

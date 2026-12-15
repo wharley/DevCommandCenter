@@ -41,6 +41,28 @@ fn file(backend: &HttpBackend) -> std::path::PathBuf {
         .unwrap_or_else(|| std::path::PathBuf::from(pr_asks::FILE))
 }
 
+/// The branch checked out at `root`, read from git's own files: a
+/// worktree's `.git` names its directory, whose `HEAD` names the branch.
+fn checked_out_branch(root: &std::path::Path) -> Option<String> {
+    let dot_git = root.join(".git");
+    let git_dir = if dot_git.is_dir() {
+        dot_git
+    } else {
+        let pointer = std::fs::read_to_string(&dot_git).ok()?;
+        let dir = std::path::PathBuf::from(pointer.trim().strip_prefix("gitdir:")?.trim());
+        if dir.is_absolute() {
+            dir
+        } else {
+            root.join(dir)
+        }
+    };
+    let head = std::fs::read_to_string(git_dir.join("HEAD")).ok()?;
+    head.trim()
+        .strip_prefix("ref: refs/heads/")
+        .map(str::to_string)
+        .filter(|branch| !branch.is_empty())
+}
+
 /// `{ship, merges: [{number, answer}], deliversItself}` for the task.
 pub(super) fn ask_json(asks: &pr_asks::PrAsks, task_id: &str, delivers_itself: bool) -> Value {
     let ship = asks
@@ -101,8 +123,19 @@ pub(super) async fn answer(
 ) -> Result<Json<Value>, HttpApiError> {
     let answer = Answer::from_key(&input.answer)
         .ok_or_else(|| HttpApiError::BadRequest(format!("unknown answer {}", input.answer)))?;
+    // The branch as the worktree has it now, for when the task is completed.
+    let branch = match SqliteWorkspaceRepo::open(&backend.workspace.db_path) {
+        Ok(repo) => repo
+            .get_workspace(&WorkspaceId(workspace_id.clone()))
+            .await
+            .ok()
+            .flatten()
+            .and_then(|workspace| workspace.worktree_path)
+            .and_then(|root| checked_out_branch(std::path::Path::new(&root))),
+        Err(_) => None,
+    };
     let path = file(&backend);
-    pr_asks::put(&path, &workspace_id, input.number, answer);
+    pr_asks::put(&path, &workspace_id, input.number, answer, branch);
     Ok(Json(pr_asks::read(&path, |asks| {
         ask_json(asks, &workspace_id, false)
     })))
@@ -115,9 +148,9 @@ mod tests {
     #[test]
     fn the_cards_read_every_answer_about_the_task() {
         let mut asks = pr_asks::PrAsks::default();
-        asks.put("w1", None, Answer::Opened);
-        asks.put("w1", Some(214), Answer::NotNow);
-        asks.put("w2", None, Answer::NotNow);
+        asks.put("w1", None, Answer::Opened, None);
+        asks.put("w1", Some(214), Answer::NotNow, None);
+        asks.put("w2", None, Answer::NotNow, None);
         let value = ask_json(&asks, "w1", true);
         assert_eq!(value["ship"], "opened");
         assert_eq!(
@@ -126,5 +159,28 @@ mod tests {
         );
         assert_eq!(value["deliversItself"], true);
         assert_eq!(ask_json(&asks, "w3", false)["ship"], Value::Null);
+    }
+
+    #[test]
+    fn the_branch_is_read_from_the_worktree_git_points_to() {
+        let dir = tempfile::tempdir().unwrap();
+        let git_dir = dir.path().join("repo/.git/worktrees/w1");
+        std::fs::create_dir_all(&git_dir).unwrap();
+        std::fs::write(git_dir.join("HEAD"), "ref: refs/heads/dcc/fix/404\n").unwrap();
+        let worktree = dir.path().join("w1");
+        std::fs::create_dir_all(&worktree).unwrap();
+        std::fs::write(
+            worktree.join(".git"),
+            format!("gitdir: {}\n", git_dir.display()),
+        )
+        .unwrap();
+        assert_eq!(
+            checked_out_branch(&worktree).as_deref(),
+            Some("dcc/fix/404")
+        );
+        // A detached head names no branch.
+        std::fs::write(git_dir.join("HEAD"), "a41f9c2e\n").unwrap();
+        assert_eq!(checked_out_branch(&worktree), None);
+        assert_eq!(checked_out_branch(&dir.path().join("none")), None);
     }
 }

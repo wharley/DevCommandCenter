@@ -16,9 +16,6 @@ pub struct TaskAsk {
     pub agent_id: String,
     pub project_id: String,
     pub project_name: String,
-    /// The task's branch: git's when read, else the one it was made on
-    /// (a completed task's worktree is gone and git is no longer read).
-    pub branch: String,
     /// When its own conversation's turn ended, as stored.
     pub ended_at: String,
     /// The worktree, where the forge is read from.
@@ -91,10 +88,6 @@ impl Sidebar {
             agent_id: opened.agent_id.clone(),
             project_id: task.project_id.clone(),
             project_name,
-            branch: snapshot
-                .and_then(|snapshot| snapshot.git.as_ref())
-                .and_then(|git| git.current_branch.clone())
-                .unwrap_or_else(|| task.branch.clone()),
             ended_at,
             root: task
                 .worktree_path

@@ -128,8 +128,14 @@ impl TeamRoom {
         answer: Answer,
         cx: &mut Context<Self>,
     ) {
+        // The branch as git reads it now: a completed task's is not read.
+        let branch = self
+            .sidebar
+            .read(cx)
+            .task_ask(task_id, false)
+            .and_then(|ask| ask.facts.git.map(|git| git.branch));
         if cx.has_global::<PrAsks>() {
-            cx.update_global::<PrAsks, _>(|asks, _| asks.put(task_id, number, answer));
+            cx.update_global::<PrAsks, _>(|asks, _| asks.put(task_id, number, answer, branch));
         }
         cx.notify();
     }

@@ -1013,6 +1013,7 @@
       "refused": "✕ It did not work: {{reason}} · the card stays open",
       "ship": {
         "title": "Open a PR for {{branch}} in {{project}}?",
+        "titleNoBranch": "Open a PR for the task in {{project}}?",
         "files_one": "{{count}} file · +{{additions}} −{{deletions}}",
         "files_other": "{{count}} files · +{{additions}} −{{deletions}}",
         "nothingSent": "Nothing was sent yet. \"Now\" commits, pushes and opens the PR with the task's text.",
