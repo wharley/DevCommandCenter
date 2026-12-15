@@ -46,6 +46,7 @@ pub struct ClaudeSdkSidecarAdapter {
 struct ProviderRuntimeState {
     sessions: Mutex<HashMap<String, Arc<SessionRuntime>>>,
     account_usage: Mutex<HashMap<String, ProviderAccountUsage>>,
+    usage_gate: crate::claude_usage_gate::UsageGate,
     claude_cli_version: std::sync::RwLock<Option<String>>,
 }
 
@@ -625,14 +626,24 @@ async fn claude_oauth_access_token(runtime: Option<&ProviderRuntimeConfig>) -> O
     claude_oauth_token_from_keychain(runtime).await
 }
 
+/// What Anthropic said when asked for a sign-in's usage.
+enum ClaudeUsageAnswer {
+    Usage(ProviderAccountUsage),
+    /// No token, or a lapsed one: usage waits for Claude's next turn.
+    NotAsked,
+    /// 429: asked too often, by DCC or another app with the same token.
+    Refused(Option<Duration>),
+}
+
 async fn fetch_claude_account_usage(
     runtime: Option<&ProviderRuntimeConfig>,
-) -> Result<Option<ProviderAccountUsage>> {
+) -> Result<ClaudeUsageAnswer> {
     let Some(token) = claude_oauth_access_token(runtime).await else {
-        return Ok(None);
+        return Ok(ClaudeUsageAnswer::NotAsked);
     };
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
+        .user_agent(concat!("dev-command-center/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|error| {
             CoreError::Provider(format!("failed to build Claude usage client: {error}"))
@@ -651,7 +662,12 @@ async fn fetch_claude_account_usage(
     // would sign the person's own Claude out. Until then, usage waits for
     // activity like an account without a token.
     if status == reqwest::StatusCode::UNAUTHORIZED {
-        return Ok(None);
+        return Ok(ClaudeUsageAnswer::NotAsked);
+    }
+    if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return Ok(ClaudeUsageAnswer::Refused(
+            crate::claude_usage_gate::retry_after(response.headers()),
+        ));
     }
     if !status.is_success() {
         return Err(CoreError::Provider(format!(
@@ -662,7 +678,7 @@ async fn fetch_claude_account_usage(
         .json::<Value>()
         .await
         .map_err(|error| CoreError::Provider(format!("invalid Claude usage response: {error}")))?;
-    parse_claude_oauth_account_usage(&value).map(Some)
+    parse_claude_oauth_account_usage(&value).map(ClaudeUsageAnswer::Usage)
 }
 
 fn provider_runtime_cache_key(runtime: Option<&ProviderRuntimeConfig>) -> String {
@@ -701,6 +717,9 @@ async fn cache_claude_account_usage(state: &ProviderRuntimeState, cache_key: &st
         usage.windows.push(window);
     }
     usage.updated_at = Utc::now().to_rfc3339();
+    if let Some(path) = crate::claude_usage_gate::default_store_path() {
+        crate::claude_usage_gate::save(&path, cache_key, usage);
+    }
 }
 
 impl ClaudeSdkSidecarAdapter {
@@ -1463,16 +1482,39 @@ impl Provider for ClaudeSdkSidecarAdapter {
         runtime: Option<&ProviderRuntimeConfig>,
     ) -> Result<Option<ProviderAccountUsage>> {
         let cache_key = provider_runtime_cache_key(runtime);
-        let cached_usage = self
-            .runtime
-            .account_usage
-            .lock()
-            .await
-            .get(&cache_key)
-            .cloned();
+        let store = crate::claude_usage_gate::default_store_path();
+        let cached_usage = match self.runtime.account_usage.lock().await.get(&cache_key) {
+            Some(usage) => Some(usage.clone()),
+            None => store
+                .as_deref()
+                .and_then(|path| crate::claude_usage_gate::load_saved(path, &cache_key)),
+        }
+        .map(|mut usage| {
+            usage.is_cached = true;
+            usage
+        });
+        let awaiting = || ProviderAccountUsage {
+            provider_id: self.id.clone(),
+            state: ProviderAccountUsageState::AwaitingActivity,
+            windows: Vec::new(),
+            reset_credits: None,
+            plan_type: None,
+            extras: Vec::new(),
+            updated_at: Utc::now().to_rfc3339(),
+            is_cached: true,
+        };
+        let gate = &self.runtime.usage_gate;
+        let now = std::time::Instant::now();
+        if !gate.may_ask(&cache_key, cached_usage.is_some(), now) {
+            return Ok(Some(cached_usage.unwrap_or_else(awaiting)));
+        }
+        gate.asked(&cache_key, now);
 
         match fetch_claude_account_usage(runtime).await {
-            Ok(Some(usage)) => {
+            Ok(ClaudeUsageAnswer::Usage(usage)) => {
+                if let Some(path) = store.as_deref() {
+                    crate::claude_usage_gate::save(path, &cache_key, &usage);
+                }
                 self.runtime
                     .account_usage
                     .lock()
@@ -1480,24 +1522,12 @@ impl Provider for ClaudeSdkSidecarAdapter {
                     .insert(cache_key, usage.clone());
                 Ok(Some(usage))
             }
-            Ok(None) => Ok(Some(cached_usage.unwrap_or_else(|| ProviderAccountUsage {
-                provider_id: self.id.clone(),
-                state: ProviderAccountUsageState::AwaitingActivity,
-                windows: Vec::new(),
-                reset_credits: None,
-                plan_type: None,
-                extras: Vec::new(),
-                updated_at: Utc::now().to_rfc3339(),
-                is_cached: true,
-            }))),
-            Err(error) => {
-                if let Some(mut usage) = cached_usage {
-                    usage.is_cached = true;
-                    Ok(Some(usage))
-                } else {
-                    Err(error)
-                }
+            Ok(ClaudeUsageAnswer::Refused(retry_after)) => {
+                gate.refused(&cache_key, retry_after, std::time::Instant::now());
+                Ok(Some(cached_usage.unwrap_or_else(awaiting)))
             }
+            Ok(ClaudeUsageAnswer::NotAsked) => Ok(Some(cached_usage.unwrap_or_else(awaiting))),
+            Err(error) => cached_usage.map(Some).ok_or(error),
         }
     }
 }
