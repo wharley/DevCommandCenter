@@ -1,9 +1,12 @@
 //! The usage rings at the rail's foot (`docs/mockups/trilho-lateral.html`,
-//! local; T3's usage rings): one per enabled provider that reports its
-//! plan, filled by how much of its tightest window is spent, amber near the
-//! end and red at it. A click opens Uso; the tip says what is left and when
-//! it renews. Read when the app opens and every few minutes after, off the
-//! UI thread; the providers' own gates keep the reads cheap.
+//! local; Synara's `AppRailUsage`): one per account of each enabled provider
+//! that reports its plan, at most four, so a second account (pessoal and
+//! Zedy) is seen without opening the picker. A ring holds what is left of
+//! the account's tightest window, like a battery: green, then yellow, orange
+//! and red as it runs out. An account other than the system login carries a
+//! dot, and the tip names it. A click opens Uso. Read when the app opens and
+//! every few minutes after, off the UI thread; the providers' own gates keep
+//! the reads cheap.
 
 use dcc_core::domain::provider::{ProviderAccountUsageState, ProviderUsageWindow};
 use gpui::{
@@ -13,7 +16,7 @@ use gpui::{
 
 use super::{Sidebar, SidebarEvent};
 use crate::data::desktop_api::DesktopApi;
-use crate::data::provider_usage::{Severity, severity, short_time, tightest};
+use crate::data::provider_usage::{short_time, tightest};
 use crate::i18n::{Args, I18n, Locale, Translate};
 use crate::project::ProviderIcon;
 use crate::theme::ActiveTheme;
@@ -28,11 +31,18 @@ const RETRY_MS: i64 = 30 * 1000;
 const SIZE: f32 = 28.0;
 const STROKE: f32 = 2.5;
 
-/// A provider's ring: its tightest window.
+/// At most this many rings (Synara's `MAX_RAIL_USAGE_ACCOUNTS`).
+const MAX_RINGS: usize = 4;
+
+/// An account's ring: its tightest window.
 #[derive(Clone, Debug)]
 pub struct UsageRing {
     pub provider: String,
     pub label: String,
+    /// The account, `None` for the system login.
+    pub account: Option<String>,
+    /// The account's name, when the provider has more than one.
+    pub account_label: Option<String>,
     pub window: ProviderUsageWindow,
 }
 
@@ -41,6 +51,8 @@ pub(super) struct UsageRings {
     pub(super) rings: Vec<UsageRing>,
     /// When the last read started (`0`: never).
     read_at_ms: i64,
+    /// A read has answered since the app opened.
+    answered: bool,
 }
 
 impl Sidebar {
@@ -58,38 +70,71 @@ impl Sidebar {
                 .background_executor()
                 .spawn(async move {
                     let providers = api.providers().ok()?;
-                    let rings = providers
-                        .into_iter()
-                        .filter(|provider| {
-                            provider.enabled && provider.capabilities.supports_account_usage
-                        })
-                        .filter_map(|provider| {
-                            let usage = api.provider_usage(&provider.id.0, None).ok()??;
-                            if !matches!(usage.state, ProviderAccountUsageState::Available) {
-                                return None;
+                    let accounts = api.provider_accounts().unwrap_or_default();
+                    let store = crate::data::provider_runtime::load();
+                    let mut rings = Vec::new();
+                    for provider in providers.iter().filter(|provider| {
+                        provider.enabled && provider.capabilities.supports_account_usage
+                    }) {
+                        let mine = accounts
+                            .iter()
+                            .filter(|account| {
+                                provider.capabilities.supports_accounts
+                                    && account.provider_id == provider.id
+                            })
+                            .map(|account| (Some(account.id.clone()), Some(account.label.clone())));
+                        let several = provider.capabilities.supports_accounts
+                            && accounts
+                                .iter()
+                                .any(|account| account.provider_id == provider.id);
+                        for (account, label) in std::iter::once((None, None)).chain(mine) {
+                            if rings.len() == MAX_RINGS {
+                                break;
                             }
-                            let window = tightest(Some(&usage))?.clone();
-                            Some(UsageRing {
+                            let mut runtime = store.runtime_for(provider);
+                            runtime.account_id = account.clone();
+                            let Some(usage) = api
+                                .provider_usage(&provider.id.0, Some(&runtime))
+                                .ok()
+                                .flatten()
+                            else {
+                                continue;
+                            };
+                            if !matches!(usage.state, ProviderAccountUsageState::Available) {
+                                continue;
+                            }
+                            let Some(window) = tightest(Some(&usage)).cloned() else {
+                                continue;
+                            };
+                            rings.push(UsageRing {
                                 provider: provider.id.0.clone(),
                                 label: provider.label.clone(),
+                                account: account.clone(),
+                                // The system login is named only beside another account.
+                                account_label: several.then(|| label.unwrap_or_default()),
                                 window,
-                            })
-                        })
-                        .collect::<Vec<_>>();
+                            });
+                        }
+                    }
                     Some(rings)
                 })
                 .await;
             let _ = this.update(cx, |sidebar, cx| match rings {
-                Some(rings) => sidebar.set_usage_rings(rings, cx),
+                Some(rings) => {
+                    sidebar.usage_rings.answered = true;
+                    sidebar.set_usage_rings(rings, cx)
+                }
                 None => sidebar.usage_rings.read_at_ms = now_ms - REFRESH_MS + RETRY_MS,
             });
         })
         .detach();
     }
 
-    /// Whether the plans were read since the app opened.
+    /// Whether a read of the plans has answered since the app opened (until
+    /// then they are read in the background too: the desktop may still be
+    /// starting).
     pub(super) fn usage_rings_read(&self) -> bool {
-        self.usage_rings.read_at_ms != 0
+        self.usage_rings.answered
     }
 
     pub fn set_usage_rings(&mut self, rings: Vec<UsageRing>, cx: &mut Context<Self>) {
@@ -98,13 +143,28 @@ impl Sidebar {
     }
 }
 
-/// The ring's colour: the foreground's green while there is room, amber
-/// near the end, red at it.
-fn ring_color(window: &ProviderUsageWindow, cx: &gpui::App) -> Hsla {
-    match severity(window) {
-        Some(Severity::Critical) => cx.theme().colors.destructive,
-        Some(Severity::Warning) => crate::theme::tailwind::AMBER_500.hsla(),
-        None => crate::theme::tailwind::EMERALD_500.hsla(),
+/// What is left, as the ring holds it (an exhausted window holds nothing).
+fn left(window: &ProviderUsageWindow) -> f32 {
+    if window.is_exhausted {
+        0.0
+    } else {
+        (window.remaining_percent as f32 / 100.0).clamp(0.0, 1.0)
+    }
+}
+
+/// `railUsageRingTone`: green with more than half left, yellow, orange
+/// from a quarter, red from a tenth.
+fn ring_color(window: &ProviderUsageWindow) -> Hsla {
+    use crate::theme::tailwind::{EMERALD_500, ORANGE_500, RED_500, YELLOW_500};
+    let left = left(window) * 100.0;
+    if left <= 10.0 {
+        RED_500.hsla()
+    } else if left <= 25.0 {
+        ORANGE_500.hsla()
+    } else if left <= 50.0 {
+        YELLOW_500.hsla()
+    } else {
+        EMERALD_500.hsla()
     }
 }
 
@@ -165,15 +225,40 @@ fn tip(ring: &UsageRing, cx: &Context<Sidebar>) -> SharedString {
             )
         })
         .unwrap_or_default();
-    format!("{} · {left} ({name}){reset}", ring.label).into()
+    let who = match &ring.account_label {
+        Some(account) if account.is_empty() => {
+            format!("{} · {}", ring.label, cx.t("usageLimit.defaultAccount"))
+        }
+        Some(account) => format!("{} · {account}", ring.label),
+        None => ring.label.clone(),
+    };
+    format!("{who} · {left} ({name}){reset}").into()
 }
 
 fn ring(ring: &UsageRing, cx: &mut Context<Sidebar>) -> AnyElement {
     let track = cx.theme().colors.muted_foreground.opacity(0.22);
-    let color = ring_color(&ring.window, cx);
-    let used = (ring.window.used_percent as f32 / 100.0).clamp(0.0, 1.0);
-    let used = if ring.window.is_exhausted { 1.0 } else { used };
-    let id = format!("rail-usage-{}", ring.provider);
+    let color = ring_color(&ring.window);
+    let left = left(&ring.window);
+    let id = format!(
+        "rail-usage-{}-{}",
+        ring.provider,
+        ring.account.as_deref().unwrap_or("default")
+    );
+    // A second account's mark, so the two rings of one provider part.
+    let dot = ring
+        .account
+        .is_some()
+        .then(|| {
+            div()
+                .absolute()
+                .top(px(6.5))
+                .right(px(6.0))
+                .size(px(5.0))
+                .rounded_full()
+                .border_1()
+                .border_color(cx.theme().colors.sidebar)
+                .bg(crate::theme::tailwind::SKY_500.hsla())
+        });
     let face = div()
         .id(SharedString::from(id.clone()))
         .debug_selector({
@@ -194,7 +279,7 @@ fn ring(ring: &UsageRing, cx: &mut Context<Sidebar>) -> AnyElement {
                 |_, _, _| {},
                 move |bounds, _, window, _| {
                     paint_arc(bounds, 1.0, track, window);
-                    paint_arc(bounds, used, color, window);
+                    paint_arc(bounds, left, color, window);
                 },
             )
             .absolute()
@@ -203,6 +288,7 @@ fn ring(ring: &UsageRing, cx: &mut Context<Sidebar>) -> AnyElement {
             .size(px(SIZE)),
         )
         .child(ProviderIcon::new(&ring.provider).size(13.0))
+        .children(dot)
         .on_click(cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::OpenUsage)));
     Tooltip::text(SharedString::from(format!("tip-{id}")), face, tip(ring, cx))
         .side(Side::Right)

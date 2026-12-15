@@ -202,7 +202,12 @@ fn rail_picture() {
             sidebar.apply_for_tests(data, cx);
             sidebar.state.selected_task_id = Some("w-one".into());
             sidebar.set_usage_rings(
-                vec![ring("claude", "Claude Code", 62.0), ring("codex", "Codex", 88.0)],
+                vec![
+                    ring("claude", "Claude Code", 29.0),
+                    zedy(52.0),
+                    ring("codex", "Codex", 80.0),
+                    ring("antigravity", "Antigravity", 0.0),
+                ],
                 cx,
             );
         })
@@ -306,6 +311,8 @@ fn ring(provider: &str, label: &str, used: f64) -> super::UsageRing {
     super::UsageRing {
         provider: provider.into(),
         label: label.into(),
+        account: None,
+        account_label: None,
         window: dcc_core::domain::provider::ProviderUsageWindow {
             id: "five_hour".into(),
             used_percent: used,
@@ -315,6 +322,14 @@ fn ring(provider: &str, label: &str, used: f64) -> super::UsageRing {
             is_exhausted: false,
         },
     }
+}
+
+/// A second account of a provider: its own ring, named in the tip.
+fn zedy(used: f64) -> super::UsageRing {
+    let mut ring = ring("claude", "Claude Code", used);
+    ring.account = Some("zedy".into());
+    ring.account_label = Some("Zedy".into());
+    ring
 }
 
 /// The plans' rings take Uso's place at the rail's foot once a provider
@@ -343,12 +358,14 @@ fn usage_rings_stand_for_uso_once_a_plan_is_known(cx: &mut TestAppContext) {
         .detach()
     });
     cx.run_until_parked();
-    assert!(cx.debug_bounds("rail-usage-claude").is_none(), "no plan yet");
+    assert!(cx.debug_bounds("rail-usage-claude-default").is_none(), "no plan yet");
+    // One ring per account: the system login and Zedy each have theirs.
     sidebar.update(cx, |sidebar, cx| {
-        sidebar.set_usage_rings(vec![ring("claude", "Claude Code", 62.0)], cx)
+        sidebar.set_usage_rings(vec![ring("claude", "Claude Code", 62.0), zedy(52.0)], cx)
     });
     cx.run_until_parked();
-    let bounds = cx.debug_bounds("rail-usage-claude").expect("the ring");
+    assert!(cx.debug_bounds("rail-usage-claude-zedy").is_some());
+    let bounds = cx.debug_bounds("rail-usage-claude-default").expect("the ring");
     cx.simulate_click(bounds.center(), Modifiers::none());
     cx.run_until_parked();
     assert!(
