@@ -173,10 +173,16 @@ fn text(message: String, is_error: bool) -> Value {
 /// A watch, as `list` shows it.
 fn shown(watch: &AgentWatch) -> Value {
     let state = &watch.state;
+    // A check-back runs once, at its time: an interval would read as a
+    // delay (`everyMinutes` made an agent expect up to 5 min late).
+    let every = match &watch.target {
+        WatchTarget::CheckBack { .. } => None,
+        _ => Some(watch.every_minutes),
+    };
     json!({
         "watchId": watch.id,
         "what": describe(&watch.target),
-        "everyMinutes": watch.every_minutes,
+        "everyMinutes": every,
         "note": watch.note,
         "value": state.value,
         "checkedAt": state.checked_at,
@@ -343,5 +349,27 @@ mod tests {
             assert!(!call_is_well_formed(&Some(call.clone())), "{call}");
         }
         assert_eq!(definition()["name"], WATCH_TOOL);
+    }
+
+    #[test]
+    fn a_check_back_lists_no_interval() {
+        let watch = |target| AgentWatch {
+            id: "w1".to_string(),
+            agent_id: "a".to_string(),
+            session_id: "s".to_string(),
+            target,
+            note: String::new(),
+            every_minutes: 5,
+            created_at: "2026-12-15T15:00:00Z".to_string(),
+            state: WatchState::default(),
+        };
+        let back = shown(&watch(WatchTarget::CheckBack {
+            at: "2026-12-15T15:05:00Z".to_string(),
+        }));
+        assert!(back["everyMinutes"].is_null());
+        let page = shown(&watch(WatchTarget::Url {
+            url: "https://example.com".to_string(),
+        }));
+        assert_eq!(page["everyMinutes"], 5);
     }
 }
