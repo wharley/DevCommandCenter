@@ -9,7 +9,7 @@ use gpui::{AnyElement, AppContext, Context, Entity, IntoElement, Subscription, W
 use super::Shell;
 use crate::data::mcp_advanced::SessionContext;
 use crate::prefs::Prefs;
-use crate::screens::settings::{SectionId, Settings, SettingsEvent, SettingsState};
+use crate::screens::settings::{PAGES, SectionId, Settings, SettingsEvent, SettingsState};
 
 pub(super) type OpenSettings = (Entity<Settings>, Subscription);
 
@@ -20,9 +20,25 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Provedores and Conectores are pages beside the rail now.
+        if let Some(section) = section.filter(|section| PAGES.contains(section)) {
+            self.open_place(section, window, cx);
+            return;
+        }
         if self.settings.is_some() {
             return;
         }
+        let state = self.settings_state(cx);
+        let settings = cx.new(|cx| Settings::new(state, section, window, cx));
+        let events = cx.subscribe_in(&settings, window, |shell, _, event, window, cx| {
+            shell.on_settings_event(event, false, window, cx)
+        });
+        self.settings = Some((settings, events));
+        cx.notify();
+    }
+
+    /// What Settings opens with: the preferences and the task on screen.
+    pub(super) fn settings_state(&self, cx: &Context<Self>) -> SettingsState {
         let conversation = self.conversation.read(cx);
         let root = conversation.workspace_path();
         let name = conversation
@@ -48,47 +64,52 @@ impl Shell {
                 }),
             })
             .unwrap_or_default();
-        let state = SettingsState {
+        SettingsState {
             theme: self.prefs.theme,
             locale: self.prefs.locale,
             density: self.prefs.density,
             workspace: (name, root),
             default_pick: conversation.composer.read(cx).settings.global_pick.clone(),
             session,
-        };
-        let settings = cx.new(|cx| Settings::new(state, section, window, cx));
-        let events = cx.subscribe_in(&settings, window, |shell, _, event, window, cx| {
-            match event {
-                SettingsEvent::Closed => shell.settings = None,
-                SettingsEvent::OpenShortcuts => shell.shortcuts_open = true,
-                SettingsEvent::DefaultPick(pick) => {
-                    let composer = shell.conversation.read(cx).composer.clone();
-                    composer.update(cx, |composer, cx| {
-                        composer.set_default_pick(pick.clone(), cx)
-                    });
-                }
-                SettingsEvent::ProvidersChanged => {
-                    let composer = shell.conversation.read(cx).composer.clone();
-                    composer.update(cx, |composer, cx| composer.invalidate_catalog(cx));
-                }
-                SettingsEvent::Theme(theme) => {
-                    shell.update_prefs(|prefs| prefs.theme = *theme);
-                    crate::theme::Theme::init(*theme, cx);
-                    crate::theme::Theme::sync_with_window(window, cx);
-                }
-                SettingsEvent::Locale(locale) => {
-                    shell.update_prefs(|prefs| prefs.locale = *locale);
-                    crate::i18n::I18n::init(*locale, cx);
-                }
-                SettingsEvent::Density(density) => {
-                    shell.update_prefs(|prefs| prefs.density = *density);
-                    cx.set_global(*density);
-                }
+        }
+    }
+
+    /// What Settings changed, from the dialog or a page (a page never
+    /// closes: it stays until another place is picked).
+    pub(super) fn on_settings_event(
+        &mut self,
+        event: &SettingsEvent,
+        from_page: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            SettingsEvent::Closed if from_page => {}
+            SettingsEvent::Closed => self.settings = None,
+            SettingsEvent::OpenShortcuts => self.shortcuts_open = true,
+            SettingsEvent::DefaultPick(pick) => {
+                let composer = self.conversation.read(cx).composer.clone();
+                composer.update(cx, |composer, cx| composer.set_default_pick(pick.clone(), cx));
             }
-            cx.refresh_windows();
-            cx.notify();
-        });
-        self.settings = Some((settings, events));
+            SettingsEvent::ProvidersChanged => {
+                let composer = self.conversation.read(cx).composer.clone();
+                composer.update(cx, |composer, cx| composer.invalidate_catalog(cx));
+            }
+            SettingsEvent::Theme(theme) => {
+                self.update_prefs(|prefs| prefs.theme = *theme);
+                crate::theme::Theme::init(*theme, cx);
+                crate::theme::Theme::sync_with_window(window, cx);
+            }
+            SettingsEvent::Locale(locale) => {
+                self.update_prefs(|prefs| prefs.locale = *locale);
+                crate::i18n::I18n::init(*locale, cx);
+            }
+            SettingsEvent::Density(density) => {
+                self.update_prefs(|prefs| prefs.density = *density);
+                cx.set_global(*density);
+            }
+        }
+        cx.refresh_windows();
         cx.notify();
     }
 

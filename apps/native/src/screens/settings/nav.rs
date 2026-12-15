@@ -4,7 +4,7 @@
 
 use gpui::{AnyElement, BoxShadow, Context, FontWeight, Window, div, point, prelude::*, px};
 
-use super::{AVAILABLE, Group, SectionId, Settings};
+use super::{AVAILABLE, Group, PAGES, SectionId, Settings};
 use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
 use crate::theme::color::mix_oklab;
@@ -22,6 +22,7 @@ impl Settings {
                     .filter(move |section| section.group() == *group)
             })
             .copied()
+            .filter(|section| !PAGES.contains(section))
             .filter(|section| {
                 let key = section.key();
                 let haystack = format!(

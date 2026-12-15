@@ -2,7 +2,7 @@
 //! 86vh, the surface edge): the navigation, then the section's eyebrow,
 //! title and description over its scrolling content.
 
-use gpui::{Context, FontWeight, Render, Window, div, prelude::*, px};
+use gpui::{AnyElement, Context, FontWeight, Render, Window, div, prelude::*, px};
 
 use super::{SectionId, Settings, SettingsEvent};
 use crate::i18n::Translate;
@@ -11,18 +11,21 @@ use crate::ui::{Dialog, Tracked};
 
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let colors = theme.colors.clone();
-        let edge = crate::ui::surface_edge(theme);
-        let viewport = window.viewport_size();
-        let width = (f32::from(viewport.width) * 0.94).min(1140.0);
-        let height = (f32::from(viewport.height) * 0.86).min(790.0);
-        let key = self.active.key();
-        let navigation = self.navigation(window, cx);
-        let content = match self.active {
+        if self.page {
+            return self.page_view(cx);
+        }
+        self.dialog_view(window, cx)
+    }
+}
+
+impl Settings {
+    /// The open section's content.
+    pub(super) fn section_content(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        match self.active {
             SectionId::General => self.general(cx),
             SectionId::Agents => self.agents_section(cx),
             SectionId::Appearance => self.appearance(cx),
+            SectionId::Model if self.page => self.providers_page(cx),
             SectionId::Model => self.providers_section(cx),
             SectionId::DecisionProvider => self.decision_section(cx),
             SectionId::AiMemory => self.memory_section(cx),
@@ -35,9 +38,12 @@ impl Render for Settings {
             SectionId::Shortcuts => self.shortcuts_section(cx),
             SectionId::Experimental => self.experimental(cx),
             SectionId::Voice => self.voice_section(cx),
-        };
-        let confirm = self
-            .confirm_dialog(cx)
+        }
+    }
+
+    /// A confirmation or a sheet over the section, if one is open.
+    pub(super) fn overlay(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.confirm_dialog(cx)
             .or_else(|| self.remove_account_dialog(cx))
             .or_else(|| self.reset_dialog(cx))
             .or_else(|| self.forge_connect_dialog(cx))
@@ -56,7 +62,20 @@ impl Render for Settings {
                     .connect
                     .as_ref()
                     .map(|(dialog, _)| dialog.clone().into_any_element())
-            });
+            })
+    }
+
+    fn dialog_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let colors = theme.colors.clone();
+        let edge = crate::ui::surface_edge(theme);
+        let viewport = window.viewport_size();
+        let width = (f32::from(viewport.width) * 0.94).min(1140.0);
+        let height = (f32::from(viewport.height) * 0.86).min(790.0);
+        let key = self.active.key();
+        let navigation = self.navigation(window, cx);
+        let content = self.section_content(cx);
+        let confirm = self.overlay(cx);
         let close = cx.entity().downgrade();
         let focus = gpui::Focusable::focus_handle(self.search.read(cx), cx);
         Dialog::new("settings-dialog", move |_: &mut Window, cx| {
@@ -141,5 +160,6 @@ impl Render for Settings {
                 )
                 .children(confirm),
         )
+        .into_any_element()
     }
 }

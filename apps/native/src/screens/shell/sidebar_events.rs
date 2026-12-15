@@ -52,9 +52,7 @@ impl Shell {
             SidebarEvent::OpenHelp => self.open_help(None, window, cx),
             SidebarEvent::OpenUsage => self.open_usage(cx),
             SidebarEvent::OpenSettings => self.open_settings(None, window, cx),
-            SidebarEvent::OpenSettingsSection(section) => {
-                self.open_settings(Some(*section), window, cx)
-            }
+            SidebarEvent::OpenPlace(section) => self.open_place(*section, window, cx),
             SidebarEvent::ShowTasks => self.show_tasks(cx),
             SidebarEvent::OpenSkills => self.open_skills(window, cx),
             SidebarEvent::OpenFeedback => self.open_feedback(window, cx),

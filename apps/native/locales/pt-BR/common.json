@@ -3332,7 +3332,7 @@
       },
       "connections": {
         "label": "Conexões",
-        "description": "Celulares pareados com este desktop e outras máquinas com DCC."
+        "description": "Celulares e outros DCCs que entram neste computador."
       },
       "shortcuts": {
         "label": "Atalhos",
@@ -4356,6 +4356,12 @@
       "taskLimit": {
         "title": "Tarefas ao mesmo tempo",
         "body": "Até {{limit}} tarefas de agentes rodando juntas. As que passam disso ficam \"Na fila\" e começam sozinhas quando uma termina, na ordem em que chegaram."
+      }
+    },
+    "pages": {
+      "machines": {
+        "label": "Máquinas",
+        "description": "As tarefas rodam na máquina escolhida, com os agentes e as contas de lá. Este Mac pode ser só a tela."
       }
     }
   },

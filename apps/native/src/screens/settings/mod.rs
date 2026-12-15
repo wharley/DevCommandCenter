@@ -17,6 +17,7 @@ mod git;
 mod languages;
 mod memory;
 mod nav;
+mod page;
 mod preview;
 mod providers;
 mod room_notices;
@@ -173,8 +174,16 @@ pub const AVAILABLE: [SectionId; 15] = [
     SectionId::Account,
 ];
 
+/// Sections that are pages of their own, beside the rail, and not in the
+/// dialog's navigation: Provedores and Conectores (Máquinas is the page side
+/// of Conexões).
+pub const PAGES: [SectionId; 2] = [SectionId::Model, SectionId::Integrations];
+
 pub struct Settings {
     active: SectionId,
+    /// Shown as a page in the window (Máquinas, Provedores, Conectores), not
+    /// as the dialog.
+    page: bool,
     search: Entity<TextInput>,
     /// The open task's name and checkout, for the navigation's footer.
     workspace: (Option<String>, Option<String>),
@@ -251,6 +260,7 @@ impl Settings {
             .unwrap_or(AVAILABLE[0]);
         let mut settings = Self {
             active,
+            page: false,
             search,
             workspace: state.workspace,
             session: state.session,
@@ -360,6 +370,17 @@ impl Settings {
         self.scroll
             .set_offset(gpui::point(gpui::px(0.0), gpui::px(0.0)));
         cx.notify();
+    }
+
+    /// The section as a page of the window, without the dialog around it.
+    pub fn into_page(mut self) -> Self {
+        self.page = true;
+        self
+    }
+
+    /// The section a page shows.
+    pub fn section(&self) -> SectionId {
+        self.active
     }
 
     fn select_first_match(&mut self, cx: &mut Context<Self>) {

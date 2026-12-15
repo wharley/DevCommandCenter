@@ -72,13 +72,14 @@ fn it_opens_on_a_section_it_has_and_the_search_narrows(cx: &mut TestAppContext) 
     );
     assert!(cx.debug_bounds("settings-section-appearance").is_some());
     assert!(cx.debug_bounds("settings-section-experimental").is_some());
-    assert!(cx.debug_bounds("settings-section-model").is_some());
+    // Provedores and Conectores are pages beside the rail now.
+    assert!(cx.debug_bounds("settings-section-model").is_none());
     assert!(
         cx.debug_bounds("settings-section-decisionProvider")
             .is_some()
     );
     assert!(cx.debug_bounds("settings-section-aiMemory").is_some());
-    assert!(cx.debug_bounds("settings-section-integrations").is_some());
+    assert!(cx.debug_bounds("settings-section-integrations").is_none());
     assert!(cx.debug_bounds("settings-section-computerUse").is_some());
     assert!(cx.debug_bounds("settings-section-connections").is_some());
     cx.simulate_input("experim");

@@ -30,6 +30,7 @@ mod merge;
 mod notes;
 mod onboarding;
 mod palette;
+mod places;
 mod pr_watch;
 mod quick_open;
 mod regions;
@@ -90,6 +91,8 @@ pub enum Surface {
     Agent,
     /// "Pull Requests" (`globalSurface: "pullRequests"`).
     PullRequests,
+    /// A page beside the rail: Máquinas, Provedores or Conectores.
+    Place(crate::screens::settings::SectionId),
 }
 
 gpui::actions!(
@@ -193,6 +196,8 @@ pub struct Shell {
     session_search: Option<session_search::OpenSearch>,
     /// Settings, while open.
     settings: Option<settings::OpenSettings>,
+    /// The page beside the rail last opened (Máquinas, Provedores, Conectores).
+    place: Option<places::OpenPlace>,
     /// Skills, while open.
     skills: Option<skills::OpenSkills>,
     /// "Feedback DCC", while open.
@@ -499,6 +504,7 @@ impl Shell {
             feedback: None,
             skills: None,
             settings: None,
+            place: None,
             terminal,
             _terminal_events: terminal_events,
             _terminal_counts: terminal_counts,
@@ -819,6 +825,7 @@ impl Shell {
             Surface::NewTask => Some(NavPage::NewTask),
             Surface::PullRequests => Some(NavPage::PullRequests),
             Surface::Agent => Some(NavPage::Agents),
+            Surface::Place(section) => Some(NavPage::Place(section)),
             _ => None,
         };
         self.sidebar
@@ -1204,6 +1211,10 @@ impl Render for Shell {
                 Surface::PullRequests => {
                     self.hide_browser_page(cx);
                     self.pr_hub_element()
+                }
+                Surface::Place(_) => {
+                    self.hide_browser_page(cx);
+                    self.place_element()
                 }
             }))
             .children(self.floating_terminal_overlay(window, cx))

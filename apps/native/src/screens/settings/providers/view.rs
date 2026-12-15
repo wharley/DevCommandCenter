@@ -77,6 +77,58 @@ impl Settings {
             .into_any_element()
     }
 
+    /// Provedores as a page: the providers down the left, each one's detail
+    /// beside it, both scrolling.
+    pub(in super::super) fn providers_page(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(current) = self.providers.current().cloned() else {
+            return div()
+                .p(px(28.0))
+                .child(self.providers_section(cx))
+                .into_any_element();
+        };
+        let colors = cx.theme().colors.clone();
+        let edge = crate::ui::surface_edge(cx.theme());
+        let catalog = self.providers.catalog.clone().unwrap_or_default();
+        let list = catalog
+            .iter()
+            .map(|provider| self.rail_item(provider, provider.id == current.id, cx))
+            .collect::<Vec<_>>();
+        div()
+            .debug_selector(|| "settings-providers".into())
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .child(
+                div()
+                    .id("providers-page-list")
+                    .flex_none()
+                    .w(px(248.0))
+                    .h_full()
+                    .overflow_y_scroll()
+                    .border_r_1()
+                    .border_color(edge)
+                    .bg(colors.muted.opacity(0.25))
+                    .p(px(8.0))
+                    .child(div().flex().flex_col().gap(px(4.0)).children(list)),
+            )
+            .child(
+                div()
+                    .id("providers-page-detail")
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .child(
+                        div()
+                            .max_w(px(860.0))
+                            .child(self.provider_detail(&current, cx)),
+                    ),
+            )
+            .into_any_element()
+    }
+
     fn rail_item(
         &self,
         provider: &ProviderDescriptor,

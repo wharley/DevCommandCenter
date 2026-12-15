@@ -107,6 +107,10 @@ impl Sidebar {
         match self.current_page {
             Some(NavPage::PullRequests) => Some(Area::PullRequests),
             Some(NavPage::Agents) => Some(Area::Agents),
+            Some(NavPage::Place(SectionId::Connections)) => Some(Area::Machines),
+            Some(NavPage::Place(SectionId::Model)) => Some(Area::Providers),
+            Some(NavPage::Place(SectionId::Integrations)) => Some(Area::Connectors),
+            Some(NavPage::Place(_)) => None,
             Some(NavPage::NewTask) | None => Some(Area::Tasks),
         }
     }
@@ -123,9 +127,9 @@ impl Sidebar {
             Area::PullRequests => SidebarEvent::OpenPullRequests,
             Area::Agents => SidebarEvent::OpenAgents,
             Area::Notes => SidebarEvent::OpenNotes,
-            Area::Machines => SidebarEvent::OpenSettingsSection(SectionId::Connections),
-            Area::Providers => SidebarEvent::OpenSettingsSection(SectionId::Model),
-            Area::Connectors => SidebarEvent::OpenSettingsSection(SectionId::Integrations),
+            Area::Machines => SidebarEvent::OpenPlace(SectionId::Connections),
+            Area::Providers => SidebarEvent::OpenPlace(SectionId::Model),
+            Area::Connectors => SidebarEvent::OpenPlace(SectionId::Integrations),
             Area::Skills => SidebarEvent::OpenSkills,
         };
         cx.emit(event);

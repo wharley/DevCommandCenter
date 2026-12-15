@@ -289,7 +289,7 @@ fn the_rail_places_ask_for_their_page(cx: &mut TestAppContext) {
     assert_eq!(go(Area::Tasks, cx), Some(SidebarEvent::ToggleCollapsed));
     assert_eq!(
         go(Area::Providers, cx),
-        Some(SidebarEvent::OpenSettingsSection(SectionId::Model))
+        Some(SidebarEvent::OpenPlace(SectionId::Model))
     );
     sidebar.update(cx, |sidebar, cx| {
         sidebar.set_current_page(Some(super::NavPage::PullRequests), cx)

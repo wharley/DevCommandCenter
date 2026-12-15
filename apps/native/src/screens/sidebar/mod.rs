@@ -116,9 +116,8 @@ pub enum SidebarEvent {
     },
     /// The rail's Tasks, from another area: the task on screen, or a new one.
     ShowTasks,
-    /// A place of the settings opened at its section (Máquinas, Provedores,
-    /// Conectores, until they are pages of their own).
-    OpenSettingsSection(crate::screens::settings::SectionId),
+    /// A page beside the rail: Máquinas, Provedores or Conectores.
+    OpenPlace(crate::screens::settings::SectionId),
     OpenUsage,
     OpenSkills,
     OpenFeedback,

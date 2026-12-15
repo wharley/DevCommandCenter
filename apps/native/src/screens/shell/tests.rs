@@ -961,3 +961,43 @@ fn the_floating_terminal_opens_over_any_screen_in_the_corner(cx: &mut TestAppCon
     cx.run_until_parked();
     assert!(cx.debug_bounds("floating-terminal").is_some());
 }
+
+/// Provedores, Conectores and Máquinas are pages beside the rail: the rail
+/// opens them in the main area, the dialog no longer lists the first two,
+/// and an old way into a section (Agentes' "Conectores") lands on its page.
+#[gpui::test]
+fn the_rails_places_open_as_pages_not_the_dialog(cx: &mut TestAppContext) {
+    use super::Surface;
+    use crate::screens::settings::SectionId;
+    use crate::screens::sidebar::SidebarEvent;
+    let (shell, cx, _dir) = open_shell(cx, Prefs::default());
+    let sidebar = shell.read_with(cx, |shell, _| shell.sidebar.clone());
+    sidebar.update(cx, |_, cx| cx.emit(SidebarEvent::OpenPlace(SectionId::Model)));
+    cx.run_until_parked();
+    shell.read_with(cx, |shell, _| {
+        assert_eq!(shell.surface, Surface::Place(SectionId::Model));
+        assert!(shell.settings.is_none(), "no dialog");
+    });
+    assert!(cx.debug_bounds("settings-page").is_some());
+    assert!(cx.debug_bounds("settings-dialog").is_none());
+
+    sidebar.update(cx, |_, cx| cx.emit(SidebarEvent::OpenSettings));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("settings-dialog").is_some());
+    assert!(cx.debug_bounds("settings-section-model").is_none());
+    assert!(cx.debug_bounds("settings-section-integrations").is_none());
+    assert!(cx.debug_bounds("settings-section-connections").is_some());
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+
+    cx.update(|window, cx| {
+        shell.update(cx, |shell, cx| {
+            shell.open_settings(Some(SectionId::Integrations), window, cx)
+        })
+    });
+    cx.run_until_parked();
+    shell.read_with(cx, |shell, _| {
+        assert_eq!(shell.surface, Surface::Place(SectionId::Integrations));
+        assert!(shell.settings.is_none());
+    });
+}

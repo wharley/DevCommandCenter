@@ -3332,7 +3332,7 @@
       },
       "connections": {
         "label": "Connections",
-        "description": "Phones paired with this desktop, and other machines running DCC."
+        "description": "Phones and other DCCs that reach this computer."
       },
       "shortcuts": {
         "label": "Shortcuts",
@@ -4356,6 +4356,12 @@
       "taskLimit": {
         "title": "Tasks at once",
         "body": "Up to {{limit}} agent tasks running together. The ones past it wait \"Queued\" and start by themselves when one ends, in the order they came."
+      }
+    },
+    "pages": {
+      "machines": {
+        "label": "Machines",
+        "description": "Tasks run on the machine you pick, with its agents and accounts. This Mac can be just the screen."
       }
     }
   },
