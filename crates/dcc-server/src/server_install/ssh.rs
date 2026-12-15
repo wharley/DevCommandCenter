@@ -32,6 +32,8 @@ pub enum Auth {
     Password(String),
     /// The agent, `~/.ssh/config`'s keys and DCC's own.
     Keys,
+    /// A key file the person picked ("ou usar minha chave SSH").
+    KeyFile(PathBuf),
 }
 
 /// What went wrong reaching the machine, said once.
@@ -215,7 +217,7 @@ pub fn options(dir: &Path, target: &Target, auth: &Auth) -> Vec<String> {
             "PreferredAuthentications=password,keyboard-interactive".to_string(),
             "NumberOfPasswordPrompts=1".to_string(),
         ]),
-        Auth::Keys => args.push("BatchMode=yes".to_string()),
+        Auth::Keys | Auth::KeyFile(_) => args.push("BatchMode=yes".to_string()),
     }
     args.into_iter()
         .flat_map(|option| ["-o".to_string(), option])
@@ -287,8 +289,14 @@ pub async fn run(
     command.args(options(dir, target, auth));
     // DCC's key, before the destination (after it, it is the remote command).
     let key = dir.join("id_ed25519");
-    if key.exists() && matches!(auth, Auth::Keys) {
-        command.arg("-i").arg(&key);
+    match auth {
+        Auth::Keys if key.exists() => {
+            command.arg("-i").arg(&key);
+        }
+        Auth::KeyFile(path) => {
+            command.arg("-i").arg(path);
+        }
+        _ => {}
     }
     command
         .args(["-p", &target.port.to_string(), "-l", &target.user])

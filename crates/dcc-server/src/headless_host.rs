@@ -75,6 +75,7 @@ pub fn serve(options: ServeOptions) -> Result<(), String> {
         resource_dir,
         plugin,
     } = options;
+    keep_files_private_to_writers();
     std::fs::create_dir_all(&app_data_dir)
         .map_err(|error| format!("não deu para criar {}: {error}", app_data_dir.display()))?;
     let port = HttpConfig::load()
@@ -127,6 +128,18 @@ pub fn serve(options: ServeOptions) -> Result<(), String> {
     })?;
     runtime.shutdown_timeout(Duration::from_secs(5));
     Ok(())
+}
+
+/// Nothing it creates is writable by the group or others: Ubuntu's user
+/// umask (002) left the data folder group-writable, and the session runtime
+/// refuses such a folder.
+fn keep_files_private_to_writers() {
+    #[cfg(unix)]
+    // SAFETY: umask only swaps the process's file mode mask.
+    unsafe {
+        let current = libc::umask(0o022);
+        libc::umask(current | 0o022);
+    }
 }
 
 fn report(host: &Host, port: u16) {
