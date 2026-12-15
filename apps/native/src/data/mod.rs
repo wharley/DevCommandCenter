@@ -73,6 +73,7 @@ pub mod keep_awake;
 pub mod loader;
 pub mod lsp;
 pub mod machines;
+pub mod servers;
 pub mod local_branches;
 pub mod mcp_advanced;
 pub mod menu_bar;

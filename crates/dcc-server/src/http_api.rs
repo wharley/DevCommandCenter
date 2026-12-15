@@ -92,6 +92,7 @@ mod keep_awake;
 mod local_branches;
 mod machine_tasks;
 mod machines;
+mod servers;
 mod mcp;
 mod mcp_request;
 mod menu_bar;
@@ -1350,6 +1351,7 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .merge(remote_devices::routes())
         .merge(machine_tasks::routes())
         .merge(machines::routes())
+        .merge(servers::routes())
         .merge(pull_request_hub::routes())
         .merge(issue_hub::routes());
     let protected_routes = if backend.terminals {

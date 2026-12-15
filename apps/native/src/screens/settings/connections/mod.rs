@@ -7,6 +7,8 @@
 
 mod machines;
 mod relay;
+mod servers;
+mod servers_view;
 mod view;
 
 use std::time::{Duration, Instant};
@@ -47,6 +49,8 @@ pub(super) struct Connections {
     pub(super) machines: machines::Machines,
     /// A machine's pairing link, pasted.
     pub(super) machine_link: Entity<TextInput>,
+    /// "Adicionar servidor": the form and its steps.
+    pub(in crate::screens::settings) servers: servers::Servers,
     started: bool,
     poll: Option<Task<()>>,
     _input: Subscription,
@@ -81,9 +85,11 @@ impl Connections {
         });
         let machine_link =
             cx.new(|cx| TextInput::new(window, cx).with_placeholder("dcc://pair#…"));
+        let servers = servers::Servers::new(window, cx);
         Self {
             machines: machines::Machines::default(),
             machine_link,
+            servers,
             devices: Vec::new(),
             loading: false,
             revoking: None,
@@ -140,6 +146,8 @@ impl Settings {
                         settings.load_relay(false, cx);
                         settings.load_approvals(cx);
                     }
+                    // A server being added: its steps.
+                    settings.follow_server_job(cx);
                     // The QR's countdown.
                     if settings.connections.pairing.is_some() {
                         cx.notify();

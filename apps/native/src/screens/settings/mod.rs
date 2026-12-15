@@ -36,6 +36,8 @@ mod tests_connectors;
 mod tests_mcp_advanced;
 #[cfg(test)]
 mod tests_providers;
+#[cfg(test)]
+mod tests_servers;
 mod version;
 mod view;
 mod voice;

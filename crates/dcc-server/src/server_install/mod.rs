@@ -5,10 +5,12 @@
 
 pub mod host_key;
 pub mod install;
+pub mod jobs;
 pub mod pair;
 pub mod probe;
 pub mod scripts;
 pub mod ssh;
+pub mod ssh_config;
 
 #[cfg(test)]
 mod tests {

@@ -213,9 +213,11 @@ impl Settings {
             Some(Reach::Offline) => (colors.muted_foreground.opacity(0.5), "offline".into()),
             _ => (colors.muted_foreground.opacity(0.5), "conferindo…".into()),
         };
-        // The machine's own name once it answered; the listed one until then.
+        // The name the person gave wins; a machine paired without one
+        // ("DCC AB12-…") shows its own once it answered.
+        let unnamed = machine.name.starts_with("DCC ");
         let name = match reach {
-            Some(Reach::Online(card)) if !card.name.is_empty() => card.name.clone(),
+            Some(Reach::Online(card)) if unnamed && !card.name.is_empty() => card.name.clone(),
             _ => machine.name.clone(),
         };
         let id = machine.id.clone();
@@ -266,7 +268,103 @@ impl Settings {
             .into_any_element()
     }
 
+    /// Screen 1 of the mockup: what the page says, its two ways to add a
+    /// machine, "Este Mac" first and the machines under it.
     pub(super) fn machines_card(&self, cx: &mut Context<Self>) -> AnyElement {
+        let colors = cx.theme().colors.clone();
+        let machines = &self.connections.machines;
+        let show_link = self.connections.servers.show_link;
+        let rows: Vec<AnyElement> = machines
+            .list
+            .iter()
+            .map(|machine| self.machine_row(machine, cx))
+            .collect();
+        let head =
+            div()
+                .p(px(16.0))
+                .flex()
+                .items_center()
+                .justify_end()
+                .gap(px(12.0))
+                .child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .gap(px(8.0))
+                        .child(
+                            Button::new("settings-machine-paste-link")
+                                .variant(ButtonVariant::Ghost)
+                                .size(ButtonSize::Sm)
+                                .text_size(12.0)
+                                .on_click(cx.listener(|settings, _, _, cx| {
+                                    let servers = &mut settings.connections.servers;
+                                    servers.show_link = !servers.show_link;
+                                    cx.notify();
+                                }))
+                                .child("Colar link de outro DCC"),
+                        )
+                        .child(
+                            Button::new("settings-server-add")
+                                .variant(ButtonVariant::Default)
+                                .size(ButtonSize::Sm)
+                                .text_size(12.0)
+                                .on_click(cx.listener(|settings, _, _, cx| {
+                                    settings.open_add_server(true, cx)
+                                }))
+                                .child(icon_label(
+                                    Icon::new("plus").size(14.0).into_any_element(),
+                                    "Adicionar servidor",
+                                )),
+                        ),
+                );
+        let this_mac = div()
+            .debug_selector(|| "settings-machine-this-mac".into())
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .px(px(16.0))
+            .py(px(10.0))
+            .border_t_1()
+            .border_color(colors.border.opacity(0.6))
+            .child(
+                Icon::new("laptop")
+                    .size(16.0)
+                    .color(colors.muted_foreground),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .text_size(px(13.0))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child("Este Mac"),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(11.0))
+                            .text_color(colors.muted_foreground)
+                            .child(if machines.this_computer.is_empty() {
+                                "onde o app está aberto".to_string()
+                            } else {
+                                format!("onde o app está aberto · {}", machines.this_computer)
+                            }),
+                    ),
+            );
+        card(cx)
+            .debug_selector(|| "settings-machines".into())
+            .child(head)
+            .when(show_link, |card| card.child(self.link_section(cx)))
+            .child(this_mac)
+            .children(rows)
+            .into_any_element()
+    }
+
+    /// "Colar link de outro DCC": pairing with a DCC that is already
+    /// installed, from the link it shows.
+    fn link_section(&self, cx: &mut Context<Self>) -> AnyElement {
         let colors = cx.theme().colors.clone();
         let machines = &self.connections.machines;
         let empty = self
@@ -276,128 +374,70 @@ impl Settings {
             .text()
             .trim()
             .is_empty();
-        let rows: Vec<AnyElement> = machines
-            .list
-            .iter()
-            .map(|machine| self.machine_row(machine, cx))
-            .collect();
-        card(cx)
-            .debug_selector(|| "settings-machines".into())
+        div()
+            .debug_selector(|| "settings-machine-link-section".into())
+            .px(px(16.0))
+            .pb(px(14.0))
             .child(
                 div()
-                    .p(px(16.0))
-                    .child(
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.0))
+                    .text_size(px(12.0))
+                    .line_height(px(18.0))
+                    .children(STEPS.iter().enumerate().map(|(index, step)| {
                         div()
                             .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .text_size(px(14.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(Icon::new("server").size(16.0))
-                            .child("Conectar a outra máquina"),
-                    )
-                    .child(
-                        div()
-                            .mt(px(6.0))
-                            .text_size(px(12.0))
-                            .line_height(px(18.0))
-                            .text_color(colors.muted_foreground)
-                            .child(
-                                "Rode tarefas num DCC que está em outro computador, como o servidor \
-                                 de casa ou a máquina de um colega. As tarefas usam as contas e os \
-                                 projetos de lá.",
-                            ),
-                    )
-                    .child(
-                        div()
-                            .mt(px(10.0))
-                            .flex()
-                            .flex_col()
-                            .gap(px(4.0))
-                            .text_size(px(12.0))
-                            .line_height(px(18.0))
-                            .children(STEPS.iter().enumerate().map(|(index, step)| {
-                                div()
-                                    .flex()
-                                    .gap(px(8.0))
-                                    .child(
-                                        div()
-                                            .flex_none()
-                                            .w(px(14.0))
-                                            .text_color(colors.muted_foreground)
-                                            .child(format!("{}.", index + 1)),
-                                    )
-                                    .child(div().flex_1().min_w_0().child(*step))
-                            })),
-                    )
-                    .child(
-                        div()
-                            .mt(px(10.0))
-                            .text_size(px(11.0))
-                            .line_height(px(17.0))
-                            .text_color(colors.muted_foreground)
-                            .child(
-                                "Só entra um link dcc://pair… gerado pelo DCC da outra máquina. Uma \
-                                 máquina compartilhada pelo Claude (Remote Control) ou por outro app \
-                                 não funciona aqui.",
-                            ),
-                    )
-                    .child(
-                        div()
-                            .mt(px(12.0))
-                            .flex()
-                            .items_center()
                             .gap(px(8.0))
                             .child(
                                 div()
-                                    .debug_selector(|| "settings-machine-link".into())
-                                    .flex_1()
-                                    .min_w_0()
-                                    .rounded(px(8.0))
-                                    .border_1()
-                                    .border_color(colors.border)
-                                    .bg(colors.background)
-                                    .p(px(8.0))
-                                    .font_family(cx.theme().fonts.mono.clone())
-                                    .text_size(px(12.0))
-                                    .child(self.connections.machine_link.clone()),
+                                    .flex_none()
+                                    .w(px(14.0))
+                                    .text_color(colors.muted_foreground)
+                                    .child(format!("{}.", index + 1)),
                             )
-                            .child(
-                                Button::new("settings-machine-add")
-                                    .size(ButtonSize::Sm)
-                                    .text_size(12.0)
-                                    .disabled(empty || machines.pairing)
-                                    .on_click(
-                                        cx.listener(|settings, _, _, cx| settings.add_machine(cx)),
-                                    )
-                                    .child(if machines.pairing {
-                                        icon_label(
-                                            spinner("settings-machine-pairing", 14.0)
-                                                .into_any_element(),
-                                            "Aguardando aprovação na máquina…",
-                                        )
-                                    } else {
-                                        icon_label(
-                                            Icon::new("plus").size(14.0).into_any_element(),
-                                            "Adicionar máquina",
-                                        )
-                                    }),
-                            ),
+                            .child(div().flex_1().min_w_0().child(*step))
+                    })),
+            )
+            .child(
+                div()
+                    .mt(px(10.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .debug_selector(|| "settings-machine-link".into())
+                            .flex_1()
+                            .min_w_0()
+                            .rounded(px(8.0))
+                            .border_1()
+                            .border_color(colors.border)
+                            .bg(colors.background)
+                            .p(px(8.0))
+                            .font_family(cx.theme().fonts.mono.clone())
+                            .text_size(px(12.0))
+                            .child(self.connections.machine_link.clone()),
+                    )
+                    .child(
+                        Button::new("settings-machine-add")
+                            .size(ButtonSize::Sm)
+                            .text_size(12.0)
+                            .disabled(empty || machines.pairing)
+                            .on_click(cx.listener(|settings, _, _, cx| settings.add_machine(cx)))
+                            .child(if machines.pairing {
+                                icon_label(
+                                    spinner("settings-machine-pairing", 14.0).into_any_element(),
+                                    "Aguardando aprovação na máquina…",
+                                )
+                            } else {
+                                icon_label(
+                                    Icon::new("plus").size(14.0).into_any_element(),
+                                    "Adicionar máquina",
+                                )
+                            }),
                     ),
             )
-            .when(!machines.this_computer.is_empty(), |card| {
-                card.child(
-                    div()
-                        .debug_selector(|| "settings-machines-code".into())
-                        .px(px(16.0))
-                        .pb(px(12.0))
-                        .font_family(cx.theme().fonts.mono.clone())
-                        .text_size(px(11.0))
-                        .text_color(colors.muted_foreground)
-                        .child(format!("este computador: {}", machines.this_computer)),
-                )
-            })
-            .children(rows)
             .into_any_element()
     }
 }

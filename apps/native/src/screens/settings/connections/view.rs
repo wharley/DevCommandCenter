@@ -136,21 +136,24 @@ impl Settings {
             .text_size(px(12.0))
             .line_height(px(18.0))
             .text_color(colors.muted_foreground)
-            .child(if self.page {
-                "Computadores com DCC onde você roda tarefas a partir deste. Conectar a uma máquina \
-                 não abre este computador para ela."
-            } else {
+            .child(
                 "Celulares e outros DCCs que você deixou entrar neste computador. Quem está aqui \
-                 roda tarefas e agentes nele."
-            });
+                 roda tarefas e agentes nele.",
+            );
+        // The page's heading already says what machines are for.
         let page = div()
             .debug_selector(|| "settings-connections".into())
             .flex()
             .flex_col()
             .gap(px(12.0))
-            .child(hint);
+            .when(!self.page, |page| page.child(hint));
         if self.page {
-            page.child(self.machines_card(cx)).into_any_element()
+            let shown = match self.connections.servers.adding {
+                None => self.machines_card(cx),
+                Some(super::servers::Adding::Form) => self.server_form(cx),
+                Some(_) => self.server_steps(cx),
+            };
+            page.child(shown).into_any_element()
         } else {
             page.child(header)
                 .children(self.relay_card(cx))
