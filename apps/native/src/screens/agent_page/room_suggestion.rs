@@ -2,8 +2,9 @@
 //! conversation shows the team its folders suggest (Synara's project scan,
 //! `dcc_core::domain::agent_suggestions`): a row per agent with its folders
 //! and "Criar…" (the editor, filled), "Criar os N" and "Agora não". Read
-//! from the folders, no model; nothing is made before a click, and the card
-//! goes for good once answered (`team-arrival.json`).
+//! from the folders, no model; nothing is made before a click. "Agora não"
+//! closes the card for good; a team made from it answers it only while it
+//! is there (`team_made`, Synara #2674).
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -22,6 +23,7 @@ use crate::agent::AgentAvatarView;
 use crate::data::agent_proposals::new_record;
 use crate::data::agents::AgentRecord;
 use crate::data::team_arrival::{TeamArrival, scan_folders};
+use crate::data::team_made::MadeState;
 use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
 use crate::ui::{Button, ButtonSize, ButtonVariant, Toaster};
@@ -169,7 +171,18 @@ impl TeamRoom {
         };
         let ids: Vec<String> = projects.iter().map(|(id, _, _)| id.clone()).collect();
         let new = self.suggestions.arrival.new_projects(&ids);
+        let team: Vec<String> = agents.iter().map(|agent| agent.id.clone()).collect();
         for (id, name, root) in projects {
+            // A team made from the card answers it while it is there; one
+            // of them deleted, the project is asked again (Synara #2674).
+            match self.suggestions.arrival.made_state(&id, &team) {
+                Some(MadeState::Here) => continue,
+                Some(MadeState::Gone) => {
+                    self.suggestions.arrival.forget_made(&id);
+                    self.suggestions.scanned.remove(&id);
+                }
+                None => {}
+            }
             if !new.contains(&id)
                 || self.suggestions.scanned.contains_key(&id)
                 || !self.suggestions.scanning.insert(id.clone())
@@ -197,9 +210,17 @@ impl TeamRoom {
         }
     }
 
-    /// "Agora não", or its team made.
-    fn close_suggestion(&mut self, project_id: &str, cx: &mut Context<Self>) {
-        self.suggestions.arrival.mark_project(project_id);
+    /// "Agora não" (for good), or its team made (`made`: while it is there).
+    fn close_suggestion(
+        &mut self,
+        project_id: &str,
+        made: Option<Vec<String>>,
+        cx: &mut Context<Self>,
+    ) {
+        match made {
+            Some(ids) => self.suggestions.arrival.mark_made(project_id, ids),
+            None => self.suggestions.arrival.mark_project(project_id),
+        }
         self.suggestions
             .scanned
             .insert(project_id.to_string(), None);
@@ -223,20 +244,21 @@ impl TeamRoom {
             let made = cx
                 .background_executor()
                 .spawn(async move {
+                    let mut ids = Vec::new();
                     for draft in &drafts {
                         let body = serde_json::to_value(draft).map_err(|error| {
                             crate::data::desktop_api::ApiError::Failed(error.to_string())
                         })?;
-                        api.create_agent(&body)?;
+                        ids.push(api.create_agent(&body)?);
                     }
-                    Ok::<_, crate::data::desktop_api::ApiError>(())
+                    Ok::<_, crate::data::desktop_api::ApiError>(ids)
                 })
                 .await;
             let _ = room.update(cx, |room, cx| {
                 room.suggestions.making = false;
                 match made {
-                    Ok(()) => {
-                        room.close_suggestion(&project_id, cx);
+                    Ok(ids) => {
+                        room.close_suggestion(&project_id, Some(ids), cx);
                         if !cfg!(test) {
                             room.sidebar
                                 .update(cx, |sidebar, cx| sidebar.reload_now(cx));
@@ -348,7 +370,9 @@ impl TeamRoom {
         let not_now = Button::new("room-suggest-not-now")
             .variant(ButtonVariant::Ghost)
             .size(ButtonSize::Sm)
-            .on_click(cx.listener(move |room, _, _, cx| room.close_suggestion(&project_id, cx)))
+            .on_click(
+                cx.listener(move |room, _, _, cx| room.close_suggestion(&project_id, None, cx)),
+            )
             .child(cx.t("agents.suggest.notNow"));
         let folders: Vec<String> = suggestion.folders.clone();
         Some(
@@ -580,7 +604,32 @@ mod tests {
                 .unwrap()
                 .contains("apps/web")
         );
-        // Made: the card goes for good.
+        // Made: the card goes while the team it made is there.
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("room-suggest").is_none());
+        room.read_with(cx, |room, _| {
+            assert_eq!(
+                room.suggestions
+                    .arrival
+                    .made_state("shop", &["a-1".into(), "a-2".into()]),
+                Some(crate::data::team_made::MadeState::Here)
+            );
+        });
+        // Those agents deleted (the team here never had them once the list
+        // caught up): the same project is asked again, with what is missing
+        // (Synara #2674).
+        room.update(cx, |room, cx| {
+            room.suggestions.arrival.age_made(10);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.refresh());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("room-suggest").is_some());
+        assert!(cx.debug_bounds("room-suggest-all").is_some());
+        // "Agora não" closes it for good.
+        let later = cx.debug_bounds("room-suggest-not-now").unwrap();
+        cx.simulate_click(later.center(), Modifiers::none());
         cx.run_until_parked();
         assert!(cx.debug_bounds("room-suggest").is_none());
         room.read_with(cx, |room, _| {

@@ -213,7 +213,7 @@ impl AgentPage {
                             .child(line),
                     ),
             );
-        if needs {
+        let row = if needs {
             card_trigger(
                 self,
                 format!("team-row-{index}"),
@@ -225,7 +225,9 @@ impl AgentPage {
             )
         } else {
             row.into_any_element()
-        }
+        };
+        // Its menu on a right click (`team_menu`).
+        self.with_agent_menu(index, &agent_id, coordinator, row, cx)
     }
 
     /// The agent picked is shown (not "Novo agente" in the editor).

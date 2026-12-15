@@ -27,7 +27,9 @@ pub fn clean_paths(paths: Vec<String>) -> Result<Vec<String>, String> {
             || path.contains(['\n', '\r'])
             || path.split('/').any(|part| part == "..")
         {
-            return Err(format!("agent folder is not a path inside the project: {path}"));
+            return Err(format!(
+                "agent folder is not a path inside the project: {path}"
+            ));
         }
         clean.push(path);
     }
@@ -119,11 +121,19 @@ pub fn teammates_block(
         .map(|mate| {
             let role = mate.role.split(['\n', '.']).next().unwrap_or("").trim();
             let role: String = role.chars().take(160).collect();
-            let mut line = format!(
-                "- {}: {role}; projects: {}",
-                mate.name,
-                projects_label(&mate.projects, names)
-            );
+            let mut line = if role.is_empty() {
+                format!(
+                    "- {}; projects: {}",
+                    mate.name,
+                    projects_label(&mate.projects, names)
+                )
+            } else {
+                format!(
+                    "- {}: {role}; projects: {}",
+                    mate.name,
+                    projects_label(&mate.projects, names)
+                )
+            };
             if !mate.paths.is_empty() {
                 line.push_str(&format!("; folders: {}", mate.paths.join(", ")));
             }
@@ -150,7 +160,10 @@ mod tests {
     #[test]
     fn folders_are_kept_as_typed_inside_the_project() {
         assert_eq!(
-            clean_paths(split_paths(" ./apps/web/**, /packages/ui/** ,apps/web/**,\n")).unwrap(),
+            clean_paths(split_paths(
+                " ./apps/web/**, /packages/ui/** ,apps/web/**,\n"
+            ))
+            .unwrap(),
             strings(&["apps/web/**", "packages/ui/**"])
         );
         assert!(clean_paths(strings(&["../secrets"])).is_err());
@@ -190,7 +203,10 @@ mod tests {
         // Two of a kind are told apart by their project.
         frontend.projects = strings(&["loja-app", "site", "gone"]);
         let block = teammates_block(&[&frontend], &names).unwrap();
-        assert!(block.contains("; projects: Checkout (loja-app), Site, gone; folders:"), "{block}");
+        assert!(
+            block.contains("; projects: Checkout (loja-app), Site, gone; folders:"),
+            "{block}"
+        );
     }
 
     #[test]

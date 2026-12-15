@@ -3,6 +3,7 @@
 
 mod agent_wake;
 mod agents;
+mod agents_menu_actions;
 mod annotation;
 mod appshot;
 mod bootstrap;
@@ -1024,6 +1025,18 @@ impl Render for Shell {
                 }),
             )
             .on_action(cx.listener(|this, _: &CaptureNote, _, cx| this.capture_note(cx)))
+            .on_action(cx.listener(|this, _: &crate::app::agents_menu::OpenAgents, window, cx| {
+                this.open_agents(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &crate::app::agents_menu::NewAgent, window, cx| {
+                this.menu_new_agent(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &crate::app::agents_menu::ToggleAgentsPause, _, cx| {
+                this.menu_toggle_pause(cx)
+            }))
+            .on_action(cx.listener(|this, _: &crate::app::agents_menu::StopAllAgents, window, cx| {
+                this.menu_stop_all(window, cx)
+            }))
             .on_action(cx.listener(|this, _: &ToggleCodeFiles, _, cx| {
                 this.toggle_code_column(CodeColumnTab::Files, cx)
             }))

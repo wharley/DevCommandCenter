@@ -11,12 +11,9 @@ use super::editor::AgentEditor;
 use crate::data::composer_settings::{DEFAULT_EFFORT, EffortChoice, clamp_effort};
 use crate::data::model_picker::ModelFavorite;
 use crate::i18n::Translate;
-use crate::project::ProviderIcon;
-use crate::screens::composer::picker::{PickerState, model_menu};
+use crate::screens::composer::picker::PickerState;
 use crate::screens::composer::picker_host::ModelPickerHost;
 use crate::theme::ActiveTheme;
-use crate::ui::Icon;
-use crate::ui::popover::PopoverSide;
 
 impl AgentEditor {
     pub(super) fn set_execution(
@@ -220,42 +217,6 @@ impl AgentEditor {
                 .children(choices)
                 .into_any_element(),
         )
-    }
-
-    /// The field's trigger and its picker.
-    pub(super) fn runs_on_field(&self, cx: &mut Context<Self>) -> AnyElement {
-        let colors = cx.theme().colors.clone();
-        let summary = self.summary(cx);
-        let trigger = div()
-            .id("agent-editor-runs-on")
-            .debug_selector(|| "agent-editor-runs-on".into())
-            .flex()
-            .h(px(36.0))
-            .w_full()
-            .items_center()
-            .gap(px(8.0))
-            .rounded(px(8.0))
-            .border_1()
-            .border_color(colors.border.opacity(0.8))
-            .bg(colors.background)
-            .px(px(10.0))
-            .text_size(px(13.0))
-            .text_color(colors.foreground)
-            .cursor_pointer()
-            .hover(|trigger| trigger.bg(colors.accent.opacity(0.5)))
-            .children(
-                self.provider_id
-                    .as_deref()
-                    .map(|provider| ProviderIcon::new(provider).size(15.0)),
-            )
-            .child(div().flex_1().min_w_0().truncate().child(summary))
-            .child(
-                Icon::new("chevron-down")
-                    .size(14.0)
-                    .color(colors.muted_foreground),
-            )
-            .into_any_element();
-        model_menu(self, "agent-runs-popover", trigger, PopoverSide::Bottom, cx)
     }
 }
 

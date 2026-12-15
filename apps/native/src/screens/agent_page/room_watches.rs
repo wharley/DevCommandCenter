@@ -34,10 +34,11 @@ impl TeamRoom {
                 .text_size(px(11.5))
                 .text_color(colors.muted_foreground)
                 .child(Icon::new(icon).size(12.0).color(colors.muted_foreground))
-                .child(div().truncate().child(cx.t_with(
-                    key,
-                    &Args::default().with("about", about.to_string()),
-                )))
+                .child(
+                    div()
+                        .truncate()
+                        .child(cx.t_with(key, &Args::default().with("about", about.to_string()))),
+                )
                 .into_any_element(),
         )
     }

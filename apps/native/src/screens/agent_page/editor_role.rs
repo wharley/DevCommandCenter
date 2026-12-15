@@ -1,6 +1,13 @@
-//! The person's own agent: "Novo agente" opens the editor on a blank one;
-//! its role (what it is and does, sent with each of its turns) is needed to
-//! save. A built-in agent's role is DCC's.
+//! The person's own agent: "Novo agente" opens the editor on a blank one; a
+//! name and its projects are needed to create it, "O que faz" is optional
+//! (Synara #2661). A built-in agent's role is DCC's.
+
+/// What "Criar" says is missing, by its field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Missing {
+    Name,
+    Projects,
+}
 
 use dcc_core::domain::agent::{AgentAvatar, MAX_AGENT_KICKOFF_CHARS, MAX_AGENT_ROLE_CHARS};
 
@@ -45,9 +52,22 @@ impl AgentEditor {
         self.agent.id.is_empty()
     }
 
-    /// A name, and for the person's own agent a role, within their limits.
+    /// What "Criar" still needs, in the order the sheet asks it: a name
+    /// (the code team brings its own) and, for a new agent, its projects.
+    pub(crate) fn missing(&self, cx: &gpui::App) -> Vec<Missing> {
+        let mut missing = Vec::new();
+        if !self.team && self.name.read(cx).text().trim().is_empty() {
+            missing.push(Missing::Name);
+        }
+        if self.is_new() && !self.projects_chosen {
+            missing.push(Missing::Projects);
+        }
+        missing
+    }
+
+    /// Nothing missing, and "O que faz" (optional) within its limit.
     pub(crate) fn can_save(&self, cx: &gpui::App) -> bool {
-        if self.name.read(cx).text().trim().is_empty() {
+        if !self.missing(cx).is_empty() {
             return false;
         }
         if self.agent.preset.is_some() {
@@ -55,6 +75,6 @@ impl AgentEditor {
         }
         let role = self.role.read(cx).text().trim().chars().count();
         let kickoff = self.kickoff.read(cx).text().trim().chars().count();
-        (1..=MAX_AGENT_ROLE_CHARS).contains(&role) && kickoff <= MAX_AGENT_KICKOFF_CHARS
+        role <= MAX_AGENT_ROLE_CHARS && kickoff <= MAX_AGENT_KICKOFF_CHARS
     }
 }

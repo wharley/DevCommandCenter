@@ -54,6 +54,16 @@ pub fn install(cx: &mut App) {
         KeyBinding::new("cmd-a", EditSelectAll, None),
     ]);
 
+    refresh(cx);
+    // "Pausar agentes" reads "Retomar agentes" while the team is paused,
+    // whoever paused it (the menu, the strip over the field).
+    cx.observe_global::<crate::data::agent_triggers::AgentTriggers>(refresh)
+        .detach();
+}
+
+/// Sets the menu bar again, "Agentes" as the team is now.
+pub fn refresh(cx: &mut App) {
+    let agents = super::agents_menu::menu(cx);
     cx.set_menus([
         Menu::new(APP_NAME).items([
             MenuItem::os_submenu("Services", SystemMenuType::Services),
@@ -73,6 +83,7 @@ pub fn install(cx: &mut App) {
             MenuItem::os_action("Paste", EditPaste, OsAction::Paste),
             MenuItem::os_action("Select All", EditSelectAll, OsAction::SelectAll),
         ]),
+        agents,
         Menu::new("Window").items([
             MenuItem::action("Minimize", Minimize),
             MenuItem::action("Zoom", Zoom),

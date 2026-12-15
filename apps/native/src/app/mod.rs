@@ -1,6 +1,7 @@
 //! Boot: the login shell's environment, the backend (when no desktop serves
 //! it), fonts, theme, menus and the main window.
 
+pub mod agents_menu;
 mod appshot_key;
 mod color_space;
 #[cfg(target_os = "macos")]

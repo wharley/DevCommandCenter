@@ -327,7 +327,7 @@ pub(super) mod tests {
         let new = cx.debug_bounds("team-new-agent").unwrap();
         cx.simulate_click(new.center(), Modifiers::none());
         cx.run_until_parked();
-        assert!(cx.debug_bounds("agent-editor-progress").is_some());
+        assert!(cx.debug_bounds("agent-editor-templates-button").is_some());
     }
 
     #[gpui::test]

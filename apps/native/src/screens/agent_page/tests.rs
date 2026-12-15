@@ -446,13 +446,16 @@ fn the_team_lists_the_agents_and_makes_a_new_one(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(page.read_with(cx, |page, _| page.agent_id.clone()), "a-2");
 
-    // "Novo agente": three steps, the first asking who it is.
+    // "Novo agente": one blank sheet, "Usar um modelo" beside the title.
     let new_agent = cx.debug_bounds("team-new-agent").unwrap();
     cx.simulate_click(new_agent.center(), Modifiers::none());
     cx.run_until_parked();
     assert!(cx.debug_bounds("agent-editor").is_some());
-    assert!(cx.debug_bounds("agent-editor-progress").is_some());
+    assert!(cx.debug_bounds("agent-editor-progress").is_none());
+    assert!(cx.debug_bounds("agent-editor-templates-button").is_some());
     assert!(cx.debug_bounds("agent-editor-role").is_some());
+    assert!(cx.debug_bounds("agent-sheet-projects-row").is_some());
+    assert!(cx.debug_bounds("agent-sheet-runs-on").is_some());
     assert!(cx.debug_bounds("agent-editor-kickoff").is_none());
     let editor = page.read_with(cx, |page, _| page.editor.as_ref().unwrap().0.clone());
     let click = |cx: &mut gpui::VisualTestContext, selector: &'static str| {
@@ -462,9 +465,24 @@ fn the_team_lists_the_agents_and_makes_a_new_one(cx: &mut TestAppContext) {
         cx.simulate_click(at.center(), Modifiers::none());
         cx.run_until_parked();
     };
-    // A template fills the role and the mascot; blank empties them again.
-    click(cx, "agent-editor-template-qa");
+    // "Criar" with nothing: it says what is missing, by the field (Synara
+    // #2661), and sends nothing.
+    click(cx, "agent-editor-save");
+    editor.read_with(cx, |editor, cx| {
+        assert!(editor.tried);
+        assert_eq!(
+            editor.missing(cx),
+            [
+                super::editor_role::Missing::Name,
+                super::editor_role::Missing::Projects
+            ]
+        );
+    });
+    assert!(cx.debug_bounds("agent-editor-foot-hint").is_some());
+    // A template fills what the person left alone; "Em branco" takes back
+    // only what it put.
     editor.update(cx, |editor, cx| {
+        editor.apply_template(Some("qa"), cx);
         assert_eq!(editor.template, Some("qa"));
         assert_eq!(editor.name.read(cx).text(), "QA");
         assert_eq!(
@@ -473,38 +491,45 @@ fn the_team_lists_the_agents_and_makes_a_new_one(cx: &mut TestAppContext) {
         );
         assert!(editor.extra.read(cx).text().contains("never fix"));
         assert_eq!(editor.avatar.shape, "ghost");
+        editor
+            .name
+            .update(cx, |input, cx| input.set_text("Checkout QA", cx));
+        editor.apply_template(Some("backend"), cx);
+        assert_eq!(editor.name.read(cx).text(), "Checkout QA");
+        assert_eq!(
+            editor.role.read(cx).text(),
+            "Cuida de APIs, dados e serviços"
+        );
         editor.apply_template(None, cx);
+        assert_eq!(editor.name.read(cx).text(), "Checkout QA");
         assert!(editor.role.read(cx).text().is_empty());
         assert!(editor.extra.read(cx).text().is_empty());
+        // Projects, engine and new work are never a template's.
+        assert!(!editor.projects_chosen);
+        assert!(!editor.auto_start_tasks);
     });
     cx.run_until_parked();
     // "Time de código": the members it would make, then back to one.
-    click(cx, "agent-editor-team");
-    assert!(cx.debug_bounds("agent-editor-team-members").is_some());
-    click(cx, "agent-editor-template-frontend");
-    assert!(cx.debug_bounds("agent-editor-team-members").is_none());
-    editor.update(cx, |editor, cx| editor.apply_template(None, cx));
-    cx.run_until_parked();
-    // No name or role yet: "Continuar" holds.
-    click(cx, "agent-editor-next");
-    editor.read_with(cx, |editor, _| assert_eq!(editor.step, 0));
     editor.update(cx, |editor, cx| {
-        assert!(editor.is_new());
+        editor.team = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("agent-editor-team-members").is_some());
+    editor.update(cx, |editor, cx| editor.apply_template(Some("frontend"), cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("agent-editor-team-members").is_none());
+    editor.update(cx, |editor, cx| {
+        editor.apply_template(None, cx);
         editor.name.update(cx, |input, cx| input.set_text("QA", cx));
         editor
             .role
             .update(cx, |area, cx| area.set_text("Teste o caminho mudado.", cx));
+        assert!(!editor.can_save(cx), "no project picked yet");
+        editor.projects_chosen = true;
         assert!(editor.can_save(cx));
     });
     cx.run_until_parked();
-    // "Onde trabalha?", then "Como começa?".
-    click(cx, "agent-editor-next");
-    assert!(cx.debug_bounds("agent-editor-runs-on").is_some());
-    click(cx, "agent-editor-next");
-    assert!(cx.debug_bounds("agent-editor-auto-start").is_some());
-    click(cx, "agent-editor-prev");
-    editor.read_with(cx, |editor, _| assert_eq!(editor.step, 1));
-    click(cx, "agent-editor-next");
     editor.update(cx, |editor, _| {
         editor.api = Some(crate::data::desktop_api::DesktopApi::new(port, "k"));
     });

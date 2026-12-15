@@ -19,6 +19,10 @@ pub struct TeamArrival {
     /// Projects already there or answered; `None` before the first read.
     #[serde(default)]
     projects_seen: Option<Vec<String>>,
+    /// Teams made from the card, answered only while they are there
+    /// (`team_made`).
+    #[serde(default)]
+    made: Vec<super::team_made::MadeTeam>,
     #[serde(skip)]
     path: Option<PathBuf>,
 }
@@ -41,6 +45,9 @@ impl TeamArrival {
             return;
         };
         self.hello_seen |= stored.hello_seen;
+        for team in stored.made {
+            super::team_made::put(&mut self.made, team);
+        }
         if let Some(theirs) = stored.projects_seen {
             let mine = self.projects_seen.get_or_insert_with(Vec::new);
             for id in theirs {
@@ -81,7 +88,58 @@ impl TeamArrival {
         }
     }
 
-    /// "Agora não", or its team made: the card goes for good.
+    /// Its team made from the card: answered while those agents are there.
+    pub fn mark_made(&mut self, project_id: &str, agent_ids: Vec<String>) {
+        super::team_made::put(
+            &mut self.made,
+            super::team_made::MadeTeam {
+                project_id: project_id.to_string(),
+                agent_ids,
+                at: chrono::Utc::now(),
+                gone: false,
+            },
+        );
+        self.save();
+    }
+
+    /// What became of the team made for `project` (`team_made`).
+    pub fn made_state(
+        &self,
+        project_id: &str,
+        agents: &[String],
+    ) -> Option<super::team_made::MadeState> {
+        super::team_made::made_state(&self.made, project_id, agents, chrono::Utc::now())
+    }
+
+    /// A team made from the card left: its project is a new question.
+    pub fn forget_made(&mut self, project_id: &str) {
+        if let Some(team) = self
+            .made
+            .iter()
+            .find(|team| team.project_id == project_id && !team.gone)
+            .cloned()
+        {
+            super::team_made::put(
+                &mut self.made,
+                super::team_made::MadeTeam {
+                    gone: true,
+                    at: chrono::Utc::now(),
+                    ..team
+                },
+            );
+            self.save();
+        }
+    }
+
+    /// Tests: the teams made from the card, made `minutes` earlier.
+    #[cfg(test)]
+    pub fn age_made(&mut self, minutes: i64) {
+        for team in &mut self.made {
+            team.at -= chrono::Duration::minutes(minutes);
+        }
+    }
+
+    /// "Agora não", or nothing to suggest: the card goes for good.
     pub fn mark_project(&mut self, project_id: &str) {
         let seen = self.projects_seen.get_or_insert_with(Vec::new);
         if !seen.iter().any(|id| id == project_id) {

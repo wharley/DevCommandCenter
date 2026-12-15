@@ -1,4 +1,4 @@
-//! The agent's form: "Novo agente" asks it in steps (`editor_steps`); an
+//! The agent's form: "Novo agente" is one blank sheet (`editor_new`); an
 //! agent on the team changes it in its sheet (`agent_sheet`, Synara's
 //! MateSheet) — its look, name and role, its specialty, what it runs on,
 //! whether it starts by itself, what it may use and its instructions
@@ -21,7 +21,7 @@ use crate::i18n::Translate;
 use crate::theme::ActiveTheme;
 use crate::ui::text_input::{TextInput, TextInputEvent};
 use crate::ui::{
-    Button, ButtonSize, ButtonVariant, Switch, TextArea, TextAreaEvent, Toaster, dialog_footer,
+    Button, ButtonSize, ButtonVariant, TextArea, TextAreaEvent, Toaster, dialog_footer,
     dialog_footer_split, spinner,
 };
 
@@ -72,8 +72,13 @@ pub struct AgentEditor {
     pub(crate) offer: bool,
     /// The template "Novo agente" started from, if any.
     pub(crate) template: Option<&'static str>,
-    /// "Novo agente"'s step (`editor_steps`).
-    pub(crate) step: usize,
+    /// What the blank form or the last template put in each field
+    /// (`editor_fill`).
+    pub(crate) filled: super::editor_fill::Identity,
+    /// "Novo agente": a project (or "Todos os projetos") was picked.
+    pub(crate) projects_chosen: bool,
+    /// "Criar" was pressed with something missing: it shows by its field.
+    pub(crate) tried: bool,
     /// "Time de código" picked: the missing members are made at once.
     pub(crate) team: bool,
     /// Tokens a month; none: no limit.
@@ -230,7 +235,9 @@ impl AgentEditor {
             project_options: Vec::new(),
             offer: !agent.offer_prompt.trim().is_empty(),
             template: None,
-            step: 0,
+            filled: Self::blank_identity(),
+            projects_chosen: !agent.id.is_empty() || !agent.projects.is_empty(),
+            tried: false,
             team: false,
             monthly_token_limit: agent.monthly_token_limit,
             tool_access: agent.tool_access.clone(),
@@ -265,6 +272,9 @@ impl AgentEditor {
             _inputs: inputs,
         };
         editor.load_connectors(cx);
+        if editor.is_new() {
+            editor.blank_placeholders(cx);
+        }
         editor
     }
 
@@ -374,45 +384,6 @@ impl AgentEditor {
         })
         .detach();
     }
-
-    /// A setting with its switch on the right; the text wraps beside it.
-    pub(super) fn switch_row(
-        &self,
-        id: &'static str,
-        title: SharedString,
-        text: SharedString,
-        on: bool,
-        set: fn(&mut AgentEditor, bool),
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let this = cx.entity().downgrade();
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(16.0))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.0))
-                    .child(label(title, cx))
-                    .child(hint(text, cx)),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .child(Switch::new(id, on).on_toggle(move |on, _, cx| {
-                        let _ = this.update(cx, |editor, cx| {
-                            set(editor, on);
-                            cx.notify();
-                        });
-                    })),
-            )
-            .into_any_element()
-    }
 }
 
 impl Render for AgentEditor {
@@ -420,9 +391,9 @@ impl Render for AgentEditor {
         if self.pill {
             return self.runs_on_pill(cx);
         }
-        // "Novo agente" is asked in steps; "Editar" is the whole form.
+        // "Novo agente" is the same sheet, blank (`editor_new`).
         if self.is_new() {
-            return self.steps_view(cx);
+            return self.new_view(cx);
         }
         self.sheet_view(cx)
     }

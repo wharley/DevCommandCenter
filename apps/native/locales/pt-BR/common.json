@@ -693,13 +693,16 @@
         "idle": "Disponível"
       },
       "stopAll": "Parar tudo",
-      "running_one": "· {{count}} rodando",
-      "running_other": "· {{count}} rodando",
       "stopAllTitle": "Parar todos os agentes?",
       "stopAllBody": "Para o trabalho que está rodando agora. O que já terminou e as conversas continuam aqui.",
       "stopAllFailed_one": "{{count}} conversa não parou. Tente de novo.",
       "stopAllFailed_other": "{{count}} conversas não pararam. Tente de novo.",
-      "paused": "Pausado"
+      "paused": "Pausado",
+      "mcpOn": "MCP conectado",
+      "connectors": "Conectores",
+      "connectorsTip_one": "Abre Configurações › Conectores · {{count}} ligado",
+      "connectorsTip_other": "Abre Configurações › Conectores · {{count}} ligados",
+      "connectorsNone": "Nenhum conector ligado. Abre Configurações › Conectores."
     },
     "card": {
       "needs": {
@@ -769,26 +772,30 @@
       "limitNone": "Sem limite"
     },
     "templates": {
-      "title": "Ou comece de",
       "frontend": {
         "name": "Frontend",
-        "does": "Cuida de telas, componentes e CSS"
+        "does": "Cuida de telas, componentes e CSS",
+        "short": "telas e CSS"
       },
       "backend": {
         "name": "Backend",
-        "does": "Cuida de APIs, dados e serviços"
+        "does": "Cuida de APIs, dados e serviços",
+        "short": "APIs e banco"
       },
       "qa": {
         "name": "QA",
-        "does": "Testa e confere as mudanças, com prova"
+        "does": "Testa e confere as mudanças, com prova",
+        "short": "testes"
       },
       "docs": {
         "name": "Docs",
-        "does": "Mantém a documentação e as notas de versão em dia"
+        "does": "Mantém a documentação e as notas de versão em dia",
+        "short": "documentação"
       },
       "mobile": {
         "name": "Mobile",
-        "does": "Cuida do app de celular"
+        "does": "Cuida do app de celular",
+        "short": "app de celular"
       },
       "team_one": "Time de código · {{count}}",
       "team_other": "Time de código · {{count}}",
@@ -891,22 +898,26 @@
       "now": "agora"
     },
     "newAgent": {
-      "stepOf": "Novo agente · {{current}} de {{total}}",
-      "who": "Quem é?",
-      "where": "Onde trabalha?",
-      "start": "Como começa?",
-      "afterWho": "Depois: onde trabalha → como começa",
-      "afterWhere": "Depois: como começa",
-      "continue": "Continuar",
-      "back": "Voltar",
-      "create": "Criar {{name}}",
       "createTeam_one": "Criar {{count}}",
       "createTeam_other": "Criar os {{count}}",
       "role": "O que faz",
-      "shape": "Forma",
-      "color": "Cor",
       "teamHint": "Cada um com o seu papel e o seu bichinho. Os que você já tem ficam de fora; depois dá para mudar tudo em Editar.",
-      "pathsHint": "Começa com as pastas do modelo neste projeto; separe com vírgula."
+      "title": "Novo agente",
+      "useTemplate": "Usar um modelo",
+      "templateHint": "Preenche só o que você não mexeu",
+      "blank": "Em branco",
+      "blankDetail": "tira só o que o modelo pôs",
+      "fromTemplate": "do modelo",
+      "rolePlaceholder": "Para que serve (opcional)",
+      "extraPlaceholder": "Como ele trabalha: stack, convenções, o que evitar.",
+      "pick": "Escolher",
+      "nameMissing": "Dê um nome para criar.",
+      "projectsMissing": "Escolha pelo menos um",
+      "missing": "Falta: {{list}}",
+      "missingName": "nome",
+      "missingProjects": "projeto",
+      "startHint": "É só o ponto de partida: na conversa dá para pedir outra coisa.",
+      "createAgent": "Criar agente"
     },
     "suggest": {
       "intro": "O {{project}} tem {{folders}}. Quer montar a equipe dele?",
@@ -977,6 +988,19 @@
       "routines_other": "{{count}} rotinas",
       "none": "Nenhuma",
       "done": "Pronto"
+    },
+    "menu": {
+      "title": "Agentes",
+      "open": "Abrir Agentes",
+      "newAgent": "Novo agente…",
+      "stopAll": "Parar todos os agentes…",
+      "nothingRunning": "Nenhum agente está rodando agora.",
+      "openConversation": "Abrir conversa",
+      "edit": "Editar…",
+      "stopTitled": "Parar · {{title}}",
+      "stopCount_one": "Parar {{count}} conversa",
+      "stopCount_other": "Parar {{count}} conversas",
+      "delete": "Excluir agente…"
     }
   },
   "sidebar": {
@@ -4433,7 +4457,7 @@
       "agents": {
         "label": "Agente Revisor",
         "summary": "Confere as mudanças da tarefa e entrega achados prontos para corrigir.",
-        "whatIs": "Os agentes ficam em [Agentes] na barra lateral. O DCC vem com o [Revisor], e você monta o resto da equipe em [Novo agente], em três telas, do zero ou a partir de um modelo (Frontend, Backend, QA, Docs, Mobile), ou cria Frontend, Backend e QA de uma vez em [Time de código]. Quando um projeto novo entra, o Coordenador sugere a equipe dele pelas pastas, sem modelo; nada é criado sem o seu clique. O DCC também vem com o [Coordenador], que conduz a conversa da equipe: com @ você escolhe quem responde, sem @ o Coordenador responde e passa adiante. O Revisor lê as mudanças da tarefa, lista os achados com arquivo e linha e deixa você mandá-los ao agente que escreveu o código. Ele não edita arquivos.",
+        "whatIs": "Os agentes ficam em [Agentes] na barra lateral. O DCC vem com o [Revisor], e você monta o resto da equipe em [Novo agente], numa ficha só: do zero, ou com [Usar um modelo] (Frontend, Backend, QA, Docs, Mobile), que preenche só o que você não mexeu; em [Time de código] cria Frontend, Backend e QA de uma vez. Quando um projeto novo entra, o Coordenador sugere a equipe dele pelas pastas, sem modelo; nada é criado sem o seu clique. O DCC também vem com o [Coordenador], que conduz a conversa da equipe: com @ você escolhe quem responde, sem @ o Coordenador responde e passa adiante. O Revisor lê as mudanças da tarefa, lista os achados com arquivo e linha e deixa você mandá-los ao agente que escreveu o código. Ele não edita arquivos.",
         "whenToUse": "Quando um turno termina com mudanças e você quer uma segunda leitura antes de commitar, ou quando pediram a sua revisão num PR.",
         "steps": [
           "Ao fim de um turno com mudanças, o mascote aparece acima do composer perguntando se pode revisar. Clique em [Sim, pode]. Você também pode pedir pelo menu Ações git da tarefa.",
@@ -4813,7 +4837,7 @@
           "Quando o pedido vira trabalho em código, o agente abre uma tarefa no projeto. Ela aparece na sua lista de tarefas, e o resultado volta para a conversa em que você pediu.",
           "Um pedido que chega sozinho (um gatilho, uma rotina ou passado por outro agente) só começa uma tarefa sem você num projeto marcado em [Projetos], no [Editar] do agente. Fora disso, a tarefa espera como cartão para você iniciar.",
           "Para falar só com um agente, clique nele na coluna e use a aba [Conversa].",
-          "[Pausar agentes], no topo da conversa, segura todos os gatilhos, rotinas e envios automáticos de uma vez."
+          "[Pausar agentes], no menu Agentes da barra do app, segura todos os gatilhos, rotinas, vigias e envios automáticos de uma vez. No mesmo menu fica [Parar todos os agentes…]; para parar um só, clique com o botão direito nele na coluna."
         ],
         "tip": "Se um agente abriu tarefa no projeto errado, diga o projeto no pedido ou marque só os projetos dele em [Projetos].",
         "keywords": "equipe coordenador conversa agentes quem responde arroba projeto errado cartão tarefa começar sozinho pausar"

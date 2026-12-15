@@ -124,21 +124,43 @@ impl AgentEditor {
             .filter(|(id, _)| self.projects.contains(id))
             .map(|(_, name)| name.clone())
             .collect();
-        let shown = if names.is_empty() {
-            cx.t("agents.sheet.allProjects")
+        // "Novo agente" starts with nothing picked; "Criar" without one
+        // says so on the row (`editor_new`).
+        let unpicked = !self.projects_chosen;
+        let miss = unpicked && self.tried;
+        let shown = if unpicked {
+            let colors = cx.theme().colors.clone();
+            div()
+                .text_color(if miss {
+                    colors.destructive
+                } else {
+                    colors.muted_foreground
+                })
+                .child(cx.t(if miss {
+                    "agents.newAgent.projectsMissing"
+                } else {
+                    "agents.newAgent.pick"
+                }))
+                .into_any_element()
         } else {
-            SharedString::from(names.join(", "))
+            let shown = if names.is_empty() {
+                cx.t("agents.sheet.allProjects")
+            } else {
+                SharedString::from(names.join(", "))
+            };
+            value(shown, None, cx)
         };
-        let shown = value(shown, None, cx);
         let label = cx.t("agents.editor.projects");
         let editor = cx.entity().downgrade();
         let options = self.project_options.clone();
         let picked = self.projects.clone();
+        let chosen = self.projects_chosen;
         let all = cx.t("agents.sheet.allProjects");
         Menu::dropdown(
             "agent-sheet-projects",
             {
-                let cx_row = row("agent-sheet-projects-row", label, shown, false, cx);
+                let cx_row = row("agent-sheet-projects-row", label, shown, false, cx)
+                    .when(miss, |row| row.text_color(cx.theme().colors.destructive));
                 move |_| cx_row.into_any_element()
             },
             move |_, _| {
@@ -149,11 +171,13 @@ impl AgentEditor {
                         move |_, cx| {
                             let _ = editor.update(cx, |editor, cx| {
                                 editor.projects.clear();
+                                editor.projects_chosen = true;
+                                editor.fill_paths(cx);
                                 cx.notify();
                             });
                         }
                     })
-                    .trailing(check(picked.is_empty())),
+                    .trailing(check(chosen && picked.is_empty())),
                 )];
                 entries.push(MenuEntry::Separator);
                 entries.extend(options.iter().map(|(id, name)| {
@@ -163,6 +187,8 @@ impl AgentEditor {
                         MenuItem::new(name.clone(), move |_, cx| {
                             let _ = editor.update(cx, |editor, cx| {
                                 editor.toggle_project(&id);
+                                editor.projects_chosen = true;
+                                editor.fill_paths(cx);
                                 cx.notify();
                             });
                         })

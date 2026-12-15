@@ -693,13 +693,16 @@
         "idle": "Available"
       },
       "stopAll": "Stop all",
-      "running_one": "· {{count}} running",
-      "running_other": "· {{count}} running",
       "stopAllTitle": "Stop every agent?",
       "stopAllBody": "Stops the work running now. What already finished and the conversations stay here.",
       "stopAllFailed_one": "{{count}} conversation did not stop. Try again.",
       "stopAllFailed_other": "{{count}} conversations did not stop. Try again.",
-      "paused": "Paused"
+      "paused": "Paused",
+      "mcpOn": "MCP connected",
+      "connectors": "Connectors",
+      "connectorsTip_one": "Opens Settings › Connectors · {{count}} on",
+      "connectorsTip_other": "Opens Settings › Connectors · {{count}} on",
+      "connectorsNone": "No connector is on. Opens Settings › Connectors."
     },
     "card": {
       "needs": {
@@ -769,26 +772,30 @@
       "limitNone": "No limit"
     },
     "templates": {
-      "title": "Or start from",
       "frontend": {
         "name": "Frontend",
-        "does": "Looks after screens, components and CSS"
+        "does": "Looks after screens, components and CSS",
+        "short": "screens and CSS"
       },
       "backend": {
         "name": "Backend",
-        "does": "Looks after APIs, data and services"
+        "does": "Looks after APIs, data and services",
+        "short": "APIs and data"
       },
       "qa": {
         "name": "QA",
-        "does": "Tests and checks the changes, with proof"
+        "does": "Tests and checks the changes, with proof",
+        "short": "tests"
       },
       "docs": {
         "name": "Docs",
-        "does": "Keeps the docs and release notes current"
+        "does": "Keeps the docs and release notes current",
+        "short": "documentation"
       },
       "mobile": {
         "name": "Mobile",
-        "does": "Looks after the mobile app"
+        "does": "Looks after the mobile app",
+        "short": "phone app"
       },
       "team_one": "Code team · {{count}}",
       "team_other": "Code team · {{count}}",
@@ -891,22 +898,26 @@
       "now": "now"
     },
     "newAgent": {
-      "stepOf": "New agent · {{current}} of {{total}}",
-      "who": "Who is it?",
-      "where": "Where does it work?",
-      "start": "How does it start?",
-      "afterWho": "Next: where it works → how it starts",
-      "afterWhere": "Next: how it starts",
-      "continue": "Continue",
-      "back": "Back",
-      "create": "Create {{name}}",
       "createTeam_one": "Create {{count}}",
       "createTeam_other": "Create all {{count}}",
       "role": "What it does",
-      "shape": "Shape",
-      "color": "Color",
       "teamHint": "Each with its own role and face. The ones you already have are left out; change anything later in Edit.",
-      "pathsHint": "Starts with the template's folders in these projects; separate with commas."
+      "title": "New agent",
+      "useTemplate": "Use a template",
+      "templateHint": "Fills only what you have not changed",
+      "blank": "Blank",
+      "blankDetail": "takes back only what the template put",
+      "fromTemplate": "from template",
+      "rolePlaceholder": "What it is for (optional)",
+      "extraPlaceholder": "How it works: stack, conventions, what to avoid.",
+      "pick": "Choose",
+      "nameMissing": "Give it a name to create it.",
+      "projectsMissing": "Choose at least one",
+      "missing": "Missing: {{list}}",
+      "missingName": "name",
+      "missingProjects": "project",
+      "startHint": "Only a starting point: you can ask for something else in the conversation.",
+      "createAgent": "Create agent"
     },
     "suggest": {
       "intro": "{{project}} has {{folders}}. Set up a team for it?",
@@ -977,6 +988,19 @@
       "routines_other": "{{count}} routines",
       "none": "None",
       "done": "Done"
+    },
+    "menu": {
+      "title": "Agents",
+      "open": "Open Agents",
+      "newAgent": "New agent…",
+      "stopAll": "Stop all agents…",
+      "nothingRunning": "No agent is running now.",
+      "openConversation": "Open conversation",
+      "edit": "Edit…",
+      "stopTitled": "Stop · {{title}}",
+      "stopCount_one": "Stop {{count}} conversation",
+      "stopCount_other": "Stop {{count}} conversations",
+      "delete": "Delete agent…"
     }
   },
   "sidebar": {
@@ -4433,7 +4457,7 @@
       "agents": {
         "label": "Reviewer agent",
         "summary": "Checks the task's changes and hands you findings ready to fix.",
-        "whatIs": "The agents live in [Agents] in the sidebar. DCC ships the [Reviewer], and you build the rest of the team in [New agent], in three steps, blank or from a template (Frontend, Backend, QA, Docs, Mobile), or make Frontend, Backend and QA at once with [Code team]. When a new project comes in, the Coordinator suggests its team from its folders, with no model; nothing is made without your click. DCC also ships the [Coordinator], who leads the team's conversation: with @ you pick who answers, without it the Coordinator answers and passes it on. The Reviewer reads the task's changes, lists findings by file and line, and lets you send them to the agent that wrote the code. It does not edit files.",
+        "whatIs": "The agents live in [Agents] in the sidebar. DCC ships the [Reviewer], and you build the rest of the team in [New agent], on one sheet: blank, or with [Use a template] (Frontend, Backend, QA, Docs, Mobile), which fills only what you have not changed; [Code team] makes Frontend, Backend and QA at once. When a new project comes in, the Coordinator suggests its team from its folders, with no model; nothing is made without your click. DCC also ships the [Coordinator], who leads the team's conversation: with @ you pick who answers, without it the Coordinator answers and passes it on. The Reviewer reads the task's changes, lists findings by file and line, and lets you send them to the agent that wrote the code. It does not edit files.",
         "whenToUse": "When a turn ends with changes and you want a second read before committing, or when your review was requested on a PR.",
         "steps": [
           "When a turn ends with changes, the mascot appears above the composer asking whether it may review. Select [Yes, go ahead]. You can also ask from the task's Git actions menu.",
@@ -4813,7 +4837,7 @@
           "When the request becomes work on code, the agent opens a task in the project. It shows in your task list, and the result comes back to the conversation you asked in.",
           "A request that arrives by itself (a trigger, a routine or passed by another agent) starts a task without you only in a project picked under [Projects], in the agent's [Edit]. Anywhere else the task waits as a card for you to start.",
           "To talk to one agent alone, click it in the column and use the [Conversation] tab.",
-          "[Pause agents], at the top of the conversation, holds every trigger, routine and automatic send at once."
+          "[Pause agents], in the app's Agents menu, holds every trigger, routine, watch and automatic send at once. The same menu has [Stop all agents…]; to stop just one, right-click it in the column."
         ],
         "tip": "If an agent opened a task in the wrong project, name the project in the request or pick only its projects under [Projects].",
         "keywords": "team coordinator conversation agents who answers at mention wrong project card task start by itself pause"

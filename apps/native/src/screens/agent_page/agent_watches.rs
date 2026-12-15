@@ -70,7 +70,9 @@ impl AgentPage {
         };
         if cx.has_global::<Watches>() {
             let gone = id.clone();
-            cx.update_global::<Watches, _>(|watches, _| watches.list.retain(|watch| watch.id != gone));
+            cx.update_global::<Watches, _>(|watches, _| {
+                watches.list.retain(|watch| watch.id != gone)
+            });
         }
         cx.notify();
         cx.spawn(async move |_, cx| {

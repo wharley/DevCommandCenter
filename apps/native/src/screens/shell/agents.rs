@@ -55,6 +55,11 @@ impl Shell {
                         AgentPageEvent::RunRoutine(routine) => {
                             shell.run_routine_now(routine.as_ref().clone(), cx)
                         }
+                        AgentPageEvent::OpenConnectors => shell.open_settings(
+                            Some(crate::screens::settings::SectionId::Integrations),
+                            window,
+                            cx,
+                        ),
                         // `requestOpenPullRequest`
                         AgentPageEvent::OpenPullRequest(pr_id) => {
                             PrReviewJobs::request_open(cx, pr_id);
@@ -62,6 +67,7 @@ impl Shell {
                         }
                     });
                 page.update(cx, |page, cx| {
+                    page.read_connectors(cx);
                     page.show_conversation(page.agent_id.clone(), cx)
                 });
                 self.agent_page = Some((page, events));
@@ -95,7 +101,9 @@ impl Shell {
     /// "Agentes": the team's screen as it was left, the first time on the
     /// team room.
     pub(super) fn open_agents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.agent_page.is_some() {
+        if let Some((page, _)) = &self.agent_page {
+            // The foot's connector line, read again after Configurações.
+            page.update(cx, |page, cx| page.read_connectors(cx));
             self.show(Surface::Agent, cx);
             return;
         }

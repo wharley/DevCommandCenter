@@ -18,10 +18,12 @@ use crate::screens::sidebar::Sidebar;
 use crate::theme::ActiveTheme;
 use crate::ui::Tracked;
 
+#[cfg(test)]
+mod adjust_tests;
 mod agent_activity;
 mod agent_card;
-mod agent_card_needs;
 mod agent_card_hosts;
+mod agent_card_needs;
 #[cfg(test)]
 mod agent_card_tests;
 mod agent_card_view;
@@ -43,12 +45,15 @@ mod editor_access;
 mod editor_budget;
 mod editor_chain;
 mod editor_delete;
+mod editor_fill;
 mod editor_look;
+mod editor_new;
+#[cfg(test)]
+mod editor_new_tests;
 mod editor_paths;
 mod editor_projects;
 mod editor_role;
 mod editor_sheet;
-mod editor_steps;
 mod editor_task_mode;
 mod editor_templates;
 mod execution;
@@ -59,8 +64,6 @@ mod memory_layers;
 mod memory_tests;
 mod on_screen;
 #[cfg(test)]
-mod adjust_tests;
-#[cfg(test)]
 mod proposal_tests;
 #[cfg(test)]
 mod reaction_tests;
@@ -69,9 +72,9 @@ mod report_tests;
 mod room;
 mod room_answer_fold;
 mod room_approvals;
-mod room_away;
 #[cfg(test)]
 mod room_approvals_tests;
+mod room_away;
 mod room_bubble;
 mod room_cards;
 mod room_change_card;
@@ -80,20 +83,19 @@ mod room_changes;
 mod room_checkin_tests;
 mod room_checkins;
 mod room_cleanup;
-mod room_watches;
 mod room_composer;
 mod room_coordinator;
 mod room_copy;
-mod room_family;
-mod room_find;
 mod room_day;
 mod room_delivery;
 mod room_dock;
-mod room_engine;
 mod room_drafts;
 #[cfg(test)]
 mod room_drafts_tests;
+mod room_engine;
 mod room_failure;
+mod room_family;
+mod room_find;
 #[cfg(test)]
 mod room_flat_tests;
 mod room_flow;
@@ -118,12 +120,15 @@ mod room_live_tests;
 mod room_live_text;
 mod room_live_turn;
 mod room_loading;
+mod room_watches;
 pub(crate) use room_live_turn::step_text;
 pub(crate) use room_waiting::names_list;
-mod room_markdown;
-mod room_mentions;
 mod room_adjust;
 mod room_grant;
+mod room_markdown;
+mod room_mentions;
+mod room_old_source;
+mod room_paused;
 mod room_proposals;
 mod room_question;
 mod room_question_card;
@@ -131,7 +136,6 @@ mod room_question_keys;
 mod room_question_steps;
 #[cfg(test)]
 mod room_question_tests;
-mod room_paused;
 mod room_queue;
 #[cfg(test)]
 mod room_queue_tests;
@@ -141,20 +145,19 @@ mod room_refresh;
 mod room_replies;
 #[cfg(test)]
 mod room_replies_tests;
+mod room_reply;
 mod room_report;
 mod room_routines;
 mod room_rows;
 mod room_running;
 #[cfg(test)]
 mod room_running_tests;
-mod room_reply;
 mod room_said;
-mod room_steer;
-mod room_shipped;
 mod room_select;
 #[cfg(test)]
 mod room_select_tests;
-mod room_old_source;
+mod room_shipped;
+mod room_steer;
 mod room_suggestion;
 mod room_task_answer;
 mod room_task_live;
@@ -173,8 +176,9 @@ mod runs_on_pill;
 mod runs_on_tests;
 mod spend;
 mod team;
-mod team_foot;
+pub(crate) mod team_foot;
 mod team_hello;
+mod team_menu;
 mod team_order;
 mod team_state;
 #[cfg(test)]
@@ -205,6 +209,8 @@ pub enum AgentPageEvent {
     /// "Rodar agora" on a routine: sent by the routines' clock's own path
     /// (`shell::routines`).
     RunRoutine(Box<dcc_core::domain::agent_routine::Routine>),
+    /// The foot's line: Configurações › Conectores (`team_foot`).
+    OpenConnectors,
 }
 
 pub struct AgentPage {
@@ -229,8 +235,10 @@ pub struct AgentPage {
     pub(crate) room: Option<(Entity<room::TeamRoom>, Subscription)>,
     /// The room is on screen instead of an agent's page.
     pub(crate) room_open: bool,
-    /// "Parar tudo" asked (`team_foot`).
+    /// "Parar todos os agentes…" asked (`team_foot`).
     pub(crate) confirm_stop_all: bool,
+    /// Connectors on, for the foot's line (`team_foot`); unread yet: none.
+    pub(crate) connectors_on: Option<usize>,
     /// What the room's find bar opens on, once the room draws (`room_find`).
     pub(crate) room_find: Option<String>,
     /// The agent proposed the editor holds ("Editar antes").
@@ -308,6 +316,7 @@ impl AgentPage {
             room: None,
             room_open: false,
             confirm_stop_all: false,
+            connectors_on: None,
             room_find: None,
             editing_proposal: None,
             room_draft: None,

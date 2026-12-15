@@ -4,7 +4,7 @@
 
 use gpui::{AppContext, Modifiers, TestAppContext, WindowAppearance};
 
-use super::AgentPage;
+use super::{AgentPage, AgentPageEvent};
 use crate::data::agents::{AgentRecord, AgentSession, AgentState};
 use crate::data::loader::SidebarData;
 use crate::screens::composer::Composer;
@@ -208,16 +208,27 @@ fn the_coordinator_leads_the_column_and_opens_the_teams_conversation(cx: &mut Te
     cx.run_until_parked();
     assert!(cx.debug_bounds("agent-info-name").is_none());
 
-    // "Pausar agentes" sits at the column's foot and holds every trigger
-    // until "Retomar"; nothing runs, so no "Parar tudo".
-    cx.update(|_, cx| {
-        cx.set_global(crate::data::agent_triggers::AgentTriggers::load(
-            tempfile::tempdir().unwrap().path().join("triggers.json"),
-        ))
-    });
+    // The column's foot is one line to the connectors (Synara 2.3); pause
+    // and stop moved to the app's Agentes menu and each agent's menu.
+    assert!(cx.debug_bounds("team-pause").is_none());
     assert!(cx.debug_bounds("team-stop-all").is_none());
-    let pause = cx.debug_bounds("team-pause").unwrap();
-    cx.simulate_click(pause.center(), Modifiers::none());
+    assert!(cx.debug_bounds("team-connectors-on").is_none());
+    let opened = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = opened.clone();
+    page.update(cx, |page, cx| {
+        page.connectors_on = Some(2);
+        cx.notify();
+        cx.subscribe_self(move |_, event: &AgentPageEvent, _| {
+            if matches!(event, AgentPageEvent::OpenConnectors) {
+                seen.set(true);
+            }
+        })
+        .detach();
+    });
     cx.run_until_parked();
-    assert!(cx.update(|_, cx| super::team_foot::paused(cx)));
+    assert!(cx.debug_bounds("team-connectors-on").is_some());
+    let line = cx.debug_bounds("team-connectors").unwrap();
+    cx.simulate_click(line.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert!(opened.get());
 }

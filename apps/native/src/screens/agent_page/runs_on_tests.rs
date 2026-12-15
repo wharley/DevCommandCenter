@@ -34,7 +34,7 @@ fn catalog() -> Vec<dcc_core::domain::provider::ProviderDescriptor> {
 }
 
 /// An agent already saved: "Editar" is the whole form ("Novo agente" asks
-/// in steps, `editor_steps`).
+/// on one sheet, `editor_new`).
 fn saved_agent() -> crate::data::agents::AgentRecord {
     let mut agent = super::editor_role::blank_agent();
     agent.id = "a-1".into();

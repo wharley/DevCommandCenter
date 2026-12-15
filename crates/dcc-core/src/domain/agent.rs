@@ -286,10 +286,11 @@ impl ResidentAgentDraft {
                 "agent name must be one line of 1 to {MAX_AGENT_NAME_CHARS} characters"
             ));
         }
+        // "O que faz" is optional, as Synara's New mate: a name is enough.
         let role = self.role.trim().to_string();
-        if role.is_empty() || role.chars().count() > MAX_AGENT_ROLE_CHARS {
+        if role.chars().count() > MAX_AGENT_ROLE_CHARS {
             return Err(format!(
-                "agent role must have 1 to {MAX_AGENT_ROLE_CHARS} characters"
+                "agent role must have at most {MAX_AGENT_ROLE_CHARS} characters"
             ));
         }
         let kickoff_prompt = self.kickoff_prompt.trim().to_string();
@@ -460,16 +461,19 @@ impl ResidentAgent {
                 escape(&self.extra_instructions)
             )
         };
-        let specialty =
-            super::agent_specialty::specialty_block(&self.paths, &self.skills);
+        let specialty = super::agent_specialty::specialty_block(&self.paths, &self.skills);
         let specialty = if specialty.is_empty() {
             String::new()
         } else {
             format!("\n\n{}", escape(&specialty))
         };
-        format!(
-            "<{AGENT_TAG} name=\"{name}\">\nThis session runs as the DCC resident agent named above. The role below is standing context; the current message takes precedence when they conflict.\n\n{}{specialty}{extra}\n</{AGENT_TAG}>",
+        let role = if self.role.trim().is_empty() {
+            "No role was written for you: take each request as it comes.".to_string()
+        } else {
             escape(&self.role)
+        };
+        format!(
+            "<{AGENT_TAG} name=\"{name}\">\nThis session runs as the DCC resident agent named above. The role below is standing context; the current message takes precedence when they conflict.\n\n{role}{specialty}{extra}\n</{AGENT_TAG}>"
         )
     }
 }
@@ -558,9 +562,18 @@ mod tests {
             draft.name = name.to_string();
             assert!(draft.normalized().is_err());
         }
+        // "O que faz" may be left empty; too long is still refused.
         let mut draft = base.clone();
         draft.role = " ".to_string();
+        let normalized = draft.clone().normalized().unwrap();
+        assert!(normalized.role.is_empty());
+        draft.role = "x".repeat(MAX_AGENT_ROLE_CHARS + 1);
         assert!(draft.normalized().is_err());
+        assert!(
+            agent("")
+                .instruction_block()
+                .contains("No role was written")
+        );
         let mut draft = base.clone();
         draft.offer_prompt = "two\nlines".to_string();
         assert!(draft.normalized().is_err());

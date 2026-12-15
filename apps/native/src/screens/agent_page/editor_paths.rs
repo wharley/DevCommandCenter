@@ -5,10 +5,9 @@
 //! theirs: the fill only replaces an empty field or its own last fill.
 
 use dcc_core::domain::agent_suggestions::{ProjectFolders, template_paths};
-use gpui::{AnyElement, Context, div, prelude::*, px};
+use gpui::Context;
 
-use super::editor::{AgentEditor, boxed, field};
-use crate::i18n::Translate;
+use super::editor::AgentEditor;
 
 impl AgentEditor {
     /// The scan of each project the person can pick, by project id.
@@ -46,30 +45,5 @@ impl AgentEditor {
         }
         self.paths_filled = paths.clone();
         self.paths.update(cx, |input, cx| input.set_text(paths, cx));
-    }
-
-    /// The field on "Onde trabalha?".
-    pub(super) fn paths_field(&self, cx: &mut Context<Self>) -> AnyElement {
-        field(
-            cx.t("agents.sheet.paths"),
-            Some(cx.t("agents.newAgent.pathsHint")),
-            boxed(
-                div()
-                    .debug_selector(|| "agent-editor-paths-input".into())
-                    .flex_1()
-                    .min_w_0()
-                    .font_family("Geist Mono")
-                    .text_size(px(12.0))
-                    .child(self.paths.clone())
-                    .into_any_element(),
-                cx,
-            )
-            .debug_selector(|| "agent-editor-paths".into())
-            .h(px(32.0))
-            .flex()
-            .items_center()
-            .into_any_element(),
-            cx,
-        )
     }
 }
