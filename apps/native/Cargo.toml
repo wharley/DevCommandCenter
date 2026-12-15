@@ -123,3 +123,8 @@ tempfile = "3"
 [workspace]
 resolver = "2"
 members = ["."]
+
+# Development and test builds keep only file and line for backtraces. The full
+# debugger information grew the build folders past 100 GB in two days.
+[profile.dev]
+debug = "line-tables-only"
