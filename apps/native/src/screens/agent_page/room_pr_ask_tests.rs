@@ -183,3 +183,24 @@ fn a_task_the_person_stopped_asks_nothing(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("room-report-delivery-0-0").is_some());
     assert!(cx.debug_bounds("pr-ask-ship-w-campo").is_none());
 }
+
+#[gpui::test]
+fn a_completed_task_keeps_its_branch_in_the_answered_card(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let mut asks = PrAsks::load(None);
+        asks.put("w-campo", None, Answer::Opened);
+        cx.set_global(asks);
+    });
+    // Its worktree is gone: git is no longer read.
+    let (page, cx, _) = room_with_task(cx, data(AgentActivityState::Completed), None);
+    assert!(cx.debug_bounds("pr-ask-ship-w-campo").is_some());
+    let room = room(&page, cx);
+    let branch = cx.update(|_, cx| {
+        let sidebar = room.read(cx).sidebar.clone();
+        sidebar
+            .read(cx)
+            .task_ask("w-campo", false)
+            .map(|ask| ask.branch)
+    });
+    assert_eq!(branch.as_deref(), Some("dcc/campo"));
+}

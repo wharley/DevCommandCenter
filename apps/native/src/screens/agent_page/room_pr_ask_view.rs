@@ -176,12 +176,7 @@ impl TeamRoom {
             .map(|agent| agent.avatar.clone());
         let colors = cx.theme().colors.clone();
         let mut cards = Vec::new();
-        let branch = ask
-            .facts
-            .git
-            .as_ref()
-            .map(|git| git.branch.clone())
-            .unwrap_or_default();
+        let branch = ask.branch.clone();
         let ship_args = Args::default()
             .with("branch", branch.clone())
             .with("project", ask.project_name.clone());
