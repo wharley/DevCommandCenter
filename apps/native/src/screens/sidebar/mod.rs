@@ -47,9 +47,11 @@ pub mod state;
 pub(crate) mod task_checkout;
 pub(crate) mod turn_ends;
 mod tasks_header;
+mod usage_rings;
 
 pub use app_rail::{Area, RAIL_WIDTH};
 pub use navigation::NavPage;
+pub use usage_rings::UsageRing;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -171,6 +173,8 @@ pub struct Sidebar {
     selected_session_id: Option<String>,
     /// Skills and instruction files the open task's agents get (footer badge).
     skill_count: usize,
+    /// The plans' rings at the rail's foot.
+    usage_rings: usage_rings::UsageRings,
     /// Every shell the desktop holds (the row's count of running programs).
     terminals: std::rc::Rc<Vec<crate::data::terminal_api::TerminalActivity>>,
     /// The tasks whose agent is in their Browser now (the row's globe pill).
@@ -260,6 +264,7 @@ impl Sidebar {
             }),
             selected_session_id: None,
             skill_count: 0,
+            usage_rings: Default::default(),
             terminals: Default::default(),
             browser_agents: Default::default(),
             terminal_api: None,
@@ -371,6 +376,11 @@ impl Sidebar {
                     let now = time::now_ms();
                     // Mascots walk and seconds tick only in front of the person.
                     let front = crate::data::foreground::is_foreground(cx);
+                    // The plans are read once at start, then only while the
+                    // app is in front.
+                    if front || !sidebar.usage_rings_read() {
+                        sidebar.refresh_usage_rings(now, cx);
+                    }
                     let animating = front && !sidebar.state.running_ids().is_empty();
                     // Seconds tick while a turn is open (running or waiting);
                     // otherwise times read in minutes and a 30s beat is enough.

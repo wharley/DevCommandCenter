@@ -294,9 +294,13 @@ pub fn render(sidebar: &Sidebar, cx: &mut Context<Sidebar>) -> impl IntoElement 
     ] {
         places.push(area_button(sidebar, area, cx));
     }
+    // The plans' rings stand for Uso once a provider has said its plan.
+    let rings = super::usage_rings::render(sidebar, cx);
     let mut foot = Vec::new();
-    for (id, icon, event) in [
-        ("tool-usage", "chart-column", SidebarEvent::OpenUsage),
+    let usage_tool = rings
+        .is_none()
+        .then_some(("tool-usage", "chart-column", SidebarEvent::OpenUsage));
+    for (id, icon, event) in usage_tool.into_iter().chain([
         (
             "tool-feedback",
             "message-square-more",
@@ -304,7 +308,7 @@ pub fn render(sidebar: &Sidebar, cx: &mut Context<Sidebar>) -> impl IntoElement 
         ),
         ("tool-help", "circle-question-mark", SidebarEvent::OpenHelp),
         ("tool-settings", "settings-2", SidebarEvent::OpenSettings),
-    ] {
+    ]) {
         foot.push(tool_button(
             id,
             icon,
@@ -336,5 +340,6 @@ pub fn render(sidebar: &Sidebar, cx: &mut Context<Sidebar>) -> impl IntoElement 
         )
         .children(places)
         .child(div().flex_1())
+        .children(rings)
         .children(foot)
 }

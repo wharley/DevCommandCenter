@@ -201,6 +201,10 @@ fn rail_picture() {
         window.update(cx, |sidebar, _, cx| {
             sidebar.apply_for_tests(data, cx);
             sidebar.state.selected_task_id = Some("w-one".into());
+            sidebar.set_usage_rings(
+                vec![ring("claude", "Claude Code", 62.0), ring("codex", "Codex", 88.0)],
+                cx,
+            );
         })
     })
     .unwrap();
@@ -296,4 +300,61 @@ fn the_rail_places_ask_for_their_page(cx: &mut TestAppContext) {
     });
     assert_eq!(go(Area::Tasks, cx), Some(SidebarEvent::ShowTasks));
     assert_eq!(go(Area::Agents, cx), Some(SidebarEvent::OpenAgents));
+}
+
+fn ring(provider: &str, label: &str, used: f64) -> super::UsageRing {
+    super::UsageRing {
+        provider: provider.into(),
+        label: label.into(),
+        window: dcc_core::domain::provider::ProviderUsageWindow {
+            id: "five_hour".into(),
+            used_percent: used,
+            remaining_percent: 100.0 - used,
+            resets_at: None,
+            window_duration_minutes: Some(300),
+            is_exhausted: false,
+        },
+    }
+}
+
+/// The plans' rings take Uso's place at the rail's foot once a provider
+/// has said its plan; a click on one opens Uso.
+#[gpui::test]
+fn usage_rings_stand_for_uso_once_a_plan_is_known(cx: &mut TestAppContext) {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use gpui::Modifiers;
+
+    use super::SidebarEvent;
+    cx.update(|cx| {
+        cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
+        crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let seen = dir.path().join("seen.json");
+    let (sidebar, cx) = cx.add_window_view(|_, cx| Sidebar::new(false, false, false, seen, cx));
+    let events: Rc<RefCell<Vec<SidebarEvent>>> = Rc::default();
+    let sink = events.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&sidebar, move |_, event: &SidebarEvent, _| {
+            sink.borrow_mut().push(event.clone())
+        })
+        .detach()
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("rail-usage-claude").is_none(), "no plan yet");
+    sidebar.update(cx, |sidebar, cx| {
+        sidebar.set_usage_rings(vec![ring("claude", "Claude Code", 62.0)], cx)
+    });
+    cx.run_until_parked();
+    let bounds = cx.debug_bounds("rail-usage-claude").expect("the ring");
+    cx.simulate_click(bounds.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert!(
+        events
+            .borrow()
+            .iter()
+            .any(|event| matches!(event, SidebarEvent::OpenUsage))
+    );
 }
