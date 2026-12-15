@@ -81,6 +81,7 @@ pub mod routine_tools;
 pub mod watch_probes;
 pub mod watch_tools;
 pub mod runtime;
+pub mod server_install;
 pub mod shell_env;
 pub mod reply_tools;
 pub mod terminals;
