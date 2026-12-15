@@ -57,6 +57,8 @@ use tower_http::trace::TraceLayer;
 use uuid::Uuid;
 
 pub(crate) mod agent_clock;
+mod agent_watch_clock;
+mod agent_watches;
 mod agent_task_ask;
 mod agent_conversation;
 mod agent_memory;
@@ -1210,6 +1212,10 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
             post(agent_clock::run_routine_now),
         )
         .route(
+            "/api/v1/agents/:agent_id/watches/:watch_id/delete",
+            post(agent_watches::delete),
+        )
+        .route(
             "/api/v1/agents/:agent_id/reactions",
             post(agent_reactions::set),
         )
@@ -2185,6 +2191,7 @@ async fn root_handler(State(config): State<Arc<RwLock<HttpConfig>>>) -> Json<Val
             "POST /api/v1/agents/:agent_id/routines/:routine_id/accept",
             "POST /api/v1/agents/:agent_id/routines/:routine_id/ran",
             "POST /api/v1/agents/:agent_id/routines/:routine_id/run",
+            "POST /api/v1/agents/:agent_id/watches/:watch_id/delete",
             "POST /api/v1/agents/:agent_id/conversation",
             "POST /api/v1/task-proposals/:proposal_id/start",
             "POST /api/v1/task-proposals/:proposal_id/dismiss",

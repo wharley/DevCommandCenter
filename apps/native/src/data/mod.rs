@@ -130,6 +130,7 @@ pub mod room_notices_pref;
 pub mod room_opened;
 pub mod room_watch;
 pub mod routines;
+pub mod watches;
 pub mod seen;
 pub mod session_activity;
 pub mod session_list;

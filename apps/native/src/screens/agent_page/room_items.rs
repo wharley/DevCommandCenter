@@ -133,6 +133,12 @@ impl TeamRoom {
         if let Some((title, state)) = dcc_core::domain::task_shipped::shipped_line(&line.text) {
             return vec![self.shipped_row(index, title, state, cx)];
         }
+        if dcc_core::domain::agent_watch::watch_line(&line.text).is_some() {
+            return self
+                .watch_wake_line(index, &line.text, cx)
+                .into_iter()
+                .collect();
+        }
         if line
             .text
             .starts_with(dcc_core::domain::agent_routine::ROUTINE_MARK)

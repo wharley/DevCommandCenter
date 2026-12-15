@@ -28,6 +28,7 @@ mod agent_card_view;
 mod agent_info;
 mod agent_library;
 mod agent_sheet;
+mod agent_watches;
 mod auto_send;
 #[cfg(test)]
 mod chain_tests;
@@ -79,6 +80,7 @@ mod room_changes;
 mod room_checkin_tests;
 mod room_checkins;
 mod room_cleanup;
+mod room_watches;
 mod room_composer;
 mod room_coordinator;
 mod room_copy;

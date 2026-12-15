@@ -24,6 +24,9 @@ pub enum Trigger {
     /// A routine's time came; not a switch, and not counted in the daily
     /// ceiling, only in the brake.
     Routine,
+    /// Something the agent asked DCC to watch changed, or its check-back
+    /// came (`agent_watch`); like a routine, only in the brake.
+    Watch,
 }
 
 impl Trigger {
@@ -46,6 +49,7 @@ impl Trigger {
             Self::IssueAssigned => "issueAssigned",
             Self::TaskStalled => "taskStalled",
             Self::Routine => "routine",
+            Self::Watch => "watch",
         }
     }
 

@@ -165,8 +165,8 @@ impl AgentPage {
         .into_any_element()
     }
 
-    /// "Gatilhos e rotinas": the triggers on and its routines; a click opens
-    /// them in its sheet.
+    /// "Gatilhos, rotinas e vigias": the triggers on and its routines (a
+    /// click opens them in its sheet), then what it asked DCC to watch.
     fn wakes_card(&self, agent: &AgentRecord, cx: &mut Context<Self>) -> Option<AnyElement> {
         let reviewer = agent.preset.as_deref() == Some(REVIEWER_PRESET);
         let english = cx.global::<I18n>().locale() == Locale::En;
@@ -196,7 +196,8 @@ impl AgentPage {
                     .collect()
             })
             .unwrap_or_default();
-        if triggers.is_empty() && routines.is_empty() {
+        let watches = self.watch_rows(&agent.id, cx);
+        if triggers.is_empty() && routines.is_empty() && watches.is_empty() {
             return None;
         }
         let agent_id = agent.id.clone();
@@ -256,6 +257,7 @@ impl AgentPage {
                     .into_any_element()
                 }),
         );
+        rows.extend(watches);
         Some(info_card(
             "agent-info-wakes",
             cx.t("agents.info.wakes"),

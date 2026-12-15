@@ -13,6 +13,7 @@ mod agent_reactions;
 mod agent_reads;
 mod agent_home;
 mod agent_routines;
+mod agent_watches;
 mod agent_replies;
 mod agent_tools_refresh;
 mod claude_turn_usage;

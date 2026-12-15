@@ -81,7 +81,7 @@ export const PersonLine = memo(function PersonLine({
 		const label = roomWakeLabel(line.wake);
 		return (
 			<View style={styles.passed} accessible accessibilityLabel={label}>
-				<Feather name={line.wake.kind === "source" ? "rss" : "clock"} size={12} style={styles.passedIcon} />
+				<Feather name={line.wake.kind === "source" ? "rss" : line.wake.kind === "watch" ? "eye" : "clock"} size={12} style={styles.passedIcon} />
 				<Text style={styles.passedText} numberOfLines={2}>
 					{label}
 					{agent ? ` → ${agent.name}` : ""}

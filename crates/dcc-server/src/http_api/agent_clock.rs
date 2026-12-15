@@ -89,6 +89,7 @@ impl Clock {
                 let _ = self.run_routine(routine, now);
             }
         }
+        super::agent_watch_clock::tick(&self, now);
         let local = now.with_timezone(&Local);
         let dues = routines
             .iter()
@@ -98,7 +99,7 @@ impl Clock {
     }
 
     /// Whether the pause, the quiet hours or the brake hold `agent_id` now.
-    fn held(&self, agent_id: &str, now: DateTime<Utc>) -> Result<(), Held> {
+    pub(super) fn held(&self, agent_id: &str, now: DateTime<Utc>) -> Result<(), Held> {
         let triggers = self.triggers.lock().map_err(|_| Held::Paused)?;
         triggers
             .quiet_check(now)
@@ -135,6 +136,17 @@ impl Clock {
         Ok(())
     }
 
+    pub(super) fn sessions(&self) -> &dcc_tauri::state::SessionCommandState {
+        &self.backend.sessions
+    }
+
+    /// A run of `trigger` for `agent_id`, counted in the brake.
+    pub(super) fn record(&self, agent_id: &str, trigger: Trigger, target: &str, now: DateTime<Utc>) {
+        if let Ok(mut triggers) = self.triggers.lock() {
+            triggers.record(agent_id, trigger, target, now);
+        }
+    }
+
     fn mark_ran(&self, routine: &Routine, now: DateTime<Utc>) {
         let at = now.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
         if let Err(error) =
@@ -148,7 +160,7 @@ impl Clock {
 
     /// Wakes `agent_id` in its own conversation, or a new one; queued when
     /// that conversation is busy.
-    async fn send_home(&self, agent_id: &str, prompt: String) -> Result<(), String> {
+    pub(super) async fn send_home(&self, agent_id: &str, prompt: String) -> Result<(), String> {
         let db_path = self.backend.workspace.db_path.clone();
         let agent = agent_id.to_string();
         let to = tokio::task::spawn_blocking(move || {

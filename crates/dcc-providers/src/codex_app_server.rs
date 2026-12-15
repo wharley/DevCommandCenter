@@ -2269,6 +2269,7 @@ fn is_auto_allowed_dcc_browser_tool(
                 | "dcc_device_install"
                 | "dcc_agent_remember"
                 | "dcc_propose_routine"
+                | "dcc_watch"
                 | "dcc_review_pull_request"
                 | "dcc_github"
                 | "dcc_propose_agent"

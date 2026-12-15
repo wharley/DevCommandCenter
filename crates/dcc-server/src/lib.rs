@@ -78,6 +78,8 @@ pub mod review_tools;
 pub mod github_tool;
 pub mod github_tool_repo;
 pub mod routine_tools;
+pub mod watch_probes;
+pub mod watch_tools;
 pub mod runtime;
 pub mod shell_env;
 pub mod reply_tools;

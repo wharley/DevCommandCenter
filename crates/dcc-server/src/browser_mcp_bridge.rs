@@ -106,7 +106,7 @@ const DCC_MCP_TOOL_COUNT: usize =
     BROWSER_MCP_TOOL_NAMES.len()
         + 9
         + DELEGATION_MCP_TOOL_NAMES.len()
-        + 12
+        + 13
         + crate::chrome_cdp::mcp_tools::NAMES.len();
 /// Starting a delegation prepares a worktree and a child thread before it
 /// returns the task id; the child's turn itself runs in the background.
@@ -896,6 +896,9 @@ fn rpc_timeout(value: &Value) -> Duration {
     if let Some(timeout) = crate::github_tool::rpc_timeout(value) {
         return timeout;
     }
+    if let Some(timeout) = crate::watch_tools::rpc_timeout(value) {
+        return timeout;
+    }
     // The editor's servers settle after the disk is re-read.
     if let Some(timeout) = crate::diagnostics_tool::rpc_timeout(value) {
         return timeout;
@@ -1634,6 +1637,9 @@ fn tool_call_is_well_formed(call: &ToolCall) -> bool {
         name if crate::routine_tools::is_routine_tool(name) => {
             crate::routine_tools::call_is_well_formed(&call.arguments)
         }
+        name if crate::watch_tools::is_watch_tool(name) => {
+            crate::watch_tools::call_is_well_formed(&call.arguments)
+        }
         name if crate::review_tools::is_review_tool(name) => {
             crate::review_tools::call_is_well_formed(&call.arguments)
         }
@@ -1832,6 +1838,25 @@ async fn dispatch_tool(
                     ToolDispatch::executed(response, BrowserAuditGrantState::NotApplicable)
                 }
                 Err(error) => ToolDispatch::computer_error(&error),
+            }
+        }
+        name if crate::watch_tools::is_watch_tool(name) => {
+            if !bridge.lease_is_current(binding) {
+                return ToolDispatch::computer_error(
+                    "the agent's watches are unavailable for this provider session",
+                );
+            }
+            let response =
+                crate::watch_tools::dispatch(&bridge.sessions, &binding.session_id, call.arguments)
+                    .await;
+            if response["isError"] == true {
+                ToolDispatch {
+                    response,
+                    outcome: BrowserAuditOutcome::Failed,
+                    grant_state: BrowserAuditGrantState::NotApplicable,
+                }
+            } else {
+                ToolDispatch::executed(response, BrowserAuditGrantState::NotApplicable)
             }
         }
         name if crate::routine_tools::is_routine_tool(name) => {
@@ -3561,6 +3586,8 @@ fn tools() -> Vec<Value> {
     .chain([crate::agent_memory_tools::definition()])
     // A routine an agent proposes to the person.
     .chain([crate::routine_tools::definition()])
+    // Something an agent asked DCC to keep an eye on.
+    .chain([crate::watch_tools::definition()])
     // A pull request review an agent asks for, run by the app.
     .chain([crate::review_tools::definition()])
     // GitHub read through the person's gh, never written to.
@@ -5056,6 +5083,7 @@ mod tests {
                 "dcc_task_cancel",
                 "dcc_agent_remember",
                 "dcc_propose_routine",
+                "dcc_watch",
                 "dcc_review_pull_request",
                 "dcc_github",
                 "dcc_propose_agent",

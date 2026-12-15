@@ -176,6 +176,38 @@ pub fn resolve_target(db_path: &Path, repo: Option<&str>) -> Result<GithubTarget
     Ok(target)
 }
 
+/// The repository `repo` names, only when it belongs to one of `projects`
+/// (every project when empty): a watch's pull request.
+pub fn project_target(
+    db_path: &Path,
+    repo: &str,
+    projects: &[String],
+) -> Result<GithubTarget, String> {
+    let repos = read_repos(db_path)?;
+    match pick(&repos, Some(repo))? {
+        Pick::Known(known)
+            if dcc_core::domain::agent_projects::works_in(projects, &known.project_id) =>
+        {
+            known_target(db_path, &known)
+        }
+        _ => Err(format!(
+            "{repo} is not the repository of one of your projects; watch only those."
+        )),
+    }
+}
+
+/// Where project `project_id`'s checkout is, when it is one of `projects`.
+pub fn project_root(db_path: &Path, project_id: &str, projects: &[String]) -> Result<String, String> {
+    if !dcc_core::domain::agent_projects::works_in(projects, project_id) {
+        return Err(format!("{project_id} is not one of your projects."));
+    }
+    read_repos(db_path)?
+        .into_iter()
+        .find(|known| known.project_id == project_id && !known.root_path.is_empty())
+        .map(|known| known.root_path)
+        .ok_or_else(|| format!("No DCC project is called {project_id:?}; pass its projectId."))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

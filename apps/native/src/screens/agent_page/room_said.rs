@@ -36,6 +36,7 @@ pub(crate) fn is_message(line: &RoomLine) -> bool {
         && !line
             .text
             .starts_with(dcc_core::domain::task_shipped::SHIPPED_MARK)
+        && dcc_core::domain::agent_watch::watch_line(&line.text).is_none()
 }
 
 impl Said {

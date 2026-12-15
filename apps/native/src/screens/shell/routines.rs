@@ -30,8 +30,14 @@ impl RoutineClock {
         let tick = (!cfg!(test)).then(|| {
             cx.spawn(async move |this, cx| {
                 loop {
-                    let list = cx.background_executor().spawn(async { read() }).await;
-                    let alive = this.update(cx, |_, cx| cx.set_global(Routines { list }));
+                    let (list, watches) = cx
+                        .background_executor()
+                        .spawn(async { (read(), crate::data::watches::read()) })
+                        .await;
+                    let alive = this.update(cx, |_, cx| {
+                        cx.set_global(Routines { list });
+                        cx.set_global(crate::data::watches::Watches { list: watches });
+                    });
                     if alive.is_err() {
                         break;
                     }
@@ -62,7 +68,10 @@ impl Shell {
             .filter(|run| {
                 matches!(
                     run.trigger,
-                    Trigger::Routine | Trigger::CiFailed | Trigger::ReviewReceived
+                    Trigger::Routine
+                        | Trigger::Watch
+                        | Trigger::CiFailed
+                        | Trigger::ReviewReceived
                 )
             })
             .map(|run| (run.agent_id.clone(), run.at.clone(), run.trigger))
@@ -135,6 +144,7 @@ fn announce(agent: &str, trigger: Trigger, cx: &App) {
             "agents.triggers.reviewReceived.done",
             "agents.triggers.reviewReceived.ready",
         ),
+        Trigger::Watch => ("agents.watches.done", "agents.watches.ready"),
         _ => ("agents.routines.done", "agents.routines.ready"),
     };
     let title = cx.t_with(done, &Args::default().with("agent", agent.to_string()));

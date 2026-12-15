@@ -559,7 +559,8 @@
           "reviewRequested": "Gatilho · PR pede revisão",
           "issueAssigned": "Gatilho · issue atribuída",
           "taskStalled": "Gatilho · tarefa parada",
-          "routine": "Gatilho · rotina"
+          "routine": "Gatilho · rotina",
+          "watch": "Gatilho · vigia"
         }
       },
       "task": {
@@ -799,6 +800,20 @@
     "spend": {
       "continue": "Continuar mesmo assim"
     },
+    "watches": {
+      "line": "Vigia · {{about}}",
+      "checkBackLine": "Olhar de novo · {{about}}",
+      "pr": "Checks do PR #{{number}}",
+      "branch": "Branch {{branch}}",
+      "url": "Página {{host}}",
+      "checkBack": "Olhar de novo às {{time}}",
+      "sub": "Vigia",
+      "waiting": "Vigia · primeira conferência",
+      "failing": "Vigia · não conseguiu ler",
+      "remove": "Remover",
+      "done": "{{agent}} viu uma mudança",
+      "ready": "Abra a conversa para ver o que mudou"
+    },
     "routines": {
       "runNow": "Rodar agora",
       "running": "Rotina enviada ao agente; a resposta chega na conversa dele.",
@@ -917,7 +932,7 @@
       "close": "Fechar",
       "activity": "Atividade",
       "library": "Biblioteca",
-      "wakes": "Gatilhos e rotinas",
+      "wakes": "Gatilhos, rotinas e vigias",
       "trigger": "Gatilho ligado",
       "routineOff": "Pausada",
       "week": "Esta semana",

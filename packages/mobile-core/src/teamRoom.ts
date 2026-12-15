@@ -57,7 +57,7 @@ export type RoomLine = {
 	/** The tasks the answer reports, the first one first. */
 	tasks: RoomTask[];
 	/** DCC woke the agent with this line (a routine, a source's news): not the person's words. */
-	wake: { kind: "routine" | "source"; about: string } | null;
+	wake: { kind: "routine" | "source" | "watch" | "checkBack"; about: string } | null;
 	/** The turn an answer ends, to list its steps; null on a desktop that does not say. */
 	turnId: string | null;
 	/** The teammate an answer suggests passing to, and what became of it. */
@@ -214,7 +214,7 @@ function parseLine(raw: unknown): RoomLine | null {
 		receipt: receipt && typeof receipt === "object" ? { seconds: count(receipt.seconds), tokens: count(receipt.tokens) } : null,
 		steps: parseSteps(value.steps),
 		wake:
-			value.kind === "routine" || value.kind === "source"
+			value.kind === "routine" || value.kind === "source" || value.kind === "watch" || value.kind === "checkBack"
 				? { kind: value.kind, about: text(value.about) ?? "" }
 				: null,
 		tasks: (Array.isArray(value.reports) ? value.reports : value.task ? [value.task] : []).flatMap((item) => {
@@ -498,6 +498,6 @@ export function roomTaskStateLabel(state: RoomTask["state"]): string {
 
 /** "Fonte · menções no Slack (Slack)" for a line DCC wrote to wake the agent. */
 export function roomWakeLabel(wake: NonNullable<RoomLine["wake"]>): string {
-	const what = wake.kind === "source" ? "Fonte" : "Rotina";
+	const what = { source: "Fonte", routine: "Rotina", watch: "Vigia", checkBack: "Olhar de novo" }[wake.kind];
 	return wake.about ? `${what} · ${wake.about}` : what;
 }

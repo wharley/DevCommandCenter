@@ -171,6 +171,8 @@ describe("team room", () => {
 		expect(plain!.wake).toBeNull();
 		const woke = parseRoom({ snapshotId: "a", lines: [{ key: "k", agentId: "sup", sessionId: "s", speaker: "person", text: "[DCC] Source …", at: "t", kind: "source", about: "menções no Slack (Slack)" }] }, null);
 		expect(woke && !woke.unchanged && roomWakeLabel(woke.lines[0]!.wake!)).toBe("Fonte · menções no Slack (Slack)");
+		expect(roomWakeLabel({ kind: "watch", about: "PR acme/app#12 — checks: pending → passing" })).toBe("Vigia · PR acme/app#12 — checks: pending → passing");
+		expect(roomWakeLabel({ kind: "checkBack", about: "ver o deploy" })).toBe("Olhar de novo · ver o deploy");
 		expect(plain!.tasks).toEqual([]);
 	});
 });

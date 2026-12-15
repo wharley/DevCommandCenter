@@ -244,7 +244,7 @@ impl AgentTriggers {
             .runs
             .iter()
             .filter(|run| run.agent_id == agent_id && local_day(&run.at) == Some(today))
-            .filter(|run| run.trigger != Trigger::Routine)
+            .filter(|run| !matches!(run.trigger, Trigger::Routine | Trigger::Watch))
             .count()
     }
 

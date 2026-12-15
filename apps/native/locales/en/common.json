@@ -559,7 +559,8 @@
           "reviewRequested": "Trigger · review requested",
           "issueAssigned": "Trigger · issue assigned",
           "taskStalled": "Trigger · stalled task",
-          "routine": "Trigger · routine"
+          "routine": "Trigger · routine",
+          "watch": "Trigger · watch"
         }
       },
       "task": {
@@ -799,6 +800,20 @@
     "spend": {
       "continue": "Continue anyway"
     },
+    "watches": {
+      "line": "Watch · {{about}}",
+      "checkBackLine": "Look again · {{about}}",
+      "pr": "PR #{{number}} checks",
+      "branch": "Branch {{branch}}",
+      "url": "Page {{host}}",
+      "checkBack": "Look again at {{time}}",
+      "sub": "Watch",
+      "waiting": "Watch · first check",
+      "failing": "Watch · could not read it",
+      "remove": "Remove",
+      "done": "{{agent}} saw a change",
+      "ready": "Open the conversation to see what changed"
+    },
     "routines": {
       "runNow": "Run now",
       "running": "Routine sent to the agent; the answer arrives in its conversation.",
@@ -917,7 +932,7 @@
       "close": "Close",
       "activity": "Activity",
       "library": "Library",
-      "wakes": "Triggers and routines",
+      "wakes": "Triggers, routines and watches",
       "trigger": "Trigger on",
       "routineOff": "Paused",
       "week": "This week",

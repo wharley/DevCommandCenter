@@ -24,6 +24,9 @@ pub(super) fn wake(line: &RoomLine) -> Option<(&'static str, String)> {
         let about = routine_request(&line.text).unwrap_or_default();
         return Some(("routine", about.trim().to_string()));
     }
+    if let Some((watch, about)) = dcc_core::domain::agent_watch::watch_line(&line.text) {
+        return Some((if watch { "watch" } else { "checkBack" }, about.to_string()));
+    }
     if line.text.starts_with(SOURCE_MARK) {
         let about = source_request(&line.text)
             .map(|(watch, connector)| format!("{watch} ({connector})"))
