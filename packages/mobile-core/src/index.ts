@@ -23,5 +23,6 @@ export * from "./triage.ts";
 export * from "./turnQueue.ts";
 export * from "./highlight.ts";
 export * from "./patch.ts";
+export * from "./replyImages.ts";
 export * from "./roomSystemLines.ts";
 export * from "./markdownInline.ts";

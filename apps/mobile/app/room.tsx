@@ -32,6 +32,7 @@ import {
 	type RoomLine,
 	type RoomLive,
 	type RoomQueued,
+	type RoomQueuedTask,
 	type RoomQuestion,
 	type RoomReaction,
 	type RoomStopped,
@@ -42,7 +43,7 @@ import { useBackend } from "@/backend/session";
 import { sendError, useTeamRoom, type ApprovalChoice } from "@/backend/teamRoom";
 import { useDictation } from "@/dictation/useDictation";
 import { AgentLine, ApprovalDock, DayPill, MentionList, PersonLine, WorkingLine } from "@/screens/roomParts";
-import { JumpPill, LiveRow, StoppedRow } from "@/screens/roomLive";
+import { JumpPill, LiveRow, QueuedTaskRow, StoppedRow } from "@/screens/roomLive";
 import { RoomCardRow } from "@/screens/roomCards";
 import { RuleSheet } from "@/screens/roomReactions";
 import { QuestionRow, useQuestionAnswer } from "@/screens/roomQuestion";
@@ -82,6 +83,7 @@ type RowBody = { key: string } & (
 	| { type: "working"; agent: ResidentAgent }
 	| { type: "question"; question: RoomQuestion }
 	| { type: "queued"; queued: RoomQueued }
+	| { type: "queuedTask"; task: RoomQueuedTask }
 );
 type Row = RowBody & { gap: number };
 
@@ -119,11 +121,13 @@ function roomRows(
 	working: ResidentAgent[],
 	question: RoomQuestion | null,
 	queued: RoomQueued[],
+	queuedTasks: RoomQueuedTask[],
 ): Row[] {
 	const after: Row[] = [];
 	const push = (row: RowBody, gap: number) => after.push({ ...row, gap: lines.length + after.length === 0 ? 0 : gap });
 	for (const stop of stopped) push({ type: "stopped", key: `stopped-${stop.sessionId}-${stop.turnId}`, stopped: stop }, 14);
 	for (const turn of live) push({ type: "live", key: `live-${turn.key}`, live: turn }, 18);
+	for (const task of queuedTasks) push({ type: "queuedTask", key: `queued-task-${task.delegationId}`, task }, 14);
 	// An older desktop says only who works: the plain line.
 	for (const agent of working) push({ type: "working", key: `working-${agent.id}`, agent }, 18);
 	if (question) push({ type: "question", key: `question-${question.requestId}`, question }, 18);
@@ -182,8 +186,9 @@ export default function TeamRoomScreen() {
 			working.filter((agent) => !atWork.has(agent.id)),
 			asked.question,
 			room.queued,
+			room.queuedTasks.filter((task) => byId.has(task.agentId)),
 		);
-	}, [lined, room.stopped, room.live, room.queued, working, byId, asked.question]);
+	}, [lined, room.stopped, room.live, room.queued, room.queuedTasks, working, byId, asked.question]);
 
 	// At the end the newest line is seen; scrolled up, what comes is counted.
 	const newest = room.lines.at(-1)?.key ?? null;
@@ -403,6 +408,10 @@ export default function TeamRoomScreen() {
 						return agent ? (
 							<LiveRow live={item.live} agent={agent} stopping={answering.has(`stop:${item.live.sessionId}`)} onStop={onStop} onOpen={openLive} />
 						) : null;
+					}
+					case "queuedTask": {
+						const agent = byId.get(item.task.agentId);
+						return agent ? <QueuedTaskRow task={item.task} agent={agent} /> : null;
 					}
 					case "working":
 						return <WorkingLine agent={item.agent} />;

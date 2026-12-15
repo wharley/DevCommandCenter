@@ -16,7 +16,7 @@ import { makeStyles, radius, useTheme } from "../theme";
 /** Thumbnails already fetched (or known to be gone) in this run of the app. */
 const previews = new Map<string, Promise<string | null>>();
 
-function loadPreview(backend: Backend, sessionId: string, path: string): Promise<string | null> {
+export function loadPreview(backend: Backend, sessionId: string, path: string): Promise<string | null> {
 	const key = `${backend.mode}|${sessionId}|${path}`;
 	let pending = previews.get(key);
 	if (!pending) {

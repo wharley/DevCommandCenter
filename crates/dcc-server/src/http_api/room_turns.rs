@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 use dcc_core::application::turn_queue::project_turn_queue;
-use dcc_core::domain::delegation::Delegation;
+use dcc_core::domain::delegation::{Delegation, DelegationStatus};
 use dcc_core::domain::session::{QueuedTurn, SessionEventKind, SessionEventRecord, SessionId};
 use dcc_core::domain::task_report::{is_task, report_state, report_task_id, ReportState};
 use dcc_core::domain::team_room_live::{
@@ -160,7 +160,9 @@ pub(super) fn task_live(agent_id: &str, task: &RunningTask, turn: &LiveTurn) -> 
     value["task"] = json!({
         "title": dcc_core::domain::task_report::report_title(&task.delegation),
         "workspaceId": task.workspace_id,
+        "project": task.delegation.budget.new_task.as_ref().map(|target| target.project.clone()),
     });
+    value["continued"] = json!(task.continued);
     value
 }
 
@@ -224,6 +226,23 @@ pub(super) struct RunningTask {
     pub session_id: String,
     pub workspace_id: String,
     pub delegation: Delegation,
+    /// It continues another teammate's task (`agent_chain_work`): "→
+    /// Frontend continuou na tarefa" instead of "está nisso".
+    pub continued: bool,
+}
+
+/// A task an agent opened that waits for a place under the person's limit
+/// of tasks at once (`agent_task_queue`).
+pub(super) struct QueuedTask {
+    pub agent_id: String,
+    pub delegation: Delegation,
+}
+
+/// The room's tasks now: the running ones and the ones queued.
+#[derive(Default)]
+pub(super) struct RoomTasks {
+    pub running: Vec<RunningTask>,
+    pub queued: Vec<QueuedTask>,
 }
 
 /// Whether a task may be running: one still at work, or one whose turn
@@ -237,56 +256,100 @@ fn may_run(delegation: &Delegation) -> bool {
         )
 }
 
-/// The running tasks the agents opened from `homes`.
-pub(super) fn running_tasks(
+/// Whether `delegation`'s task was another teammate's first: an older
+/// task of another agent went to the same workspace.
+fn continues(agent_id: &str, delegation: &Delegation, all: &[(String, Delegation)]) -> bool {
+    let Some(task) = report_task_id(delegation) else {
+        return false;
+    };
+    all.iter().any(|(other, before)| {
+        other != agent_id
+            && before.created_at < delegation.created_at
+            && report_task_id(before).as_deref() == Some(task.as_str())
+    })
+}
+
+/// The running tasks the agents opened from `homes`, and the queued ones.
+pub(super) fn room_tasks(
     repo: &SqliteSessionRepo,
     homes: &[&AgentSessionBinding],
-) -> Result<Vec<RunningTask>, String> {
+) -> Result<RoomTasks, String> {
     let runtime = tokio::runtime::Handle::current();
-    let mut running = Vec::new();
-    let mut sessions_of: HashMap<String, Vec<(String, bool)>> = HashMap::new();
+    let mut all: Vec<(String, Delegation)> = Vec::new();
     for home in homes {
         let delegations = runtime
             .block_on(repo.list_delegations(None, Some(&SessionId(home.session_id.clone()))))
             .map_err(|error| error.to_string())?;
-        for delegation in delegations.into_iter().filter(may_run) {
-            let (Some(workspace_id), Some(child)) = (
-                report_task_id(&delegation),
-                delegation.child_session_id.as_ref().map(|id| id.0.clone()),
-            ) else {
-                continue;
-            };
-            if !sessions_of.contains_key(&workspace_id) {
-                let sessions = repo
-                    .list_workspace_sessions(&WorkspaceId(workspace_id.clone()))
-                    .map_err(|error| error.to_string())?
-                    .iter()
-                    .map(|summary| {
-                        (
-                            summary.session.id.0.clone(),
-                            dcc_core::domain::attention::SessionActivityInput::from_summary(
-                                summary,
-                            )
-                            .is_running(),
-                        )
-                    })
-                    .collect();
-                sessions_of.insert(workspace_id.clone(), sessions);
-            }
-            let runs = sessions_of[&workspace_id]
+        all.extend(
+            delegations
+                .into_iter()
+                .filter(is_task)
+                .map(|delegation| (home.agent_id.clone(), delegation)),
+        );
+    }
+    let mut tasks = RoomTasks::default();
+    let mut sessions_of: HashMap<String, Vec<(String, bool)>> = HashMap::new();
+    for (agent_id, delegation) in &all {
+        if delegation.status == DelegationStatus::Queued {
+            tasks.queued.push(QueuedTask {
+                agent_id: agent_id.clone(),
+                delegation: delegation.clone(),
+            });
+            continue;
+        }
+        if !may_run(delegation) {
+            continue;
+        }
+        let (Some(workspace_id), Some(child)) = (
+            report_task_id(delegation),
+            delegation.child_session_id.as_ref().map(|id| id.0.clone()),
+        ) else {
+            continue;
+        };
+        if !sessions_of.contains_key(&workspace_id) {
+            let sessions = repo
+                .list_workspace_sessions(&WorkspaceId(workspace_id.clone()))
+                .map_err(|error| error.to_string())?
                 .iter()
-                .any(|(id, running)| *id == child && *running);
-            if runs {
-                running.push(RunningTask {
-                    agent_id: home.agent_id.clone(),
-                    session_id: child,
-                    workspace_id,
-                    delegation,
-                });
-            }
+                .map(|summary| {
+                    (
+                        summary.session.id.0.clone(),
+                        dcc_core::domain::attention::SessionActivityInput::from_summary(summary)
+                            .is_running(),
+                    )
+                })
+                .collect();
+            sessions_of.insert(workspace_id.clone(), sessions);
+        }
+        let runs = sessions_of[&workspace_id]
+            .iter()
+            .any(|(id, running)| *id == child && *running);
+        if runs {
+            tasks.running.push(RunningTask {
+                agent_id: agent_id.clone(),
+                session_id: child,
+                workspace_id,
+                continued: continues(agent_id, delegation, &all),
+                delegation: delegation.clone(),
+            });
         }
     }
-    Ok(running)
+    tasks
+        .queued
+        .sort_by(|a, b| a.delegation.created_at.cmp(&b.delegation.created_at));
+    Ok(tasks)
+}
+
+/// A queued task, as its card says it: `{agentId, delegationId, title, at,
+/// limit}`, `limit` the places that are all taken.
+pub(super) fn queued_task_json(task: &QueuedTask, limit: usize) -> Value {
+    json!({
+        "agentId": task.agent_id,
+        "delegationId": task.delegation.id.0,
+        "title": dcc_core::domain::task_report::report_title(&task.delegation),
+        "at": task.delegation.created_at,
+        "limit": limit,
+    })
 }
 
 #[cfg(test)]
@@ -436,5 +499,51 @@ mod tests {
             [json!({ "id": "q1", "agentId": "dev", "sessionId": "s",
                 "text": "fila q1", "at": "2026-11-10T10:00:00Z" })]
         );
+    }
+
+    fn task_at(id: &str, workspace: &str, at: &str, status: &str) -> Delegation {
+        serde_json::from_value(json!({
+            "id": id, "parentSessionId": "home", "parentTurnId": null,
+            "childSessionId": "child", "workspaceId": "w-home",
+            "targetProviderId": "claude_code", "mode": "implement", "status": status,
+            "prompt": "", "contextPolicy": { "type": "minimal" },
+            "budget": {
+                "turnLimit": null, "timeoutSeconds": null, "allowFileEdits": true,
+                "newTask": {
+                    "projectId": "p", "project": "Checkout", "rootPath": "/w", "baseBranch": "main",
+                    "worktree": true, "workspaceId": workspace
+                }
+            },
+            "resultSummary": null, "diffSummary": null, "validationSummary": null,
+            "createdAt": at, "updatedAt": at, "kind": "task"
+        }))
+        .expect("delegation")
+    }
+
+    #[test]
+    fn a_task_a_second_teammate_took_up_continues_it() {
+        let back = task_at("d1", "w-cupom", "2026-12-15T10:00:00Z", "completed");
+        let front = task_at("d2", "w-cupom", "2026-12-15T11:00:00Z", "running");
+        let other = task_at("d3", "w-outra", "2026-12-15T09:00:00Z", "completed");
+        let all = vec![
+            ("front".to_string(), front.clone()),
+            ("back".to_string(), back.clone()),
+            ("front".to_string(), other),
+        ];
+        assert!(continues("front", &front, &all));
+        // The first one into the task, and the same agent again, do not.
+        assert!(!continues("back", &back, &all));
+        let again = task_at("d4", "w-cupom", "2026-12-15T12:00:00Z", "running");
+        assert!(!continues("back", &again, &[("back".to_string(), back)]));
+        let queued = task_at("d5", "w-fila", "2026-12-15T12:00:00Z", "queued");
+        let card = queued_task_json(
+            &QueuedTask {
+                agent_id: "qa".into(),
+                delegation: queued,
+            },
+            8,
+        );
+        assert_eq!(card["limit"], 8);
+        assert_eq!(card["agentId"], "qa");
     }
 }

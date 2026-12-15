@@ -22,6 +22,7 @@ import {
 	type RoomLine,
 	type RoomLive,
 	type RoomQueued,
+	type RoomQueuedTask,
 	type RoomQuestion,
 	type RoomReaction,
 	type RoomSent,
@@ -53,6 +54,8 @@ export type TeamRoomState = {
 	stopped: RoomStopped[];
 	/** The messages waiting for a turn to end. */
 	queued: RoomQueued[];
+	/** The tasks waiting for a place under the limit of tasks at once. */
+	queuedTasks: RoomQueuedTask[];
 	/** The room's cards: results, check-ins, and DCC's own (limits, proposals). */
 	cards: RoomCard[];
 	/** The approvals, questions and other actions running now, by key. */
@@ -114,6 +117,7 @@ export function useTeamRoom(backend: Backend, focused = true): TeamRoomState {
 	const [live, setLive] = useState<RoomLive[]>([]);
 	const [stopped, setStopped] = useState<RoomStopped[]>([]);
 	const [queued, setQueued] = useState<RoomQueued[]>([]);
+	const [queuedTasks, setQueuedTasks] = useState<RoomQueuedTask[]>([]);
 	const [cards, setCards] = useState<RoomCard[]>([]);
 	const [answering, setAnswering] = useState<ReadonlySet<string>>(() => new Set());
 	const [loading, setLoading] = useState(true);
@@ -153,6 +157,7 @@ export function useTeamRoom(backend: Backend, focused = true): TeamRoomState {
 				setLive((current) => keepUnchanged(current, read.live, (item) => item.key));
 				setStopped((current) => keepUnchanged(current, read.stopped, (item) => `${item.sessionId}:${item.turnId}`));
 				setQueued((current) => keepUnchanged(current, read.queued, (item) => item.id));
+				setQueuedTasks((current) => keepUnchanged(current, read.queuedTasks, (item) => item.delegationId));
 				setCards((current) => keepUnchanged(current, read.cards, (item) => item.key));
 			})
 			// Older desktops have no route: an empty room.
@@ -430,6 +435,7 @@ export function useTeamRoom(backend: Backend, focused = true): TeamRoomState {
 		live,
 		stopped,
 		queued,
+		queuedTasks,
 		cards,
 		answering,
 		loading,

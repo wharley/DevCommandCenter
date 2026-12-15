@@ -55,13 +55,15 @@ export function SysLine({
 	);
 }
 
-export type WorkTone = "run" | "ok" | "bad";
+/** `wait`: a task in the queue, waiting for a place. */
+export type WorkTone = "run" | "ok" | "bad" | "wait";
 
-const CHIP: Record<WorkTone, string> = { run: "trabalhando", ok: "pronto", bad: "falhou" };
-const MOOD: Record<WorkTone, { pose: ClayPose; badge: ClayBadge }> = {
+const CHIP: Record<WorkTone, string> = { run: "trabalhando", ok: "pronto", bad: "falhou", wait: "na fila" };
+const MOOD: Record<WorkTone, { pose: ClayPose; badge: ClayBadge | null }> = {
 	run: { pose: "working", badge: "running" },
 	ok: { pose: "done", badge: "done" },
 	bad: { pose: "failed", badge: "failed" },
+	wait: { pose: "idle", badge: null },
 };
 
 /** One button of the card's foot. */
@@ -83,7 +85,7 @@ export function WorkCard({
 }) {
 	const { color } = useTheme();
 	const styles = useStyles();
-	const tint = tone === "run" ? color.info : tone === "ok" ? color.accent : color.danger;
+	const tint = tone === "run" ? color.info : tone === "ok" ? color.accent : tone === "wait" ? color.mute : color.danger;
 	const mood = MOOD[tone];
 	return (
 		<View style={styles.card} accessibilityLabel={`${title}, ${CHIP[tone]}`}>

@@ -32,7 +32,7 @@ use dcc_infra::db::{AgentSessionBinding, SqliteSessionRepo};
 use super::room_feed::{read_team, room_lines, Team};
 use super::room_handoffs::HandledMap;
 use super::room_line_json::{approval_json, line_json, question_json, task_json};
-use super::room_turns::{self, RunningTask};
+use super::room_turns::{self, RoomTasks};
 use super::*;
 
 #[derive(Debug, Default, Deserialize)]
@@ -124,7 +124,7 @@ fn turns(
     repo: &SqliteSessionRepo,
     team: &Team,
     homes: &[&AgentSessionBinding],
-    tasks: &[RunningTask],
+    tasks: &RoomTasks,
 ) -> Result<(Vec<Value>, Vec<Value>, Vec<Value>), String> {
     let (mut live, mut stopped, mut queued) = (Vec::new(), Vec::new(), Vec::new());
     let now = chrono::Utc::now();
@@ -151,7 +151,7 @@ fn turns(
             }
         }
     }
-    for task in tasks {
+    for task in &tasks.running {
         let (turn, _) = room_turns::now_and_queue(repo, &task.session_id)?;
         if let Some(turn) = turn.live() {
             live.push(room_turns::task_live(&task.agent_id, task, turn));
@@ -252,16 +252,25 @@ fn read_room(
     let homes = team.homes();
     let handled = super::room_handoffs::load(app_data);
     let lines_id = lines_id(&repo, &team, &homes, &handled)?;
-    let tasks = room_turns::running_tasks(&repo, &homes)?;
+    let tasks = room_turns::room_tasks(&repo, &homes)?;
     let running: Vec<&str> = homes
         .iter()
         .filter(|home| team.running(home))
         .map(|home| home.session_id.as_str())
-        .chain(tasks.iter().map(|task| task.session_id.as_str()))
+        .chain(tasks.running.iter().map(|task| task.session_id.as_str()))
         .collect();
     let sources = super::room_cards::read_sources(db_path, app_data, &repo, &team)?;
     let cards = super::room_cards::cards(&team, &sources);
-    let snapshot = snapshot_id(&repo, &lines_id, &running, &cards)?;
+    let limit = dcc_tauri::agent_triggers::AgentTriggers::load(app_data.join("agent-triggers.json"))
+        .task_limit();
+    let queued_tasks: Vec<Value> = tasks
+        .queued
+        .iter()
+        .map(|task| room_turns::queued_task_json(task, limit))
+        .collect();
+    // A task leaving the queue moves the room, as a card would.
+    let moving: Vec<Value> = cards.iter().chain(&queued_tasks).cloned().collect();
+    let snapshot = snapshot_id(&repo, &lines_id, &running, &moving)?;
     if after == Some(snapshot.as_str()) {
         return Ok(json!({ "unchanged": true, "snapshotId": snapshot }));
     }
@@ -276,6 +285,7 @@ fn read_room(
         "live": live,
         "stopped": stopped,
         "queued": queued,
+        "queuedTasks": queued_tasks,
         "cards": cards,
     });
     if lines_after == Some(lines_id.as_str()) {

@@ -91,6 +91,12 @@ const QUESTION = [
 	},
 ];
 
+/** The pictures Frontend's answer cites, as the computer would serve them. */
+const SHOTS: Record<string, string> = {
+	"/demo/prints/antes-iphone-se.png": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIQAAABcCAIAAAAgS4qyAAABZ0lEQVR42u3dsUrDQBjA8fTo5iClQ4Z20El8HMHHFHwccTJDHBxCcNAiOjiIIg5Oet8X7vd/gVzvx90lLTSr58NLpxwVUwBDMGAIxvJaR114mubM87LdbprA+GDY7/rMGOP9Q32SVeXnjGmakzP8IKnpUUj80n7X19xOC4k8Hu6m2ru1XeiyqLw4rAzPGZ/d3N7VvNz52altKoVEyBWXgRE1L5k9nBkw4rbvzMdG5MqoPy/JD/Dgu6nks+PMgCEYSnRmzI9P2WZkc3zU4spIKBE7qkIiz9icGQ5wwYAhGDAEA4ZgwBAMGGoOI/Cb6rRjK23+cpBzVOtmP7ltSjBgCAYMwYAhGDAEA4ZgCAYMwYAhGDAEA4ZgwBAMGIIhGDAEA4ZgwBAMGILR+Y/CP6sfh9dxWO409V339v8vX7IybFOCAUMwYAgGDMGAIRgwFFXtl7N/7+TqIuekDJfXzWEkJIliyIKhr94BuR1bN8jUMb0AAAAASUVORK5CYII=",
+	"/demo/prints/depois-iphone-se.png": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIQAAABcCAIAAAAgS4qyAAABjElEQVR42u3dMU7DQBAFUMdKR4EsFy6ShgpxFq7A8bgCZ0FUNFCksCwKQHQpIqSIAiGK3W/t+xfwZh+zs04kZvPx+dVJRnpbAENgwBAY68u21oPneUnel3EcmsA4Mex3UzLGy+uhPMmm8HvGPC/hDD9ISnr0JH7JfjeVPE57EjkeblPtXW1XWhaFi0NleM/4zuPTc8nH3VxfOaYiJKo8cR0YtfYl2UPPgFHv+E5uGzUro/y+hDfwyrep8N3RM2AIDAnqGcvbe9qODJcXLVZGoETdVfUkctamZ2jgAgOGwIAhMGAIDBgCA4Y0h1Hxm+rYtfVt/nKQuapts5/cMSUwYAgMGAIDhsCAITBgCAyBAUNgwBAYMAQGDIEBQ2DAEBgCA4bA6PxXnb9mur/N2Y7D3UOjGFEM50uqReKY0jMiy6L62lSGyhAYMCQeo+6NPnNtKsMb+NkfoDfwrvzQxPXOwCo2OtEx1WQDH8fhNDBVWURUxuo8Cs92LT1o19TjLAzzwOMwxG0KhsCAIf/PEe2+fvN5i38yAAAAAElFTkSuQmCC",
+};
+
 export class DemoRooms {
 	private lines: Line[] = [];
 	private readonly working = new Set<string>();
@@ -136,6 +142,14 @@ export class DemoRooms {
 		opened.turnId = "demo-turn-front";
 		opened.steps = { seconds: 41, tools: 6, failures: 0, counts: { read: 4, command: 1, edit: 1 } };
 		opened.task = { delegationId: "demo-d1", workspaceId: "demo-w1", sessionId: "demo-s1", title: TASK_TITLE, state: "working", files: 2, additions: 14, deletions: 3 };
+		const shown = line(
+			"demo-front",
+			"agent",
+			"O rodapé fixo cobria o botão; com a área segura ele volta a aparecer.\n\n[Antes](/demo/prints/antes-iphone-se.png) · ![Depois](/demo/prints/depois-iphone-se.png)",
+			5,
+			{ seconds: 22, tokens: 3100 },
+		);
+		shown.turnId = "demo-turn-front-2";
 		line("demo-qa", "person", `↪ Frontend → QA: testa o botão de pagar\n\nPassed on automatically by DCC, chain step 1\nAnswer passed on: demo-turn-front`, 3);
 		line("demo-back", "person", '[DCC] Delivered "corrigir-frete" (#41): merged.\n\nThis is DCC, not a message from the person.', 40);
 		this.lines.sort((a, b) => a.at.localeCompare(b.at));
@@ -308,8 +322,14 @@ export class DemoRooms {
 			doing: "tool",
 			steps: SCRIPT.filter((step) => step.at <= elapsed).map((step) => ({ kind: step.kind, target: step.target, state: elapsed < step.end ? "running" : "done" })),
 			earlier: Math.min(round, 1) * 2,
-			task: { title: TASK_TITLE, workspaceId: "demo-w1" },
+			task: { title: TASK_TITLE, workspaceId: "demo-w1", project: "loja-online" },
 		};
+	}
+
+	/** A picture an answer here cites, as the computer's preview route serves it. */
+	imageOf(sessionId: string, path: string): string | null {
+		const cited = this.lines.some((said) => said.sessionId === sessionId && said.speaker === "agent" && said.text.includes(path));
+		return cited ? (SHOTS[path] ?? null) : null;
 	}
 
 	private turnsRead(now: number) {
@@ -325,6 +345,8 @@ export class DemoRooms {
 					retry: stop.prompt ? { sessionId: stop.sessionId, prompt: stop.prompt, turnId: stop.turnId } : null,
 				})),
 			queued: this.queue,
+			// QA's tests wait for a place under the limit of tasks at once.
+			queuedTasks: [{ agentId: "demo-qa", delegationId: "demo-d-qa", title: "Testes do botão de pagar no Safari", at: new Date(now - 60_000).toISOString(), limit: 2 }],
 		};
 	}
 

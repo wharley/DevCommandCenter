@@ -30,8 +30,13 @@ export type RoomLive = {
 	earlier: number;
 	/** The answer so far; empty for a task. */
 	text: string;
-	task: { title: string; workspaceId: string | null } | null;
+	task: { title: string; workspaceId: string | null; project: string | null } | null;
+	/** A task that continues another teammate's ("→ Frontend continuou na tarefa"). */
+	continued: boolean;
 };
+
+/** A task an agent opened that waits for a place under the person's limit of tasks at once. */
+export type RoomQueuedTask = { agentId: string; delegationId: string; title: string; at: string; limit: number };
 
 /** "Dev parou antes de terminar": a stop of the last day. */
 export type RoomStopped = {
@@ -97,12 +102,31 @@ function parseLiveOne(raw: unknown): RoomLive | null {
 		}),
 		earlier: typeof value.earlier === "number" && value.earlier > 0 ? value.earlier : 0,
 		text: typeof value.text === "string" ? value.text : "",
-		task: task ? { title: text(task.title) ?? "Tarefa", workspaceId: text(task.workspaceId) } : null,
+		task: task ? { title: text(task.title) ?? "Tarefa", workspaceId: text(task.workspaceId), project: text(task.project) } : null,
+		continued: value.continued === true,
 	};
 }
 
 export function parseRoomLive(raw: unknown): RoomLive[] {
 	return list(raw, parseLiveOne);
+}
+
+export function parseRoomQueuedTasks(raw: unknown): RoomQueuedTask[] {
+	return list(raw, (item) => {
+		const value = record(item);
+		const agentId = text(value?.agentId);
+		const delegationId = text(value?.delegationId);
+		if (!value || !agentId || !delegationId) return null;
+		const limit = typeof value.limit === "number" && value.limit > 0 ? Math.floor(value.limit) : 8;
+		return { agentId, delegationId, title: text(value.title) ?? "Tarefa", at: text(value.at) ?? "", limit };
+	});
+}
+
+/** What the system line over a running task says after the name. */
+export function onItLabel(live: RoomLive): string {
+	if (live.continued) return t("agents.room.sys.continued");
+	const project = live.task?.project;
+	return project ? t("agents.room.sys.onIt", { project }) : t("agents.room.sys.onItHere");
 }
 
 export function parseRoomStopped(raw: unknown): RoomStopped[] {

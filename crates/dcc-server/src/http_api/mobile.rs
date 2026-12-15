@@ -806,40 +806,27 @@ pub(super) struct AttachmentQuery {
 /// Largest image the phone pulls a thumbnail for over the relay.
 const PHONE_PREVIEW_MAX_BYTES: u64 = 8 * 1024 * 1024;
 
-/// Whether one of the session's prompts attached `path` (`@path`).
-fn session_references_attachment(
-    conn: &rusqlite::Connection,
-    session_id: &str,
-    path: &str,
-) -> Result<bool, String> {
-    conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM dcc_session_events
-         WHERE session_id = ?1 AND json_extract(kind_json, '$.type') = 'turn_started'
-           AND instr(json_extract(kind_json, '$.prompt'), '@' || ?2) > 0)",
-        rusqlite::params![session_id, path],
-        |row| row.get::<_, bool>(0),
-    )
-    .map_err(|e| e.to_string())
-}
-
-/// Thumbnail of an image a prompt of this session attached, like the
-/// desktop's `read_image_preview` — but only for paths the session's own
-/// prompts reference, so a phone cannot read arbitrary images off the Mac.
+/// Thumbnail of an image a prompt of this session attached or one of its
+/// answers cites, like the desktop's `read_image_preview` — but only those
+/// (`reply_image_access`), so a phone cannot read arbitrary images off the
+/// Mac.
 pub(super) async fn attachment_preview(
     State(config): State<Arc<RwLock<HttpConfig>>>,
     Path(session_id): Path<String>,
     Query(query): Query<AttachmentQuery>,
 ) -> Result<Json<Value>, HttpApiError> {
-    let path = PathBuf::from(&query.path);
+    // An answer may cite a picture from `~/`: the phone sends it as written.
+    let full = super::reply_image_access::expand_home(&query.path);
+    let path = PathBuf::from(&full);
     if !path.is_absolute()
-        || query.path.contains('\0')
+        || full.contains('\0')
         || crate::prompt_attachments::image_media_type(&path).is_none()
     {
         return Err(HttpApiError::NotFound("Prévia indisponível.".into()));
     }
-    let wanted = query.path.clone();
+    let wanted = full.clone();
     if !db_read(config, move |conn| {
-        session_references_attachment(conn, &session_id, &wanted)
+        super::reply_image_access::session_shows_image(conn, &session_id, &wanted)
     })
     .await?
     {

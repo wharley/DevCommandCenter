@@ -3,10 +3,12 @@ import {
 	parseRoomHandoff,
 	parseRoomLive,
 	parseRoomQueued,
+	parseRoomQueuedTasks,
 	parseRoomStopped,
 	type RoomHandoff,
 	type RoomLive,
 	type RoomQueued,
+	type RoomQueuedTask,
 	type RoomStopped,
 } from "./roomLive.ts";
 import { parseRoomCards, ROOM_OWN_CARDS, type RoomCard } from "./roomCards.ts";
@@ -107,6 +109,8 @@ export type RoomSnapshot =
 			live: RoomLive[];
 			stopped: RoomStopped[];
 			queued: RoomQueued[];
+			/** The tasks waiting for a place under the limit; empty on an older desktop. */
+			queuedTasks: RoomQueuedTask[];
 			/** Names the settled part (the lines), sent back as `lines`. */
 			linesId: string | null;
 			/** The lines are those of `linesId` sent back: `lines` is empty, keep the ones held. */
@@ -247,6 +251,7 @@ export function parseRoom(data: unknown, after: string | null): RoomSnapshot | n
 		live: parseRoomLive(value.live),
 		stopped: parseRoomStopped(value.stopped),
 		queued: parseRoomQueued(value.queued),
+		queuedTasks: parseRoomQueuedTasks(value.queuedTasks),
 		linesId: text(value.linesId),
 		linesUnchanged,
 		cards: parseRoomCards(value.cards),

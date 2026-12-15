@@ -14,11 +14,13 @@ import {
 	liveSeconds,
 	moreStepsLabel,
 	newLinesLabel,
+	onItLabel,
 	stepText,
 	stoppedLabel,
 	t,
 	type ResidentAgent,
 	type RoomLive,
+	type RoomQueuedTask,
 	type RoomStopped,
 } from "@dcc/mobile-core";
 import { alpha, makeStyles, useTheme } from "@/theme";
@@ -94,24 +96,28 @@ function LiveRowView({
 		// The mockup's "2 min"; the running clock only in the first minute.
 		const now = [label, seconds < 60 ? liveClock(seconds) : `${Math.floor(seconds / 60)} min`, count > 0 ? t("agents.room.task.steps", { count }) : ""].filter(Boolean).join(" · ");
 		return (
-			<WorkCard
-				face={agent.avatar}
-				title={live.task?.title ?? agent.name}
-				tone="run"
-				buttons={[
-					{
-						label: stopping ? t("agents.room.live.stopping") : t("agents.room.live.stop"),
-						busy: stopping,
-						accessibilityLabel: `Parar ${agent.name}`,
-						onPress: () => onStop(live),
-					},
-					{ label: t("agents.room.task.openTask"), onPress: () => onOpen(live) },
-				]}
-			>
-				<Text style={styles.workNow} numberOfLines={1}>
-					{now}
-				</Text>
-			</WorkCard>
+			<View style={styles.task}>
+				{/* "→ Dev está nisso · projeto", or "continuou na tarefa", then its card. */}
+				<SysLine face={agent.avatar} name={agent.name} text={onItLabel(live)} />
+				<WorkCard
+					face={agent.avatar}
+					title={live.task?.title ?? agent.name}
+					tone="run"
+					buttons={[
+						{
+							label: stopping ? t("agents.room.live.stopping") : t("agents.room.live.stop"),
+							busy: stopping,
+							accessibilityLabel: `Parar ${agent.name}`,
+							onPress: () => onStop(live),
+						},
+						{ label: t("agents.room.task.openTask"), onPress: () => onOpen(live) },
+					]}
+				>
+					<Text style={styles.workNow} numberOfLines={1}>
+						{now}
+					</Text>
+				</WorkCard>
+			</View>
 		);
 	}
 	const title = agent.name;
@@ -160,6 +166,18 @@ function LiveRowView({
 }
 
 export const LiveRow = memo(LiveRowView);
+
+/** A task waiting for a place under the person's limit: "na fila", no stop until it starts. */
+export const QueuedTaskRow = memo(function QueuedTaskRow({ task, agent }: { task: RoomQueuedTask; agent: ResidentAgent }) {
+	const styles = useStyles();
+	return (
+		<WorkCard face={agent.avatar} title={task.title} tone="wait" buttons={[]}>
+			<Text style={styles.workNow} numberOfLines={2}>
+				{t("delegation.card.queuedNote", { limit: task.limit })}
+			</Text>
+		</WorkCard>
+	);
+});
 
 /** "→ Dev parou antes de terminar · por quê", the one red line, with "Tentar de novo" when the person sent it. */
 export const StoppedRow = memo(function StoppedRow({
@@ -219,6 +237,7 @@ const useStyles = makeStyles((color) =>
 		steps: { gap: 3 },
 		more: { color: color.faint, fontSize: 11 },
 		workNow: { color: color.mute, fontSize: 13 },
+		task: { gap: 10 },
 		jump: {
 			position: "absolute",
 			alignSelf: "center",

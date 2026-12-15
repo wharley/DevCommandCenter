@@ -109,6 +109,7 @@ mod providers;
 mod pull_request_hub;
 mod issue_hub;
 mod remote_devices;
+mod reply_image_access;
 mod review_fix;
 mod review_received;
 mod room_approval_respond;

@@ -168,10 +168,13 @@ export class DemoBackend implements Backend {
 
 	private attachmentPreview(sessionId: string, path: string) {
 		const session = this.find(sessionId);
+		// As the computer serves it: what a prompt attached or an answer cites.
 		const referenced = session?.events.some(
-			(e) => e.kind.type === "turn_started" && typeof e.kind.prompt === "string" && e.kind.prompt.includes(`@${path}`),
+			(e) =>
+				(e.kind.type === "turn_started" && typeof e.kind.prompt === "string" && e.kind.prompt.includes(`@${path}`)) ||
+				(e.kind.type === "turn_assistant_message_completed" && typeof e.kind.content === "string" && e.kind.content.includes(path)),
 		);
-		const dataUrl = referenced ? this.attachments.get(path) : undefined;
+		const dataUrl = (referenced ? this.attachments.get(path) : undefined) ?? this.team.imageOf(sessionId, path) ?? undefined;
 		if (!dataUrl) throw new ApiError(404, "Prévia indisponível.");
 		return { dataUrl };
 	}

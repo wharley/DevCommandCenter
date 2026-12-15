@@ -24,6 +24,7 @@ import {
 	roomWakeLabel,
 	splitMentions,
 	splitPrompt,
+	splitReplyImages,
 	systemLine,
 	systemLineText,
 	type ResidentAgent,
@@ -40,8 +41,9 @@ import { ResidentMascot } from "@/ui/ResidentMascot";
 import { RichText } from "@/ui/RichText";
 import { GivenReaction, ReactionTargets } from "@/screens/roomReactions";
 import { SysLine, WorkCard } from "@/screens/roomFamily";
+import { ReplyImages } from "@/screens/ReplyImages";
 import Feather from "@expo/vector-icons/Feather";
-import { memo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 /** The face's side, and so the column the words line up in. */
@@ -141,6 +143,8 @@ export type AgentLineProps = {
 function AgentLineView({ line, agent, first, handing, onOpen, onTask, onHandoff, loadSteps, onReact, team }: AgentLineProps) {
 	const styles = useStyles();
 	const receipt = roomReceiptLabel(line.receipt);
+	// The pictures it cites go under the words, as thumbnails.
+	const said = useMemo(() => splitReplyImages(line.text), [line.text]);
 	return (
 		<View style={styles.agentRow}>
 			<View style={styles.face}>{first ? <ResidentMascot avatar={agent.avatar} state="watching" size={FACE} /> : null}</View>
@@ -154,7 +158,8 @@ function AgentLineView({ line, agent, first, handing, onOpen, onTask, onHandoff,
 					</View>
 				) : null}
 				{line.steps ? <StepsFold line={line} loadSteps={loadSteps} /> : null}
-				<RichText text={line.text} team={team} />
+				{said.words ? <RichText text={said.words} team={team} /> : null}
+				<ReplyImages images={said.images} sessionId={line.sessionId} />
 				{line.tasks.map((task) => (
 					<TaskCard key={task.workspaceId} task={task} agent={agent} onOpen={(where) => onTask(task, where)} />
 				))}

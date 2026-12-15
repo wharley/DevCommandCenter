@@ -9,7 +9,9 @@ import {
 	moreStepsLabel,
 	newLinesLabel,
 	parseRoomLive,
+	onItLabel,
 	parseRoomQueued,
+	parseRoomQueuedTasks,
 	parseRoomSteps,
 	parseRoomStopped,
 	queuedLabel,
@@ -65,6 +67,26 @@ describe("room at work", () => {
 		]);
 		expect(task?.kind).toBe("task");
 		expect(task?.text).toBe("");
+		// An older desktop says no project: "está nisso".
+		expect(onItLabel(task!)).toBe("está nisso");
+	});
+
+	it("says a task continues another teammate's, or where it runs", () => {
+		const [continued, own] = parseRoomLive([
+			{ kind: "task", agentId: "front", sessionId: "c1", turnId: "t", continued: true, task: { title: "Cupom", workspaceId: "w", project: "Checkout" } },
+			{ kind: "task", agentId: "back", sessionId: "c2", turnId: "t", task: { title: "API", workspaceId: "w2", project: "Checkout" } },
+		]);
+		expect(onItLabel(continued!)).toBe("continuou na tarefa");
+		expect(onItLabel(own!)).toBe("está nisso · Checkout");
+	});
+
+	it("reads the tasks waiting for a place", () => {
+		const tasks = parseRoomQueuedTasks([
+			{ agentId: "qa", delegationId: "d5", title: "Testes do checkout", at: "2026-12-15T12:00:00Z", limit: 3 },
+			{ agentId: "qa" },
+		]);
+		expect(tasks).toEqual([{ agentId: "qa", delegationId: "d5", title: "Testes do checkout", at: "2026-12-15T12:00:00Z", limit: 3 }]);
+		expect(parseRoomQueuedTasks(undefined)).toEqual([]);
 	});
 
 	it("offers a stop again only with the person's prompt", () => {
