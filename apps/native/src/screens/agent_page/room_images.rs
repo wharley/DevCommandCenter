@@ -2,7 +2,8 @@
 //! one pasted is saved to the temp folder and one dropped is taken as it
 //! is, each a chip in the field; what goes to the agent is the text with
 //! `@/path.png` where each chip was, which both providers send as the image
-//! itself. The person's bubble shows them as thumbnails; a click opens one.
+//! itself. The person's bubble shows them as thumbnails; a click opens one
+//! in the room's viewer (`room_reply_images`).
 
 use std::path::{Path, PathBuf};
 
@@ -121,7 +122,11 @@ impl TeamRoom {
             .filter_map(|(index, path)| {
                 // A file gone (the temp folder was cleaned) shows nothing.
                 let (width, height) = fit(size_of(&path, cx)?, THUMB_WIDTH, THUMB_HEIGHT);
-                let url = format!("file://{path}");
+                let shown = crate::data::reply_images::ReplyImage {
+                    label: path.rsplit('/').next().unwrap_or(&path).to_string(),
+                    src: path.clone(),
+                    written: String::new(),
+                };
                 Some(
                     div()
                         .id(SharedString::from(format!("{key}-image-{index}")))
@@ -135,7 +140,10 @@ impl TeamRoom {
                         .border_color(colors.border.opacity(0.6))
                         .cursor_pointer()
                         .hover(|thumb| thumb.opacity(0.9))
-                        .on_click(move |_, _, cx| cx.open_url(&url))
+                        .on_click(cx.listener(move |room, _, _, cx| {
+                            room.image_open = Some(shown.clone());
+                            cx.notify();
+                        }))
                         .child(
                             img(Path::new(&path).to_path_buf())
                                 .w(px(width))

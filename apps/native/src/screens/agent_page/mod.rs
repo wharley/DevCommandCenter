@@ -38,6 +38,8 @@ mod chain_tests;
 mod change_card_tests;
 #[cfg(test)]
 mod room_pr_ask_tests;
+#[cfg(test)]
+mod room_reply_images_tests;
 mod conversation;
 #[cfg(test)]
 mod conversation_tests;
@@ -75,6 +77,7 @@ mod room;
 mod room_answer_fold;
 mod room_pr_ask;
 mod room_pr_ask_view;
+mod room_reply_images;
 mod room_approvals;
 #[cfg(test)]
 mod room_approvals_tests;

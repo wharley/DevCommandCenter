@@ -149,6 +149,8 @@ pub struct TeamRoom {
     pub(crate) engine: Option<super::room_engine::Engine>,
     /// The pull request cards' clicks and readings (`room_pr_ask`).
     pub(crate) pr_ask: super::room_pr_ask::PrAskRoom,
+    /// The picture open in the viewer (`room_reply_images`).
+    pub(crate) image_open: Option<crate::data::reply_images::ReplyImage>,
     _subscriptions: [Subscription; 7],
 }
 
@@ -236,6 +238,7 @@ impl TeamRoom {
             opened_answers: Default::default(),
             changes: Default::default(),
             pr_ask: Default::default(),
+            image_open: None,
             mention: None,
             limits: Vec::new(),
             away_seen: crate::data::away::AwaySeen::load(

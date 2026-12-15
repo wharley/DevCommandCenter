@@ -624,6 +624,10 @@
         "open": "Free up space",
         "dismiss": "Dismiss"
       },
+      "images": {
+        "broken": "Couldn't show it",
+        "open": "Open"
+      },
       "mention": {
         "title": "Team",
         "reviewer": "Reviews the tasks' changes and pull requests",
@@ -4870,6 +4874,7 @@
         "steps": [
           "Open [Agents] in the sidebar: the [Coordinator] sits at the top of the column and opens the team's conversation.",
           "Write the request. Without @, the Coordinator decides who does it; with @ you choose. Name the project when the request is about code.",
+          "Pictures an agent names in its answer show under the bubble with their names; a click opens one large, with [Open] to take it to the Mac's app. If one does not load, its link stays there.",
           "When the request becomes work on code, the agent opens a task in the project. It shows in your task list, and the result comes back to the conversation you asked in.",
           "A request that arrives by itself (a trigger, a routine or passed by another agent) starts a task without you only in a project picked under [Projects], in the agent's [Edit]. Anywhere else the task waits as a card for you to start.",
           "To talk to one agent alone, click it in the column and use the [Conversation] tab.",

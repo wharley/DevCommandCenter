@@ -42,6 +42,7 @@ pub mod connector_marks;
 pub mod connector_sign_in;
 pub mod connectors;
 pub mod conversation;
+pub mod reply_images;
 pub mod turn_access;
 pub mod side_questions;
 pub mod issue_hub;

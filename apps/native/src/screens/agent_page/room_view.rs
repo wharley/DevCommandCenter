@@ -73,6 +73,7 @@ impl TeamRoom {
             .markdown
             .borrow_mut()
             .get(&line.key, &line.text, &model.mentions);
+        let images = self.markdown.borrow().images(&line.key);
         let open = self.answers_open.contains(&line.key);
         let shown = super::room_answer_fold::shown(&line.text, &blocks, open);
         let foldable = super::room_answer_fold::shown(&line.text, &blocks, false) < blocks.len();
@@ -159,6 +160,7 @@ impl TeamRoom {
                     .max_w(relative(BUBBLE_WIDTH))
                     .child(bubble),
             )
+            .children(self.reply_thumbs(&format!("room-{}", line.key), &images, cx))
             .child(self.answer_footer(index, line, &group, cx))
             .children(self.report_card(index, line, window, cx))
             .children(self.rule_field(line, cx))
@@ -309,5 +311,6 @@ impl Render for TeamRoom {
                     .children(jump),
             )
             .child(self.composer(dock, window, cx))
+            .children(self.image_viewer(window, cx))
     }
 }

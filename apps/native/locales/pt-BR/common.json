@@ -624,6 +624,10 @@
         "open": "Liberar espaço",
         "dismiss": "Dispensar"
       },
+      "images": {
+        "broken": "Não deu para mostrar",
+        "open": "Abrir"
+      },
       "mention": {
         "title": "Equipe",
         "reviewer": "Revisa as mudanças das tarefas e os PRs",
@@ -4870,6 +4874,7 @@
         "steps": [
           "Abra [Agentes] na barra lateral: o [Coordenador] fica no topo da coluna e abre a conversa da equipe.",
           "Escreva o pedido. Sem @, o Coordenador decide quem faz; com @ você escolhe. Diga o projeto quando o pedido for de código.",
+          "As imagens que um agente cita na resposta aparecem embaixo da bolha, com o nome; um clique abre a imagem grande, com [Abrir] para levá-la ao app do Mac. Se uma não carregar, o link dela continua ali.",
           "Quando o pedido vira trabalho em código, o agente abre uma tarefa no projeto. Ela aparece na sua lista de tarefas, e o resultado volta para a conversa em que você pediu.",
           "Um pedido que chega sozinho (um gatilho, uma rotina ou passado por outro agente) só começa uma tarefa sem você num projeto marcado em [Projetos], no [Editar] do agente. Fora disso, a tarefa espera como cartão para você iniciar.",
           "Para falar só com um agente, clique nele na coluna e use a aba [Conversa].",

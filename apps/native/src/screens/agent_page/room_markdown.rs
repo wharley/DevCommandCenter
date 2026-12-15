@@ -1,4 +1,5 @@
-//! An answer's markdown parsed once, by its line (after the Monocode's
+//! An answer's markdown parsed once, by its line, its pictures apart
+//! (`reply_images`) (after the Monocode's
 //! `markdown/cache.rs`): a frame looks a line up by its key without
 //! hashing or formatting anything; when the room's rows are rebuilt, a line
 //! whose text changed or that left the room drops its entry. Bounded, the
@@ -10,6 +11,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
 use crate::data::agent_mentions::MentionNames;
+use crate::data::reply_images::{ReplyImage, split_reply_images};
 use crate::markdown::{Block, mentions, parse};
 
 /// Answers kept at most; a frame shows far fewer.
@@ -19,6 +21,8 @@ struct Entry {
     len: usize,
     hash: u64,
     blocks: Rc<Vec<Block>>,
+    /// The pictures taken out of the words, drawn under the bubble.
+    images: Rc<Vec<ReplyImage>>,
     /// The draw it was last used in, for the eviction.
     used: u64,
 }
@@ -62,7 +66,8 @@ impl LineMarkdown {
         {
             self.parses += 1;
         }
-        let mut blocks = parse(text);
+        let (words, images) = split_reply_images(text);
+        let mut blocks = parse(&words);
         mentions::mark(&mut blocks, names);
         let blocks = Rc::new(blocks);
         self.entries.insert(
@@ -71,10 +76,19 @@ impl LineMarkdown {
                 len: text.len(),
                 hash: text_hash(text),
                 blocks: blocks.clone(),
+                images: Rc::new(images),
                 used: draws,
             },
         );
         blocks
+    }
+
+    /// The pictures of the line `key`, once `get` read it.
+    pub(crate) fn images(&self, key: &str) -> Rc<Vec<ReplyImage>> {
+        self.entries
+            .get(key)
+            .map(|entry| entry.images.clone())
+            .unwrap_or_default()
     }
 
     /// A renamed or recolored agent changes how every answer reads: the
