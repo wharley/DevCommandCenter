@@ -5,6 +5,7 @@
 
 pub mod host_key;
 pub mod install;
+pub mod pair;
 pub mod probe;
 pub mod scripts;
 pub mod ssh;
