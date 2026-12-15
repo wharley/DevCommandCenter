@@ -1,11 +1,11 @@
 //! Shell geometry, one to one with `apps/desktop/src/shell/layout.ts`
 //! and the sidebar resize in `use-panels.ts`. Pure: no window needed.
 
-pub const DEFAULT_SIDEBAR_WIDTH: f32 = 336.0;
-pub const MIN_SIDEBAR_WIDTH: f32 = 220.0;
+pub const DEFAULT_SIDEBAR_WIDTH: f32 = 360.0;
+pub const MIN_SIDEBAR_WIDTH: f32 = 280.0;
 pub const MAX_SIDEBAR_WIDTH: f32 = 520.0;
-/// Width of the sidebar rail while collapsed (`App.tsx`).
-pub const COLLAPSED_SIDEBAR_WIDTH: f32 = 76.0;
+/// Width of the sidebar while folded: the rail alone.
+pub const COLLAPSED_SIDEBAR_WIDTH: f32 = crate::screens::sidebar::RAIL_WIDTH;
 /// Hit area of the resize separator; the visible line sits in its middle.
 pub const RESIZE_HIT_AREA: f32 = 20.0;
 
@@ -86,17 +86,17 @@ mod tests {
 
     #[test]
     fn width_is_clamped_like_the_desktop() {
-        assert_eq!(clamp_sidebar_width(100.0), 220.0);
+        assert_eq!(clamp_sidebar_width(100.0), 280.0);
         assert_eq!(clamp_sidebar_width(1000.0), 520.0);
-        assert_eq!(clamp_sidebar_width(f32::NAN), 336.0);
-        assert_eq!(ShellLayout::new(10.0, false).sidebar_width, 220.0);
+        assert_eq!(clamp_sidebar_width(f32::NAN), 360.0);
+        assert_eq!(ShellLayout::new(10.0, false).sidebar_width, 280.0);
     }
 
     #[test]
     fn collapsed_rail_keeps_the_open_width() {
         let mut layout = ShellLayout::new(400.0, false);
         layout.toggle_sidebar();
-        assert_eq!(layout.sidebar_rail_width(), 76.0);
+        assert_eq!(layout.sidebar_rail_width(), 52.0);
         layout.toggle_sidebar();
         assert_eq!(layout.sidebar_rail_width(), 400.0);
     }

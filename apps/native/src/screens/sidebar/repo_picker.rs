@@ -17,11 +17,10 @@ use crate::theme::tailwind as tw;
 use crate::ui::popover::{Popover, PopoverAlign};
 use crate::ui::{Button, ButtonSize, ButtonVariant, Icon, TextInput, TextInputEvent};
 
-/// Where the picker's button sits: the tasks header or the collapsed rail.
+/// Where the picker's button sits: the tasks header.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
     Header,
-    Rail,
 }
 
 pub struct RepoPicker {

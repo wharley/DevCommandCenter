@@ -1314,6 +1314,10 @@
         "month": "mês",
         "months": "meses"
       }
+    },
+    "rail": {
+      "tasks": "Tarefas",
+      "machines": "Máquinas"
     }
   },
   "projectEditor": {

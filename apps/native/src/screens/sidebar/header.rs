@@ -1,15 +1,12 @@
-//! Top bar: the DCC mark, the code column toggle and the collapse button
-//! (`data-slot="window-safe-top"`).
+//! The code column and floating terminal toggles, beside "Nova tarefa".
 
-use gpui::{Context, div, img, prelude::*, px};
+use gpui::{Context, div, prelude::*, px};
 
 use super::{Sidebar, SidebarEvent};
 use crate::i18n::Translate;
-use crate::theme::ActiveTheme;
 use crate::ui::tooltip::Side;
 use crate::ui::{
-    Button, ButtonSize, ButtonVariant, Icon, Tooltip, Tracked, command_key, option_key,
-    shortcut_keys,
+    Button, ButtonSize, ButtonVariant, Icon, Tooltip, command_key, option_key, shortcut_keys,
 };
 
 /// `CodeColumnToggle`: the label with its shortcut (⌘⇧E). The column itself
@@ -61,53 +58,4 @@ pub fn floating_terminal_toggle(
     })
     .side(side)
     .into_any_element()
-}
-
-pub fn render(sidebar: &Sidebar, cx: &mut Context<Sidebar>) -> impl IntoElement {
-    let colors = &cx.theme().colors;
-    let has_selection = sidebar.state.selected_task_id.is_some();
-    div()
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .h(px(36.0))
-        .px(px(12.0))
-        .child(
-            div()
-                .flex()
-                .flex_1()
-                .min_w_0()
-                .items_center()
-                .gap(px(6.0))
-                .child(
-                    img(crate::assets::dcc_glyph())
-                        .size(px(18.0))
-                        .flex_shrink_0(),
-                )
-                .child(
-                    div()
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(colors.foreground.opacity(0.8))
-                        .child(Tracked::new("DCC", 11.0, 0.14)),
-                ),
-        )
-        .child(floating_terminal_toggle(
-            "floating-terminal-toggle",
-            Side::Bottom,
-            cx,
-        ))
-        .children(has_selection.then(|| code_column_toggle("code-column-toggle", Side::Bottom, cx)))
-        .child(
-            Tooltip::text(
-                "tip-collapse-sidebar",
-                Button::new("collapse-sidebar")
-                    .variant(ButtonVariant::Ghost)
-                    .size(ButtonSize::IconXs)
-                    .muted()
-                    .child(Icon::new("panel-left").stroke(1.8))
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::ToggleCollapsed))),
-                cx.t("sidebar.collapseSidebar"),
-            )
-            .side(Side::Bottom),
-        )
 }

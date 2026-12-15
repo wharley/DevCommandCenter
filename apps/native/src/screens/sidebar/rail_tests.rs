@@ -1,5 +1,4 @@
-//! The collapsed rail: each task shows its project's face, and a dot when it
-//! needs the person.
+//! The rail: a count on each place for what waits there, open or folded.
 
 use gpui::{TestAppContext, WindowAppearance};
 
@@ -9,7 +8,7 @@ use crate::data::tasks::{TaskStatus, TaskSummary};
 use crate::theme::{Theme, ThemePreference};
 
 #[gpui::test]
-fn the_rail_marks_only_the_tasks_that_need_the_person(cx: &mut TestAppContext) {
+fn tasks_count_only_the_tasks_that_need_the_person(cx: &mut TestAppContext) {
     cx.update(|cx| {
         cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
         crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
@@ -17,6 +16,9 @@ fn the_rail_marks_only_the_tasks_that_need_the_person(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let seen = dir.path().join("seen.json");
     let (sidebar, cx) = cx.add_window_view(|_, cx| Sidebar::new(true, false, false, seen, cx));
+    let count = |sidebar: &gpui::Entity<Sidebar>, cx: &mut gpui::VisualTestContext| {
+        sidebar.read_with(cx, |sidebar, cx| sidebar.area_count(super::Area::Tasks, cx))
+    };
     // A worktree still being prepared waits on the person; a ready one does not.
     let mut waiting = TaskSummary::test("w-setup");
     waiting.status = TaskStatus::SetupPending;
@@ -30,13 +32,15 @@ fn the_rail_marks_only_the_tasks_that_need_the_person(cx: &mut TestAppContext) {
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
 
-    let tile = cx.debug_bounds("rail-task-dot-w-setup").expect("a dot");
-    assert!(tile.size.width > gpui::px(0.0));
-    assert!(cx.debug_bounds("rail-task-dot-w-ready").is_none());
+    assert!(
+        cx.debug_bounds("rail-tasks-count").is_some(),
+        "folded, still counted"
+    );
+    assert_eq!(count(&sidebar, cx).map(|(count, _)| count), Some(1));
 }
 
-/// Reviewed pull requests with news: a count beside "Pull Requests", a dot
-/// on the rail's icon; none without news.
+/// Reviewed pull requests with news: a count on the rail's icon, open or
+/// folded; none without news.
 #[gpui::test]
 fn pull_requests_with_news_are_counted_open_and_dotted_collapsed(cx: &mut TestAppContext) {
     cx.update(|cx| {
@@ -48,11 +52,7 @@ fn pull_requests_with_news_are_counted_open_and_dotted_collapsed(cx: &mut TestAp
         let seen = dir.path().join(format!("seen-{collapsed}.json"));
         let (sidebar, cx) =
             cx.add_window_view(|_, cx| Sidebar::new(collapsed, false, false, seen, cx));
-        let mark = if collapsed {
-            "rail-pull-requests-news"
-        } else {
-            "nav-pull-requests-count"
-        };
+        let mark = "rail-pull-requests-count";
         cx.run_until_parked();
         assert!(cx.debug_bounds(mark).is_none(), "{mark}: no news");
         sidebar.update(cx, |sidebar, cx| sidebar.set_pr_news(2, cx));
@@ -62,7 +62,7 @@ fn pull_requests_with_news_are_counted_open_and_dotted_collapsed(cx: &mut TestAp
 }
 
 /// "Agentes" counts the agents that need the person (amber) or left a
-/// result; the rail shows a dot instead. The old row of mascots is gone.
+/// result, on the rail's icon.
 #[gpui::test]
 fn agents_waiting_are_counted_beside_agentes(cx: &mut TestAppContext) {
     use crate::data::agents::{AgentRecord, AgentSession, AgentState};
@@ -132,11 +132,7 @@ fn agents_waiting_are_counted_beside_agentes(cx: &mut TestAppContext) {
             sidebar.read_with(cx, |sidebar, _| sidebar.lead_agent()),
             Some("asks".to_string())
         );
-        if collapsed {
-            assert!(cx.debug_bounds("rail-agents-news").is_some());
-        } else {
-            assert!(cx.debug_bounds("nav-agents-count").is_some());
-        }
+        assert!(cx.debug_bounds("rail-agents-count").is_some());
     }
 }
 
@@ -195,8 +191,8 @@ fn rail_picture() {
     let dir = tempfile::tempdir().unwrap();
     let seen = dir.path().join("seen.json");
     let window = cx
-        .open_window(size(px(76.0), px(760.0)), |_, cx| {
-            cx.new(|cx| Sidebar::new(true, false, false, seen, cx))
+        .open_window(size(px(360.0), px(760.0)), |_, cx| {
+            cx.new(|cx| Sidebar::new(false, false, false, seen, cx))
         })
         .unwrap();
     // After the first read, which finds no database here.
@@ -261,4 +257,43 @@ fn a_task_shows_the_mascot_of_the_agent_it_belongs_to(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(cx.debug_bounds("task-agent-w-campo").is_some());
     assert!(cx.debug_bounds("task-agent-w-mine").is_none());
+}
+
+/// Tasks again, while on them, folds the panel; another place asks the shell
+/// for its page; the settings places open at their section.
+#[gpui::test]
+fn the_rail_places_ask_for_their_page(cx: &mut TestAppContext) {
+    use std::sync::{Arc, Mutex};
+
+    use super::{Area, SidebarEvent};
+    use crate::screens::settings::SectionId;
+    cx.update(|cx| {
+        cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
+        crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let seen = dir.path().join("seen.json");
+    let (sidebar, cx) = cx.add_window_view(|_, cx| Sidebar::new(false, false, false, seen, cx));
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&sidebar, move |_, event: &SidebarEvent, _| {
+            sink.lock().unwrap().push(event.clone())
+        })
+        .detach()
+    });
+    let go = |area: Area, cx: &mut gpui::VisualTestContext| {
+        sidebar.update(cx, |sidebar, cx| sidebar.go(area, cx));
+        events.lock().unwrap().pop()
+    };
+    assert_eq!(go(Area::Tasks, cx), Some(SidebarEvent::ToggleCollapsed));
+    assert_eq!(
+        go(Area::Providers, cx),
+        Some(SidebarEvent::OpenSettingsSection(SectionId::Model))
+    );
+    sidebar.update(cx, |sidebar, cx| {
+        sidebar.set_current_page(Some(super::NavPage::PullRequests), cx)
+    });
+    assert_eq!(go(Area::Tasks, cx), Some(SidebarEvent::ShowTasks));
+    assert_eq!(go(Area::Agents, cx), Some(SidebarEvent::OpenAgents));
 }

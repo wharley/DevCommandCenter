@@ -52,6 +52,10 @@ impl Shell {
             SidebarEvent::OpenHelp => self.open_help(None, window, cx),
             SidebarEvent::OpenUsage => self.open_usage(cx),
             SidebarEvent::OpenSettings => self.open_settings(None, window, cx),
+            SidebarEvent::OpenSettingsSection(section) => {
+                self.open_settings(Some(*section), window, cx)
+            }
+            SidebarEvent::ShowTasks => self.show_tasks(cx),
             SidebarEvent::OpenSkills => self.open_skills(window, cx),
             SidebarEvent::OpenFeedback => self.open_feedback(window, cx),
             // `toggleCodeColumn`
@@ -145,6 +149,23 @@ impl Shell {
                     .update(cx, |notes, cx| notes.task_completed(ids, cx));
             }
             _ => self.save_layout(cx),
+        }
+    }
+}
+
+impl Shell {
+    /// A rail place picked by its ⌘ digit: the same as its icon.
+    pub(super) fn go(&mut self, area: crate::screens::sidebar::Area, cx: &mut Context<Self>) {
+        self.sidebar.update(cx, |sidebar, cx| sidebar.go(area, cx));
+    }
+
+    /// The rail's Tasks from another place: the task left on screen, else a
+    /// new one.
+    fn show_tasks(&mut self, cx: &mut Context<Self>) {
+        if self.conversation.read(cx).data().is_some() {
+            self.show(Surface::Conversation, cx);
+        } else {
+            self.show(Surface::NewTask, cx);
         }
     }
 }

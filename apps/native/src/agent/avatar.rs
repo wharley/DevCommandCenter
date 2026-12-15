@@ -139,6 +139,8 @@ pub struct AgentAvatarView {
     avatar: AgentAvatar,
     state: Option<AgentState>,
     size: f32,
+    /// Never blinks: a mark, not a living face (the rail's Agentes).
+    still: bool,
 }
 
 impl AgentAvatarView {
@@ -153,14 +155,21 @@ impl AgentAvatarView {
             avatar: avatar.clone(),
             state,
             size,
+            still: false,
         }
+    }
+
+    /// Held in its resting frame, eyes open.
+    pub fn still(mut self) -> Self {
+        self.still = true;
+        self
     }
 }
 
 impl RenderOnce for AgentAvatarView {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let look = session_pose(self.state);
-        let blink = look.0 == Pose::Idle && super::mood::blinking(cx);
+        let blink = !self.still && look.0 == Pose::Idle && super::mood::blinking(cx);
         mascot(self.id, &self.avatar, look, blink, self.size, window, cx)
     }
 }

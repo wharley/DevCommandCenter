@@ -1314,6 +1314,10 @@
         "month": "mo",
         "months": "mo"
       }
+    },
+    "rail": {
+      "tasks": "Tasks",
+      "machines": "Machines"
     }
   },
   "projectEditor": {

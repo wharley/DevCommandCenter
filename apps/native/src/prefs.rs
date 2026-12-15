@@ -141,7 +141,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let prefs = Prefs::load(&dir.path().join(FILE_NAME));
         assert_eq!(prefs, Prefs::default());
-        assert_eq!(prefs.sidebar_width, 336.0);
+        assert_eq!(prefs.sidebar_width, 360.0);
     }
 
     #[test]

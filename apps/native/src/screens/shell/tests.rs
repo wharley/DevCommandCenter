@@ -30,19 +30,19 @@ fn dragging_the_separator_resizes_and_saves(cx: &mut TestAppContext) {
     let (shell, cx, dir) = open_shell(cx, Prefs::default());
     let y = px(300.0);
 
-    cx.simulate_mouse_down(point(px(336.0), y), MouseButton::Left, Modifiers::none());
-    cx.simulate_mouse_move(point(px(380.0), y), MouseButton::Left, Modifiers::none());
-    cx.simulate_mouse_move(point(px(436.0), y), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_down(point(px(360.0), y), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(point(px(400.0), y), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(point(px(460.0), y), MouseButton::Left, Modifiers::none());
     shell.read_with(cx, |shell, _| {
         assert!(shell.layout.is_resizing());
-        assert_eq!(shell.layout.sidebar_width, 436.0);
+        assert_eq!(shell.layout.sidebar_width, 460.0);
     });
 
-    cx.simulate_mouse_up(point(px(436.0), y), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(point(px(460.0), y), MouseButton::Left, Modifiers::none());
     shell.read_with(cx, |shell, _| assert!(!shell.layout.is_resizing()));
 
     let saved = Prefs::load(&dir.path().join("native-ui.json"));
-    assert_eq!(saved.sidebar_width, 436.0);
+    assert_eq!(saved.sidebar_width, 460.0);
 }
 
 #[gpui::test]
@@ -50,7 +50,7 @@ fn dragging_past_the_limit_stops_at_the_max(cx: &mut TestAppContext) {
     let (shell, cx, _dir) = open_shell(cx, Prefs::default());
     let y = px(300.0);
 
-    cx.simulate_mouse_down(point(px(336.0), y), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_down(point(px(360.0), y), MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_move(point(px(1200.0), y), MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_up(point(px(1200.0), y), MouseButton::Left, Modifiers::none());
 
@@ -67,7 +67,7 @@ fn pressing_away_from_the_separator_does_nothing(cx: &mut TestAppContext) {
     cx.simulate_mouse_up(point(px(800.0), y), MouseButton::Left, Modifiers::none());
 
     shell.read_with(cx, |shell, _| {
-        assert_eq!(shell.layout.sidebar_width, 336.0);
+        assert_eq!(shell.layout.sidebar_width, 360.0);
         assert!(!shell.layout.is_resizing());
     });
     assert!(
@@ -84,8 +84,8 @@ fn a_collapsed_sidebar_opens_as_the_rail(cx: &mut TestAppContext) {
     };
     let (shell, cx, _dir) = open_shell(cx, prefs);
     shell.read_with(cx, |shell, _| {
-        assert_eq!(shell.layout.sidebar_rail_width(), 76.0);
-        assert_eq!(shell.layout.sidebar_width, 336.0);
+        assert_eq!(shell.layout.sidebar_rail_width(), 52.0);
+        assert_eq!(shell.layout.sidebar_width, 360.0);
     });
 }
 

@@ -12,7 +12,7 @@ pub use agents::AgentPageData;
 mod arrival;
 mod attention;
 mod child_task_row;
-mod collapsed;
+mod app_rail;
 mod dialogs;
 mod disk_usage;
 mod empty;
@@ -48,6 +48,7 @@ pub(crate) mod task_checkout;
 pub(crate) mod turn_ends;
 mod tasks_header;
 
+pub use app_rail::{Area, RAIL_WIDTH};
 pub use navigation::NavPage;
 
 use std::collections::{HashMap, HashSet};
@@ -113,6 +114,11 @@ pub enum SidebarEvent {
         task_id: String,
         session_id: String,
     },
+    /// The rail's Tasks, from another area: the task on screen, or a new one.
+    ShowTasks,
+    /// A place of the settings opened at its section (Máquinas, Provedores,
+    /// Conectores, until they are pages of their own).
+    OpenSettingsSection(crate::screens::settings::SectionId),
     OpenUsage,
     OpenSkills,
     OpenFeedback,
@@ -677,13 +683,13 @@ impl Render for Sidebar {
             .id("sidebar")
             .size_full()
             .flex()
-            .flex_col()
+            .flex_row()
             .overflow_hidden()
             .bg(background);
         let dialog = dialogs::render(self, window, cx);
-        let root = root.children(dialog);
+        let root = root.children(dialog).child(app_rail::render(self, cx));
         if self.collapsed {
-            return root.child(collapsed::render(self, cx));
+            return root;
         }
         self.unseen_results = self.state.unseen_result_ids();
         let body = if self.state.is_empty() {
@@ -691,12 +697,19 @@ impl Render for Sidebar {
         } else {
             list::render(self, cx).into_any_element()
         };
-        root.on_hover(cx.listener(|this, hovered: &bool, _, cx| this.hold_attention(*hovered, cx)))
-            .child(header::render(self, cx))
+        let panel = div()
+            .id("sidebar-panel")
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .overflow_hidden()
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| this.hold_attention(*hovered, cx)))
             .child(navigation::render(self, cx))
             .children(attention::render(self, cx))
             .child(tasks_header::render(self, cx))
-            .child(body)
-            .child(footer::render(self, cx))
+            .child(body);
+        root.child(panel)
     }
 }

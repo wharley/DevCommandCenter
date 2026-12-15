@@ -74,7 +74,7 @@ use crate::screens::code_column::{CodeColumn, CodeColumnEvent, CodeColumnTab};
 use crate::screens::conversation::ConversationView;
 use crate::screens::new_task::{NewTaskEvent, NewTaskView};
 use crate::screens::open_project::{OpenProjectDialog, OpenProjectEvent, OpenRequest};
-use crate::screens::sidebar::{NavPage, Sidebar};
+use crate::screens::sidebar::{Area, NavPage, Sidebar};
 use crate::screens::stage::{Stage, StageEvent};
 use crate::theme::{ActiveTheme, Theme};
 use crate::ui::{ResizeHandle, Toaster};
@@ -106,7 +106,16 @@ gpui::actions!(
         /// ⌘⌥T: the floating terminal, which belongs to no task.
         ToggleFloatingTerminal,
         /// ⌘⇧N, and the composer's bulb: a note from the task on screen.
-        CaptureNote
+        CaptureNote,
+        /// ⌘1…⌘8: the rail's places, in its order.
+        GoTasks,
+        GoPullRequests,
+        GoAgents,
+        GoNotes,
+        GoMachines,
+        GoProviders,
+        GoConnectors,
+        GoSkills
     ]
 );
 
@@ -119,6 +128,14 @@ pub fn bind_keys(cx: &mut gpui::App) {
         gpui::KeyBinding::new("cmd-j", ToggleTerminal, None),
         gpui::KeyBinding::new("cmd-alt-t", ToggleFloatingTerminal, None),
         gpui::KeyBinding::new("cmd-shift-n", CaptureNote, None),
+        gpui::KeyBinding::new("cmd-1", GoTasks, None),
+        gpui::KeyBinding::new("cmd-2", GoPullRequests, None),
+        gpui::KeyBinding::new("cmd-3", GoAgents, None),
+        gpui::KeyBinding::new("cmd-4", GoNotes, None),
+        gpui::KeyBinding::new("cmd-5", GoMachines, None),
+        gpui::KeyBinding::new("cmd-6", GoProviders, None),
+        gpui::KeyBinding::new("cmd-7", GoConnectors, None),
+        gpui::KeyBinding::new("cmd-8", GoSkills, None),
     ]);
     editor::bind_keys(cx);
     quick_open::bind_keys(cx);
@@ -1029,6 +1046,16 @@ impl Render for Shell {
                 }),
             )
             .on_action(cx.listener(|this, _: &CaptureNote, _, cx| this.capture_note(cx)))
+            .on_action(cx.listener(|this, _: &GoTasks, _, cx| this.go(Area::Tasks, cx)))
+            .on_action(
+                cx.listener(|this, _: &GoPullRequests, _, cx| this.go(Area::PullRequests, cx)),
+            )
+            .on_action(cx.listener(|this, _: &GoAgents, _, cx| this.go(Area::Agents, cx)))
+            .on_action(cx.listener(|this, _: &GoNotes, _, cx| this.go(Area::Notes, cx)))
+            .on_action(cx.listener(|this, _: &GoMachines, _, cx| this.go(Area::Machines, cx)))
+            .on_action(cx.listener(|this, _: &GoProviders, _, cx| this.go(Area::Providers, cx)))
+            .on_action(cx.listener(|this, _: &GoConnectors, _, cx| this.go(Area::Connectors, cx)))
+            .on_action(cx.listener(|this, _: &GoSkills, _, cx| this.go(Area::Skills, cx)))
             .on_action(cx.listener(|this, _: &crate::app::agents_menu::OpenAgents, window, cx| {
                 this.open_agents(window, cx)
             }))

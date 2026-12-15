@@ -1,5 +1,6 @@
-//! New task, Pull Requests, Agents and Notes (`.dcc-sidebar-navigation`): a
-//! soft rounded panel with 34px rows.
+//! The panel's top: "Nova tarefa" in its soft rounded box, the floating
+//! terminal and the code column beside it. The places moved to the rail
+//! (`app_rail`).
 
 use gpui::{
     BoxShadow, ClickEvent, Context, Hsla, SharedString, Window, div, point, prelude::*, px,
@@ -22,7 +23,7 @@ pub enum NavPage {
 pub use crate::ui::surface_edge;
 
 /// `aria-current="page"`: `--dcc-shadow-card` plus a 1px inset edge.
-fn current_shadow(edge: Hsla) -> Vec<BoxShadow> {
+pub(super) fn current_shadow(edge: Hsla) -> Vec<BoxShadow> {
     crate::ui::card_shadow()
         .into_iter()
         .chain([BoxShadow {
@@ -58,17 +59,13 @@ impl Sidebar {
             cx.notify();
         }
     }
-
-    pub(super) fn pr_news(&self) -> usize {
-        self.pr_news
-    }
 }
 
 pub fn render(sidebar: &Sidebar, cx: &mut Context<Sidebar>) -> impl IntoElement {
     let theme = cx.theme();
     let current = sidebar.current_page;
-    let agents_waiting = sidebar.agents_waiting(cx);
-    let entries = [
+    let has_selection = sidebar.state.selected_task_id.is_some();
+    let new_task = row(
         Entry {
             id: "nav-new-task",
             icon: "plus",
@@ -81,62 +78,40 @@ pub fn render(sidebar: &Sidebar, cx: &mut Context<Sidebar>) -> impl IntoElement 
             urgent: false,
             event: SidebarEvent::NewTask,
         },
-        Entry {
-            id: "nav-pull-requests",
-            icon: "git-pull-request",
-            stroke: 1.9,
-            icon_color: None,
-            label: cx.t("sidebar.pullRequests"),
-            primary: false,
-            current: current == Some(NavPage::PullRequests),
-            count: sidebar.pr_news,
-            urgent: true,
-            event: SidebarEvent::OpenPullRequests,
-        },
-        Entry {
-            id: "nav-agents",
-            icon: "users-round",
-            stroke: 1.9,
-            icon_color: None,
-            label: cx.t("sidebar.agents"),
-            primary: false,
-            current: current == Some(NavPage::Agents),
-            count: agents_waiting.0,
-            urgent: agents_waiting.1,
-            event: SidebarEvent::OpenAgents,
-        },
-        Entry {
-            id: "nav-notes",
-            icon: "sticky-note",
-            stroke: 1.8,
-            icon_color: Some(theme.colors.accent_idea),
-            label: cx.t("notes.headingShort"),
-            primary: false,
-            current: false,
-            count: sidebar.state.data.open_notes,
-            urgent: false,
-            event: SidebarEvent::OpenNotes,
-        },
-    ];
-    let mut rows = Vec::new();
-    for entry in entries {
-        rows.push(row(entry, cx));
-    }
+        cx,
+    );
     let theme = cx.theme();
     div()
         .flex()
-        .flex_col()
         .flex_shrink_0()
+        .items_center()
         .gap(px(4.0))
-        .mt(px(4.0))
+        .mt(px(10.0))
         .mx(px(8.0))
         .mb(px(12.0))
-        .p(px(5.0))
-        .border_1()
-        .border_color(surface_edge(theme))
-        .rounded(theme.radius.surface)
-        .bg(theme.colors.background.opacity(0.45))
-        .children(rows)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .p(px(3.0))
+                .border_1()
+                .border_color(surface_edge(theme))
+                .rounded(theme.radius.surface)
+                .bg(theme.colors.background.opacity(0.45))
+                .child(new_task),
+        )
+        .child(super::header::floating_terminal_toggle(
+            "floating-terminal-toggle",
+            crate::ui::tooltip::Side::Bottom,
+            cx,
+        ))
+        .children(has_selection.then(|| {
+            super::header::code_column_toggle(
+                "code-column-toggle",
+                crate::ui::tooltip::Side::Bottom,
+                cx,
+            )
+        }))
 }
 
 fn row(entry: Entry, cx: &mut Context<Sidebar>) -> gpui::AnyElement {
