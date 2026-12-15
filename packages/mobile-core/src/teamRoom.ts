@@ -44,6 +44,8 @@ export type RoomTask = {
 	files: number;
 	additions: number;
 	deletions: number;
+	/** The project's name; null on an older desktop. */
+	project: string | null;
 };
 
 export type RoomLine = {
@@ -196,6 +198,7 @@ function parseTask(raw: unknown): RoomTask | null {
 		files: count(value.files) ?? 0,
 		additions: count(value.additions) ?? 0,
 		deletions: count(value.deletions) ?? 0,
+		project: text(value.project),
 	};
 }
 

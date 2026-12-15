@@ -75,6 +75,8 @@ export class DemoBackend implements Backend {
 	private readonly agentAnswers = new Map<string, { requestId: string; decision: string; by: string; at: string }>();
 	/** Git state per workspace for the delivery screen. */
 	private readonly delivery = new Map<string, DemoDelivery>();
+	/** The answers to the pull request cards, by task, as the desktop keeps them. */
+	private readonly prAsks = new Map<string, { ship: string | null; merges: Array<{ number: number; answer: string }> }>();
 	/** The team and its conversation (`demoRooms`). */
 	private readonly team: DemoRooms;
 
@@ -228,6 +230,8 @@ export class DemoBackend implements Backend {
 				? { path: filePath, text, truncated: false, binary: false, size: text.length }
 				: { path: filePath, patch: demoPatch(filePath, text), truncated: false };
 		}
+		const prAsk = /^\/api\/v1\/mobile\/workspaces\/([^/]+)\/pr-ask$/.exec(path);
+		if (prAsk) return this.prAskRoute(method, decodeURIComponent(prAsk[1]!), body);
 		const delivery = /^\/api\/v1\/mobile\/workspaces\/([^/]+)\/delivery(?:\/([a-z-]+))?$/.exec(path);
 		if (delivery) return this.deliveryRoute(method, decodeURIComponent(delivery[1]!), delivery[2] ?? null, body);
 		const agentAnswer = /^\/api\/v1\/mobile\/agent-requests\/([^/]+)\/respond$/.exec(path);
@@ -379,6 +383,18 @@ export class DemoBackend implements Backend {
 			this.delivery.set(workspaceId, state);
 		}
 		return state;
+	}
+
+	private prAskRoute(method: string, workspaceId: string, body: unknown): unknown {
+		const held = this.prAsks.get(workspaceId) ?? { ship: null, merges: [] };
+		if (method === "POST") {
+			const input = (body ?? {}) as { answer?: string; number?: number | null };
+			if (typeof input.number === "number") {
+				held.merges = [...held.merges.filter((merge) => merge.number !== input.number), { number: input.number, answer: String(input.answer) }];
+			} else held.ship = String(input.answer);
+			this.prAsks.set(workspaceId, held);
+		}
+		return { ...held, deliversItself: false };
 	}
 
 	private deliveryRoute(method: string, workspaceId: string, action: string | null, body: unknown): unknown {

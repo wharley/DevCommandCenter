@@ -97,6 +97,7 @@ mod mcp_request;
 mod menu_bar;
 mod mobile;
 mod mobile_agents;
+mod mobile_pr_ask;
 mod mobile_room;
 mod mobile_room_actions;
 mod mobile_room_send;
@@ -750,6 +751,11 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .route(
             "/api/v1/mobile/workspaces/:workspace_id/delivery/:action",
             post(delivery::act),
+        )
+        // The pull request cards under a task of the team's conversation.
+        .route(
+            "/api/v1/mobile/workspaces/:workspace_id/pr-ask",
+            get(mobile_pr_ask::read).post(mobile_pr_ask::answer),
         )
         // The same delivery for the native app's review and conversation headers.
         .route(

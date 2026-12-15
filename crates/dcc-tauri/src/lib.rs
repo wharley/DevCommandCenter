@@ -22,6 +22,7 @@ pub mod git;
 pub mod guarded_undo_runtime;
 pub mod mcp_connect;
 pub mod native_connectors;
+pub mod pr_asks;
 pub mod process_runtime_registry;
 pub mod provider_delta_coalescer;
 pub mod rt;

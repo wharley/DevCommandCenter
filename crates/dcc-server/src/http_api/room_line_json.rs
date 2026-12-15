@@ -148,6 +148,7 @@ pub(super) fn task_json(delegation: &Delegation) -> Value {
         "files": delegation.touched_files.len(),
         "additions": additions,
         "deletions": deletions,
+        "project": delegation.budget.new_task.as_ref().map(|target| target.project.clone()),
     })
 }
 

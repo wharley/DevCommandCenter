@@ -150,6 +150,8 @@ export class DemoRooms {
 			{ seconds: 22, tokens: 3100 },
 		);
 		shown.turnId = "demo-turn-front-2";
+		// It ended its turn with work to send: "Abrir PR?" under the task.
+		shown.task = { delegationId: "demo-d3", workspaceId: "demo-w3", sessionId: "demo-s3", title: "Timeout do login", state: "turnEnded", files: 3, additions: 78, deletions: 14, project: "api-pagamentos" };
 		line("demo-qa", "person", `↪ Frontend → QA: testa o botão de pagar\n\nPassed on automatically by DCC, chain step 1\nAnswer passed on: demo-turn-front`, 3);
 		line("demo-back", "person", '[DCC] Delivered "corrigir-frete" (#41): merged.\n\nThis is DCC, not a message from the person.', 40);
 		this.lines.sort((a, b) => a.at.localeCompare(b.at));

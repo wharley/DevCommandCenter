@@ -42,6 +42,7 @@ import { RichText } from "@/ui/RichText";
 import { GivenReaction, ReactionTargets } from "@/screens/roomReactions";
 import { SysLine, WorkCard } from "@/screens/roomFamily";
 import { ReplyImages } from "@/screens/ReplyImages";
+import { PrAskCards } from "@/screens/PrAskCards";
 import Feather from "@expo/vector-icons/Feather";
 import { memo, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
@@ -161,7 +162,10 @@ function AgentLineView({ line, agent, first, handing, onOpen, onTask, onHandoff,
 				{said.words ? <RichText text={said.words} team={team} /> : null}
 				<ReplyImages images={said.images} sessionId={line.sessionId} />
 				{line.tasks.map((task) => (
-					<TaskCard key={task.workspaceId} task={task} agent={agent} onOpen={(where) => onTask(task, where)} />
+					<View key={task.workspaceId} style={styles.taskWithAsks}>
+						<TaskCard task={task} agent={agent} onOpen={(where) => onTask(task, where)} />
+						<PrAskCards task={task} line={line} agent={agent} />
+					</View>
 				))}
 				{line.handoff ? <HandoffBar line={line} author={agent.name} busy={handing} onAct={onHandoff} /> : null}
 				<View style={styles.receipt}>
@@ -513,6 +517,7 @@ export function MentionList({ agents, onPick }: { agents: ResidentAgent[]; onPic
 
 const useStyles = makeStyles((color) =>
 	StyleSheet.create({
+		taskWithAsks: { gap: 8 },
 		day: { alignSelf: "center", paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, backgroundColor: color.chip, marginVertical: 4 },
 		dayText: { color: color.mute, fontSize: 11, fontWeight: "500" },
 		personWrap: { alignItems: "flex-end", gap: 4 },

@@ -73,7 +73,7 @@ function ciStatus(forge: DeliveryForge | null): "passed" | "failed" | "running" 
 }
 
 /** The PR when it is this branch's (the forge can answer for another head). */
-function ownPullRequest(summary: DeliverySummary, forge: DeliveryForge | null): PullRequest | null {
+export function ownPullRequest(summary: DeliverySummary, forge: DeliveryForge | null): PullRequest | null {
 	const pr = forge?.pullRequest ?? null;
 	if (!pr?.state) return null;
 	return !pr.headBranch || !summary.branch || pr.headBranch === summary.branch ? pr : null;
