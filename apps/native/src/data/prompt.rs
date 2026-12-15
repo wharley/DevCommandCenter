@@ -10,7 +10,7 @@ pub enum PromptPart {
 }
 
 /// Fenced blocks and inline code spans, where `@` is literal.
-fn code_ranges(content: &str) -> Vec<(usize, usize)> {
+pub(crate) fn code_ranges(content: &str) -> Vec<(usize, usize)> {
     let mut ranges = Vec::new();
     let mut offset = 0;
     let mut open: Option<(usize, char, usize)> = None;

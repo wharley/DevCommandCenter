@@ -1,6 +1,7 @@
 //! `@arquivo`: typing `@` opens the workspace's files above the composer
 //! (`FileMentionPlugin`), ranked by name; ↑↓ move, Enter or Tab pick, and
-//! the pick becomes a file chip. Files come from `git ls-files` like the
+//! the pick becomes a file chip. The team comes first (`data::team`): an
+//! agent picked becomes "@Nome", tinted in its color. Files come from `git ls-files` like the
 //! desktop's (`dcc_infra::workspace_git::git_tracked_files`).
 
 use std::ops::Range;
@@ -101,9 +102,11 @@ impl FileList {
     }
 }
 
-/// One row of the popup: a file for `@`, a command for `/`.
+/// One row of the popup: an agent or a file for `@`, a command for `/`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MenuItem {
+    /// A teammate by id: picked, "@Nome" links to its conversation.
+    Agent(String),
     File(String),
     Command(super::slash::Command),
 }

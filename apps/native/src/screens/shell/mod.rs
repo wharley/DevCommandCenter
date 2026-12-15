@@ -521,6 +521,10 @@ impl Shell {
     /// another local file opens with the system; web links in the browser.
     fn open_link(&mut self, target: &str, window: &mut Window, cx: &mut Context<Self>) {
         use dcc_core::domain::file_reference::{is_local_file_href, parse_file_reference};
+        // `@Agente` in a message: that agent's conversation.
+        if let Some(agent_id) = crate::data::team::agent_of_link(target) {
+            return self.open_agent_room(agent_id.to_string(), window, cx);
+        }
         let root = self.stage_root.clone();
         if let Some(reference) = root
             .as_deref()

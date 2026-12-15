@@ -6,6 +6,7 @@
 use gpui::{AnyElement, BoxShadow, Context, FontWeight, SharedString, div, point, prelude::*, px};
 
 use super::Composer;
+use super::agent_rows;
 use super::mentions::MenuItem as Row;
 use crate::i18n::Translate;
 use crate::theme::ActiveTheme;
@@ -65,6 +66,7 @@ pub(super) fn mention_popup(composer: &Composer, cx: &mut Context<Composer>) -> 
     let theme = cx.theme();
     let colors = theme.colors.clone();
     let radius = theme.radius;
+    let members = crate::data::team::Team::members(cx);
     let items: Vec<AnyElement> = menu
         .options
         .iter()
@@ -96,6 +98,10 @@ pub(super) fn mention_popup(composer: &Composer, cx: &mut Context<Composer>) -> 
                     cx.listener(move |composer, _, _, cx| composer.accept_mention(Some(index), cx)),
                 );
             let (icon, name, detail): (&str, SharedString, SharedString) = match item {
+                Row::Agent(id) => {
+                    let member = members.iter().find(|member| &member.id == id);
+                    return agent_rows::content(row, member, index, cx);
+                }
                 Row::File(path) => {
                     let (directory, name) = match path.rfind('/') {
                         Some(slash) => (&path[..=slash], &path[slash + 1..]),
@@ -139,6 +145,27 @@ pub(super) fn mention_popup(composer: &Composer, cx: &mut Context<Composer>) -> 
             .into_any_element()
         })
         .collect();
+    // The team first, then the files, each under its title.
+    let agents = menu
+        .options
+        .iter()
+        .take_while(|item| matches!(item, Row::Agent(_)))
+        .count();
+    let mut items = items.into_iter();
+    let mut groups: Vec<AnyElement> = Vec::new();
+    if menu.commands() {
+        groups.push(agent_rows::header(cx.t("composer.commandMenu.title"), cx));
+    } else if agents > 0 {
+        groups.push(agent_rows::header(cx.t("composer.agentMentions.title"), cx));
+        groups.extend(items.by_ref().take(agents));
+        if agents < menu.options.len() {
+            groups.push(agent_rows::separator(cx));
+        }
+    }
+    if !menu.commands() && agents < menu.options.len() {
+        groups.push(agent_rows::header(cx.t("composer.fileMentions"), cx));
+    }
+    groups.extend(items);
     let list = div()
         .rounded(radius.xl)
         .border_1()
@@ -167,21 +194,9 @@ pub(super) fn mention_popup(composer: &Composer, cx: &mut Context<Composer>) -> 
                 .max_h(px(288.0))
                 .overflow_y_scroll()
                 .p(px(4.0))
-                .child(
-                    div()
-                        .px(px(8.0))
-                        .py(px(6.0))
-                        .text_size(px(12.0))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(colors.muted_foreground)
-                        .child(if menu.commands() {
-                            cx.t("composer.commandMenu.title")
-                        } else {
-                            cx.t("composer.fileMentions")
-                        }),
-                )
-                .children(items),
-        );
+                .children(groups),
+        )
+        .when(agents > 0, |list| list.child(agent_rows::foot(cx)));
     // `absolute bottom-full left-0 mb-2 w-[min(640px,calc(100vw-2rem))]`
     Some(
         gpui::deferred(

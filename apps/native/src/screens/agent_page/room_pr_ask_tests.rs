@@ -6,7 +6,7 @@
 //! the person stopped asks nothing.
 
 use dcc_core::domain::attention::{AgentActivity, AgentActivityState};
-use gpui::{AppContext, Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext, VisualTestContext};
 
 use super::AgentPage;
 use super::change_card_tests::{click, open_pr, room_with_task, snapshot, task};

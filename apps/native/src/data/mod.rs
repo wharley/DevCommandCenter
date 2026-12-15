@@ -151,6 +151,7 @@ pub mod task_delivery;
 pub mod task_proposal;
 pub mod task_reports;
 pub mod tasks;
+pub mod team;
 pub mod team_arrival;
 pub mod team_made;
 pub mod pr_ask;

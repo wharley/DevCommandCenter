@@ -86,10 +86,11 @@ pub(super) fn user_row(
             _ => None,
         })
         .collect();
+    let team = crate::data::team::Team::members(cx);
     let markdown: String = parts
         .iter()
         .map(|part| match part {
-            PromptPart::Text(text) => text.clone(),
+            PromptPart::Text(text) => crate::data::team::link_agents(text, &team),
             PromptPart::Mention(path) => mention_markdown(path),
             PromptPart::Attachment(_) => String::new(),
         })

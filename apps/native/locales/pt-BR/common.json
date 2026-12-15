@@ -2667,6 +2667,10 @@
   },
   "composer": {
     "fileMentions": "Arquivos",
+    "agentMentions": {
+      "title": "Agentes",
+      "foot": "A menção abre a conversa dele. Para passar trabalho: … › Passar para um agente"
+    },
     "richText": {
       "listHint": "Enter: próximo item · ⌘/Ctrl+Enter: enviar",
       "formatting": "Formatação de texto",
@@ -4406,6 +4410,7 @@
         "steps": [
           "Digite o pedido. Seja específico sobre o resultado e sobre o que não deve mudar.",
           "Escreva @ e comece o nome de um arquivo para anexá-lo como contexto.",
+          "Com @ a equipe aparece acima dos arquivos: o nome de um agente fica na cor dele e, na mensagem enviada, abre a conversa dele. Não envia nada a ele; para passar trabalho, use [Passar para um agente…].",
           "Escreva / para ver os comandos. [/spec] e [/clear] são do DCC; /goal e /compact vão para o agente e ficam verdes quando o agente da tarefa aceita.",
           "Use [Anexar arquivo ou imagem] para mandar um print ou um log.",
           "Envie. Enquanto o agente trabalha, a conversa mostra cada passo e a aba [Sessão] reúne a atividade."

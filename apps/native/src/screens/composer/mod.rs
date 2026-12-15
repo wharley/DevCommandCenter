@@ -7,6 +7,9 @@
 mod access_sync;
 mod account_usage;
 mod accounts;
+mod agent_rows;
+#[cfg(test)]
+mod agent_rows_tests;
 mod annotate;
 mod annotation;
 mod appshots;

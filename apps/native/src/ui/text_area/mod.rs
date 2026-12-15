@@ -337,6 +337,11 @@ impl TextArea {
         self.tints = tints;
     }
 
+    #[cfg(test)]
+    pub fn tints(&self) -> &[(Range<usize>, u32)] {
+        &self.tints
+    }
+
     /// Marks `range` as dictated but not confirmed yet: drawn muted until
     /// the dictation ends (`None`).
     pub fn set_pending(&mut self, range: Option<Range<usize>>, cx: &mut Context<Self>) {

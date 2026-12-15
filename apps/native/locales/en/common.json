@@ -2667,6 +2667,10 @@
   },
   "composer": {
     "fileMentions": "Files",
+    "agentMentions": {
+      "title": "Agents",
+      "foot": "A mention opens their conversation. To pass work on: … › Hand to an agent"
+    },
     "richText": {
       "listHint": "Enter: next item · ⌘/Ctrl+Enter: send",
       "formatting": "Text formatting",
@@ -4406,6 +4410,7 @@
         "steps": [
           "Type the request. Be specific about the outcome and about what must not change.",
           "Type @ and start a file name to attach it as context.",
+          "With @ the team shows above the files: an agent's name takes its color and, in the sent message, opens its conversation. Nothing goes to it; to pass work on, use [Hand to an agent…].",
           "Type / to see the commands. [/spec] and [/clear] are DCC's; /goal and /compact go to the agent and turn green when the task's agent accepts them.",
           "Use [Attach file or image] to send a screenshot or a log.",
           "Send. While the agent works, the conversation shows each step and the [Session] tab gathers the activity."

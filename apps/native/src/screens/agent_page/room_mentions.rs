@@ -13,13 +13,10 @@ use super::agent_card::card_trigger;
 use super::room::TeamRoom;
 use crate::agent::AgentAvatarView;
 use crate::data::agent_mentions::MentionNames;
-use crate::data::agents::{AgentRecord, REVIEWER_PRESET};
+use crate::data::agents::AgentRecord;
 use crate::i18n::Translate;
 use crate::screens::composer::mentions::trigger;
 use crate::theme::ActiveTheme;
-
-/// How much of an agent's role the list shows.
-const ROLE_CHARS: usize = 80;
 
 /// The open list.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -49,18 +46,9 @@ pub(crate) fn matching(agents: &[AgentRecord], query: &str) -> Vec<String> {
     starts
 }
 
-/// What the list says an agent does: the Reviewer in the app's words, any
-/// other agent by the start of its role.
+/// What the list says an agent does (`team::what_it_does`).
 pub(super) fn what_it_does(agent: &AgentRecord, cx: &gpui::App) -> SharedString {
-    if agent.preset.as_deref() == Some(REVIEWER_PRESET) {
-        return cx.t("agents.room.mention.reviewer");
-    }
-    let role = agent.role.lines().next().unwrap_or_default().trim();
-    let mut short: String = role.chars().take(ROLE_CHARS).collect();
-    if role.chars().count() > ROLE_CHARS {
-        short.push('…');
-    }
-    short.into()
+    crate::data::team::what_it_does(agent.preset.as_deref(), &agent.role, cx)
 }
 
 impl TeamRoom {

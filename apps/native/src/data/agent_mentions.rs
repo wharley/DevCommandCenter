@@ -33,6 +33,14 @@ fn fold(c: char) -> impl Iterator<Item = char> {
     })
 }
 
+/// Whether two names are the same to the router (any case, no accents).
+pub fn same_name(a: &str, b: &str) -> bool {
+    a.trim()
+        .chars()
+        .flat_map(fold)
+        .eq(b.trim().chars().flat_map(fold))
+}
+
 /// A character that makes the `@` part of a longer word or path.
 fn joins(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '/' | '\\' | '.' | '_' | '-' | '@')

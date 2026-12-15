@@ -13,6 +13,7 @@ use super::mentions::{self, FileList, MentionMenu, MenuItem};
 use super::prompt::relative_to_workspace;
 use super::slash;
 use crate::data::prompt::is_image_path;
+use crate::data::team::{self, Team};
 use crate::i18n::Translate;
 use crate::ui::Toaster;
 use crate::ui::text_area::Chip;
@@ -146,8 +147,16 @@ impl Composer {
         .detach();
     }
 
+    /// Each `@Nome` of the team in the agent's color; the text stays as
+    /// typed, which is what the task's agent reads.
+    fn tint_agents(&mut self, cx: &mut Context<Self>) {
+        let tints = team::names(&Team::members(cx)).find(self.input.read(cx).text());
+        self.input.update(cx, |input, _| input.set_tints(tints));
+    }
+
     /// Opens, filters or closes the popup for the `@query` before the caret.
     pub(crate) fn update_mention(&mut self, cx: &mut Context<Self>) {
+        self.tint_agents(cx);
         let (before, has_selection) = {
             let input = self.input.read(cx);
             (
@@ -165,14 +174,18 @@ impl Composer {
             let options = commands.into_iter().map(MenuItem::Command).collect();
             return self.open_menu(range, options, cx);
         }
-        let Some(root) = self.session.workspace_path.clone() else {
-            return self.close_mention(cx);
-        };
         let Some((range, query)) = (!has_selection)
             .then(|| mentions::trigger(&before))
             .flatten()
         else {
             return self.close_mention(cx);
+        };
+        let mut options: Vec<MenuItem> = team::matching(&Team::members(cx), &query)
+            .into_iter()
+            .map(MenuItem::Agent)
+            .collect();
+        let Some(root) = self.session.workspace_path.clone() else {
+            return self.open_menu(range, options, cx);
         };
         let files = match &self.files {
             Some(list) if list.root == root => list.files.clone(),
@@ -185,10 +198,11 @@ impl Composer {
         {
             self.load_files(root, cx);
         }
-        let options = mentions::filter(&files, &query)
-            .into_iter()
-            .map(MenuItem::File)
-            .collect();
+        options.extend(
+            mentions::filter(&files, &query)
+                .into_iter()
+                .map(MenuItem::File),
+        );
         self.open_menu(range, options, cx);
     }
 
@@ -276,6 +290,15 @@ impl Composer {
         };
         self.input.update(cx, |input, _| input.set_menu_open(false));
         match item {
+            MenuItem::Agent(id) => {
+                let members = Team::members(cx);
+                if let Some(member) = members.iter().find(|member| member.id == id) {
+                    let name = format!("@{} ", member.name);
+                    self.input.update(cx, |input, cx| {
+                        input.replace_range(menu.range.clone(), &name, cx)
+                    });
+                }
+            }
             MenuItem::File(path) => self.input.update(cx, |input, cx| {
                 input.insert_chip(Chip::File(path), Some(menu.range.clone()), cx);
                 input.insert(" ", cx);
