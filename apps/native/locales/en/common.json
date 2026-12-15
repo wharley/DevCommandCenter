@@ -626,7 +626,8 @@
       },
       "mention": {
         "title": "Team",
-        "reviewer": "Reviews the tasks' changes and pull requests"
+        "reviewer": "Reviews the tasks' changes and pull requests",
+        "guide": "Leads the team's conversation and passes each request to who does it"
       },
       "checkIn": {
         "tag": "Check-in",

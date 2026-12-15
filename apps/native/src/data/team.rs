@@ -63,12 +63,16 @@ impl Team {
 /// How much of an agent's role a list shows.
 const ROLE_CHARS: usize = 80;
 
-/// What a list says an agent does: the Reviewer in the app's words, any
-/// other agent by the start of its role.
+/// What a list says an agent does: the Reviewer and the Coordinator in
+/// the app's words, any other agent by the start of its role.
 pub fn what_it_does(preset: Option<&str>, role: &str, cx: &App) -> gpui::SharedString {
     use crate::i18n::Translate;
     if preset == Some(super::agents::REVIEWER_PRESET) {
         return cx.t("agents.room.mention.reviewer");
+    }
+    // Its role is the instructions DCC gives it, not a line for people.
+    if preset == Some(dcc_core::domain::agent_guide::GUIDE_PRESET) {
+        return cx.t("agents.room.mention.guide");
     }
     let role = role.lines().next().unwrap_or_default().trim();
     let mut short: String = role.chars().take(ROLE_CHARS).collect();

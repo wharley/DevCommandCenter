@@ -626,7 +626,8 @@
       },
       "mention": {
         "title": "Equipe",
-        "reviewer": "Revisa as mudanças das tarefas e os PRs"
+        "reviewer": "Revisa as mudanças das tarefas e os PRs",
+        "guide": "Conduz a conversa da equipe e passa cada pedido a quem faz"
       },
       "checkIn": {
         "tag": "Check-in",
