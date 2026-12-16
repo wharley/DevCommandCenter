@@ -324,6 +324,10 @@ impl Composer {
         }
         self.catalog_loading = true;
         let endpoint = self.endpoint.clone();
+        if let Some(machine) = endpoint.clone().filter(|api| api.machine().is_some()) {
+            self.refresh_machine_catalog(machine, cx);
+            return;
+        }
         cx.spawn(async move |this, cx| {
             let db_path = crate::data::loader::database_path();
             let offline_path = db_path.clone();
@@ -345,6 +349,10 @@ impl Composer {
                 Ok(mut providers) => {
                     crate::data::provider_runtime::load().apply_executable_health(&mut providers);
                     let _ = this.update(cx, |this, cx| {
+                        // The task moved to a machine meanwhile.
+                        if this.machine().is_some() {
+                            return;
+                        }
                         this.catalog_loading = false;
                         this.catalog = Some(Arc::new(providers));
                         this.catalog_at = Some(Instant::now());
@@ -357,6 +365,9 @@ impl Composer {
             };
             if this
                 .update(cx, |this, cx| {
+                    if this.machine().is_some() {
+                        return;
+                    }
                     this.catalog = Some(Arc::new(offline));
                     cx.notify();
                 })
@@ -374,12 +385,56 @@ impl Composer {
                     .await
             };
             let _ = this.update(cx, |this, cx| {
+                if this.machine().is_some() {
+                    return;
+                }
                 this.catalog_loading = false;
                 if let Some(mut providers) = checked {
                     crate::data::provider_runtime::load().apply_executable_health(&mut providers);
                     this.catalog = Some(Arc::new(providers));
                     this.catalog_at = Some(Instant::now());
                     this.refresh_cli_models(cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+}
+
+impl Composer {
+    /// The machine's own catalog, as its DCC reads it there: no executable
+    /// path, model list or account of this computer goes over it. A machine
+    /// that does not answer leaves the picker as it was.
+    fn refresh_machine_catalog(&mut self, machine: DesktopApi, cx: &mut Context<Self>) {
+        let asked = machine.machine().map(str::to_owned);
+        if let super::machine_scope::MachineRead::Failed(_) = self.machine_accounts.read {
+            self.machine_accounts.read = super::machine_scope::MachineRead::Reading;
+        }
+        cx.spawn(async move |this, cx| {
+            let read = cx
+                .background_executor()
+                .spawn(async move {
+                    let local = DesktopApi::load();
+                    super::machine_scope::read_machine(&machine, local.as_ref())
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                // Another place was opened while this one was read.
+                if this.machine().map(str::to_owned) != asked {
+                    return;
+                }
+                this.catalog_loading = false;
+                match read {
+                    Ok((providers, accounts)) => {
+                        this.catalog = Some(Arc::new(providers));
+                        this.catalog_at = Some(Instant::now());
+                        this.machine_accounts = accounts;
+                    }
+                    Err(error) => {
+                        this.machine_accounts.read =
+                            super::machine_scope::MachineRead::Failed(error.to_string());
+                    }
                 }
                 cx.notify();
             });

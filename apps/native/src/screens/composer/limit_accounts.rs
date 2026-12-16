@@ -109,7 +109,8 @@ impl Composer {
             return;
         };
         // Tests set the choices themselves; a read would reach the desktop.
-        if cfg!(test) {
+        // A machine's accounts are its own, not this computer's.
+        if cfg!(test) || self.machine().is_some() {
             return;
         }
         let Some(api) = self.endpoint.clone().or_else(DesktopApi::load) else {

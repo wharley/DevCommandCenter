@@ -90,6 +90,10 @@ impl ModelPickerHost for Composer {
     fn picker_usage(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         super::account_usage::account_usage_strip(self, cx)
     }
+
+    fn picker_hidden_line(&self, count: usize) -> Option<gpui::SharedString> {
+        super::machine_scope::hidden_line(self, count)
+    }
 }
 
 /// The ⭐ models as saved (none in tests), which an agent's picker shares.

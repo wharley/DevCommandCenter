@@ -26,6 +26,10 @@ pub(crate) struct AccountUsage {
 impl Composer {
     /// `useProviderAccountUsage(...).refetch()` for the selected provider.
     pub(crate) fn refresh_account_usage(&mut self, cx: &mut Context<Self>) {
+        // This computer's plan usage is not the machine's.
+        if self.machine().is_some() {
+            return;
+        }
         let Some(provider) = self
             .provider()
             .filter(|provider| provider.capabilities.supports_account_usage)
@@ -68,6 +72,7 @@ pub(super) fn account_usage_strip(
     composer: &Composer,
     cx: &mut Context<Composer>,
 ) -> Option<AnyElement> {
+    composer.machine().is_none().then_some(())?;
     let provider = composer
         .provider()
         .filter(|provider| provider.capabilities.supports_account_usage)?;

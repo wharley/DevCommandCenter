@@ -497,7 +497,7 @@ impl ConversationView {
         let api = crate::data::machines::api_for_path(next.root_path.as_deref());
         self.requests.endpoint = api.clone();
         self.composer
-            .update(cx, |composer, _| composer.endpoint = api);
+            .update(cx, |composer, cx| composer.set_endpoint(api, cx));
         if self.machine.is_some() {
             cx.background_executor()
                 .spawn(async {

@@ -28,7 +28,8 @@ impl Composer {
     }
 
     pub(crate) fn refresh_cli_models(&mut self, cx: &mut Context<Self>) {
-        if cfg!(test) {
+        // A machine's CLIs are not this computer's: its catalog says.
+        if cfg!(test) || self.machine().is_some() {
             return;
         }
         let Some(catalog) = self.catalog.clone() else {

@@ -25,6 +25,7 @@ mod images;
 mod issue_strip;
 mod limit_accounts;
 mod local_branch;
+mod machine_scope;
 pub(crate) mod mentions;
 mod objective;
 pub(crate) mod picker;
@@ -49,6 +50,8 @@ mod voice_view;
 pub use voice::ToggleDictation;
 pub(crate) use voice::bind_keys as bind_voice_keys;
 pub(crate) use voice::mic_failed;
+#[cfg(test)]
+mod machine_scope_tests;
 #[cfg(test)]
 mod switch_tests;
 #[cfg(test)]
@@ -194,6 +197,8 @@ pub struct Composer {
     pub(crate) catalog: Option<std::sync::Arc<Vec<dcc_core::domain::provider::ProviderDescriptor>>>,
     pub(crate) catalog_at: Option<std::time::Instant>,
     catalog_loading: bool,
+    /// Who a machine's agents run as, for a task there.
+    pub(crate) machine_accounts: machine_scope::MachineAccounts,
     /// The CLIs' own model lists, being read for the picker.
     cli_models_read: Option<gpui::Task<()>>,
     pub(crate) settings: crate::data::composer_settings::ComposerSettings,
@@ -294,6 +299,7 @@ impl Composer {
             )),
             catalog_at: None,
             catalog_loading: false,
+            machine_accounts: Default::default(),
             cli_models_read: None,
             settings: settings::load_settings(),
             approval_menu_open: false,

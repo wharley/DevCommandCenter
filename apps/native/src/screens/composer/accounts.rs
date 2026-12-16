@@ -64,7 +64,7 @@ impl Composer {
         provider: &ProviderDescriptor,
     ) -> ProviderRuntimeConfig {
         let mut runtime = crate::data::provider_runtime::load().runtime_for(provider);
-        if provider.capabilities.supports_accounts {
+        if provider.capabilities.supports_accounts && self.machine().is_none() {
             runtime.account_id = self.shown_account(&provider.id.0).0;
         }
         runtime
@@ -73,6 +73,9 @@ impl Composer {
     /// `useShownAccountLabel`: the selected provider's account, unless it is
     /// the system login.
     pub(crate) fn shown_account_label(&self) -> Option<String> {
+        if self.machine().is_some() {
+            return None;
+        }
         let provider = self
             .provider()
             .filter(|provider| provider.capabilities.supports_accounts)?;
@@ -85,6 +88,10 @@ impl Composer {
 
     /// Reads the accounts again (they may have changed in Settings).
     pub(crate) fn refresh_accounts(&mut self, cx: &mut Context<Self>) {
+        // A machine's agents run as its own sign-in, read with its catalog.
+        if self.machine().is_some() {
+            return;
+        }
         let Some(api) = DesktopApi::load() else {
             return;
         };
@@ -114,6 +121,9 @@ impl Composer {
 
 /// The strip for the picker's provider tab, or nothing.
 pub(super) fn account_strip(composer: &Composer, cx: &mut Context<Composer>) -> Option<AnyElement> {
+    if composer.machine().is_some() {
+        return super::machine_scope::machine_account_strip(composer, cx);
+    }
     let provider = composer
         .catalog
         .as_ref()?

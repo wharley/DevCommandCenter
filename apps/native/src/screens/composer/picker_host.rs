@@ -5,7 +5,7 @@
 //! picker's look and its keys are one.
 
 use dcc_core::domain::provider::ProviderDescriptor;
-use gpui::{AnyElement, Context, Focusable, KeyDownEvent, Pixels, Window};
+use gpui::{AnyElement, Context, Focusable, KeyDownEvent, Pixels, SharedString, Window};
 
 use super::picker::PickerState;
 use crate::data::composer_settings::{DEFAULT_EFFORT, EffortChoice, clamp_effort};
@@ -50,6 +50,11 @@ pub(crate) trait ModelPickerHost: Sized + 'static {
     }
     /// How much of the plan is left, at the bottom.
     fn picker_usage(&self, _cx: &mut Context<Self>) -> Option<AnyElement> {
+        None
+    }
+    /// The line under the list for `count` providers that are not ready,
+    /// when the host says it its own way (a machine's).
+    fn picker_hidden_line(&self, _count: usize) -> Option<SharedString> {
         None
     }
 

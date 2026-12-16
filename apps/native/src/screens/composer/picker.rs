@@ -636,10 +636,16 @@ fn panel<H: ModelPickerHost>(composer: &H, cx: &mut Context<H>) -> AnyElement {
             .py(px(6.0))
             .text_size(px(11.0))
             .text_color(colors.muted_foreground)
-            .child(cx.t_with(
-                "composer.picker.hiddenProviders",
-                &Args::count(hidden.len() as i64),
-            ))
+            .child(
+                composer
+                    .picker_hidden_line(hidden.len())
+                    .unwrap_or_else(|| {
+                        cx.t_with(
+                            "composer.picker.hiddenProviders",
+                            &Args::count(hidden.len() as i64),
+                        )
+                    }),
+            )
     });
     div()
         .id("model-picker")
