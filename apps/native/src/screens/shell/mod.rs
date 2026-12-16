@@ -26,6 +26,7 @@ mod help;
 mod history;
 pub mod layout;
 mod menu_bar;
+mod machine_port;
 mod merge;
 mod notes;
 mod onboarding;
@@ -676,7 +677,7 @@ impl Shell {
                 });
             }
             crate::screens::conversation::ConversationEvent::OpenBrowserAt(url) => {
-                self.open_browser(Some(url.clone()), window, cx)
+                self.open_task_url(url.clone(), window, cx)
             }
             // `openPreferredTerminal`: the worktree, else the project.
             crate::screens::conversation::ConversationEvent::OpenTerminal => {

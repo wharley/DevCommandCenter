@@ -44,6 +44,8 @@ pub mod machine_link;
 pub mod machine_mirror;
 pub mod machines;
 pub mod machine_health;
+pub mod machine_ports;
+pub mod machine_ssh;
 pub mod screen_only;
 pub mod menu_bar_snapshot;
 pub mod named_events;

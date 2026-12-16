@@ -80,3 +80,64 @@ fn a_machines_page_shows_its_health_and_stops_a_task(cx: &mut TestAppContext) {
         .expect("the task's processes were ended");
     assert!(body.contains("\"workspaceId\":\"w1\""));
 }
+
+/// "Portas das tarefas": a machine without an SSH route asks for one, and
+/// "Usar" sends the address to be checked and kept.
+#[gpui::test]
+fn a_machine_page_takes_its_ssh_address(cx: &mut TestAppContext) {
+    use crate::test_support::fake_desktop_routes;
+    let (settings, cx, _) = open(Some(SectionId::Connections), cx);
+    let (port, desktop) = fake_desktop_routes(vec![
+        (
+            "/api/v1/machines",
+            200,
+            json!({ "machines": [{ "id": "m1", "name": "VPS Hostinger",
+                "fingerprint": "2CCA", "createdAt": "x", "connected": true }],
+                "thisComputer": "B514" })
+            .to_string(),
+        ),
+        (
+            "/api/v1/machines/m1/ssh",
+            200,
+            json!({ "address": null }).to_string(),
+        ),
+        (
+            "/api/v1/machines/m1/ssh",
+            200,
+            json!({ "address": "dcc@189.24.2.232" }).to_string(),
+        ),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    cx.update(|_, cx| {
+        settings.update(cx, |settings, cx| {
+            settings.page = true;
+            settings.set_api(
+                crate::data::desktop_api::DesktopApi::new(port, "k"),
+                dir.path().to_path_buf(),
+                cx,
+            )
+        })
+    });
+    cx.run_until_parked();
+    cx.update(|_, cx| settings.update(cx, |settings, cx| settings.load_ssh_routes(cx)));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("machine-ssh-route").is_some());
+    cx.update(|_, cx| {
+        settings.update(cx, |settings, cx| {
+            let field = settings.connections.ssh_field.clone();
+            field.update(cx, |input, cx| input.set_text("dcc@189.24.2.232", cx));
+        })
+    });
+    click(cx, "machine-ssh-save-m1");
+    cx.run_until_parked();
+    let address = cx.update(|_, cx| settings.read(cx).ssh_address_for_test("m1"));
+    assert_eq!(address.as_deref(), Some("dcc@189.24.2.232"));
+    drop(settings);
+    let seen = desktop.join().unwrap();
+    let (request, body) = seen.last().unwrap();
+    assert_eq!(request, "PUT /api/v1/machines/m1/ssh");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(body).unwrap(),
+        json!({ "address": "dcc@189.24.2.232" })
+    );
+}

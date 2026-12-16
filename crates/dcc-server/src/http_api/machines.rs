@@ -121,6 +121,8 @@ async fn remove(
 ) -> Result<Json<Value>, HttpApiError> {
     operator(&device)?;
     let removed = backend.machines().remove(&id).await.map_err(failed)?;
+    let _ = crate::machine_ssh::forget(&crate::server_install::ssh::ssh_dir(), &id);
+    crate::machine_ports::close_all(&id);
     // Its tasks stay as history, no longer followed.
     let path = backend.workspace.db_path.clone();
     let _ = tokio::task::spawn_blocking(move || {

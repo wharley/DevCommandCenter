@@ -228,6 +228,12 @@ async fn pair_step(
     started(job, "pair");
     match pair::pair(dir, service, registry, Some(name)).await {
         Ok(machine) => {
+            // Its ports (and later its API) go this way too.
+            let _ = crate::machine_ssh::save(
+                dir,
+                &machine.id,
+                crate::machine_ssh::SshRoute::of(service),
+            );
             finished(job, "done", None);
             outcome(
                 job,

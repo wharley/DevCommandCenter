@@ -517,10 +517,13 @@ impl Settings {
             _ => format!("código {}", machine.fingerprint),
         };
         let health = matches!(reach, Some(Reach::Online(_))).then(|| self.health_section(id, cx));
-        let badges = vec![
+        let mut badges = vec![
             Badge::new(state, variant),
             Badge::new("pelo relay · cifrado", BadgeVariant::Outline),
         ];
+        if self.ssh_address(id).is_some() {
+            badges.push(Badge::new("SSH", BadgeVariant::Outline));
+        }
         let removing = machines.removing.as_deref() == Some(id);
         let colors = cx.theme().colors.clone();
         let remove = {
@@ -546,6 +549,7 @@ impl Settings {
             .child(self.page_title(machine_name(machine, reach), badges, line, cx))
             .children(health)
             .child(self.agents_card(id, cx))
+            .child(self.ssh_route_card(id, cx))
             .child(
                 div()
                     .flex()

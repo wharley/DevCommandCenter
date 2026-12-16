@@ -81,6 +81,8 @@ pub(in crate::screens::settings) struct Machines {
     pub(in crate::screens::settings) setup: Option<super::machine_setup::Running>,
     /// Each machine's processor, memory, disk and tasks.
     pub(in crate::screens::settings) health: super::machine_health::Health,
+    /// Each machine's SSH route ("Portas das tarefas").
+    pub(in crate::screens::settings) routes: super::machine_route::Routes,
     /// "Só como tela".
     pub(in crate::screens::settings) screen_only: crate::data::screen_only::ScreenOnly,
 }
@@ -137,7 +139,11 @@ impl Settings {
                         Err(_) => Reach::Offline,
                     };
                     let online = matches!(reach, Reach::Online(_));
-                    settings.connections.machines.reach.insert(id.clone(), reach);
+                    settings
+                        .connections
+                        .machines
+                        .reach
+                        .insert(id.clone(), reach);
                     if online && settings.page {
                         settings.load_machine_agents(id, cx);
                     }

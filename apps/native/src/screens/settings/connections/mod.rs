@@ -11,6 +11,7 @@ mod machine_page;
 mod machine_setup;
 #[cfg(test)]
 pub(super) use machine_page::Agents;
+mod machine_route;
 mod machines;
 mod relay;
 mod screen_only;
@@ -56,6 +57,8 @@ pub(super) struct Connections {
     pub(super) machines: machines::Machines,
     /// A machine's pairing link, pasted.
     pub(super) machine_link: Entity<TextInput>,
+    /// "Portas das tarefas": a machine's SSH address.
+    pub(super) ssh_field: Entity<TextInput>,
     /// "Adicionar servidor": the form and its steps.
     pub(in crate::screens::settings) servers: servers::Servers,
     started: bool,
@@ -90,12 +93,14 @@ impl Connections {
             TextInputEvent::Submitted => settings.save_relay(cx),
             _ => {}
         });
-        let machine_link =
-            cx.new(|cx| TextInput::new(window, cx).with_placeholder("dcc://pair#…"));
+        let machine_link = cx.new(|cx| TextInput::new(window, cx).with_placeholder("dcc://pair#…"));
+        let ssh_field =
+            cx.new(|cx| TextInput::new(window, cx).with_placeholder("usuário@endereço"));
         let servers = servers::Servers::new(window, cx);
         Self {
             machines: machines::Machines::default(),
             machine_link,
+            ssh_field,
             servers,
             devices: Vec::new(),
             loading: false,
@@ -137,6 +142,7 @@ impl Settings {
             self.load_approvals(cx);
             self.load_machines(cx);
             self.load_screen_only(cx);
+            self.load_ssh_routes(cx);
         }
         if self.connections.poll.is_some() {
             return;
@@ -155,6 +161,7 @@ impl Settings {
                         settings.load_approvals(cx);
                     }
                     settings.poll_machine_health(cx);
+                    settings.load_ssh_routes(cx);
                     // A server being added: its steps.
                     settings.follow_server_job(cx);
                     // The QR's countdown.
