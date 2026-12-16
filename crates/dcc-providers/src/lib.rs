@@ -32,6 +32,7 @@ mod cli_install_places;
 mod cli_model_lists;
 pub mod cli_updates;
 pub mod model_discovery;
+pub mod agent_scope;
 pub mod priority;
 mod usage_extras;
 mod claude_usage_gate;

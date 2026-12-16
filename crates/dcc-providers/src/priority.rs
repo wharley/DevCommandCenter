@@ -11,21 +11,44 @@ use tokio::process::Command;
 /// The agents' niceness: a step below the person's apps, far from the floor.
 pub const AGENT_NICENESS: i32 = 5;
 
-/// A command for an agent's process, started at `AGENT_NICENESS`.
+/// A command for an agent's process, started at `AGENT_NICENESS`; on a
+/// Linux machine also in a scope of its own and first in line for the OOM
+/// killer (`crate::agent_scope`). The caller's arguments follow the
+/// program's as usual.
 pub(crate) fn agent_command(program: impl AsRef<OsStr>) -> Command {
-    let mut command = Command::new(program);
+    let mut command = scoped(program.as_ref());
     lower(&mut command);
     command
 }
 
+#[cfg(target_os = "linux")]
+fn scoped(program: &OsStr) -> Command {
+    match crate::agent_scope::systemd_run() {
+        Some(run) => {
+            let mut command = Command::new(run);
+            command.args(crate::agent_scope::scope_args(program));
+            command
+        }
+        None => Command::new(program),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn scoped(program: &OsStr) -> Command {
+    Command::new(program)
+}
+
 #[cfg(unix)]
 fn lower(command: &mut Command) {
-    // SAFETY: `setpriority` is a single system call, safe between fork and
-    // exec; it changes only the child about to run the agent.
+    // SAFETY: `setpriority` and the OOM score's write are single system
+    // calls, safe between fork and exec; they change only the child about
+    // to run the agent.
     unsafe {
         command.pre_exec(|| {
             // A priority it cannot change is no reason not to start.
             let _ = libc::setpriority(libc::PRIO_PROCESS, 0, AGENT_NICENESS);
+            #[cfg(target_os = "linux")]
+            crate::agent_scope::raise_oom_score();
             Ok(())
         });
     }
