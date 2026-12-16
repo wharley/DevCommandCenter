@@ -33,4 +33,22 @@ impl Shell {
             .map(|(_, page, _)| page.clone().into_any_element())
             .unwrap_or_else(|| gpui::div().into_any_element())
     }
+
+    /// An area of its own on screen (PRs, Agentes, Máquinas, Provedores,
+    /// Conectores): the rail alone, the area's own list beside it.
+    pub(super) fn on_area(&self) -> bool {
+        matches!(
+            self.surface,
+            Surface::Agent | Surface::PullRequests | Surface::Place(_)
+        )
+    }
+
+    /// What the sidebar occupies: the rail alone on an area's page.
+    pub(super) fn sidebar_width(&self) -> f32 {
+        if self.on_area() {
+            crate::screens::sidebar::RAIL_WIDTH
+        } else {
+            self.layout.sidebar_rail_width()
+        }
+    }
 }

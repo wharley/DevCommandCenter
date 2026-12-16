@@ -697,7 +697,7 @@ impl Render for Sidebar {
             .bg(background);
         let dialog = dialogs::render(self, window, cx);
         let root = root.children(dialog).child(app_rail::render(self, cx));
-        if self.collapsed {
+        if self.collapsed || self.current_page.is_some_and(NavPage::is_area) {
             return root;
         }
         self.unseen_results = self.state.unseen_result_ids();

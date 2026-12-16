@@ -23,6 +23,15 @@ pub enum NavPage {
     Place(crate::screens::settings::SectionId),
 }
 
+impl NavPage {
+    /// An area of its own: beside the rail goes the area's list, not the
+    /// tasks (the rail mockup, as Synara does). "Nova tarefa" belongs to
+    /// the tasks.
+    pub fn is_area(self) -> bool {
+        !matches!(self, NavPage::NewTask)
+    }
+}
+
 pub use crate::ui::surface_edge;
 
 /// `aria-current="page"`: `--dcc-shadow-card` plus a 1px inset edge.

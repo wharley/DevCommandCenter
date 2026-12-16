@@ -1167,8 +1167,8 @@ impl Render for Shell {
                     this.resize_browser(f32::from(event.event.position.x), window, cx)
                 },
             ))
-            .child(SidebarRegion::new(self.layout.sidebar_rail_width()).child(self.sidebar.clone()))
-            .child(
+            .child(SidebarRegion::new(self.sidebar_width()).child(self.sidebar.clone()))
+            .children((!self.on_area()).then(|| {
                 ResizeHandle::new("sidebar-resize", SidebarResize)
                     .left(px(self.layout.separator_left()))
                     .active(self.layout.is_resizing())
@@ -1176,8 +1176,8 @@ impl Render for Shell {
                         shell
                             .update(cx, |this, cx| this.start_sidebar_resize(pointer_x, cx))
                             .ok();
-                    }),
-            )
+                    })
+            }))
             .children(
                 self.code_column_shown(cx)
                     .then(|| self.code_column_view(cx)),

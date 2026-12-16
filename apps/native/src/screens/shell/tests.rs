@@ -90,6 +90,19 @@ fn a_collapsed_sidebar_opens_as_the_rail(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn an_area_shows_the_rail_alone_and_the_tasks_come_back_after(cx: &mut TestAppContext) {
+    use super::Surface;
+    let (shell, cx, _dir) = open_shell(cx, Prefs::default());
+    shell.update(cx, |shell, cx| shell.show(Surface::PullRequests, cx));
+    shell.read_with(cx, |shell, _| {
+        assert_eq!(shell.sidebar_width(), 52.0);
+        assert_eq!(shell.layout.sidebar_width, 360.0, "the width is kept");
+    });
+    shell.update(cx, |shell, cx| shell.show(Surface::NewTask, cx));
+    shell.read_with(cx, |shell, _| assert_eq!(shell.sidebar_width(), 360.0));
+}
+
+#[gpui::test]
 fn new_task_shows_its_screen_and_a_task_brings_the_conversation_back(cx: &mut TestAppContext) {
     use super::Surface;
     use crate::screens::sidebar::SidebarEvent;
