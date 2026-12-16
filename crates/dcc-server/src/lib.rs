@@ -43,6 +43,7 @@ pub mod keep_awake;
 pub mod machine_link;
 pub mod machine_mirror;
 pub mod machines;
+pub mod machine_direct;
 pub mod machine_health;
 pub mod machine_ports;
 pub mod machine_ssh;

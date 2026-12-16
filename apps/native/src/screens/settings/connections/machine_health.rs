@@ -94,7 +94,11 @@ impl Settings {
         }
     }
 
-    pub(in crate::screens::settings) fn load_health(&mut self, key: String, cx: &mut Context<Self>) {
+    pub(in crate::screens::settings) fn load_health(
+        &mut self,
+        key: String,
+        cx: &mut Context<Self>,
+    ) {
         let Some(api) = self.health_api(&key) else {
             return;
         };

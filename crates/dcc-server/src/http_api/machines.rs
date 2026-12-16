@@ -123,6 +123,7 @@ async fn remove(
     let removed = backend.machines().remove(&id).await.map_err(failed)?;
     let _ = crate::machine_ssh::forget(&crate::server_install::ssh::ssh_dir(), &id);
     crate::machine_ports::close_all(&id);
+    crate::machine_direct::forget(&id);
     // Its tasks stay as history, no longer followed.
     let path = backend.workspace.db_path.clone();
     let _ = tokio::task::spawn_blocking(move || {
@@ -163,7 +164,17 @@ async fn proxy(
     }
     let answer = backend
         .machines()
-        .request(&id, method.as_str(), path, forwarded, body.to_vec())
+        // The app's own timeout decides: it waits up to minutes for some
+        // calls (a provider check), and the channel's pings tell a dead
+        // machine sooner.
+        .request_within(
+            &id,
+            method.as_str(),
+            path,
+            forwarded,
+            body.to_vec(),
+            std::time::Duration::from_secs(600),
+        )
         .await
         .map_err(failed)?;
     let status = StatusCode::from_u16(answer.status).unwrap_or(StatusCode::BAD_GATEWAY);

@@ -74,6 +74,7 @@ async fn write(
     machine_ssh::save(&dir, &id, route.clone())
         .map_err(|error| HttpApiError::internal(error.to_string()))?;
     crate::machine_ports::close_all(&id);
+    crate::machine_direct::forget(&id);
     Ok(Json(json!({ "address": route.address() })))
 }
 
@@ -85,6 +86,7 @@ async fn forget(
     machine_ssh::forget(&ssh::ssh_dir(), &id)
         .map_err(|error| HttpApiError::internal(error.to_string()))?;
     crate::machine_ports::close_all(&id);
+    crate::machine_direct::forget(&id);
     Ok(Json(json!({ "address": null })))
 }
 

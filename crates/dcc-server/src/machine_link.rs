@@ -13,7 +13,7 @@
 //! the keys the two machines pinned when pairing.
 
 use std::collections::{BTreeMap, HashMap};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use dcc_remote::client::{ClientSession, Connecting};
 use dcc_remote::frames::{Frame, PairingStatus, Ping, StreamEvent};
@@ -39,6 +39,29 @@ const OFFLINE_ATTEMPTS: usize = 6;
 const OFFLINE_WAIT: Duration = Duration::from_secs(1);
 /// The person on the machine has this long to approve a pairing.
 const APPROVAL_TIMEOUT: Duration = Duration::from_secs(180);
+
+/// How the channel notices it is gone and how long a call may wait.
+#[derive(Clone, Copy, Debug)]
+pub struct Timing {
+    /// A ping this often, in both directions' silence.
+    pub keepalive: Duration,
+    /// Nothing heard for this long: the channel is dead (a connection
+    /// dropped without a close, as Wi-Fi changes and sleeps leave them),
+    /// so it closes and the next call opens another.
+    pub silent: Duration,
+    /// A call with no answer by then fails instead of waiting forever.
+    pub call: Duration,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Self {
+            keepalive: Duration::from_secs(20),
+            silent: Duration::from_secs(50),
+            call: Duration::from_secs(120),
+        }
+    }
+}
 
 /// Where a machine answers: its room on the relay and its pinned key.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -141,6 +164,7 @@ enum Command {
 pub struct MachineLink {
     commands: mpsc::UnboundedSender<Command>,
     device_id: String,
+    timing: Timing,
 }
 
 async fn send_all(socket: &mut Socket, wires: Vec<Vec<u8>>) -> Result<(), LinkError> {
@@ -216,12 +240,20 @@ impl MachineLink {
         target: &MachineTarget,
         identity: &LinkIdentity,
     ) -> Result<Self, LinkError> {
+        Self::connect_with(target, identity, Timing::default()).await
+    }
+
+    pub async fn connect_with(
+        target: &MachineTarget,
+        identity: &LinkIdentity,
+        timing: Timing,
+    ) -> Result<Self, LinkError> {
         let (socket, device_id, session) = open(target, || {
             Connecting::resume(&identity.keys, &target.public_key, identity.device())
         })
         .await?;
         let device_id = device_id.ok_or(LinkError::Refused(close::UNKNOWN_DEVICE))?;
-        Ok(Self::drive(socket, session, device_id))
+        Ok(Self::drive(socket, session, device_id, timing))
     }
 
     /// Pairs from the machine's link and waits for its person to approve
@@ -259,7 +291,7 @@ impl MachineLink {
         let device_id = tokio::time::timeout(APPROVAL_TIMEOUT, approval)
             .await
             .map_err(|_| LinkError::Timeout)??;
-        Ok(Self::drive(socket, session, device_id))
+        Ok(Self::drive(socket, session, device_id, Timing::default()))
     }
 
     /// The id the machine gave this computer.
@@ -272,13 +304,26 @@ impl MachineLink {
         !self.commands.is_closed()
     }
 
-    /// One call of the machine's API.
+    /// One call of the machine's API, within the channel's deadline.
     pub async fn request(
         &self,
         method: &str,
         path: &str,
         headers: BTreeMap<String, String>,
         body: Vec<u8>,
+    ) -> Result<LinkResponse, LinkError> {
+        self.request_within(method, path, headers, body, self.timing.call)
+            .await
+    }
+
+    /// One call that may take up to `deadline` (a clone, a long check).
+    pub async fn request_within(
+        &self,
+        method: &str,
+        path: &str,
+        headers: BTreeMap<String, String>,
+        body: Vec<u8>,
+        deadline: Duration,
     ) -> Result<LinkResponse, LinkError> {
         let (reply, answer) = oneshot::channel();
         self.commands
@@ -290,7 +335,10 @@ impl MachineLink {
                 reply,
             })
             .map_err(|_| LinkError::Closed)?;
-        answer.await.map_err(|_| LinkError::Closed)?
+        tokio::time::timeout(deadline, answer)
+            .await
+            .map_err(|_| LinkError::Timeout)?
+            .map_err(|_| LinkError::Closed)?
     }
 
     /// One of the machine's event streams. Dropping the receiver closes it
@@ -306,12 +354,13 @@ impl MachineLink {
         Ok(stream)
     }
 
-    fn drive(socket: Socket, session: ClientSession, device_id: String) -> Self {
+    fn drive(socket: Socket, session: ClientSession, device_id: String, timing: Timing) -> Self {
         let (commands, inbox) = mpsc::unbounded_channel();
-        tokio::spawn(run(socket, session, inbox));
+        tokio::spawn(run(socket, session, inbox, timing));
         Self {
             commands,
             device_id,
+            timing,
         }
     }
 }
@@ -322,12 +371,28 @@ async fn run(
     mut socket: Socket,
     mut session: ClientSession,
     mut inbox: mpsc::UnboundedReceiver<Command>,
+    timing: Timing,
 ) {
     let mut pending: HashMap<u64, oneshot::Sender<Result<LinkResponse, LinkError>>> =
         HashMap::new();
     let mut streams: HashMap<u64, mpsc::UnboundedSender<StreamItem>> = HashMap::new();
+    let mut keepalive = tokio::time::interval(timing.keepalive);
+    keepalive.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    keepalive.tick().await;
+    let mut heard = Instant::now();
     loop {
         tokio::select! {
+            _ = keepalive.tick() => {
+                // Calls whose caller gave up (their deadline passed).
+                pending.retain(|_, waiting| !waiting.is_closed());
+                if heard.elapsed() >= timing.silent {
+                    break;
+                }
+                let Ok(wires) = session.ping(None) else { break };
+                if send_all(&mut socket, wires).await.is_err() {
+                    break;
+                }
+            }
             command = inbox.recv() => {
                 let Some(command) = command else { break };
                 let sent = match command {
@@ -360,6 +425,7 @@ async fn run(
             }
             wire = next_wire(&mut socket) => {
                 let Ok(wire) = wire else { break };
+                heard = Instant::now();
                 let frame = match session.receive(&wire) {
                     Ok(Some(frame)) => frame,
                     Ok(None) => continue,
@@ -450,6 +516,16 @@ mod tests {
     /// does (approving a pairing), then each request with its own path, and
     /// a subscription with one event and its end.
     async fn machine(listener: TcpListener, keys: StaticKeypair, otp: Option<[u8; 16]>) {
+        serve(listener, keys, otp, true).await
+    }
+
+    /// `machine`, or one that takes calls and never answers (`answer` off).
+    async fn serve(
+        listener: TcpListener,
+        keys: StaticKeypair,
+        otp: Option<[u8; 16]>,
+        answer: bool,
+    ) {
         let (stream, _) = listener.accept().await.unwrap();
         let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
         let Some(Ok(Message::Binary(hello))) = socket.next().await else {
@@ -489,6 +565,7 @@ mod tests {
         }
         loop {
             match read(&mut socket, &mut channel).await {
+                _ if !answer => {}
                 Frame::Req(request) => {
                     let response = Frame::Res(Response {
                         id: request.id,
@@ -587,6 +664,59 @@ mod tests {
             .request("GET", "/health", BTreeMap::new(), Vec::new())
             .await;
         assert!(matches!(lost, Err(LinkError::Closed)));
+        assert!(!link.is_open());
+    }
+
+    fn quick() -> Timing {
+        Timing {
+            keepalive: Duration::from_millis(50),
+            silent: Duration::from_millis(300),
+            call: Duration::from_millis(250),
+        }
+    }
+
+    async fn target_of(listener: &TcpListener, keys: &StaticKeypair) -> MachineTarget {
+        MachineTarget {
+            relay: format!("ws://{}/", listener.local_addr().unwrap()),
+            room: "0123456789abcdef".into(),
+            public_key: keys.public,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_call_the_machine_never_answers_fails_at_its_deadline() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let keys = StaticKeypair::generate().unwrap();
+        let target = target_of(&listener, &keys).await;
+        tokio::spawn(serve(listener, keys, None, false));
+        let link = MachineLink::connect_with(&target, &identity(), quick())
+            .await
+            .unwrap();
+        let started = Instant::now();
+        let asked = link
+            .request("GET", "/health", BTreeMap::new(), Vec::new())
+            .await;
+        assert!(matches!(asked, Err(LinkError::Timeout)), "{asked:?}");
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[tokio::test]
+    async fn a_silent_channel_closes_so_the_next_call_opens_another() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let keys = StaticKeypair::generate().unwrap();
+        let target = target_of(&listener, &keys).await;
+        // This machine answers calls but never its pings: as a connection
+        // that dropped without a close looks once the calls stop.
+        tokio::spawn(machine(listener, keys, None));
+        let link = MachineLink::connect_with(&target, &identity(), quick())
+            .await
+            .unwrap();
+        let answer = link
+            .request("GET", "/health", BTreeMap::new(), Vec::new())
+            .await
+            .unwrap();
+        assert_eq!(answer.body, b"/health");
+        tokio::time::sleep(Duration::from_millis(700)).await;
         assert!(!link.is_open());
     }
 }

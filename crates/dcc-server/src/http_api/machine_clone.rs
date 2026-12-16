@@ -4,7 +4,7 @@
 //! `POST /api/v1/workspaces/clone` does it in `~/projetos/<folder>`, with
 //! this computer's project id so both sides name the same project; the
 //! task is mirrored here like any other the machine runs.
-use super::machine_tasks::{machine_json, mirror_created, operator};
+use super::machine_tasks::{machine_json, machine_json_within, mirror_created, operator};
 use super::*;
 
 pub(super) fn routes() -> Router<HttpState> {
@@ -63,12 +63,14 @@ async fn clone(
         "baseBranch": input.base_branch,
         "name": null,
     });
-    let answer = machine_json(
+    // A first clone of a big repository takes minutes.
+    let answer = machine_json_within(
         &backend,
         &machine_id,
         "POST",
         "/api/v1/workspaces/clone",
         Some(&body),
+        std::time::Duration::from_secs(900),
     )
     .await
     .map_err(HttpApiError::BadGateway)?;

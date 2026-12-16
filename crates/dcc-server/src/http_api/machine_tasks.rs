@@ -64,6 +64,20 @@ pub(super) async fn machine_json(
     path: &str,
     body: Option<&Value>,
 ) -> Result<Value, String> {
+    machine_json_within(backend, machine_id, method, path, body, CALL).await
+}
+
+/// A call to the machine here; a clone gets longer (`machine_clone`).
+const CALL: Duration = Duration::from_secs(120);
+
+pub(super) async fn machine_json_within(
+    backend: &HttpBackend,
+    machine_id: &str,
+    method: &str,
+    path: &str,
+    body: Option<&Value>,
+    deadline: Duration,
+) -> Result<Value, String> {
     let mut headers = std::collections::BTreeMap::new();
     headers.insert("accept".to_string(), "application/json".to_string());
     let payload = match body {
@@ -75,7 +89,7 @@ pub(super) async fn machine_json(
     };
     let answer = backend
         .machines()
-        .request(machine_id, method, path, headers, payload)
+        .request_within(machine_id, method, path, headers, payload, deadline)
         .await
         .map_err(|error| error.to_string())?;
     let value: Value = serde_json::from_slice(&answer.body).unwrap_or(Value::Null);
@@ -271,12 +285,53 @@ fn spawn_follow(backend: &Arc<HttpBackend>, task: MirroredTask) -> bool {
     let backend = backend.clone();
     tokio::spawn(async move {
         let workspace_id = task.workspace_id.clone();
-        if let Err(error) = follow(backend.clone(), task).await {
-            eprintln!("[DCC machines] stopped following {workspace_id}: {error}");
-        }
+        follow_again(&backend, task).await;
         backend.machines().stop_following(&workspace_id);
     });
     true
+}
+
+/// After a drop (the channel died, the machine restarted) the follower
+/// starts again from the mirror's cursor, so no event is lost or doubled:
+/// soon at first, then less often, until it gives up for a while.
+const RETRY_FIRST: Duration = Duration::from_secs(2);
+const RETRY_MOST: Duration = Duration::from_secs(60);
+const GIVE_UP_AFTER: Duration = Duration::from_secs(30 * 60);
+/// A follow that lasted this long worked: the next drop starts over.
+const WORKED: Duration = Duration::from_secs(60);
+
+async fn follow_again(backend: &Arc<HttpBackend>, mut task: MirroredTask) {
+    let mut wait = RETRY_FIRST;
+    let mut failing_since = std::time::Instant::now();
+    loop {
+        let began = std::time::Instant::now();
+        let ended = follow(backend.clone(), task.clone()).await;
+        if let Err(error) = &ended {
+            eprintln!(
+                "[DCC machines] following {} stopped: {error}",
+                task.workspace_id
+            );
+        }
+        if began.elapsed() >= WORKED {
+            wait = RETRY_FIRST;
+            failing_since = std::time::Instant::now();
+        }
+        // Removed, or no prompt yet (the first one follows it again).
+        let wanted = task.workspace_id.clone();
+        let Ok(Some(now)) = with_mirror(backend, move |conn| {
+            machine_mirror::find(conn, &wanted).map_err(|error| error.to_string())
+        })
+        .await
+        else {
+            return;
+        };
+        if now.session_id.is_empty() || failing_since.elapsed() >= GIVE_UP_AFTER {
+            return;
+        }
+        tokio::time::sleep(wait).await;
+        wait = (wait * 2).min(RETRY_MOST);
+        task = now;
+    }
 }
 
 async fn follow_all(

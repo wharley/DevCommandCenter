@@ -17,7 +17,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
 use crate::machine_link::{
-    LinkError, LinkIdentity, LinkResponse, MachineLink, MachineTarget, StreamItem,
+    LinkError, LinkIdentity, LinkResponse, MachineLink, MachineTarget, StreamItem, Timing,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -376,8 +376,29 @@ impl MachineRegistry {
         headers: BTreeMap<String, String>,
         body: Vec<u8>,
     ) -> Result<LinkResponse, MachineError> {
+        self.request_within(id, method, path, headers, body, Timing::default().call)
+            .await
+    }
+
+    /// One call that may take up to `deadline`.
+    pub async fn request_within(
+        &self,
+        id: &str,
+        method: &str,
+        path: &str,
+        headers: BTreeMap<String, String>,
+        body: Vec<u8>,
+        deadline: std::time::Duration,
+    ) -> Result<LinkResponse, MachineError> {
+        if let Some(answer) =
+            crate::machine_direct::request(id, method, path, &headers, &body, deadline).await
+        {
+            return Ok(answer);
+        }
         let link = self.link(id).await?;
-        Ok(link.request(method, path, headers, body).await?)
+        Ok(link
+            .request_within(method, path, headers, body, deadline)
+            .await?)
     }
 }
 
