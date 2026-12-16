@@ -169,6 +169,7 @@ fn a_task_on_a_machine_starts_in_one_of_its_projects(cx: &mut TestAppContext) {
         (200, machines.into()),
         (200, r#"{"on":false}"#.into()),
         (200, catalog.into()),
+        (200, catalog.into()),
         (200, CREATED.into()),
     ]);
     let (view, cx) = open(cx);
@@ -214,10 +215,11 @@ fn a_task_on_a_machine_starts_in_one_of_its_projects(cx: &mut TestAppContext) {
             "GET /api/v1/machines",
             "GET /api/v1/machine/screen-only",
             "GET /api/v1/machines/m-1/proxy/api/v1/mobile/catalog",
+            "GET /api/v1/mobile/catalog",
             "POST /api/v1/machines/m-1/tasks",
         ]
     );
-    let body: serde_json::Value = serde_json::from_str(&requests[3].1).unwrap();
+    let body: serde_json::Value = serde_json::from_str(&requests[4].1).unwrap();
     assert_eq!(body["workspaceRoot"], "/srv/vendeagora-app");
     assert_eq!(body["projectId"], "p-9");
     assert_eq!(body["isolationMode"], "protectedWorktree");
@@ -250,5 +252,58 @@ fn a_mac_that_is_only_a_screen_sends_the_task_to_its_machine(cx: &mut TestAppCon
     assert_eq!(
         view.read_with(cx, |view, _| view.place.clone()).as_deref(),
         Some("m-1")
+    );
+}
+
+#[gpui::test]
+fn a_project_only_this_mac_has_is_cloned_on_the_machine(cx: &mut TestAppContext) {
+    use crate::test_support::fake_desktop_answers;
+    let machines = r#"{"machines":[{"id":"m-1","name":"VPS","fingerprint":"AAAA","createdAt":"2026-11-13","connected":true}]}"#;
+    let repository = |id: &str, url: &str| {
+        format!(
+            r#"{{"id":"{id}","projectId":"p-{id}","name":"{id}","displayName":null,"icon":null,"color":null,"logo":null,"pinnedAt":null,"rootPath":"/code/{id}","baseBranch":"main","remote":null,"remoteUrl":"{url}","forgeProvider":null,"forgeLogin":null,"createdAt":"2026-11-01","updatedAt":"2026-11-01"}}"#
+        )
+    };
+    let there = format!(
+        r#"{{"providers":[],"workspaces":[],"repositories":[{}]}}"#,
+        repository("app", "https://github.com/a/app")
+    );
+    let here = format!(
+        r#"{{"providers":[],"workspaces":[],"repositories":[{},{}]}}"#,
+        repository("app", "git@github.com:a/app.git"),
+        repository("crm", "git@github.com:a/crm-lme-interface.git")
+    );
+    let (port, server) = fake_desktop_answers(vec![
+        (200, machines.into()),
+        (200, r#"{"on":false}"#.into()),
+        (200, there),
+        (200, here),
+        (200, CREATED.into()),
+    ]);
+    let (view, cx) = open(cx);
+    view.update(cx, |view, cx| {
+        view.endpoint = Some(DesktopApi::new(port, "k"));
+        view.load_machines(cx);
+    });
+    cx.run_until_parked();
+    view.update(cx, |view, cx| view.set_place(Some("m-1".into()), cx));
+    cx.run_until_parked();
+    // The machine has "app" already: only "crm" is offered to clone.
+    let offered = view.read_with(cx, |view, _| view.clonable.clone());
+    assert_eq!(offered.len(), 1);
+    assert_eq!(offered[0].project.project_id, "p-crm");
+    view.update(cx, |view, cx| view.clone_on_machine(&offered[0], cx));
+    cx.run_until_parked();
+    let requests = server.join().unwrap();
+    assert_eq!(requests[4].0, "POST /api/v1/machines/m-1/tasks/clone");
+    let body: serde_json::Value = serde_json::from_str(&requests[4].1).unwrap();
+    assert_eq!(
+        body,
+        serde_json::json!({
+            "projectId": "p-crm",
+            "repositoryUrl": "git@github.com:a/crm-lme-interface.git",
+            "baseBranch": "main",
+            "folder": "crm-lme-interface",
+        })
     );
 }

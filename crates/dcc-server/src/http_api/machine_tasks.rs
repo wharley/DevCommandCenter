@@ -33,7 +33,9 @@ pub(super) fn routes() -> Router<HttpState> {
         .route("/api/v1/machines/:id/tasks", post(create))
 }
 
-fn operator(device: &Option<axum::Extension<PairedDeviceIdentity>>) -> Result<(), HttpApiError> {
+pub(super) fn operator(
+    device: &Option<axum::Extension<PairedDeviceIdentity>>,
+) -> Result<(), HttpApiError> {
     if device.is_some() {
         return Err(HttpApiError::Forbidden(
             "paired devices cannot reach other machines".into(),
@@ -55,7 +57,7 @@ pub(super) fn id(value: &str) -> Result<&str, String> {
 }
 
 /// One JSON call of the machine's API; anything but 2xx is its error.
-async fn machine_json(
+pub(super) async fn machine_json(
     backend: &HttpBackend,
     machine_id: &str,
     method: &str,
@@ -320,10 +322,20 @@ async fn create(
     )
     .await
     .map_err(HttpApiError::BadGateway)?;
+    mirror_created(&backend, machine_id, answer).await
+}
+
+/// A task the machine just created: mirrored here and followed, with its
+/// rows copied before this answers, so it is in the list already.
+pub(super) async fn mirror_created(
+    backend: &HttpBackend,
+    machine_id: String,
+    answer: Value,
+) -> Result<Json<Value>, HttpApiError> {
     let workspace_id = created_workspace(&answer)
         .ok_or_else(|| HttpApiError::BadGateway("the machine created no task".into()))?;
     let (workspace, machine) = (workspace_id.clone(), machine_id.clone());
-    with_mirror(&backend, move |conn| {
+    with_mirror(backend, move |conn| {
         machine_mirror::record(conn, &workspace, &machine, "").map_err(|error| error.to_string())
     })
     .await
@@ -335,7 +347,7 @@ async fn create(
         cursor: 0,
     };
     // The rows first, so the task is in the list when this answers.
-    copy_rows(&backend, &task)
+    copy_rows(backend, &task)
         .await
         .map_err(HttpApiError::BadGateway)?;
     Ok(Json(answer))

@@ -3,6 +3,7 @@
 //! project's linked folders unless they say no. The desktop creates it (its
 //! own creation, so its window shows it too); the new task then opens.
 
+mod clone_rows;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -48,6 +49,8 @@ pub struct NewTaskView {
     pub(crate) place: Option<String>,
     /// That machine's projects; `None` while they are read.
     pub(crate) remote: Option<Vec<Project>>,
+    /// This computer's projects that machine lacks: "clonar na {máquina}".
+    pub(crate) clonable: Vec<crate::data::machine_clone::Clonable>,
     /// Tests point the screen at a fake desktop.
     pub(crate) endpoint: Option<DesktopApi>,
     /// "Este Mac só como tela": tasks go to a machine, never here.
@@ -73,6 +76,7 @@ impl NewTaskView {
             machines: Vec::new(),
             place: None,
             remote: None,
+            clonable: Vec::new(),
             endpoint: None,
             screen_only: Default::default(),
             fetched: HashMap::new(),
@@ -215,6 +219,7 @@ impl NewTaskView {
         }
         self.place = place.clone();
         self.remote = None;
+        self.clonable = Vec::new();
         self.menu_open = false;
         cx.notify();
         let Some(machine) = place else {
@@ -229,7 +234,7 @@ impl NewTaskView {
                     endpoint
                         .or_else(DesktopApi::load)
                         .ok_or(ApiError::DesktopClosed)?
-                        .machine_projects(&asked)
+                        .machine_place(&asked)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -238,7 +243,10 @@ impl NewTaskView {
                     return;
                 }
                 match read {
-                    Ok(projects) => this.remote = Some(projects),
+                    Ok(read) => {
+                        this.remote = Some(read.projects);
+                        this.clonable = read.clonable;
+                    }
                     Err(error) => {
                         this.place = None;
                         Toaster::error_with(
@@ -357,6 +365,56 @@ impl NewTaskView {
                 match result {
                     Ok(created) => {
                         notify(&created, false, cx);
+                        cx.emit(NewTaskEvent::Created(created.workspace_id));
+                    }
+                    Err(ApiError::DesktopClosed) => {
+                        Toaster::error(cx.t("native.desktopClosed"), cx)
+                    }
+                    Err(error) => Toaster::error_with(
+                        cx.t("workspaceDialog.toastCreateError"),
+                        error.to_string(),
+                        cx,
+                    ),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// "clonar na {máquina}": the machine clones the project, then the task
+    /// starts there.
+    pub(crate) fn clone_on_machine(
+        &mut self,
+        project: &crate::data::machine_clone::Clonable,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(machine) = self.place.clone() else {
+            return;
+        };
+        if self.busy() {
+            return;
+        }
+        self.pending = Some(project.project.id.clone());
+        self.menu_open = false;
+        let endpoint = self.endpoint.clone();
+        let project = project.clone();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    endpoint
+                        .or_else(DesktopApi::load)
+                        .ok_or(ApiError::DesktopClosed)?
+                        .clone_on_machine(&machine, &project)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.pending = None;
+                match result {
+                    Ok(created) => {
+                        notify(&created, true, cx);
                         cx.emit(NewTaskEvent::Created(created.workspace_id));
                     }
                     Err(ApiError::DesktopClosed) => {

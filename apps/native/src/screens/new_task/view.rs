@@ -328,6 +328,7 @@ fn project_menu(view: &NewTaskView, cx: &mut Context<NewTaskView>) -> AnyElement
         .enumerate()
         .map(|(index, project)| menu_row(view, index, project, cx))
         .collect();
+    let clone_rows = super::clone_rows::rows(view, cx);
     let heading = cx.t("newTask.projects");
     let muted = colors.muted_foreground;
     let separator = colors.border;
@@ -383,6 +384,7 @@ fn project_menu(view: &NewTaskView, cx: &mut Context<NewTaskView>) -> AnyElement
                         .child(heading),
                 )
                 .children(rows)
+                .children(clone_rows)
                 .when(!remote, |list| {
                     list.child(div().my(px(4.0)).h(px(1.0)).bg(separator))
                         .child(several)

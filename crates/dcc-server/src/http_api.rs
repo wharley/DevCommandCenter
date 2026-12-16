@@ -92,6 +92,7 @@ mod keep_awake;
 mod local_branches;
 mod machine_tasks;
 mod cli_updates;
+mod machine_clone;
 mod machine_health;
 mod machines;
 mod screen_only;
@@ -1366,6 +1367,7 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .merge(machines::routes())
         .merge(cli_updates::routes())
         .merge(machine_health::routes())
+        .merge(machine_clone::routes())
         .merge(screen_only::routes())
         .merge(servers::routes())
         .merge(pull_request_hub::routes())
@@ -3447,10 +3449,12 @@ async fn create_workspace_handler(
 /// in it (`cloneWorkspaceFromUrl`).
 async fn clone_workspace_handler(
     State(backend): State<Arc<HttpBackend>>,
-    Json(input): Json<
+    Json(mut input): Json<
         dcc_core::application::create_workspace_from_url::CreateWorkspaceFromUrlInput,
     >,
 ) -> Result<Json<Value>, HttpApiError> {
+    // A paired desktop clones in this machine's home (`machine_clone`).
+    input.workspace_root = machine_clone::expand_home(&input.workspace_root);
     let app = desktop_app(&backend)?;
     let output = dcc_tauri::commands::workspace_commands::create_workspace_from_url_with_state(
         &backend.workspace,

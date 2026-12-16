@@ -73,6 +73,7 @@ pub mod keep_awake;
 pub mod loader;
 pub mod lsp;
 pub mod machine_agents;
+pub mod machine_clone;
 pub mod machine_health;
 pub mod screen_only;
 pub mod machines;
