@@ -20,6 +20,8 @@ export type SessionSearchResult = {
 	projectId: string | null;
 	updatedAt: string;
 	archivedAt: string | null;
+	/** The machine the task runs on; absent for the computer's own. */
+	machine?: string | null;
 };
 
 export type Comb = {
@@ -415,8 +417,11 @@ export function workspaceLabel(s: {
 	workspaceName: string | null;
 	projectId?: string | null;
 	workspaceBranch: string | null;
+	machine?: string | null;
 }): string {
-	return [s.workspaceName ?? s.projectId, s.workspaceBranch].filter(Boolean).join(" · ");
+	return [s.workspaceName ?? s.projectId, s.workspaceBranch, s.machine ? `na ${s.machine}` : null]
+		.filter(Boolean)
+		.join(" · ");
 }
 
 export function formatRelative(iso: string, now = Date.now()): string {

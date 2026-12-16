@@ -275,6 +275,17 @@ async fn follow(backend: Arc<HttpBackend>, mut task: MirroredTask) -> Result<(),
     Ok(())
 }
 
+/// Follows a mirrored task again (a prompt was just sent to it).
+pub(super) async fn follow_task(backend: &Arc<HttpBackend>, workspace_id: String) {
+    let found = with_mirror(backend, move |conn| {
+        machine_mirror::find(conn, &workspace_id).map_err(|error| error.to_string())
+    })
+    .await;
+    if let Ok(Some(task)) = found {
+        spawn_follow(backend, task);
+    }
+}
+
 /// Starts following in the background; a task already followed is left to
 /// its follower.
 fn spawn_follow(backend: &Arc<HttpBackend>, task: MirroredTask) -> bool {

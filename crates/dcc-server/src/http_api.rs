@@ -93,6 +93,7 @@ mod local_branches;
 mod machine_tasks;
 mod cli_updates;
 mod machine_clone;
+mod machine_forward;
 mod machine_health;
 mod machine_ssh;
 mod machine_upkeep;
@@ -1385,6 +1386,11 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
             .merge(browser_opens::routes())
             .merge(computer_bridge::routes())
     }
+    // After the auth check: a machine's task answers from its machine.
+    .route_layer(middleware::from_fn_with_state(
+        backend.clone(),
+        machine_forward::middleware,
+    ))
     .route_layer(middleware::from_fn_with_state(
         config.clone(),
         auth_middleware,
@@ -1651,9 +1657,23 @@ fn live_sessions(conn: &rusqlite::Connection, limit: i64) -> Result<Value, Strin
             "projectName": root_path_basename(root_path.as_deref()),
             "updatedAt": row.get::<_, Option<String>>(9).map_err(|e| e.to_string())?,
             "archivedAt": row.get::<_, Option<String>>(10).map_err(|e| e.to_string())?,
+            "machine": root_path.as_deref().and_then(|path| machine_name_of(conn, path)),
         }));
     }
     Ok(Value::Array(out))
+}
+
+/// The name of the machine a mirrored task runs on (the phone shows it on
+/// the task); none for this computer's own.
+fn machine_name_of(conn: &rusqlite::Connection, root_path: &str) -> Option<String> {
+    let rest = root_path.strip_prefix(crate::machine_mirror::MACHINE_PATH_SCHEME)?;
+    let id = rest.split('/').next()?;
+    conn.query_row(
+        "SELECT name FROM linked_machines WHERE id = ?1",
+        [id],
+        |row| row.get::<_, String>(0),
+    )
+    .ok()
 }
 
 fn resolve_worktree_paths(
@@ -2392,16 +2412,24 @@ fn events_stream_frame(
 async fn events_stream_handler(
     State(backend): State<Arc<HttpBackend>>,
     Query(query): Query<EventsStreamQuery>,
-) -> Result<
-    Sse<impl tokio_stream::Stream<Item = Result<Event, std::convert::Infallible>>>,
-    HttpApiError,
-> {
+) -> Result<Sse<machine_forward::EventStream>, HttpApiError> {
     let receiver = backend.events.subscribe();
     let session_filter = query.session_id.filter(|id| !id.is_empty());
     let lifecycle_only = query.kinds.as_deref() == Some("lifecycle");
-    let stream = BroadcastStream::new(receiver).filter_map(move |message| {
-        events_stream_frame(message, session_filter.as_deref(), lifecycle_only).map(Ok)
-    });
+    // A machine's task: its machine's own stream.
+    if let Some(session) = session_filter.as_deref() {
+        if let Some(stream) = machine_forward::machine_stream(&backend, session).await {
+            return Ok(Sse::new(stream).keep_alive(
+                KeepAlive::new()
+                    .interval(Duration::from_secs(15))
+                    .text("keep-alive"),
+            ));
+        }
+    }
+    let stream: machine_forward::EventStream =
+        Box::pin(BroadcastStream::new(receiver).filter_map(move |message| {
+            events_stream_frame(message, session_filter.as_deref(), lifecycle_only).map(Ok)
+        }));
 
     Ok(Sse::new(stream).keep_alive(
         KeepAlive::new()

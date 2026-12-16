@@ -10,6 +10,7 @@ import {
 	withLiveOverlay,
 	type Comb,
 	type SessionSearchResult,
+	workspaceLabel,
 } from "./triage.ts";
 
 function session(id: string, extra: Partial<SessionSearchResult> = {}): SessionSearchResult {
@@ -190,5 +191,14 @@ describe("live overlay", () => {
 		);
 		expect([...moved.statuses]).toEqual([["a", "running"]]);
 		expect([...scan.statuses]).toEqual([["b", "running"]]);
+	});
+});
+
+describe("workspaceLabel", () => {
+	it("says which machine runs a task", () => {
+		expect(workspaceLabel({ workspaceName: "loja", workspaceBranch: "feat/a", machine: "VPS Hostinger" })).toBe(
+			"loja · feat/a · na VPS Hostinger",
+		);
+		expect(workspaceLabel({ workspaceName: "loja", workspaceBranch: null })).toBe("loja");
 	});
 });
