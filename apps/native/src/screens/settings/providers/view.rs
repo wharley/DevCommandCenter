@@ -80,6 +80,9 @@ impl Settings {
     /// Provedores as a page: the providers down the left, each one's detail
     /// beside it, both scrolling.
     pub(in super::super) fn providers_page(&self, cx: &mut Context<Self>) -> AnyElement {
+        if self.providers.machine.place.is_some() {
+            return self.machine_providers_page(cx);
+        }
         let Some(current) = self.providers.current().cloned() else {
             return div()
                 .p(px(28.0))
@@ -110,6 +113,7 @@ impl Settings {
                     .border_color(edge)
                     .bg(colors.muted.opacity(0.25))
                     .p(px(8.0))
+                    .child(self.providers_place_header(cx))
                     .child(div().flex().flex_col().gap(px(4.0)).children(list)),
             )
             .child(

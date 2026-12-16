@@ -3,6 +3,8 @@
 //! (ready, not installed, needs signing in, off, or a problem in its own
 //! words), and who the machine's sign-in is when it tells.
 
+use std::collections::HashMap;
+
 use dcc_core::domain::provider::ProviderDescriptor;
 use serde_json::Value;
 
@@ -98,13 +100,19 @@ pub fn machine_line(command: &str) -> String {
     format!("cd ~ && exec bash -lc {}", quoted(&script))
 }
 
+/// A machine's catalog as its DCC reads it, and "email · plano" of who
+/// each ready agent there is signed in as, where it says.
+pub struct MachineCatalog {
+    pub providers: Vec<ProviderDescriptor>,
+    pub who: HashMap<String, String>,
+}
+
 impl DesktopApi {
-    /// The machine's agents, ready ones first in the catalog's order. Who
-    /// each ready one is signed in as is asked one by one; a machine whose
-    /// DCC does not answer that yet (older than this) just does not say.
-    pub fn machine_agents(&self, machine_id: &str) -> Result<Vec<MachineAgent>, ApiError> {
-        let machine = self.on_machine(machine_id);
-        let catalog = machine.get("/api/v1/mobile/catalog")?;
+    /// This API's machine's catalog (`self` is a machine's API). Who each
+    /// ready agent is signed in as is asked one by one; a machine whose DCC
+    /// does not answer that (older than 0.3.26) just does not say.
+    pub fn machine_catalog(&self) -> Result<MachineCatalog, ApiError> {
+        let catalog = self.get("/api/v1/mobile/catalog")?;
         let providers: Vec<ProviderDescriptor> = serde_json::from_value(
             catalog
                 .get("providers")
@@ -112,21 +120,29 @@ impl DesktopApi {
                 .unwrap_or(Value::Array(Vec::new())),
         )
         .map_err(|error| ApiError::Failed(error.to_string()))?;
+        let who = providers
+            .iter()
+            .filter(|provider| {
+                agent_state(provider) == AgentState::Ready && provider.capabilities.supports_accounts
+            })
+            .filter_map(|provider| {
+                let status = self.provider_account_status(&provider.id.0, None).ok()?;
+                Some((provider.id.0.clone(), status.who()?))
+            })
+            .collect();
+        Ok(MachineCatalog { providers, who })
+    }
+
+    /// The machine's agents, ready ones first in the catalog's order.
+    pub fn machine_agents(&self, machine_id: &str) -> Result<Vec<MachineAgent>, ApiError> {
+        let MachineCatalog { providers, mut who } = self.on_machine(machine_id).machine_catalog()?;
         let mut agents: Vec<MachineAgent> = providers
             .iter()
-            .map(|provider| {
-                let state = agent_state(provider);
-                let signed_in_as = (state == AgentState::Ready
-                    && provider.capabilities.supports_accounts)
-                    .then(|| machine.provider_account_status(&provider.id.0, None).ok())
-                    .flatten()
-                    .and_then(|status| status.who());
-                MachineAgent {
-                    id: provider.id.0.clone(),
-                    label: provider.label.clone(),
-                    state,
-                    signed_in_as,
-                }
+            .map(|provider| MachineAgent {
+                id: provider.id.0.clone(),
+                label: provider.label.clone(),
+                state: agent_state(provider),
+                signed_in_as: who.remove(&provider.id.0),
             })
             .collect();
         agents.sort_by_key(|agent| agent.state != AgentState::Ready);

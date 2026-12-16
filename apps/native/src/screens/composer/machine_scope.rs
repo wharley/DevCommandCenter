@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use dcc_core::domain::provider::{HealthStatus, ProviderDescriptor};
+use dcc_core::domain::provider::ProviderDescriptor;
 use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
 
 use super::Composer;
@@ -41,19 +41,8 @@ pub(crate) fn read_machine(
     machine: &DesktopApi,
     local: Option<&DesktopApi>,
 ) -> Result<(Vec<ProviderDescriptor>, MachineAccounts), ApiError> {
-    let providers = machine.providers()?;
-    let who = providers
-        .iter()
-        .filter(|provider| {
-            provider.enabled
-                && provider.capabilities.supports_accounts
-                && matches!(provider.health, HealthStatus::Healthy)
-        })
-        .filter_map(|provider| {
-            let status = machine.provider_account_status(&provider.id.0, None).ok()?;
-            Some((provider.id.0.clone(), status.who()?))
-        })
-        .collect();
+    let crate::data::machine_agents::MachineCatalog { providers, who } =
+        machine.machine_catalog()?;
     let name = machine.machine().and_then(|id| {
         local?
             .machines()

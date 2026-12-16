@@ -40,6 +40,8 @@ mod tests_providers;
 mod tests_servers;
 #[cfg(test)]
 mod tests_machine_page;
+#[cfg(test)]
+mod tests_providers_machine;
 mod version;
 mod view;
 mod voice;
@@ -63,6 +65,8 @@ pub enum SettingsEvent {
     /// A provider turned on or off, rechecked or launched another way: the
     /// composer reads the catalog again.
     ProvidersChanged,
+    /// "Abrir em Provedores" on a machine's page: Provedores "em" it.
+    ProvidersOnMachine(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

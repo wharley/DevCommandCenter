@@ -1287,6 +1287,20 @@ pub fn remote_path_allowed(path: &str) -> bool {
 /// (`ClientKind::Desktop`) also reaches the terminals, which a task run from
 /// it needs, and who each agent here is signed in as (its machine page);
 /// a phone does neither.
+/// What another DCC of the same person does to this machine's agents from
+/// its Provedores: turn one on or off, read who it is signed in as and how
+/// much of its plan is left. Adding or signing in accounts opens a browser
+/// here, so it is not among them (signing in goes by a terminal).
+fn desktop_runs_provider(route: &str) -> bool {
+    matches!(
+        route,
+        "/api/v1/provider-accounts/status" | "/api/v1/provider-accounts/usage"
+    ) || route
+        .strip_prefix("/api/v1/providers/")
+        .and_then(|rest| rest.strip_suffix("/availability"))
+        .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+}
+
 pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
     let route = path.split(['?', '#']).next().unwrap_or_default();
     route.starts_with("/api/v1/")
@@ -1302,9 +1316,10 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
         && !route.starts_with("/api/v1/quick-composer/")
         && !route.starts_with("/api/v1/menu-bar")
         && !route.starts_with("/api/v1/appshots/")
-        && !route.starts_with("/api/v1/providers/")
+        && (!route.starts_with("/api/v1/providers/")
+            || (client == ClientKind::Desktop && desktop_runs_provider(route)))
         && (!route.starts_with("/api/v1/provider-accounts")
-            || (client == ClientKind::Desktop && route == "/api/v1/provider-accounts/status"))
+            || (client == ClientKind::Desktop && desktop_runs_provider(route)))
         && !route.starts_with("/api/v1/antigravity/")
         && !route.starts_with("/api/v1/decision-provider/")
         && !route.starts_with("/api/v1/ai-memory/settings")
@@ -1850,6 +1865,25 @@ mod tests {
             "/api/v1/provider-accounts",
             ClientKind::Desktop
         ));
+        // Its Provedores turns an agent on or off and reads its plan usage.
+        assert!(path_allowed_for(
+            "/api/v1/providers/codex/availability",
+            ClientKind::Desktop
+        ));
+        assert!(path_allowed_for(
+            "/api/v1/provider-accounts/usage",
+            ClientKind::Desktop
+        ));
+        assert!(!path_allowed_for(
+            "/api/v1/providers/codex/other",
+            ClientKind::Desktop
+        ));
+        assert!(!path_allowed_for(
+            "/api/v1/provider-accounts/reset",
+            ClientKind::Desktop
+        ));
+        assert!(!remote_path_allowed("/api/v1/providers/codex/availability"));
+        assert!(!remote_path_allowed("/api/v1/provider-accounts/usage"));
         assert!(!remote_path_allowed("/api/v1/provider-accounts/status"));
         assert!(remote_path_allowed("/api/v1/sessions"));
         assert!(remote_path_allowed("/api/v1/sessions/abc/events?after=3"));

@@ -44,7 +44,7 @@ pub(super) fn offered(agent: &MachineAgent) -> Option<Setup> {
 impl Settings {
     /// The row's button: "Instalar" (or "Reinstalar" where it is there but
     /// broken) and "Entrar".
-    pub(super) fn setup_button(
+    pub(in crate::screens::settings) fn setup_button(
         &self,
         machine_id: &str,
         agent: &MachineAgent,
@@ -151,6 +151,10 @@ impl Settings {
                 settings.connections.machines.setup = None;
             }
             settings.load_machine_agents(id.clone(), cx);
+            // Provedores "em" that machine reads it again too.
+            if settings.providers.machine.place.as_deref() == Some(id.as_str()) {
+                settings.load_machine_providers(cx);
+            }
             cx.notify();
         });
         self.connections.machines.setup = Some(Running {

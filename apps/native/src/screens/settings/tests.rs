@@ -43,6 +43,7 @@ pub(crate) fn open(
                     format!("pick {} {}", pick.provider_id, pick.model_id)
                 }
                 SettingsEvent::ProvidersChanged => "providers".into(),
+                SettingsEvent::ProvidersOnMachine(machine) => format!("providers on {machine}"),
                 SettingsEvent::Theme(theme) => format!("theme {theme:?}"),
                 SettingsEvent::Locale(locale) => format!("locale {locale:?}"),
                 SettingsEvent::Density(density) => format!("density {density:?}"),

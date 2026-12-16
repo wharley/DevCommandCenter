@@ -67,7 +67,7 @@ pub(super) enum Reach {
 
 #[derive(Default)]
 pub(in crate::screens::settings) struct Machines {
-    pub(super) list: Vec<Machine>,
+    pub(in crate::screens::settings) list: Vec<Machine>,
     /// This computer's code, shown so the machine's person can compare.
     pub(super) this_computer: String,
     pub(super) reach: HashMap<String, Reach>,
@@ -83,7 +83,7 @@ pub(in crate::screens::settings) struct Machines {
 
 impl Settings {
     /// The machines, then each one asked whether it answers.
-    pub(super) fn load_machines(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::screens::settings) fn load_machines(&mut self, cx: &mut Context<Self>) {
         let Some(api) = self.general.api() else {
             return;
         };

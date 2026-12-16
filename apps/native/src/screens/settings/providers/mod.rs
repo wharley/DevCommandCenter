@@ -6,6 +6,8 @@
 mod account_rows;
 mod accounts;
 mod antigravity;
+mod on_machine;
+mod on_machine_view;
 mod runtime;
 mod usage;
 mod usage_resets;
@@ -54,6 +56,8 @@ pub(super) struct Providers {
     pub(super) accounts: accounts::Accounts,
     pub(super) usage: usage::Usage,
     pub(super) antigravity: antigravity::Antigravity,
+    /// "em [máquina ▾]": another machine's agents instead of this computer's.
+    pub(super) machine: on_machine::OnMachine,
     _inputs: Vec<Subscription>,
 }
 
@@ -104,6 +108,7 @@ impl Providers {
             accounts: accounts::Accounts::new(window, cx),
             usage: usage::Usage::default(),
             antigravity: antigravity::Antigravity::default(),
+            machine: on_machine::OnMachine::default(),
             _inputs: inputs,
         }
     }

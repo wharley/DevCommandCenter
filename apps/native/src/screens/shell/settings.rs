@@ -95,6 +95,16 @@ impl Shell {
                 let composer = self.conversation.read(cx).composer.clone();
                 composer.update(cx, |composer, cx| composer.invalidate_catalog(cx));
             }
+            SettingsEvent::ProvidersOnMachine(machine) => {
+                // After this event: the page that sent it is replaced.
+                let machine = machine.clone();
+                cx.defer_in(window, move |shell, window, cx| {
+                    shell.open_place(crate::screens::settings::SectionId::Model, window, cx);
+                    if let Some((_, page, _)) = &shell.place {
+                        page.update(cx, |page, cx| page.set_providers_place(Some(machine), cx));
+                    }
+                });
+            }
             SettingsEvent::Theme(theme) => {
                 self.update_prefs(|prefs| prefs.theme = *theme);
                 crate::theme::Theme::init(*theme, cx);

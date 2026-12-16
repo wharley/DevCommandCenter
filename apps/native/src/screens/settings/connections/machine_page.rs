@@ -583,6 +583,20 @@ impl Settings {
                 }))
                 .child("Conferir de novo")
         };
+        // Its agents' accounts, usage and on/off live in Provedores "em" it.
+        let in_providers = {
+            let id = id.to_string();
+            Button::new("machine-agents-providers")
+                .variant(ButtonVariant::Ghost)
+                .size(ButtonSize::Sm)
+                .text_size(12.0)
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    cx.emit(crate::screens::settings::SettingsEvent::ProvidersOnMachine(
+                        id.clone(),
+                    ))
+                }))
+                .child("Abrir em Provedores")
+        };
         card(cx)
             .debug_selector(|| "machine-agents".into())
             .child(
@@ -598,6 +612,7 @@ impl Settings {
                             .font_weight(FontWeight::MEDIUM)
                             .child("Agentes nesta máquina"),
                     )
+                    .child(in_providers)
                     .child(again),
             )
             .children(body)
