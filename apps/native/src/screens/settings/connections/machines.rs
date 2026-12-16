@@ -83,6 +83,8 @@ pub(in crate::screens::settings) struct Machines {
     pub(in crate::screens::settings) health: super::machine_health::Health,
     /// Each machine's SSH route ("Portas das tarefas").
     pub(in crate::screens::settings) routes: super::machine_route::Routes,
+    /// "DCC nesta máquina": versions and what is being done to them.
+    pub(in crate::screens::settings) upkeep: super::machine_upkeep::Upkeep,
     /// "Só como tela".
     pub(in crate::screens::settings) screen_only: crate::data::screen_only::ScreenOnly,
 }

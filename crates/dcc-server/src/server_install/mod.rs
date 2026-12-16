@@ -11,6 +11,7 @@ pub mod probe;
 pub mod scripts;
 pub mod ssh;
 pub mod ssh_config;
+pub mod upkeep;
 
 #[cfg(test)]
 mod tests {

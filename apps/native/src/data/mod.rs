@@ -76,6 +76,7 @@ pub mod machine_agents;
 pub mod machine_clone;
 pub mod machine_health;
 pub mod machine_ssh;
+pub mod machine_upkeep;
 pub mod screen_only;
 pub mod machines;
 pub mod servers;

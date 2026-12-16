@@ -120,18 +120,25 @@ async fn remove(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, HttpApiError> {
     operator(&device)?;
+    let removed = forget_machine(&backend, &id).await?;
+    Ok(Json(json!({ "removed": removed })))
+}
+
+/// The machine leaves this computer: its channel, routes and tunnels; its
+/// tasks stay as history, no longer followed.
+pub(super) async fn forget_machine(backend: &HttpBackend, id: &str) -> Result<bool, HttpApiError> {
+    let id = id.to_string();
     let removed = backend.machines().remove(&id).await.map_err(failed)?;
     let _ = crate::machine_ssh::forget(&crate::server_install::ssh::ssh_dir(), &id);
     crate::machine_ports::close_all(&id);
     crate::machine_direct::forget(&id);
-    // Its tasks stay as history, no longer followed.
     let path = backend.workspace.db_path.clone();
     let _ = tokio::task::spawn_blocking(move || {
         crate::machine_mirror::open(&path)
             .and_then(|conn| crate::machine_mirror::forget_machine(&conn, &id))
     })
     .await;
-    Ok(Json(json!({ "removed": removed })))
+    Ok(removed)
 }
 
 /// The path and query a proxied call asks of the machine: what follows

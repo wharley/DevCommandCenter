@@ -95,6 +95,7 @@ mod cli_updates;
 mod machine_clone;
 mod machine_health;
 mod machine_ssh;
+mod machine_upkeep;
 mod machines;
 mod screen_only;
 mod servers;
@@ -1370,6 +1371,7 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .merge(machine_health::routes())
         .merge(machine_clone::routes())
         .merge(machine_ssh::routes())
+        .merge(machine_upkeep::routes())
         .merge(screen_only::routes())
         .merge(servers::routes())
         .merge(pull_request_hub::routes())

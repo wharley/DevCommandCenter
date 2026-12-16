@@ -12,6 +12,7 @@ mod machine_setup;
 #[cfg(test)]
 pub(super) use machine_page::Agents;
 mod machine_route;
+mod machine_upkeep;
 mod machines;
 mod relay;
 mod screen_only;
@@ -162,6 +163,7 @@ impl Settings {
                     }
                     settings.poll_machine_health(cx);
                     settings.load_ssh_routes(cx);
+                    settings.load_missing_slots(cx);
                     // A server being added: its steps.
                     settings.follow_server_job(cx);
                     // The QR's countdown.

@@ -141,3 +141,82 @@ fn a_machine_page_takes_its_ssh_address(cx: &mut TestAppContext) {
         json!({ "address": "dcc@189.24.2.232" })
     );
 }
+
+/// "DCC nesta máquina": a machine behind this app, with an SSH route and
+/// nothing running, is updated from its page.
+#[gpui::test]
+fn a_machine_behind_this_app_is_updated_from_its_page(cx: &mut TestAppContext) {
+    use crate::test_support::fake_desktop_routes;
+    let (settings, cx, _) = open(Some(SectionId::Connections), cx);
+    let ours = env!("CARGO_PKG_VERSION");
+    let health = json!({
+        "cpuPercent": 3.0, "cores": 4, "memoryUsed": 1, "memoryTotal": 10,
+        "diskFree": 100, "diskTotal": 200, "memoryLevel": "none",
+        "diskLevel": "none", "uptimeSecs": 60, "tasks": []
+    })
+    .to_string();
+    let (port, desktop) =
+        fake_desktop_routes(vec![
+        (
+            "/api/v1/machines",
+            200,
+            json!({ "machines": [{ "id": "m1", "name": "VPS Hostinger",
+                "fingerprint": "2CCA", "createdAt": "x", "connected": true }],
+                "thisComputer": "B514" })
+            .to_string(),
+        ),
+        (
+            "/api/v1/machines/m1/proxy/api/v1/machine",
+            200,
+            json!({ "name": "srv", "platform": "linux", "version": "0.0.1", "home": "/home/dcc" })
+                .to_string(),
+        ),
+        (
+            "/api/v1/machines/m1/ssh",
+            200,
+            json!({ "address": "dcc@189.24.2.232" }).to_string(),
+        ),
+        (
+            "/api/v1/machines/m1/slots",
+            200,
+            json!({ "current": "0.0.1", "previous": null }).to_string(),
+        ),
+        ("/api/v1/machines/m1/proxy/api/v1/machine/health", 200, health),
+        (
+            "/api/v1/machines/m1/update",
+            200,
+            json!({ "version": ours }).to_string(),
+        ),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    cx.update(|_, cx| {
+        settings.update(cx, |settings, cx| {
+            settings.page = true;
+            settings.set_api(
+                crate::data::desktop_api::DesktopApi::new(port, "k"),
+                dir.path().to_path_buf(),
+                cx,
+            )
+        })
+    });
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        settings.update(cx, |settings, cx| {
+            settings.load_ssh_routes(cx);
+            settings.load_health("m1".into(), cx);
+        })
+    });
+    cx.run_until_parked();
+    cx.update(|_, cx| settings.update(cx, |settings, cx| settings.load_missing_slots(cx)));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("machine-upkeep").is_some());
+    click(cx, "machine-update-m1");
+    cx.run_until_parked();
+    drop(settings);
+    let seen = desktop.join().unwrap();
+    assert!(
+        seen.iter()
+            .any(|(request, _)| request == "POST /api/v1/machines/m1/update"),
+        "{seen:?}"
+    );
+}

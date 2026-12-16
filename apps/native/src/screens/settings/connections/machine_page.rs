@@ -550,6 +550,7 @@ impl Settings {
             .children(health)
             .child(self.agents_card(id, cx))
             .child(self.ssh_route_card(id, cx))
+            .child(self.upkeep_card(id, cx))
             .child(
                 div()
                     .flex()
