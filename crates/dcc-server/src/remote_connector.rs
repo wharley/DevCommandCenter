@@ -1313,6 +1313,9 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
         && (client == ClientKind::Desktop || !route.starts_with("/api/v1/terminals/"))
         // Each check runs the CLIs and asks their registries: the desktop's.
         && (client == ClientKind::Desktop || route != "/api/v1/cli-updates")
+        // Deleting a task is another DCC's "Excluir" (its list shows it).
+        && (client == ClientKind::Desktop
+            || !(route.starts_with("/api/v1/workspaces/") && route.ends_with("/delete")))
         // Ending a task's processes is the paired desktop's "Parar".
         && (client == ClientKind::Desktop || route != "/api/v1/machine/health/stop")
         && !route.starts_with("/api/v1/browser/bridge/")
@@ -1846,11 +1849,21 @@ mod tests {
         ));
         // A paired device reads this machine's card, never its machines.
         assert!(path_allowed_for("/api/v1/machine", ClientKind::Desktop));
-        assert!(path_allowed_for("/api/v1/machine/health", ClientKind::Desktop));
+        assert!(path_allowed_for(
+            "/api/v1/machine/health",
+            ClientKind::Desktop
+        ));
         assert!(remote_path_allowed("/api/v1/machine/health"));
-        assert!(path_allowed_for("/api/v1/machine/health/stop", ClientKind::Desktop));
+        assert!(path_allowed_for(
+            "/api/v1/machine/health/stop",
+            ClientKind::Desktop
+        ));
         assert!(!remote_path_allowed("/api/v1/machine/health/stop"));
         assert!(!path_allowed_for("/api/v1/machines", ClientKind::Desktop));
+        // Only another DCC deletes a task through here, never the phone.
+        let delete = "/api/v1/workspaces/w-1/delete";
+        assert!(path_allowed_for(delete, ClientKind::Desktop));
+        assert!(!path_allowed_for(delete, ClientKind::Phone));
         assert!(!path_allowed_for(
             "/api/v1/machines/tasks/follow",
             ClientKind::Desktop

@@ -190,6 +190,13 @@ pub struct DeleteTask {
 }
 
 pub fn delete_task(db_path: &Path, task: &DeleteTask) -> Result<(), DeleteError> {
+    // A task that runs on a machine goes there first: deleting only the
+    // copy here would leave it running and listed on the machine.
+    if task.bundle_id.is_none()
+        && let Some(machine) = task_machine(db_path, &task.task_id)
+    {
+        delete_on_machine(&machine, task)?;
+    }
     // Hosting the backend, this process owns the checkouts: the host's own
     // runtime deletes, as the desktop's commands do.
     if let Some(host) = crate::data::host::current() {
@@ -198,6 +205,59 @@ pub fn delete_task(db_path: &Path, task: &DeleteTask) -> Result<(), DeleteError>
             .map_err(classify);
     }
     exclusive(db_path, |runtime| block_on(delete_task_with(runtime, task)))
+}
+
+/// The machine a task runs on, from its folder (`dcc-machine://<id>/…`).
+fn task_machine(db_path: &Path, task_id: &str) -> Option<String> {
+    let repo = SqliteWorkspaceRepo::open(db_path).ok()?;
+    let workspace = block_on(repo.get_workspace(&WorkspaceId(task_id.to_string())))
+        .ok()
+        .flatten()?;
+    crate::data::machines::machine_of_path(&workspace.root_path)
+}
+
+fn delete_on_machine(machine: &str, task: &DeleteTask) -> Result<(), DeleteError> {
+    let api = crate::data::desktop_api::DesktopApi::load()
+        .ok_or_else(|| DeleteError::Failed(MACHINE_AWAY.into()))?
+        .on_machine(machine);
+    machine_answer(api.request_waiting(
+        "POST",
+        &format!(
+            "/api/v1/workspaces/{}/delete",
+            crate::data::desktop_api::encode(&task.task_id)
+        ),
+        Some(&serde_json::json!({ "discardDelegationChanges": task.discard_child_edits })),
+        std::time::Duration::from_secs(120),
+    ))
+}
+
+const MACHINE_AWAY: &str =
+    "A máquina da tarefa não respondeu; nada foi apagado. Tente de novo com ela conectada.";
+
+/// What the machine's answer means for the copy here.
+fn machine_answer(
+    answer: Result<serde_json::Value, crate::data::desktop_api::ApiError>,
+) -> Result<(), DeleteError> {
+    use crate::data::desktop_api::ApiError;
+    match answer {
+        Ok(_) => Ok(()),
+        // Already gone there, or a DCC there too old to delete for us
+        // (before 0.3.26): only the copy here goes.
+        Err(ApiError::Failed(message))
+            if message == "HTTP 404" || message.contains("not found") =>
+        {
+            Ok(())
+        }
+        Err(ApiError::Refused { message, .. }) if message.starts_with("workspace not found") => {
+            Ok(())
+        }
+        // Its own refusal (edits of child tasks, the undo still open).
+        Err(ApiError::Refused { message, .. }) => Err(classify(message)),
+        Err(ApiError::DesktopClosed | ApiError::TimedOut) => {
+            Err(DeleteError::Failed(MACHINE_AWAY.into()))
+        }
+        Err(error) => Err(DeleteError::Failed(error.to_string())),
+    }
 }
 
 async fn delete_task_with<R: DeletionRuntime>(
@@ -301,4 +361,44 @@ pub fn cleanup_scan(
 ) -> Result<WorkspaceCleanupScanOutput, String> {
     let targets = block_on(workspace_cleanup::cleanup_targets(db_path, task_ids))?;
     workspace_cleanup::measure_cleanup(targets)
+}
+
+#[cfg(test)]
+mod machine_tests {
+    use super::*;
+    use crate::data::desktop_api::ApiError;
+
+    fn refused(message: &str) -> ApiError {
+        ApiError::Refused {
+            code: "delete_refused".into(),
+            message: message.into(),
+            target: None,
+            report: None,
+        }
+    }
+
+    #[test]
+    fn the_machines_answer_decides_whether_the_copy_here_goes() {
+        assert_eq!(machine_answer(Ok(serde_json::Value::Null)), Ok(()));
+        // Gone there already, or a DCC there that cannot delete for us yet.
+        assert_eq!(
+            machine_answer(Err(refused("workspace not found: w-1"))),
+            Ok(())
+        );
+        assert_eq!(
+            machine_answer(Err(ApiError::Failed("HTTP 404".into()))),
+            Ok(())
+        );
+        // The machine away: nothing is deleted here either.
+        assert_eq!(
+            machine_answer(Err(ApiError::TimedOut)),
+            Err(DeleteError::Failed(MACHINE_AWAY.into()))
+        );
+        assert!(matches!(
+            machine_answer(Err(refused(
+                "memory export must finish before deleting this task: x"
+            ))),
+            Err(DeleteError::Failed(_))
+        ));
+    }
 }
