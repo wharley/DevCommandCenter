@@ -129,6 +129,23 @@ pub fn forget_machine(conn: &Connection, machine_id: &str) -> rusqlite::Result<u
     )
 }
 
+/// A mirror whose task was deleted here: its row goes, so following the
+/// machine never brings the task back. Answers whether it was deleted.
+pub fn forget_if_deleted(conn: &Connection, workspace_id: &str) -> rusqlite::Result<bool> {
+    let here: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM dcc_workspaces WHERE id = ?1)",
+        params![workspace_id],
+        |row| row.get(0),
+    )?;
+    if !here {
+        conn.execute(
+            "DELETE FROM dcc_machine_tasks WHERE workspace_id = ?1",
+            params![workspace_id],
+        )?;
+    }
+    Ok(!here)
+}
+
 /// What a finished turn's event carries in its own columns, as the local
 /// append writes them.
 fn terminal(kind: &SessionEventKind) -> Option<(&str, &'static str)> {
@@ -211,6 +228,7 @@ mod tests {
         conn.execute_batch(
             "PRAGMA foreign_keys = ON;
              CREATE TABLE dcc_sessions (id TEXT PRIMARY KEY NOT NULL);
+             CREATE TABLE dcc_workspaces (id TEXT PRIMARY KEY NOT NULL);
              CREATE TABLE dcc_session_events (
                 event_id TEXT PRIMARY KEY NOT NULL, session_id TEXT NOT NULL,
                 sequence INTEGER NOT NULL, occurred_at TEXT NOT NULL, kind_json TEXT NOT NULL,
@@ -301,5 +319,22 @@ mod tests {
         assert_eq!(list(&conn).unwrap().len(), 1);
         assert_eq!(forget_machine(&conn, "m-1").unwrap(), 1);
         assert!(list(&conn).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_task_deleted_here_is_not_brought_back() {
+        let conn = db();
+        conn.execute("INSERT INTO dcc_workspaces (id) VALUES ('w-kept')", [])
+            .unwrap();
+        record(&conn, "w-kept", "m-1", "s-1").unwrap();
+        record(&conn, "w-gone", "m-1", "s-2").unwrap();
+        assert!(!forget_if_deleted(&conn, "w-kept").unwrap());
+        assert!(forget_if_deleted(&conn, "w-gone").unwrap());
+        let left: Vec<String> = list(&conn)
+            .unwrap()
+            .into_iter()
+            .map(|task| task.workspace_id)
+            .collect();
+        assert_eq!(left, vec!["w-kept".to_string()]);
     }
 }

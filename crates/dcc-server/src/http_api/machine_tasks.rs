@@ -119,7 +119,23 @@ async fn with_mirror<T: Send + 'static>(
 /// Copies the task's workspace, session and thread as the machine has them
 /// now (its name, state and title change as it runs), with its paths marked
 /// as the machine's. Answers the task's session, empty while it has none.
-async fn copy_rows(backend: &HttpBackend, task: &MirroredTask) -> Result<String, String> {
+async fn copy_rows(
+    backend: &HttpBackend,
+    task: &MirroredTask,
+    rows: Rows,
+) -> Result<String, String> {
+    if rows == Rows::Existing {
+        // Deleted here: the machine still has it, and copying would put it
+        // back in the list as a task nobody asked for.
+        let workspace = task.workspace_id.clone();
+        let deleted = with_mirror(backend, move |conn| {
+            machine_mirror::forget_if_deleted(conn, &workspace).map_err(|error| error.to_string())
+        })
+        .await?;
+        if deleted {
+            return Err("the task was deleted here".into());
+        }
+    }
     let machine = task.machine_id.as_str();
     let catalog = machine_json(backend, machine, "GET", "/api/v1/mobile/catalog", None).await?;
     let workspaces: Vec<Workspace> =
@@ -177,6 +193,13 @@ async fn copy_rows(backend: &HttpBackend, task: &MirroredTask) -> Result<String,
         .await?;
     }
     Ok(session_id)
+}
+
+/// Whether the task may be new here (just created) or must still be here.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Rows {
+    Created,
+    Existing,
 }
 
 /// What one read of the machine's events brought.
@@ -251,7 +274,7 @@ async fn copy_events(backend: &HttpBackend, workspace_id: &str) -> Result<bool, 
 /// then waits on the machine's stream and copies again each time it says
 /// something happened.
 async fn follow(backend: Arc<HttpBackend>, mut task: MirroredTask) -> Result<(), String> {
-    task.session_id = copy_rows(&backend, &task).await?;
+    task.session_id = copy_rows(&backend, &task, Rows::Existing).await?;
     if task.session_id.is_empty() {
         // No prompt was sent yet: nothing to follow until one is.
         return Ok(());
@@ -269,7 +292,7 @@ async fn follow(backend: Arc<HttpBackend>, mut task: MirroredTask) -> Result<(),
         tokio::time::sleep(SETTLE).await;
         while stream.try_recv().is_ok() {}
         if copy_events(&backend, &task.workspace_id).await? {
-            copy_rows(&backend, &task).await?;
+            copy_rows(&backend, &task, Rows::Existing).await?;
         }
     }
     Ok(())
@@ -413,7 +436,7 @@ pub(super) async fn mirror_created(
         cursor: 0,
     };
     // The rows first, so the task is in the list when this answers.
-    copy_rows(backend, &task)
+    copy_rows(backend, &task, Rows::Created)
         .await
         .map_err(HttpApiError::BadGateway)?;
     Ok(Json(answer))
