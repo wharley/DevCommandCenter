@@ -28,6 +28,7 @@ pub mod mascot;
 pub(crate) mod deliverable;
 pub(crate) mod pr_ask;
 pub(crate) mod merged;
+mod memory_watch;
 mod meta_chips;
 mod navigation;
 #[cfg(test)]
@@ -175,6 +176,8 @@ pub struct Sidebar {
     skill_count: usize,
     /// The plans' rings at the rail's foot.
     usage_rings: usage_rings::UsageRings,
+    /// A machine short of memory, at the rail's foot.
+    memory_watch: memory_watch::MemoryWatch,
     /// Every shell the desktop holds (the row's count of running programs).
     terminals: std::rc::Rc<Vec<crate::data::terminal_api::TerminalActivity>>,
     /// The tasks whose agent is in their Browser now (the row's globe pill).
@@ -265,6 +268,7 @@ impl Sidebar {
             selected_session_id: None,
             skill_count: 0,
             usage_rings: Default::default(),
+            memory_watch: Default::default(),
             terminals: Default::default(),
             browser_agents: Default::default(),
             terminal_api: None,
@@ -380,6 +384,9 @@ impl Sidebar {
                     // app is in front.
                     if front || !sidebar.usage_rings_read() {
                         sidebar.refresh_usage_rings(now, cx);
+                    }
+                    if front {
+                        sidebar.refresh_memory_watch(now, cx);
                     }
                     let animating = front && !sidebar.state.running_ids().is_empty();
                     // Seconds tick while a turn is open (running or waiting);

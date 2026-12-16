@@ -1313,6 +1313,8 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
         && (client == ClientKind::Desktop || !route.starts_with("/api/v1/terminals/"))
         // Each check runs the CLIs and asks their registries: the desktop's.
         && (client == ClientKind::Desktop || route != "/api/v1/cli-updates")
+        // Ending a task's processes is the paired desktop's "Parar".
+        && (client == ClientKind::Desktop || route != "/api/v1/machine/health/stop")
         && !route.starts_with("/api/v1/browser/bridge/")
         && !route.starts_with("/api/v1/computer/bridge/")
         && !route.starts_with("/api/v1/quick-composer/")
@@ -1844,6 +1846,10 @@ mod tests {
         ));
         // A paired device reads this machine's card, never its machines.
         assert!(path_allowed_for("/api/v1/machine", ClientKind::Desktop));
+        assert!(path_allowed_for("/api/v1/machine/health", ClientKind::Desktop));
+        assert!(remote_path_allowed("/api/v1/machine/health"));
+        assert!(path_allowed_for("/api/v1/machine/health/stop", ClientKind::Desktop));
+        assert!(!remote_path_allowed("/api/v1/machine/health/stop"));
         assert!(!path_allowed_for("/api/v1/machines", ClientKind::Desktop));
         assert!(!path_allowed_for(
             "/api/v1/machines/tasks/follow",

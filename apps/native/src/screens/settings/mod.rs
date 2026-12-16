@@ -41,6 +41,8 @@ mod tests_servers;
 #[cfg(test)]
 mod tests_machine_page;
 #[cfg(test)]
+mod tests_machine_health;
+#[cfg(test)]
 mod tests_providers_machine;
 mod version;
 mod view;

@@ -5,12 +5,15 @@
 //! phones waiting are read every 2s (the desktop hears them as events).
 //! The desktop writes this screen's text in Portuguese, so does this.
 
+mod machine_health;
+mod machine_health_view;
 mod machine_page;
 mod machine_setup;
 #[cfg(test)]
 pub(super) use machine_page::Agents;
 mod machines;
 mod relay;
+mod screen_only;
 mod servers;
 mod servers_view;
 mod view;
@@ -133,6 +136,7 @@ impl Settings {
             self.load_relay(true, cx);
             self.load_approvals(cx);
             self.load_machines(cx);
+            self.load_screen_only(cx);
         }
         if self.connections.poll.is_some() {
             return;
@@ -150,6 +154,7 @@ impl Settings {
                         settings.load_relay(false, cx);
                         settings.load_approvals(cx);
                     }
+                    settings.poll_machine_health(cx);
                     // A server being added: its steps.
                     settings.follow_server_job(cx);
                     // The QR's countdown.

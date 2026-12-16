@@ -73,6 +73,8 @@ pub mod keep_awake;
 pub mod loader;
 pub mod lsp;
 pub mod machine_agents;
+pub mod machine_health;
+pub mod screen_only;
 pub mod machines;
 pub mod servers;
 pub mod local_branches;

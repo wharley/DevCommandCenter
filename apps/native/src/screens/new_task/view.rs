@@ -169,21 +169,27 @@ fn where_row(view: &NewTaskView, cx: &mut Context<NewTaskView>) -> Option<AnyEle
     }
     let colors = cx.theme().colors.clone();
     let busy = view.busy();
-    let places = std::iter::once((None, cx.t("newTask.where.here"), "laptop")).chain(
-        view.machines.iter().map(|machine| {
+    let here: SharedString = if view.screen_only.on {
+        format!("{} · só como tela", cx.t("newTask.where.here")).into()
+    } else {
+        cx.t("newTask.where.here")
+    };
+    let places =
+        std::iter::once((None, here, "laptop")).chain(view.machines.iter().map(|machine| {
             (
                 Some(machine.id.clone()),
                 machine.name.clone().into(),
                 "server",
             )
-        }),
-    );
+        }));
     let pills: Vec<AnyElement> = places
         .enumerate()
         .map(
             |(index, (place, label, icon)): (usize, (Option<String>, SharedString, &str))| {
                 let chosen = view.place == place;
                 let hover = colors.muted.opacity(0.4);
+                // This Mac, while it is only a screen: shown, not offered.
+                let off = place.is_none() && view.screen_only.on;
                 div()
                     .id(("new-task-where", index))
                     .debug_selector(move || format!("new-task-where-{index}"))
@@ -201,7 +207,8 @@ fn where_row(view: &NewTaskView, cx: &mut Context<NewTaskView>) -> Option<AnyEle
                                 .font_weight(FontWeight::MEDIUM)
                         } else {
                             pill.text_color(colors.muted_foreground)
-                                .when(!busy, |pill| {
+                                .when(off, |pill| pill.opacity(0.5))
+                                .when(!busy && !off, |pill| {
                                     pill.cursor_pointer().hover(move |style| style.bg(hover))
                                 })
                         }

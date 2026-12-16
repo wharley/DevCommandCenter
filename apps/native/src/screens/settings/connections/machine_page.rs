@@ -57,6 +57,21 @@ fn state_badge(state: &AgentState) -> (&'static str, BadgeVariant) {
 }
 
 impl Settings {
+    #[cfg(test)]
+    pub(in crate::screens::settings) fn health_line_for_test(&self, key: &str) -> Option<String> {
+        self.health_line(key)
+    }
+
+    /// "3 tarefas rodando · 41%" once the machine's health was read.
+    fn health_line(&self, key: &str) -> Option<String> {
+        match self.connections.machines.health.read.get(key)? {
+            super::machine_health::HealthRead::Read(health) => {
+                super::machine_health_view::list_line(health)
+            }
+            super::machine_health::HealthRead::Failed(_) => None,
+        }
+    }
+
     /// The machine whose page shows, if a machine's does: the one chosen,
     /// or the first when none was.
     pub(super) fn shown_machine(&self) -> Option<&Machine> {
@@ -231,7 +246,16 @@ impl Settings {
                 .into_any_element(),
             None,
             "Este Mac".into(),
-            "onde o app está aberto".into(),
+            {
+                let line = self.health_line(super::machine_health::THIS_MAC);
+                match (line, self.connections.machines.screen_only.on) {
+                    (Some(line), true) => format!("{line} · só como tela"),
+                    (None, true) => "só como tela".into(),
+                    (Some(line), false) => line,
+                    (None, false) => "onde o app está aberto".into(),
+                }
+            }
+            .into(),
             !adding && showing == Choice::ThisMac,
             Choice::ThisMac,
             cx,
@@ -244,7 +268,8 @@ impl Settings {
                 let (dot, line): (Hsla, String) = match reach {
                     Some(Reach::Online(card)) => (
                         StateTone::Done.text(&theme),
-                        format!("online · {}", card.label()),
+                        self.health_line(&machine.id)
+                            .unwrap_or_else(|| format!("online · {}", card.label())),
                     ),
                     Some(Reach::Offline) => {
                         (colors.muted_foreground.opacity(0.5), "fora do ar".into())
@@ -451,6 +476,8 @@ impl Settings {
             .flex_col()
             .gap(px(16.0))
             .child(self.page_title("Este Mac".into(), Vec::new(), line, cx))
+            .child(self.screen_only_card(cx))
+            .child(self.health_section(super::machine_health::THIS_MAC, cx))
             .child(
                 div()
                     .text_size(px(12.5))
@@ -475,12 +502,21 @@ impl Settings {
             Some(Reach::Offline) => ("Fora do ar", BadgeVariant::Outline),
             _ => ("Conferindo…", BadgeVariant::Outline),
         };
+        let up = match machines.health.read.get(id) {
+            Some(super::machine_health::HealthRead::Read(health)) => {
+                super::machine_health_view::uptime(health.uptime_secs)
+                    .map(|up| format!(" · {up}"))
+                    .unwrap_or_default()
+            }
+            _ => String::new(),
+        };
         let line = match reach {
             Some(Reach::Online(card)) => {
-                format!("{} · código {}", card.label(), machine.fingerprint)
+                format!("{} · código {}{up}", card.label(), machine.fingerprint)
             }
             _ => format!("código {}", machine.fingerprint),
         };
+        let health = matches!(reach, Some(Reach::Online(_))).then(|| self.health_section(id, cx));
         let badges = vec![
             Badge::new(state, variant),
             Badge::new("pelo relay · cifrado", BadgeVariant::Outline),
@@ -508,6 +544,7 @@ impl Settings {
             .flex_col()
             .gap(px(16.0))
             .child(self.page_title(machine_name(machine, reach), badges, line, cx))
+            .children(health)
             .child(self.agents_card(id, cx))
             .child(
                 div()

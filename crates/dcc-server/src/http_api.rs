@@ -92,7 +92,9 @@ mod keep_awake;
 mod local_branches;
 mod machine_tasks;
 mod cli_updates;
+mod machine_health;
 mod machines;
+mod screen_only;
 mod servers;
 mod mcp;
 mod mcp_request;
@@ -323,6 +325,8 @@ pub struct HttpBackend {
     remote: OnceLock<std::sync::Weak<RemoteHub>>,
     /// The machines this DCC runs tasks on, and their channels.
     machines: OnceLock<Arc<crate::machines::MachineRegistry>>,
+    /// This machine's health, for its page (`/api/v1/machine/health`).
+    machine_health: OnceLock<Arc<crate::machine_health::MachineHealth>>,
     /// The app the server runs in: a task's events, the connectors, the
     /// ai-memory sidecar and restarting (`DesktopApp`).
     app: OnceLock<Arc<dyn DesktopApp>>,
@@ -357,6 +361,7 @@ impl HttpBackend {
             desktop_shortcuts: OnceLock::new(),
             remote: OnceLock::new(),
             machines: OnceLock::new(),
+            machine_health: OnceLock::new(),
             agent_requests: OnceLock::new(),
             agent_clock: OnceLock::new(),
             pr_watch: OnceLock::new(),
@@ -389,6 +394,7 @@ impl HttpBackend {
             desktop_shortcuts: OnceLock::new(),
             remote: OnceLock::new(),
             machines: OnceLock::new(),
+            machine_health: OnceLock::new(),
             agent_requests: OnceLock::new(),
             agent_clock: OnceLock::new(),
             pr_watch: OnceLock::new(),
@@ -427,6 +433,12 @@ impl HttpBackend {
     /// `/api/v1/appshots/*`.
     pub fn with_desktop_shortcuts(self, shortcuts: Arc<dyn DesktopShortcuts>) -> Self {
         let _ = self.desktop_shortcuts.set(shortcuts);
+        self
+    }
+
+    /// This machine's health, for `/api/v1/machine/health`.
+    pub fn with_machine_health(self, health: Arc<crate::machine_health::MachineHealth>) -> Self {
+        let _ = self.machine_health.set(health);
         self
     }
 
@@ -1353,6 +1365,8 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .merge(machine_tasks::routes())
         .merge(machines::routes())
         .merge(cli_updates::routes())
+        .merge(machine_health::routes())
+        .merge(screen_only::routes())
         .merge(servers::routes())
         .merge(pull_request_hub::routes())
         .merge(issue_hub::routes());
@@ -3129,6 +3143,7 @@ async fn start_thread_handler(
     State(backend): State<Arc<HttpBackend>>,
     Json(input): Json<StartThreadInput>,
 ) -> Result<Json<Value>, HttpApiError> {
+    screen_only::guard(&backend)?;
     let output = start_thread_with_state(&backend.sessions, input)
         .await
         .map_err(classify_session_error)?;
@@ -3171,6 +3186,7 @@ async fn send_turn_handler(
     Json(mut input): Json<SendTurnInput>,
 ) -> Result<Json<Value>, HttpApiError> {
     input.session_id = SessionId(session_id);
+    screen_only::guard(&backend)?;
     mobile::resolve_turn_approval_policy(config, &backend, &mut input).await?;
     let output = send_turn_with_state(&backend.sessions, input)
         .await
@@ -3324,6 +3340,7 @@ async fn create_task_handler(
         create_workspace_bundle_with_state, create_workspace_for_repo_with_repo,
         CreateWorkspaceBundleForReposInput,
     };
+    screen_only::guard(&backend)?;
     let app = desktop_app(&backend)?;
     let repo = dcc_infra::db::SqliteWorkspaceRepo::open(&backend.workspace.db_path)
         .map_err(|error| HttpApiError::internal(error.to_string()))?;
@@ -3564,6 +3581,7 @@ async fn queue_turn_handler(
     Json(mut input): Json<SendTurnInput>,
 ) -> Result<Json<Value>, HttpApiError> {
     input.session_id = SessionId(session_id);
+    screen_only::guard(&backend)?;
     mobile::resolve_turn_approval_policy(config, &backend, &mut input).await?;
     let queued = dcc_tauri::commands::session_commands::queue_turn_with_state(
         &backend.sessions,

@@ -1,0 +1,82 @@
+//! The machine's health on the Máquinas page against a fake desktop: the
+//! three numbers, "Rodando agora" with each task's memory, the list's line,
+//! and "Parar", which stops the turn and ends the task's processes there.
+
+use gpui::TestAppContext;
+use serde_json::json;
+
+use super::SectionId;
+use super::tests::{click, open};
+
+#[gpui::test]
+fn a_machines_page_shows_its_health_and_stops_a_task(cx: &mut TestAppContext) {
+    use crate::test_support::fake_desktop_routes;
+    let (settings, cx, _) = open(Some(SectionId::Connections), cx);
+    let gib = 1024u64 * 1024 * 1024;
+    let health = json!({
+        "cpuPercent": 18.0, "cores": 4, "memoryUsed": 41 * gib / 10, "memoryTotal": 10 * gib,
+        "diskFree": 4 * gib, "diskTotal": 193 * gib, "memoryLevel": "none",
+        "diskLevel": "severe", "uptimeSecs": 15 * 86400,
+        "tasks": [{ "workspaceId": "w1", "sessionId": "s1", "title": "Testes do relay",
+            "project": "dcc", "running": true, "memoryBytes": 3 * gib,
+            "heaviest": "cargo test" }]
+    })
+    .to_string();
+    let (port, desktop) =
+        fake_desktop_routes(vec![
+        (
+            "/api/v1/machines",
+            200,
+            json!({ "machines": [{ "id": "m1", "name": "VPS Hostinger",
+                "fingerprint": "2CCA", "createdAt": "x", "connected": true }],
+                "thisComputer": "B514" })
+            .to_string(),
+        ),
+        (
+            "/api/v1/machines/m1/proxy/api/v1/machine",
+            200,
+            json!({ "name": "srv", "platform": "linux", "version": "0.3.26", "home": "/home/dcc" })
+                .to_string(),
+        ),
+        ("/api/v1/machines/m1/proxy/api/v1/machine/health", 200, health.clone()),
+        ("/api/v1/machines/m1/proxy/api/v1/sessions/s1/abort", 200, "{}".into()),
+        (
+            "/api/v1/machines/m1/proxy/api/v1/machine/health/stop",
+            200,
+            json!({ "stopped": 2 }).to_string(),
+        ),
+        ("/api/v1/machines/m1/proxy/api/v1/machine/health", 200, health),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    cx.update(|_, cx| {
+        settings.update(cx, |settings, cx| {
+            settings.page = true;
+            settings.set_api(
+                crate::data::desktop_api::DesktopApi::new(port, "k"),
+                dir.path().to_path_buf(),
+                cx,
+            )
+        })
+    });
+    cx.run_until_parked();
+    cx.update(|_, cx| settings.update(cx, |settings, cx| settings.load_health("m1".into(), cx)));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("machine-health").is_some());
+    assert!(cx.debug_bounds("machine-running-now").is_some());
+    // The disk is nearly full: said on the page.
+    assert!(cx.debug_bounds("machine-health-warning").is_some());
+    let line = cx.update(|_, cx| settings.read(cx).health_line_for_test("m1"));
+    assert_eq!(line.as_deref(), Some("1 tarefa rodando · 41%"));
+
+    click(cx, "machine-task-stop-w1");
+    cx.run_until_parked();
+    drop(settings);
+    let seen = desktop.join().unwrap();
+    let paths: Vec<&str> = seen.iter().map(|(request, _)| request.as_str()).collect();
+    assert!(paths.contains(&"POST /api/v1/machines/m1/proxy/api/v1/sessions/s1/abort"));
+    let (_, body) = seen
+        .iter()
+        .find(|(request, _)| request.ends_with("/machine/health/stop"))
+        .expect("the task's processes were ended");
+    assert!(body.contains("\"workspaceId\":\"w1\""));
+}

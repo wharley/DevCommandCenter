@@ -257,6 +257,11 @@ impl Host {
                         ai_memory: ai_memory.clone(),
                         restart,
                     }))
+                    .with_machine_health(Arc::new(crate::machine_health::MachineHealth {
+                        db_path: db_path.clone(),
+                        daemon_pid: daemon_pid.clone(),
+                        sampler: Default::default(),
+                    }))
                     .with_desktop_menu_bar(Arc::new(crate::menu_bar_snapshot::HostMenuBar {
                         db_path: db_path.clone(),
                         daemon_pid: daemon_pid.clone(),

@@ -79,6 +79,10 @@ pub(in crate::screens::settings) struct Machines {
     pub(in crate::screens::settings) agents: HashMap<String, super::machine_page::Agents>,
     /// "Instalar" / "Entrar" running in a shell of a machine.
     pub(in crate::screens::settings) setup: Option<super::machine_setup::Running>,
+    /// Each machine's processor, memory, disk and tasks.
+    pub(in crate::screens::settings) health: super::machine_health::Health,
+    /// "Só como tela".
+    pub(in crate::screens::settings) screen_only: crate::data::screen_only::ScreenOnly,
 }
 
 impl Settings {

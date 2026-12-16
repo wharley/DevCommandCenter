@@ -340,6 +340,7 @@ pub fn render(sidebar: &Sidebar, cx: &mut Context<Sidebar>) -> impl IntoElement 
         )
         .children(places)
         .child(div().flex_1())
+        .children(super::memory_watch::render(sidebar, cx))
         .children(rings)
         .children(foot)
 }

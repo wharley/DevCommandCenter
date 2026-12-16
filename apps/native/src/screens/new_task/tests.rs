@@ -167,6 +167,7 @@ fn a_task_on_a_machine_starts_in_one_of_its_projects(cx: &mut TestAppContext) {
     let catalog = r#"{"providers":[],"workspaces":[],"repositories":[{"id":"r-9","projectId":"p-9","name":"vendeagora-app","displayName":null,"icon":null,"color":null,"logo":null,"pinnedAt":null,"rootPath":"/srv/vendeagora-app","baseBranch":"main","remote":null,"remoteUrl":null,"forgeProvider":null,"forgeLogin":null,"createdAt":"2026-11-01","updatedAt":"2026-11-01"}]}"#;
     let (port, server) = fake_desktop_answers(vec![
         (200, machines.into()),
+        (200, r#"{"on":false}"#.into()),
         (200, catalog.into()),
         (200, CREATED.into()),
     ]);
@@ -211,13 +212,43 @@ fn a_task_on_a_machine_starts_in_one_of_its_projects(cx: &mut TestAppContext) {
         asked,
         [
             "GET /api/v1/machines",
+            "GET /api/v1/machine/screen-only",
             "GET /api/v1/machines/m-1/proxy/api/v1/mobile/catalog",
             "POST /api/v1/machines/m-1/tasks",
         ]
     );
-    let body: serde_json::Value = serde_json::from_str(&requests[2].1).unwrap();
+    let body: serde_json::Value = serde_json::from_str(&requests[3].1).unwrap();
     assert_eq!(body["workspaceRoot"], "/srv/vendeagora-app");
     assert_eq!(body["projectId"], "p-9");
     assert_eq!(body["isolationMode"], "protectedWorktree");
     assert_eq!(*events.borrow(), vec![NewTaskEvent::Created("ws-1".into())]);
+}
+
+#[gpui::test]
+fn a_mac_that_is_only_a_screen_sends_the_task_to_its_machine(cx: &mut TestAppContext) {
+    use crate::test_support::fake_desktop_answers;
+    let machines = r#"{"machines":[{"id":"m-1","name":"Servidor","fingerprint":"AAAA","createdAt":"2026-11-13","connected":true}]}"#;
+    let catalog = r#"{"providers":[],"workspaces":[],"repositories":[]}"#;
+    let (port, _server) = fake_desktop_answers(vec![
+        (200, machines.into()),
+        (200, r#"{"on":true,"machine":"m-1"}"#.into()),
+        (200, catalog.into()),
+    ]);
+    let (view, cx) = open(cx);
+    view.update(cx, |view, cx| {
+        view.endpoint = Some(DesktopApi::new(port, "k"));
+        view.set_projects(&[project("app", "Checkout")], &HashMap::new(), cx);
+        view.load_machines(cx);
+    });
+    cx.run_until_parked();
+    // Its machine is chosen, and this Mac cannot be.
+    assert_eq!(
+        view.read_with(cx, |view, _| view.place.clone()).as_deref(),
+        Some("m-1")
+    );
+    view.update(cx, |view, cx| view.set_place(None, cx));
+    assert_eq!(
+        view.read_with(cx, |view, _| view.place.clone()).as_deref(),
+        Some("m-1")
+    );
 }

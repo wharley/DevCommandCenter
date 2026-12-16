@@ -50,6 +50,8 @@ pub struct NewTaskView {
     pub(crate) remote: Option<Vec<Project>>,
     /// Tests point the screen at a fake desktop.
     pub(crate) endpoint: Option<DesktopApi>,
+    /// "Este Mac só como tela": tasks go to a machine, never here.
+    pub(crate) screen_only: crate::data::screen_only::ScreenOnly,
     /// When each project's base was last fetched (by root).
     fetched: HashMap<String, Instant>,
 }
@@ -72,6 +74,7 @@ impl NewTaskView {
             place: None,
             remote: None,
             endpoint: None,
+            screen_only: Default::default(),
             fetched: HashMap::new(),
         }
     }
@@ -153,10 +156,15 @@ impl NewTaskView {
         cx.spawn(async move |this, cx| {
             let read = cx
                 .background_executor()
-                .spawn(async move { endpoint.or_else(DesktopApi::load)?.machines().ok() })
+                .spawn(async move {
+                    let api = endpoint.or_else(DesktopApi::load)?;
+                    let machines = api.machines().ok()?;
+                    Some((machines, api.screen_only().unwrap_or_default()))
+                })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                let machines = read.unwrap_or_default();
+                let (machines, screen_only) = read.unwrap_or_default();
+                this.screen_only = screen_only;
                 // A machine removed meanwhile is no place any more.
                 if this
                     .place
@@ -170,6 +178,18 @@ impl NewTaskView {
                     this.machines = machines;
                     cx.notify();
                 }
+                // Only a screen: the task goes to the machine chosen last.
+                if this.screen_only.on && this.place.is_none() {
+                    let machine = this
+                        .screen_only
+                        .machine
+                        .clone()
+                        .filter(|id| this.machines.iter().any(|machine| &machine.id == id))
+                        .or_else(|| this.machines.first().map(|machine| machine.id.clone()));
+                    if machine.is_some() {
+                        this.set_place(machine, cx);
+                    }
+                }
             });
         })
         .detach();
@@ -177,8 +197,21 @@ impl NewTaskView {
 
     /// "Onde": this computer (`None`) or a machine, whose projects are read.
     pub(crate) fn set_place(&mut self, place: Option<String>, cx: &mut Context<Self>) {
-        if self.place == place || self.busy() {
+        if self.place == place || self.busy() || (place.is_none() && self.screen_only.on) {
             return;
+        }
+        // The machine chosen last is where the next one goes.
+        if self.screen_only.on && place != self.screen_only.machine {
+            self.screen_only.machine = place.clone();
+            let saved = self.screen_only.clone();
+            let endpoint = self.endpoint.clone();
+            cx.background_executor()
+                .spawn(async move {
+                    if let Some(api) = endpoint.or_else(DesktopApi::load) {
+                        let _ = api.set_screen_only(&saved);
+                    }
+                })
+                .detach();
         }
         self.place = place.clone();
         self.remote = None;
