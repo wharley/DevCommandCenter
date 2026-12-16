@@ -100,6 +100,16 @@ pub fn machine_line(command: &str) -> String {
     format!("cd ~ && exec bash -lc {}", quoted(&script))
 }
 
+/// A CLI of a machine with a newer release, and what updates it there.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MachineCliUpdate {
+    pub provider_id: String,
+    pub installed: String,
+    pub latest: String,
+    pub terminal_command: String,
+}
+
 /// A machine's catalog as its DCC reads it, and "email · plano" of who
 /// each ready agent there is signed in as, where it says.
 pub struct MachineCatalog {
@@ -131,6 +141,19 @@ impl DesktopApi {
             })
             .collect();
         Ok(MachineCatalog { providers, who })
+    }
+
+    /// This API's machine's CLIs with a newer release (its DCC runs each
+    /// one's version and asks its registry, so it takes a moment).
+    pub fn machine_cli_updates(&self) -> Result<Vec<MachineCliUpdate>, ApiError> {
+        let value = self.request_waiting(
+            "GET",
+            "/api/v1/cli-updates",
+            None,
+            std::time::Duration::from_secs(90),
+        )?;
+        serde_json::from_value(value.get("updates").cloned().unwrap_or(Value::Null))
+            .map_err(|error| ApiError::Failed(error.to_string()))
     }
 
     /// The machine's agents, ready ones first in the catalog's order.

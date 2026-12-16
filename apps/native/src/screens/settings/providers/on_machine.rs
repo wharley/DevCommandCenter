@@ -12,7 +12,7 @@ use gpui::{Context, Task};
 
 use super::super::Settings;
 use crate::data::desktop_api::DesktopApi;
-use crate::data::machine_agents::MachineCatalog;
+use crate::data::machine_agents::{MachineCatalog, MachineCliUpdate};
 
 /// Where a machine's read is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -20,6 +20,15 @@ pub(in crate::screens::settings) enum ReadState {
     #[default]
     Reading,
     Done,
+    Failed(String),
+}
+
+/// Which CLIs of the machine have a newer release.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(in crate::screens::settings) enum Updates {
+    #[default]
+    Checking,
+    Found(HashMap<String, MachineCliUpdate>),
     Failed(String),
 }
 
@@ -36,7 +45,9 @@ pub(in crate::screens::settings) struct OnMachine {
     pub chosen: Option<String>,
     pub pending: HashSet<String>,
     pub errors: HashMap<String, String>,
+    pub updates: Updates,
     _read: Option<Task<()>>,
+    _updates: Option<Task<()>>,
 }
 
 impl OnMachine {
@@ -99,6 +110,7 @@ impl Settings {
             self.providers.machine.read = ReadState::Reading;
         }
         let api = api.on_machine(&machine);
+        self.check_machine_updates(machine.clone(), api.clone(), cx);
         self.providers.machine._read = Some(cx.spawn(async move |this, cx| {
             let read = cx
                 .background_executor()
@@ -123,6 +135,33 @@ impl Settings {
             });
         }));
         cx.notify();
+    }
+
+    /// Asks the machine which of its CLIs have a newer release.
+    fn check_machine_updates(&mut self, machine: String, api: DesktopApi, cx: &mut Context<Self>) {
+        self.providers.machine.updates = Updates::Checking;
+        self.providers.machine._updates = Some(cx.spawn(async move |this, cx| {
+            let read = cx
+                .background_executor()
+                .spawn(async move { api.machine_cli_updates() })
+                .await;
+            let _ = this.update(cx, |settings, cx| {
+                let on = &mut settings.providers.machine;
+                if on.place.as_deref() != Some(machine.as_str()) {
+                    return;
+                }
+                on.updates = match read {
+                    Ok(found) => Updates::Found(
+                        found
+                            .into_iter()
+                            .map(|update| (update.provider_id.clone(), update))
+                            .collect(),
+                    ),
+                    Err(error) => Updates::Failed(older_machine(error.to_string())),
+                };
+                cx.notify();
+            });
+        }));
     }
 
     /// The machine's "Ligado".
@@ -172,7 +211,7 @@ impl Settings {
 
 /// What a machine whose DCC predates this says, in the person's words.
 pub(in crate::screens::settings) fn older_machine(error: String) -> String {
-    if error.contains("not available remotely") {
+    if error.contains("not available remotely") || error == "HTTP 404" {
         "O DCC da máquina ainda não deixa fazer isso daqui. Atualize o DCC lá.".into()
     } else {
         error

@@ -6,7 +6,7 @@ use dcc_core::domain::provider::ProviderDescriptor;
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
 
 use super::super::Settings;
-use super::on_machine::ReadState;
+use super::on_machine::{ReadState, Updates};
 use super::view::detail_section;
 use crate::data::machine_agents::{AgentState, MachineAgent, agent_state};
 use crate::i18n::Translate;
@@ -196,7 +196,9 @@ impl Settings {
             })
             .collect();
         let note = match &on.read {
-            ReadState::Reading if on.catalog.is_empty() => Some(format!("Lendo os agentes de {place}…")),
+            ReadState::Reading if on.catalog.is_empty() => {
+                Some(format!("Lendo os agentes de {place}…"))
+            }
             ReadState::Failed(error) => Some(format!("{place} não respondeu: {error}")),
             _ => None,
         };
@@ -440,6 +442,8 @@ impl Settings {
                 cx,
             )
         });
+        let update = (state != AgentState::NotInstalled)
+            .then(|| self.machine_update_section(&id, &provider.label, place, cx));
         let models: Vec<String> = provider
             .models
             .iter()
@@ -463,6 +467,7 @@ impl Settings {
                 cx,
             ))
             .children(usage)
+            .children(update)
             .when(!models.is_empty(), |detail| {
                 detail.child(detail_section(
                     "Modelos".into(),
@@ -475,5 +480,77 @@ impl Settings {
                 ))
             })
             .into_any_element()
+    }
+
+    /// "Atualização": the CLI's version there and, when newer is out, an
+    /// update run in a shell of the machine.
+    fn machine_update_section(
+        &self,
+        id: &str,
+        label: &str,
+        place: &str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        use crate::ui::{Button, ButtonSize, ButtonVariant};
+        use dcc_providers::cli_updates::short_version;
+        let colors = cx.theme().colors.clone();
+        let text = |text: String| {
+            div()
+                .debug_selector(|| "settings-machine-provider-update".into())
+                .text_size(px(12.5))
+                .text_color(colors.foreground)
+                .child(text)
+                .into_any_element()
+        };
+        let content = match &self.providers.machine.updates {
+            Updates::Checking => text("Conferindo se há versão nova…".into()),
+            Updates::Failed(error) => text(error.clone()),
+            Updates::Found(found) => match found.get(id) {
+                None => text("Em dia.".into()),
+                Some(update) => {
+                    let command = update.terminal_command.clone();
+                    let (machine_id, agent_id, agent_label) = (
+                        self.providers.machine.place.clone().unwrap_or_default(),
+                        id.to_string(),
+                        label.to_string(),
+                    );
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(12.0))
+                        .child(text(format!(
+                            "{} instalada · {} disponível",
+                            short_version(&update.installed),
+                            short_version(&update.latest)
+                        )))
+                        .child(
+                            Button::new(SharedString::from(format!("machine-cli-update-{id}")))
+                                .variant(ButtonVariant::Outline)
+                                .size(ButtonSize::Sm)
+                                .text_size(12.0)
+                                .disabled(self.connections.machines.setup.is_some())
+                                .on_click(cx.listener(move |settings, _, window, cx| {
+                                    settings.run_on_machine(
+                                        &machine_id,
+                                        &agent_id,
+                                        &agent_label,
+                                        "Atualizar",
+                                        &command,
+                                        window,
+                                        cx,
+                                    )
+                                }))
+                                .child("Atualizar"),
+                        )
+                        .into_any_element()
+                }
+            },
+        };
+        detail_section(
+            "Atualização".into(),
+            Some(format!("A versão do {label} em {place}.").into()),
+            content,
+            cx,
+        )
     }
 }

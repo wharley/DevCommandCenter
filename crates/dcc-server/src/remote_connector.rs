@@ -1311,6 +1311,8 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
         // Never a hop to another machine.
         && !route.starts_with("/api/v1/machines")
         && (client == ClientKind::Desktop || !route.starts_with("/api/v1/terminals/"))
+        // Each check runs the CLIs and asks their registries: the desktop's.
+        && (client == ClientKind::Desktop || route != "/api/v1/cli-updates")
         && !route.starts_with("/api/v1/browser/bridge/")
         && !route.starts_with("/api/v1/computer/bridge/")
         && !route.starts_with("/api/v1/quick-composer/")
@@ -1884,6 +1886,8 @@ mod tests {
         ));
         assert!(!remote_path_allowed("/api/v1/providers/codex/availability"));
         assert!(!remote_path_allowed("/api/v1/provider-accounts/usage"));
+        assert!(path_allowed_for("/api/v1/cli-updates", ClientKind::Desktop));
+        assert!(!remote_path_allowed("/api/v1/cli-updates"));
         assert!(!remote_path_allowed("/api/v1/provider-accounts/status"));
         assert!(remote_path_allowed("/api/v1/sessions"));
         assert!(remote_path_allowed("/api/v1/sessions/abc/events?after=3"));

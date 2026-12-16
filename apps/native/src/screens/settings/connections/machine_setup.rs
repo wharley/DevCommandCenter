@@ -84,7 +84,38 @@ impl Settings {
             Setup::Install => install_command(&agent.id),
             Setup::SignIn => login_command(&agent.id),
         };
-        let (Some(command), Some(api)) = (command, self.general.api()) else {
+        let Some(command) = command else {
+            return;
+        };
+        let verb = match setup {
+            Setup::Install => "Instalar",
+            Setup::SignIn => "Entrar no",
+        };
+        self.run_on_machine(
+            machine_id,
+            &agent.id,
+            &agent.label,
+            verb,
+            command,
+            window,
+            cx,
+        );
+    }
+
+    /// `command` in a shell of the machine, in a dialog titled
+    /// "<verb> <label> em <máquina>"; the agents are read again as it ends.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::screens::settings) fn run_on_machine(
+        &mut self,
+        machine_id: &str,
+        agent_id: &str,
+        agent_label: &str,
+        verb: &str,
+        command: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(api) = self.general.api() else {
             return;
         };
         if self.connections.machines.setup.is_some() {
@@ -114,23 +145,18 @@ impl Settings {
             );
             return;
         }
-        let verb = match setup {
-            Setup::Install => "Instalar",
-            Setup::SignIn => "Entrar no",
-        };
         // A shell of its own each time: one left from before is not reused.
         // `cli-update:` is one of the app's own commands the machine opens
         // in its home.
         let owner = format!(
-            "cli-update:machine:{}:{}",
-            agent.id,
+            "cli-update:machine:{agent_id}:{}",
             uuid::Uuid::new_v4().simple()
         );
         let api = api.on_machine(machine_id);
-        let title = format!("{verb} {} em {machine}", agent.label);
+        let title = format!("{verb} {agent_label} em {machine}");
         let detail = Some(SharedString::from(format!("· {command}")));
         let line = machine_line(command);
-        let leading = Leading::Provider(agent.id.clone());
+        let leading = Leading::Provider(agent_id.to_string());
         let dialog = cx.new(|cx| {
             CommandDialog::on_machine(
                 "machine-setup",

@@ -94,6 +94,13 @@ fn provedores_shows_a_machines_agents_when_chosen(cx: &mut TestAppContext) {
             200,
             "{}".into(),
         ),
+        (
+            "/api/v1/machines/m1/proxy/api/v1/cli-updates",
+            200,
+            json!({ "updates": [{ "providerId": "claude_code", "installed": "2.1.331 (Claude Code)",
+                "latest": "2.1.332", "terminalCommand": "claude update" }] })
+            .to_string(),
+        ),
     ]);
     let dir = tempfile::tempdir().unwrap();
     cx.update(|_, cx| {
@@ -130,6 +137,8 @@ fn provedores_shows_a_machines_agents_when_chosen(cx: &mut TestAppContext) {
         )
     });
     assert_eq!(who.as_deref(), Some("dcc@vps.dev · max"));
+    // A newer Claude Code is out there: updated in a shell of the machine.
+    assert!(cx.debug_bounds("machine-cli-update-claude_code").is_some());
     assert_eq!(used, Some(38.0));
 
     // Off on the machine.
@@ -141,6 +150,11 @@ fn provedores_shows_a_machines_agents_when_chosen(cx: &mut TestAppContext) {
     // A missing one offers its installer, run on the machine.
     click(cx, "settings-machine-provider-gemini");
     assert!(cx.debug_bounds("machine-setup-gemini").is_some());
+    // Not installed: nothing to update.
+    assert!(
+        cx.debug_bounds("settings-machine-provider-update")
+            .is_none()
+    );
 
     // Back to this computer.
     click(cx, "providers-place");

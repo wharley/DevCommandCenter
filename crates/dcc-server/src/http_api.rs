@@ -91,6 +91,7 @@ mod git_history;
 mod keep_awake;
 mod local_branches;
 mod machine_tasks;
+mod cli_updates;
 mod machines;
 mod servers;
 mod mcp;
@@ -1351,6 +1352,7 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .merge(remote_devices::routes())
         .merge(machine_tasks::routes())
         .merge(machines::routes())
+        .merge(cli_updates::routes())
         .merge(servers::routes())
         .merge(pull_request_hub::routes())
         .merge(issue_hub::routes());

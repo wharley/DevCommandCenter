@@ -1816,6 +1816,7 @@ dependencies = [
  "chrono",
  "dcc-core",
  "dcc-infra",
+ "dcc-providers",
  "dcc-remote",
  "dcc-tauri",
  "flate2",
