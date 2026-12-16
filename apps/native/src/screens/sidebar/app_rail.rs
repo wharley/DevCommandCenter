@@ -67,9 +67,9 @@ impl Area {
             Area::Agents => "users-round",
             Area::Notes => "sticky-note",
             Area::Machines => "server",
-            Area::Providers => "brain-circuit",
+            Area::Providers => "sparkles",
             Area::Connectors => "plug",
-            Area::Skills => "sparkles",
+            Area::Skills => "wand-sparkles",
         }
     }
 
