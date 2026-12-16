@@ -43,7 +43,9 @@ fn a_machines_page_shows_its_agents_beside_the_list(cx: &mut TestAppContext) {
         (
             "/api/v1/machines/m1/proxy/api/v1/machine",
             200,
-            json!({ "name": "srv2181664", "platform": "linux", "version": "0.3.24" }).to_string(),
+            json!({ "name": "srv2181664", "platform": "linux", "version": "0.3.26",
+                "home": "/home/dcc" })
+            .to_string(),
         ),
         (
             "/api/v1/machines/m1/proxy/api/v1/mobile/catalog",
@@ -83,6 +85,27 @@ fn a_machines_page_shows_its_agents_beside_the_list(cx: &mut TestAppContext) {
     assert_eq!(agents[0].id, "claude_code");
     assert_eq!(agents[0].signed_in_as.as_deref(), Some("eu@zedy.com"));
     assert_eq!(agents[1].state, AgentState::NotInstalled);
+
+    // "Instalar" where the agent is missing and DCC knows its installer;
+    // nothing to do on a ready one.
+    assert!(cx.debug_bounds("machine-setup-gemini").is_some());
+    assert!(cx.debug_bounds("machine-setup-claude_code").is_none());
+    click(cx, "machine-setup-gemini");
+    assert!(cx.debug_bounds("machine-setup").is_some());
+    let dialog = cx.update(|_, cx| {
+        settings
+            .read(cx)
+            .connections
+            .machines
+            .setup
+            .as_ref()
+            .map(|running| running.dialog.clone())
+            .expect("the machine's terminal is open")
+    });
+    cx.update(|_, cx| dialog.update(cx, |dialog, cx| dialog.close(cx)));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("machine-setup").is_none());
+    assert!(cx.update(|_, cx| settings.read(cx).connections.machines.setup.is_none()));
 
     click(cx, "settings-machine-this-mac");
     assert!(cx.debug_bounds("machine-page-this-mac").is_some());

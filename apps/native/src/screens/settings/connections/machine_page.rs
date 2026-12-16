@@ -542,7 +542,7 @@ impl Settings {
         let body: Vec<AnyElement> = match read {
             Some(Agents::Read(agents)) => agents
                 .iter()
-                .map(|agent| self.agent_row(agent, cx))
+                .map(|agent| self.agent_row(id, agent, cx))
                 .collect(),
             Some(Agents::Failed(error)) => {
                 vec![note(format!("Não foi possível ler os agentes: {error}"))]
@@ -604,7 +604,12 @@ impl Settings {
             .into_any_element()
     }
 
-    fn agent_row(&self, agent: &MachineAgent, cx: &mut Context<Self>) -> AnyElement {
+    fn agent_row(
+        &self,
+        machine_id: &str,
+        agent: &MachineAgent,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let colors = cx.theme().colors.clone();
         let (label, variant) = state_badge(&agent.state);
         let detail = match &agent.state {
@@ -648,6 +653,7 @@ impl Settings {
                             .child(detail)
                     })),
             )
+            .children(self.setup_button(machine_id, agent, cx))
             .child(
                 Badge::new(label, variant)
                     .height(22.0)

@@ -77,6 +77,8 @@ pub(in crate::screens::settings) struct Machines {
     /// The page beside the list; none chosen shows the first machine.
     pub(super) chosen: Option<super::machine_page::Choice>,
     pub(in crate::screens::settings) agents: HashMap<String, super::machine_page::Agents>,
+    /// "Instalar" / "Entrar" running in a shell of a machine.
+    pub(in crate::screens::settings) setup: Option<super::machine_setup::Running>,
 }
 
 impl Settings {

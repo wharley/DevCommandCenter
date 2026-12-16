@@ -51,6 +51,7 @@ impl Settings {
             .or_else(|| self.connector_confirm_dialog(cx))
             .or_else(|| self.manage_dialog(cx))
             .or_else(|| self.connections_dialog(cx))
+            .or_else(|| self.machine_setup_dialog())
             .or_else(|| {
                 self.connectors
                     .custom

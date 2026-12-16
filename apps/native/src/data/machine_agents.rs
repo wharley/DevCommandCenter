@@ -52,6 +52,52 @@ pub fn agent_state(provider: &ProviderDescriptor) -> AgentState {
     }
 }
 
+/// The CLI's own installer, as its maker publishes it: into the home of the
+/// machine's user, without sudo. `None` where DCC knows of none (Antigravity
+/// needs its ACP runtime, which its installer is not known to bring).
+pub fn install_command(provider_id: &str) -> Option<&'static str> {
+    Some(match provider_id {
+        "claude_code" => "curl -fsSL https://claude.ai/install.sh | bash",
+        "codex" => "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
+        "cursor" => "curl https://cursor.com/install -fsS | bash",
+        "grok" => "curl -fsSL https://x.ai/cli/unified/install.sh | bash",
+        "droid" => "curl -fsSL https://app.factory.ai/cli | sh",
+        // npm only: it needs Node 20 or newer there.
+        "gemini" => {
+            "if command -v npm >/dev/null 2>&1; then npm install -g @google/gemini-cli; \
+             else echo \"O Gemini CLI precisa do Node 20 ou mais novo nesta máquina.\"; false; fi"
+        }
+        _ => return None,
+    })
+}
+
+/// How the CLI signs in from a terminal with no browser of its own: a code
+/// to type on a page, or a link that opens in this computer's browser.
+pub fn login_command(provider_id: &str) -> Option<&'static str> {
+    Some(match provider_id {
+        "claude_code" => "claude auth login",
+        "codex" => "codex login --device-auth",
+        "cursor" => "NO_OPEN_BROWSER=1 cursor-agent login",
+        "grok" => "grok login --device-auth",
+        _ => return None,
+    })
+}
+
+/// `'…'` for a POSIX shell.
+fn quoted(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
+}
+
+/// The line typed in the machine's shell: the command from the home folder,
+/// then a pause so what it printed can be read. Its shell ends with it, so
+/// nothing is left running there (a machine with tmux keeps a session per
+/// terminal until its shell ends).
+pub fn machine_line(command: &str) -> String {
+    let script =
+        format!("{command}; echo; echo \"Terminou. Aperte Enter para fechar.\"; read -r -t 600");
+    format!("cd ~ && exec bash -lc {}", quoted(&script))
+}
+
 impl DesktopApi {
     /// The machine's agents, ready ones first in the catalog's order. Who
     /// each ready one is signed in as is asked one by one; a machine whose
@@ -135,6 +181,21 @@ mod tests {
         let mut off = provider(json!("Healthy"));
         off.enabled = false;
         assert_eq!(agent_state(&off), AgentState::Off);
+    }
+
+    #[test]
+    fn the_line_typed_on_a_machine_runs_once_and_ends_its_shell() {
+        let line = machine_line(install_command("claude_code").unwrap());
+        assert_eq!(
+            line,
+            "cd ~ && exec bash -lc 'curl -fsSL https://claude.ai/install.sh | bash; echo; \
+             echo \"Terminou. Aperte Enter para fechar.\"; read -r -t 600'"
+        );
+        // A quote inside survives the outer one.
+        assert!(machine_line("echo 'oi'").contains(r"echo '\''oi'\''"));
+        assert_eq!(login_command("codex"), Some("codex login --device-auth"));
+        assert_eq!(install_command("antigravity"), None);
+        assert_eq!(login_command("gemini"), None);
     }
 
     #[test]

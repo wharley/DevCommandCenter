@@ -6,6 +6,7 @@
 //! The desktop writes this screen's text in Portuguese, so does this.
 
 mod machine_page;
+mod machine_setup;
 #[cfg(test)]
 pub(super) use machine_page::Agents;
 mod machines;

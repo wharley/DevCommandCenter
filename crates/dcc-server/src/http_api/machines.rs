@@ -64,12 +64,17 @@ fn failed(error: MachineError) -> HttpApiError {
     }
 }
 
+/// The machine's card. `home` is where another DCC may open a shell for one
+/// of the app's own commands (installing or signing in an agent's CLI): the
+/// only folder outside a task the terminals accept.
 async fn this_machine() -> Json<Value> {
+    let home = std::env::var("HOME").unwrap_or_default();
     Json(json!({
         "name": crate::machines::this_computer_name(),
         "platform": crate::machines::this_platform(),
         "version": env!("CARGO_PKG_VERSION"),
         "protocolVersion": DCC_HTTP_PROTOCOL_VERSION,
+        "home": home,
     }))
 }
 
@@ -221,5 +226,12 @@ mod tests {
         );
         assert_eq!(proxied_path("/api/v1/machines/m-1/proxy"), None);
         assert_eq!(proxied_path("/api/v1/machines"), None);
+    }
+
+    #[tokio::test]
+    async fn a_machines_card_says_where_its_home_is() {
+        let Json(card) = this_machine().await;
+        assert_eq!(card["home"], std::env::var("HOME").unwrap_or_default());
+        assert!(card["version"].as_str().is_some_and(|v| !v.is_empty()));
     }
 }

@@ -40,6 +40,8 @@ pub struct MachineCard {
     pub name: String,
     pub platform: String,
     pub version: String,
+    /// Its user's home folder; empty from a DCC older than 0.3.26.
+    pub home: String,
 }
 
 impl MachineCard {
@@ -261,6 +263,7 @@ mod tests {
             name: "servidor".into(),
             platform: "linux".into(),
             version: "0.3.6".into(),
+            ..MachineCard::default()
         };
         assert_eq!(card.label(), "Linux · v0.3.6");
         assert_eq!(MachineCard::default().label(), "");

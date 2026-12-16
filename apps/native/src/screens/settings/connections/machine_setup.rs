@@ -1,0 +1,207 @@
+//! "Instalar" and "Entrar" on a machine's agent (the E1 mockup's screen 5,
+//! `docs/mockups/maquinas-remotas-e1.html`, local): the CLI's own installer
+//! or sign-in runs in a shell of the machine, drawn here in a dialog. The
+//! person reads and answers it; a link it prints opens in this computer's
+//! browser. When it ends or the dialog closes, the agents are read again.
+
+use gpui::{
+    AnyElement, AppContext, Context, Entity, SharedString, Subscription, Window, prelude::*,
+};
+
+use super::super::Settings;
+use crate::data::machine_agents::{
+    AgentState, MachineAgent, install_command, login_command, machine_line,
+};
+use crate::screens::terminal::command_dialog::{CommandDialog, CommandDialogEvent, Leading};
+use crate::ui::{Button, ButtonSize, ButtonVariant, Toaster};
+
+/// What runs on the machine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Setup {
+    Install,
+    SignIn,
+}
+
+/// The dialog open over the page, and the machine it runs on.
+pub(in crate::screens::settings) struct Running {
+    pub(in crate::screens::settings) dialog: Entity<CommandDialog>,
+    _events: Subscription,
+}
+
+/// What an agent's row offers, by its state and what DCC knows to run.
+pub(super) fn offered(agent: &MachineAgent) -> Option<Setup> {
+    match agent.state {
+        AgentState::NotInstalled | AgentState::Problem(_)
+            if install_command(&agent.id).is_some() =>
+        {
+            Some(Setup::Install)
+        }
+        AgentState::SignedOut if login_command(&agent.id).is_some() => Some(Setup::SignIn),
+        _ => None,
+    }
+}
+
+impl Settings {
+    /// The row's button: "Instalar" (or "Reinstalar" where it is there but
+    /// broken) and "Entrar".
+    pub(super) fn setup_button(
+        &self,
+        machine_id: &str,
+        agent: &MachineAgent,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let setup = offered(agent)?;
+        let label = match (setup, &agent.state) {
+            (Setup::SignIn, _) => "Entrar",
+            (Setup::Install, AgentState::Problem(_)) => "Reinstalar",
+            (Setup::Install, _) => "Instalar",
+        };
+        let busy = self.connections.machines.setup.is_some();
+        let (machine_id, agent) = (machine_id.to_string(), agent.clone());
+        Some(
+            Button::new(SharedString::from(format!("machine-setup-{}", agent.id)))
+                .variant(ButtonVariant::Outline)
+                .size(ButtonSize::Sm)
+                .text_size(12.0)
+                .disabled(busy)
+                .on_click(cx.listener(move |settings, _, window, cx| {
+                    settings.run_setup(&machine_id, &agent, setup, window, cx)
+                }))
+                .child(label)
+                .into_any_element(),
+        )
+    }
+
+    fn run_setup(
+        &mut self,
+        machine_id: &str,
+        agent: &MachineAgent,
+        setup: Setup,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let command = match setup {
+            Setup::Install => install_command(&agent.id),
+            Setup::SignIn => login_command(&agent.id),
+        };
+        let (Some(command), Some(api)) = (command, self.general.api()) else {
+            return;
+        };
+        if self.connections.machines.setup.is_some() {
+            return;
+        }
+        let machine = self
+            .connections
+            .machines
+            .list
+            .iter()
+            .find(|machine| machine.id == machine_id)
+            .map(|machine| machine.name.clone())
+            .unwrap_or_default();
+        // The one folder outside a task where its DCC opens a shell for the
+        // app's own commands; an older DCC does not say which it is.
+        let home = match self.connections.machines.reach.get(machine_id) {
+            Some(super::machines::Reach::Online(card)) => card.home.clone(),
+            _ => String::new(),
+        };
+        if home.is_empty() {
+            Toaster::error(
+                format!(
+                    "O DCC de {machine} é anterior à 0.3.26 e não instala agentes pelo app. \
+                     Atualize o DCC lá e tente de novo."
+                ),
+                cx,
+            );
+            return;
+        }
+        let verb = match setup {
+            Setup::Install => "Instalar",
+            Setup::SignIn => "Entrar no",
+        };
+        // A shell of its own each time: one left from before is not reused.
+        // `cli-update:` is one of the app's own commands the machine opens
+        // in its home.
+        let owner = format!(
+            "cli-update:machine:{}:{}",
+            agent.id,
+            uuid::Uuid::new_v4().simple()
+        );
+        let api = api.on_machine(machine_id);
+        let title = format!("{verb} {} em {machine}", agent.label);
+        let detail = Some(SharedString::from(format!("· {command}")));
+        let line = machine_line(command);
+        let leading = Leading::Provider(agent.id.clone());
+        let dialog = cx.new(|cx| {
+            CommandDialog::on_machine(
+                "machine-setup",
+                owner,
+                home,
+                line,
+                title,
+                detail,
+                leading,
+                api,
+                window,
+                cx,
+            )
+        });
+        let id = machine_id.to_string();
+        let events = cx.subscribe(&dialog, move |settings, _, event, cx| {
+            if matches!(event, CommandDialogEvent::Closed) {
+                settings.connections.machines.setup = None;
+            }
+            settings.load_machine_agents(id.clone(), cx);
+            cx.notify();
+        });
+        self.connections.machines.setup = Some(Running {
+            dialog,
+            _events: events,
+        });
+        cx.notify();
+    }
+
+    /// Over the page while it runs.
+    pub(in crate::screens::settings) fn machine_setup_dialog(&self) -> Option<AnyElement> {
+        use gpui::IntoElement;
+        let running = self.connections.machines.setup.as_ref()?;
+        Some(running.dialog.clone().into_any_element())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn agent(id: &str, state: AgentState) -> MachineAgent {
+        MachineAgent {
+            id: id.into(),
+            label: id.into(),
+            state,
+            signed_in_as: None,
+        }
+    }
+
+    #[test]
+    fn a_row_offers_what_dcc_knows_how_to_run() {
+        assert_eq!(
+            offered(&agent("codex", AgentState::NotInstalled)),
+            Some(Setup::Install)
+        );
+        assert_eq!(
+            offered(&agent("codex", AgentState::Problem("x".into()))),
+            Some(Setup::Install)
+        );
+        assert_eq!(
+            offered(&agent("grok", AgentState::SignedOut)),
+            Some(Setup::SignIn)
+        );
+        // Ready, off, or nothing known to run: no button.
+        assert_eq!(offered(&agent("claude_code", AgentState::Ready)), None);
+        assert_eq!(offered(&agent("codex", AgentState::Off)), None);
+        assert_eq!(
+            offered(&agent("antigravity", AgentState::NotInstalled)),
+            None
+        );
+        assert_eq!(offered(&agent("gemini", AgentState::SignedOut)), None);
+    }
+}

@@ -74,6 +74,19 @@ fn spec(command: String) -> ShellSpec {
     }
 }
 
+/// A login shell on another machine (`api` is the machine's), in its home
+/// (the folder its card says; a machine with tmux starts its own shell
+/// there anyway).
+fn machine_spec(home: String) -> ShellSpec {
+    ShellSpec {
+        cwd: home,
+        command: "/bin/bash".into(),
+        args: vec!["-l".into()],
+        cols: 96,
+        rows: 24,
+    }
+}
+
 impl CommandDialog {
     /// `owner` names the desktop's terminal for this command.
     #[allow(clippy::too_many_arguments)]
@@ -88,16 +101,54 @@ impl CommandDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let parts = (id.into(), owner, title.into(), detail, leading);
+        Self::start(parts, spec(command), None, api, window, cx)
+    }
+
+    /// `line` typed in a shell of the machine `api` reaches, opened in its
+    /// `home` (a machine's DCC with tmux would not run a command it is
+    /// handed).
+    #[allow(clippy::too_many_arguments)]
+    pub fn on_machine(
+        id: impl Into<SharedString>,
+        owner: String,
+        home: String,
+        line: String,
+        title: impl Into<SharedString>,
+        detail: Option<SharedString>,
+        leading: Leading,
+        api: DesktopApi,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let parts = (id.into(), owner, title.into(), detail, leading);
+        Self::start(parts, machine_spec(home), Some(line), Some(api), window, cx)
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn start(
+        (id, owner, title, detail, leading): (
+            SharedString,
+            String,
+            SharedString,
+            Option<SharedString>,
+            Leading,
+        ),
+        spec: ShellSpec,
+        line: Option<String>,
+        api: Option<DesktopApi>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let session_api = api.clone();
         let session = cx.new(|cx| {
-            TerminalSession::new(
-                owner,
-                spec(command),
-                ShellContext::default(),
-                session_api,
-                cx,
-            )
-            .without_banner()
+            let mut session =
+                TerminalSession::new(owner, spec, ShellContext::default(), session_api, cx)
+                    .without_banner();
+            if let Some(line) = line {
+                session.run_line(&line, cx);
+            }
+            session
         });
         window.focus(&session.read(cx).focus_handle(), cx);
         let opened = cx.subscribe(&session, |dialog, _, event, cx| {
@@ -108,8 +159,8 @@ impl CommandDialog {
             }
         });
         let mut dialog = Self {
-            id: id.into(),
-            title: title.into(),
+            id,
+            title,
             detail,
             leading,
             session,
