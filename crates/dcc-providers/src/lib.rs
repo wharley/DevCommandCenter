@@ -291,8 +291,14 @@ async fn provider_health_statuses() -> Vec<HealthStatus> {
         .into_iter()
         .filter_map(|provider_id| providers.get(provider_id).cloned())
         .map(|provider| async move {
+            // A CLI that is not there says so: reading its version first
+            // would only report that the version could not be read.
+            let status = provider.healthcheck().await?;
+            if matches!(status, HealthStatus::Unhealthy { .. }) {
+                return Ok(status);
+            }
             provider.refresh_runtime_metadata().await?;
-            provider.healthcheck().await
+            Ok::<_, dcc_core::CoreError>(status)
         });
     let results = join_all(futures).await;
     results

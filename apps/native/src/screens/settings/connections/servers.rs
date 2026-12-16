@@ -42,8 +42,6 @@ pub(in crate::screens::settings) struct Servers {
     hosts_read: bool,
     /// Why the last try stopped before any step ran.
     pub(super) error: Option<String>,
-    /// "Colar link de outro DCC" open.
-    pub(super) show_link: bool,
     read_at: Option<Instant>,
     _inputs: Vec<Subscription>,
 }
@@ -85,7 +83,6 @@ impl Servers {
             hosts: Vec::new(),
             hosts_read: false,
             error: None,
-            show_link: false,
             read_at: None,
             _inputs: inputs,
         }

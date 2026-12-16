@@ -148,12 +148,7 @@ impl Settings {
             .gap(px(12.0))
             .when(!self.page, |page| page.child(hint));
         if self.page {
-            let shown = match self.connections.servers.adding {
-                None => self.machines_card(cx),
-                Some(super::servers::Adding::Form) => self.server_form(cx),
-                Some(_) => self.server_steps(cx),
-            };
-            page.child(shown).into_any_element()
+            self.machines_page(cx)
         } else {
             page.child(header)
                 .children(self.relay_card(cx))

@@ -5,6 +5,9 @@
 //! phones waiting are read every 2s (the desktop hears them as events).
 //! The desktop writes this screen's text in Portuguese, so does this.
 
+mod machine_page;
+#[cfg(test)]
+pub(super) use machine_page::Agents;
 mod machines;
 mod relay;
 mod servers;

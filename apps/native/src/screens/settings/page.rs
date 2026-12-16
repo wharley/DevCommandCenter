@@ -60,9 +60,9 @@ impl Settings {
                     .text_color(colors.muted_foreground)
                     .child(description),
             );
-        // Provedores lays its list and the provider side by side, each
-        // scrolling; the others scroll as one column.
-        let body = if self.active == SectionId::Model {
+        // Provedores and Máquinas lay their list and the chosen one side
+        // by side, each scrolling; the others scroll as one column.
+        let body = if matches!(self.active, SectionId::Model | SectionId::Connections) {
             div()
                 .flex()
                 .flex_1()

@@ -38,6 +38,8 @@ mod tests_mcp_advanced;
 mod tests_providers;
 #[cfg(test)]
 mod tests_servers;
+#[cfg(test)]
+mod tests_machine_page;
 mod version;
 mod view;
 mod voice;

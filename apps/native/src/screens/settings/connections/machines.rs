@@ -1,18 +1,18 @@
-//! "Máquinas" in "Conexões": the other DCCs this one runs tasks on. A link
-//! copied from a machine's "Parear pelo relay" is pasted here; the machine
-//! asks its person to approve this computer, and then it is listed with
-//! whether it answers now, its system and version, and "Remover".
+//! "Máquinas": the other DCCs this one runs tasks on. A link copied from a
+//! machine's "Parear pelo relay" is pasted here; the machine asks its
+//! person to approve this computer, and then it is listed with whether it
+//! answers now (its page is `machine_page`).
 
 use std::collections::HashMap;
 
-use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, Context, div, prelude::*, px};
 
 use super::super::Settings;
 use super::message;
-use super::view::{card, icon_label};
+use super::view::icon_label;
 use crate::data::machines::{Machine, MachineCard};
-use crate::theme::{ActiveTheme, StateTone};
-use crate::ui::{Button, ButtonSize, ButtonVariant, Icon, Toaster, spinner};
+use crate::theme::ActiveTheme;
+use crate::ui::{Button, ButtonSize, Icon, Toaster, spinner};
 
 /// Why a pairing did not happen, in the screen's language (the server
 /// answers in English).
@@ -74,6 +74,9 @@ pub(in crate::screens::settings) struct Machines {
     /// Waiting for the person on the machine to approve this computer.
     pub(super) pairing: bool,
     pub(super) removing: Option<String>,
+    /// The page beside the list; none chosen shows the first machine.
+    pub(super) chosen: Option<super::machine_page::Choice>,
+    pub(in crate::screens::settings) agents: HashMap<String, super::machine_page::Agents>,
 }
 
 impl Settings {
@@ -127,7 +130,11 @@ impl Settings {
                         Ok(card) => Reach::Online(card),
                         Err(_) => Reach::Offline,
                     };
-                    settings.connections.machines.reach.insert(id, reach);
+                    let online = matches!(reach, Reach::Online(_));
+                    settings.connections.machines.reach.insert(id.clone(), reach);
+                    if online && settings.page {
+                        settings.load_machine_agents(id, cx);
+                    }
                     cx.notify();
                 });
             })
@@ -174,7 +181,7 @@ impl Settings {
         .detach();
     }
 
-    fn remove_machine(&mut self, id: String, cx: &mut Context<Self>) {
+    pub(super) fn remove_machine(&mut self, id: String, cx: &mut Context<Self>) {
         let Some(api) = self.general.api() else {
             return;
         };
@@ -192,6 +199,7 @@ impl Settings {
                     Ok(_) => {
                         settings.connections.machines.list.retain(|m| m.id != id);
                         settings.connections.machines.reach.remove(&id);
+                        settings.connections.machines.agents.remove(&id);
                     }
                     Err(error) => Toaster::error(message(error, "Falha ao remover a máquina"), cx),
                 }
@@ -201,170 +209,9 @@ impl Settings {
         .detach();
     }
 
-    fn machine_row(&self, machine: &Machine, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
-        let colors = &theme.colors;
-        let reach = self.connections.machines.reach.get(&machine.id);
-        let (dot, state): (gpui::Hsla, SharedString) = match reach {
-            Some(Reach::Online(card)) => (
-                StateTone::Done.text(&theme),
-                format!("online · {}", card.label()).into(),
-            ),
-            Some(Reach::Offline) => (colors.muted_foreground.opacity(0.5), "offline".into()),
-            _ => (colors.muted_foreground.opacity(0.5), "conferindo…".into()),
-        };
-        // The name the person gave wins; a machine paired without one
-        // ("DCC AB12-…") shows its own once it answered.
-        let unnamed = machine.name.starts_with("DCC ");
-        let name = match reach {
-            Some(Reach::Online(card)) if unnamed && !card.name.is_empty() => card.name.clone(),
-            _ => machine.name.clone(),
-        };
-        let id = machine.id.clone();
-        let removing = self.connections.machines.removing.as_deref() == Some(id.as_str());
-        div()
-            .debug_selector({
-                let id = id.clone();
-                move || format!("settings-machine-{id}")
-            })
-            .flex()
-            .items_center()
-            .gap(px(10.0))
-            .px(px(16.0))
-            .py(px(10.0))
-            .border_t_1()
-            .border_color(colors.border.opacity(0.6))
-            .child(div().flex_none().size(px(8.0)).rounded_full().bg(dot))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(px(13.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(name),
-                    )
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(px(11.0))
-                            .text_color(colors.muted_foreground)
-                            .child(format!("{state} · {}", machine.fingerprint)),
-                    ),
-            )
-            .child(
-                Button::new(SharedString::from(format!("settings-machine-remove-{id}")))
-                    .variant(ButtonVariant::Ghost)
-                    .size(ButtonSize::Sm)
-                    .text_size(12.0)
-                    .disabled(removing)
-                    .on_click(cx.listener(move |settings, _, _, cx| {
-                        settings.remove_machine(id.clone(), cx)
-                    }))
-                    .child("Remover"),
-            )
-            .into_any_element()
-    }
-
-    /// Screen 1 of the mockup: what the page says, its two ways to add a
-    /// machine, "Este Mac" first and the machines under it.
-    pub(super) fn machines_card(&self, cx: &mut Context<Self>) -> AnyElement {
-        let colors = cx.theme().colors.clone();
-        let machines = &self.connections.machines;
-        let show_link = self.connections.servers.show_link;
-        let rows: Vec<AnyElement> = machines
-            .list
-            .iter()
-            .map(|machine| self.machine_row(machine, cx))
-            .collect();
-        let head =
-            div()
-                .p(px(16.0))
-                .flex()
-                .items_center()
-                .justify_end()
-                .gap(px(12.0))
-                .child(
-                    div()
-                        .flex_none()
-                        .flex()
-                        .gap(px(8.0))
-                        .child(
-                            Button::new("settings-machine-paste-link")
-                                .variant(ButtonVariant::Ghost)
-                                .size(ButtonSize::Sm)
-                                .text_size(12.0)
-                                .on_click(cx.listener(|settings, _, _, cx| {
-                                    let servers = &mut settings.connections.servers;
-                                    servers.show_link = !servers.show_link;
-                                    cx.notify();
-                                }))
-                                .child("Colar link de outro DCC"),
-                        )
-                        .child(
-                            Button::new("settings-server-add")
-                                .variant(ButtonVariant::Default)
-                                .size(ButtonSize::Sm)
-                                .text_size(12.0)
-                                .on_click(cx.listener(|settings, _, _, cx| {
-                                    settings.open_add_server(true, cx)
-                                }))
-                                .child(icon_label(
-                                    Icon::new("plus").size(14.0).into_any_element(),
-                                    "Adicionar servidor",
-                                )),
-                        ),
-                );
-        let this_mac = div()
-            .debug_selector(|| "settings-machine-this-mac".into())
-            .flex()
-            .items_center()
-            .gap(px(10.0))
-            .px(px(16.0))
-            .py(px(10.0))
-            .border_t_1()
-            .border_color(colors.border.opacity(0.6))
-            .child(
-                Icon::new("laptop")
-                    .size(16.0)
-                    .color(colors.muted_foreground),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .text_size(px(13.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .child("Este Mac"),
-                    )
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(px(11.0))
-                            .text_color(colors.muted_foreground)
-                            .child(if machines.this_computer.is_empty() {
-                                "onde o app está aberto".to_string()
-                            } else {
-                                format!("onde o app está aberto · {}", machines.this_computer)
-                            }),
-                    ),
-            );
-        card(cx)
-            .debug_selector(|| "settings-machines".into())
-            .child(head)
-            .when(show_link, |card| card.child(self.link_section(cx)))
-            .child(this_mac)
-            .children(rows)
-            .into_any_element()
-    }
-
     /// "Colar link de outro DCC": pairing with a DCC that is already
     /// installed, from the link it shows.
-    fn link_section(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn link_section(&self, cx: &mut Context<Self>) -> AnyElement {
         let colors = cx.theme().colors.clone();
         let machines = &self.connections.machines;
         let empty = self

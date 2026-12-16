@@ -72,6 +72,7 @@ pub mod host_shortcuts;
 pub mod keep_awake;
 pub mod loader;
 pub mod lsp;
+pub mod machine_agents;
 pub mod machines;
 pub mod servers;
 pub mod local_branches;

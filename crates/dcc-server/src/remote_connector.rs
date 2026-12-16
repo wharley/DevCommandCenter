@@ -1285,7 +1285,8 @@ pub fn remote_path_allowed(path: &str) -> bool {
 /// Paired devices reach the session API only: never pairing, device
 /// management, remote administration or the compatibility RPC. Another DCC
 /// (`ClientKind::Desktop`) also reaches the terminals, which a task run from
-/// it needs; a phone does not.
+/// it needs, and who each agent here is signed in as (its machine page);
+/// a phone does neither.
 pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
     let route = path.split(['?', '#']).next().unwrap_or_default();
     route.starts_with("/api/v1/")
@@ -1302,7 +1303,8 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
         && !route.starts_with("/api/v1/menu-bar")
         && !route.starts_with("/api/v1/appshots/")
         && !route.starts_with("/api/v1/providers/")
-        && !route.starts_with("/api/v1/provider-accounts")
+        && (!route.starts_with("/api/v1/provider-accounts")
+            || (client == ClientKind::Desktop && route == "/api/v1/provider-accounts/status"))
         && !route.starts_with("/api/v1/antigravity/")
         && !route.starts_with("/api/v1/decision-provider/")
         && !route.starts_with("/api/v1/ai-memory/settings")
@@ -1834,6 +1836,21 @@ mod tests {
             "/api/v1/machines/m/proxy/api/v1/sessions",
             ClientKind::Desktop
         ));
+        // Another DCC reads who an agent is signed in as; nothing else of
+        // the accounts, and a phone not even that.
+        assert!(path_allowed_for(
+            "/api/v1/provider-accounts/status",
+            ClientKind::Desktop
+        ));
+        assert!(!path_allowed_for(
+            "/api/v1/provider-accounts/sign-in",
+            ClientKind::Desktop
+        ));
+        assert!(!path_allowed_for(
+            "/api/v1/provider-accounts",
+            ClientKind::Desktop
+        ));
+        assert!(!remote_path_allowed("/api/v1/provider-accounts/status"));
         assert!(remote_path_allowed("/api/v1/sessions"));
         assert!(remote_path_allowed("/api/v1/sessions/abc/events?after=3"));
         assert!(remote_path_allowed("/api/v1/events/stream?sessionId=x"));
