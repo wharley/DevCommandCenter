@@ -46,6 +46,7 @@ pub mod machines;
 pub mod machine_direct;
 pub mod machine_health;
 pub mod machine_prepare;
+pub mod machine_sign_in;
 pub mod machine_ports;
 pub mod machine_ssh;
 pub mod screen_only;

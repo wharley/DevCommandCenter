@@ -37,7 +37,7 @@ pub(in crate::screens::settings) enum Agents {
 
 /// The name the person gave wins; a machine paired without one
 /// ("DCC AB12-…") shows its own once it answered.
-fn machine_name(machine: &Machine, reach: Option<&Reach>) -> String {
+pub(super) fn machine_name(machine: &Machine, reach: Option<&Reach>) -> String {
     match reach {
         Some(Reach::Online(card)) if machine.name.starts_with("DCC ") && !card.name.is_empty() => {
             card.name.clone()
@@ -139,6 +139,7 @@ impl Settings {
                 let agents = match read {
                     Ok(agents) => {
                         settings.auto_prepare(&id, &agents, cx);
+                        settings.load_machine_github(id.clone(), cx);
                         Agents::Read(agents)
                     }
                     Err(error) => Agents::Failed(super::message(
@@ -146,7 +147,12 @@ impl Settings {
                         "Não foi possível ler os agentes da máquina",
                     )),
                 };
-                settings.connections.machines.agents.insert(id, agents);
+                settings
+                    .connections
+                    .machines
+                    .agents
+                    .insert(id.clone(), agents);
+                settings.agents_read(&id, cx);
                 cx.notify();
             });
         })
@@ -431,6 +437,7 @@ impl Settings {
         title: String,
         badges: Vec<Badge>,
         line: String,
+        trailing: Option<AnyElement>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let colors = cx.theme().colors.clone();
@@ -454,7 +461,8 @@ impl Settings {
                             .padding_x(8.0)
                             .text_size(11.0)
                             .weight(FontWeight::NORMAL)
-                    })),
+                    }))
+                    .children(trailing),
             )
             .child(
                 div()
@@ -479,7 +487,7 @@ impl Settings {
             .flex()
             .flex_col()
             .gap(px(16.0))
-            .child(self.page_title("Este Mac".into(), Vec::new(), line, cx))
+            .child(self.page_title("Este Mac".into(), Vec::new(), line, None, cx))
             .child(self.screen_only_card(cx))
             .child(self.health_section(super::machine_health::THIS_MAC, cx))
             .child(
@@ -550,7 +558,13 @@ impl Settings {
             .flex()
             .flex_col()
             .gap(px(16.0))
-            .child(self.page_title(machine_name(machine, reach), badges, line, cx))
+            .child(self.page_title(
+                machine_name(machine, reach),
+                badges,
+                line,
+                self.ready_pill(id, cx),
+                cx,
+            ))
             .children(health)
             .child(self.agents_card(id, cx))
             .child(self.ssh_route_card(id, cx))

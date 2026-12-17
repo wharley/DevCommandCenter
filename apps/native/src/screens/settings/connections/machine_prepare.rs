@@ -12,7 +12,7 @@ use gpui::Context;
 
 use super::super::Settings;
 use crate::data::machine_agents::MachineAgent;
-use crate::data::machine_prepare::{Snapshot, Step, mac_git_identity, wanted};
+use crate::data::machine_prepare::{Snapshot, Step, mac_git_identity, uses, wanted};
 
 const POLL: Duration = Duration::from_secs(3);
 
@@ -24,6 +24,9 @@ pub(in crate::screens::settings) struct Prepares {
     asked: HashSet<String>,
     /// Machines being followed.
     following: HashSet<String>,
+    /// The agents this Mac uses and its git name and e-mail, read once.
+    pub(in crate::screens::settings) mac_uses: Option<Vec<String>>,
+    pub(super) mac_git: Option<(String, String)>,
 }
 
 #[derive(Clone, Default)]
@@ -48,6 +51,33 @@ impl Settings {
             .snapshot
             .agents
             .get(agent_id)
+    }
+
+    /// What the machine said of its preparation.
+    pub(in crate::screens::settings) fn prepare_snapshot(&self, machine_id: &str) -> Snapshot {
+        self.connections
+            .machines
+            .prepare
+            .by_machine
+            .get(machine_id)
+            .map(|prepared| prepared.snapshot.clone())
+            .unwrap_or_default()
+    }
+
+    /// "Mudar" saved the machine's git name.
+    pub(super) fn set_prepare_git(
+        &mut self,
+        machine_id: &str,
+        git: crate::data::machine_prepare::GitStep,
+    ) {
+        self.connections
+            .machines
+            .prepare
+            .by_machine
+            .entry(machine_id.to_string())
+            .or_default()
+            .snapshot
+            .git = Some(git);
     }
 
     /// Whether this machine's DCC installs agents itself (unknown counts as
@@ -88,14 +118,20 @@ impl Settings {
                 .spawn(async move {
                     // This Mac's own catalog says which agents it uses.
                     let this_mac = api.machine_catalog().ok()?.providers;
-                    let agents = wanted(&this_mac, &agents);
-                    Some((agents, mac_git_identity()))
+                    Some((
+                        uses(&this_mac),
+                        wanted(&this_mac, &agents),
+                        mac_git_identity(),
+                    ))
                 })
                 .await;
-            let Some((agents, git)) = ask else {
+            let Some((mac_uses, agents, git)) = ask else {
                 return;
             };
             let _ = this.update(cx, |settings, cx| {
+                let prepare = &mut settings.connections.machines.prepare;
+                prepare.mac_uses = Some(mac_uses);
+                prepare.mac_git = git.clone();
                 settings.ask_prepare(&id, agents, git, cx);
             });
         })
@@ -112,7 +148,7 @@ impl Settings {
         self.ask_prepare(machine_id, vec![agent_id.to_string()], None, cx);
     }
 
-    fn ask_prepare(
+    pub(super) fn ask_prepare(
         &mut self,
         machine_id: &str,
         agents: Vec<String>,
@@ -189,6 +225,8 @@ impl Settings {
         };
         let api = api.on_machine(&machine_id);
         cx.spawn(async move |this, cx| {
+            // Nothing was installing when asked: nothing to read again.
+            let mut installed = false;
             loop {
                 let ended = this
                     .update(cx, |settings, _| {
@@ -209,10 +247,15 @@ impl Settings {
                             .prepare
                             .following
                             .remove(&machine_id);
-                        settings.load_machine_agents(machine_id.clone(), cx);
+                        if installed {
+                            // "Abre sozinho quando a máquina termina de instalar".
+                            settings.installs_ended(&machine_id, cx);
+                            settings.load_machine_agents(machine_id.clone(), cx);
+                        }
                     });
                     return;
                 }
+                installed = true;
                 cx.background_executor().timer(POLL).await;
                 let api = api.clone();
                 let read = cx

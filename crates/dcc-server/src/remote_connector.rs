@@ -1321,6 +1321,8 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
         // Installing agents and taking a git name is the paired desktop's
         // "Preparar a máquina".
         && (client == ClientKind::Desktop || route != "/api/v1/machine/prepare")
+        // Signing this machine's CLIs in is the paired desktop's "Entrar".
+        && (client == ClientKind::Desktop || !route.starts_with("/api/v1/machine/sign-in"))
         && !route.starts_with("/api/v1/browser/bridge/")
         && !route.starts_with("/api/v1/computer/bridge/")
         && !route.starts_with("/api/v1/quick-composer/")
@@ -1871,6 +1873,13 @@ mod tests {
             "/api/v1/machine/prepare",
             ClientKind::Phone
         ));
+        for route in [
+            "/api/v1/machine/sign-in",
+            "/api/v1/machine/sign-in/abc/code",
+        ] {
+            assert!(path_allowed_for(route, ClientKind::Desktop));
+            assert!(!path_allowed_for(route, ClientKind::Phone));
+        }
         assert!(!path_allowed_for("/api/v1/machines", ClientKind::Desktop));
         // Only another DCC deletes a task through here, never the phone.
         let delete = "/api/v1/workspaces/w-1/delete";

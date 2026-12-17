@@ -73,24 +73,31 @@ pub fn mac_git_identity() -> Option<(String, String)> {
     Some((read("user.name")?, read("user.email")?))
 }
 
-/// The agents this Mac uses (on and installed here) that the machine does
-/// not have and installs itself, in this Mac's catalog order.
-pub fn wanted(this_mac: &[ProviderDescriptor], machine: &[MachineAgent]) -> Vec<String> {
+/// The agents this Mac uses (on and installed here), in its catalog order.
+pub fn uses(this_mac: &[ProviderDescriptor]) -> Vec<String> {
     this_mac
         .iter()
-        .filter(|provider| INSTALLABLE.contains(&provider.id.0.as_str()))
         .filter(|provider| {
             !matches!(
                 agent_state(provider),
                 AgentState::Off | AgentState::NotInstalled
             )
         })
-        .filter(|provider| {
+        .map(|provider| provider.id.0.clone())
+        .collect()
+}
+
+/// The agents this Mac uses that the machine does not have and installs
+/// itself, in this Mac's catalog order.
+pub fn wanted(this_mac: &[ProviderDescriptor], machine: &[MachineAgent]) -> Vec<String> {
+    uses(this_mac)
+        .into_iter()
+        .filter(|id| INSTALLABLE.contains(&id.as_str()))
+        .filter(|id| {
             machine
                 .iter()
-                .any(|agent| agent.id == provider.id.0 && agent.state == AgentState::NotInstalled)
+                .any(|agent| &agent.id == id && agent.state == AgentState::NotInstalled)
         })
-        .map(|provider| provider.id.0.clone())
         .collect()
 }
 

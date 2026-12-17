@@ -9,6 +9,8 @@ mod machine_health;
 mod machine_health_view;
 mod machine_page;
 mod machine_prepare;
+mod machine_ready;
+mod machine_sign_in;
 mod machine_setup;
 #[cfg(test)]
 pub(super) use machine_page::Agents;

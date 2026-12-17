@@ -79,6 +79,10 @@ pub(in crate::screens::settings) struct Machines {
     pub(in crate::screens::settings) agents: HashMap<String, super::machine_page::Agents>,
     /// "Preparar a máquina": what each machine installs on its own.
     pub(in crate::screens::settings) prepare: super::machine_prepare::Prepares,
+    /// "Preparar a máquina": the sheet, its pill and each machine's `gh`.
+    pub(in crate::screens::settings) ready: super::machine_ready::Readiness,
+    /// "Entrar" on a machine, shown here (screen 3).
+    pub(in crate::screens::settings) sign_in: Option<super::machine_sign_in::Open>,
     /// "Instalar" / "Entrar" running in a shell of a machine.
     pub(in crate::screens::settings) setup: Option<super::machine_setup::Running>,
     /// Each machine's processor, memory, disk and tasks.

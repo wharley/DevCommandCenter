@@ -1,0 +1,126 @@
+//! "Preparar a VPS" and "Entrar" against a fake desktop and machine: the
+//! pill counts what is left, the sheet lists it, and "Entrar" on Grok shows
+//! the link the machine read out of its login, closing once it says so.
+
+use std::time::Duration;
+
+use gpui::TestAppContext;
+use serde_json::json;
+
+use super::SectionId;
+use super::tests::{click, open};
+
+fn provider(id: &str, label: &str, health: serde_json::Value) -> serde_json::Value {
+    json!({
+        "id": id, "label": label, "description": "", "models": [],
+        "capabilities": { "streaming": true, "mcpSupport": "unsupported", "tools": true,
+            "vision": true, "resumable": true, "experimental": false,
+            "canBeDelegationTarget": true, "canRequestDelegation": true,
+            "supportsReadOnlyDelegation": true, "supportsEditDelegation": true },
+        "health": health, "enabled": true, "stable": true
+    })
+}
+
+#[gpui::test]
+fn the_sheet_lists_what_is_left_and_entrar_signs_in_there(cx: &mut TestAppContext) {
+    use crate::test_support::fake_desktop_routes;
+    let (settings, cx, _) = open(Some(SectionId::Connections), cx);
+    let signed_out =
+        json!({ "Unhealthy": { "reason": "Grok is not signed in: run `grok login` first" } });
+    // This Mac uses Claude and Grok.
+    let mac = json!({ "repositories": [], "workspaces": [], "providers": [
+        provider("claude_code", "Claude Code", json!("Healthy")),
+        provider("grok", "Grok Build", json!("Healthy")),
+    ] });
+    let machine = json!({ "repositories": [], "workspaces": [], "providers": [
+        provider("claude_code", "Claude Code", json!("Healthy")),
+        provider("grok", "Grok Build", signed_out),
+    ] });
+    let flow = |state: serde_json::Value| {
+        let mut flow = json!({ "id": "f1", "providerId": "grok", "accountId": null });
+        flow.as_object_mut()
+            .unwrap()
+            .extend(state.as_object().unwrap().clone());
+        flow.to_string()
+    };
+    let (port, _desktop) = fake_desktop_routes(vec![
+        (
+            "/api/v1/machines",
+            200,
+            json!({ "machines": [{ "id": "m1", "name": "VPS Hostinger",
+                "fingerprint": "2CCA-A7FC-F341", "createdAt": "x", "connected": true }],
+                "thisComputer": "B514-9BF9-AFCF" })
+            .to_string(),
+        ),
+        (
+            "/api/v1/machines/m1/proxy/api/v1/machine",
+            200,
+            json!({ "name": "srv", "platform": "linux", "version": "0.3.27", "home": "/home/dcc" })
+                .to_string(),
+        ),
+        // Each route answers once: Provedores reads this Mac's catalog too.
+        ("/api/v1/mobile/catalog", 200, mac.to_string()),
+        ("/api/v1/mobile/catalog", 200, mac.to_string()),
+        ("/api/v1/mobile/catalog", 200, mac.to_string()),
+        (
+            "/api/v1/machines/m1/proxy/api/v1/mobile/catalog",
+            200,
+            machine.to_string(),
+        ),
+        (
+            "/api/v1/machines/m1/proxy/api/v1/machine/prepare",
+            200,
+            json!({ "agents": {}, "git": { "state": "copied", "name": "W", "email": "w@x" } })
+                .to_string(),
+        ),
+        (
+            "/api/v1/machines/m1/proxy/api/v1/machine/github",
+            200,
+            json!({ "installed": true, "signedIn": true, "user": "wharley" }).to_string(),
+        ),
+        (
+            "/api/v1/machines/m1/proxy/api/v1/machine/sign-in",
+            200,
+            flow(json!({ "state": "prompt", "url": "https://cursor.com/x",
+                "userCode": null, "needsCode": false })),
+        ),
+        (
+            "/api/v1/machines/m1/proxy/api/v1/machine/sign-in/f1",
+            200,
+            flow(json!({ "state": "signedIn" })),
+        ),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    cx.update(|_, cx| {
+        settings.update(cx, |settings, cx| {
+            settings.page = true;
+            settings.set_api(
+                crate::data::desktop_api::DesktopApi::new(port, "k"),
+                dir.path().to_path_buf(),
+                cx,
+            )
+        })
+    });
+    cx.run_until_parked();
+    // Claude, Grok, GitHub and the git name: Grok is left.
+    let list = cx
+        .update(|_, cx| settings.read(cx).machine_checklist("m1"))
+        .expect("the checklist");
+    assert_eq!((list.done, list.total), (3, 4));
+    assert!(cx.debug_bounds("machine-ready-pill").is_some());
+
+    click(cx, "machine-ready-continue");
+    assert!(cx.debug_bounds("machine-ready").is_some());
+    assert!(cx.debug_bounds("machine-ready-row-grok").is_some());
+    assert!(cx.debug_bounds("machine-ready-row-github").is_some());
+
+    // "Entrar" shows the machine's login here, over the sheet.
+    click(cx, "machine-ready-grok");
+    assert!(cx.debug_bounds("machine-sign-in").is_some());
+    assert!(cx.debug_bounds("machine-sign-in-open-again").is_some());
+    // The machine says it signed in: the dialog closes by itself.
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("machine-sign-in").is_none());
+    assert!(cx.update(|_, cx| settings.read(cx).connections.machines.sign_in.is_none()));
+}

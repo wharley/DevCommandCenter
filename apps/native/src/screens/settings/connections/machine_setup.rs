@@ -89,6 +89,11 @@ impl Settings {
             self.install_on_machine(machine_id, &agent.id, cx);
             return;
         }
+        // The login shown here, where the machine's DCC reads it out.
+        if setup == Setup::SignIn && crate::data::machine_sign_in::kind(&agent.id).is_some() {
+            self.sign_in_on_machine(machine_id, &agent.id, &agent.label, window, cx);
+            return;
+        }
         let command = match setup {
             Setup::Install => install_command(&agent.id),
             Setup::SignIn => login_command(&agent.id),

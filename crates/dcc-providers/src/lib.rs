@@ -196,6 +196,33 @@ pub fn prepare_new_account_dir(provider_id: &str, dir: &std::path::Path) -> std:
     }
 }
 
+/// The PATH DCC runs the agent CLIs with (the user's own plus where their
+/// installers put them), for commands run outside a session.
+pub fn cli_search_path() -> String {
+    common::augmented_path()
+}
+
+/// The environment a CLI's own login runs with to sign in the account kept
+/// in `config_dir` (Claude: `CLAUDE_CONFIG_DIR`; Codex: the account's home).
+pub fn account_login_env(
+    provider_id: &str,
+    config_dir: &str,
+) -> dcc_core::Result<Vec<(String, String)>> {
+    match provider_id {
+        "claude_code" => Ok(vec![("CLAUDE_CONFIG_DIR".into(), config_dir.into())]),
+        "codex" => {
+            let runtime = dcc_core::ports::ProviderRuntimeConfig {
+                config_dir: Some(config_dir.to_string()),
+                ..Default::default()
+            };
+            Ok(common::prepare_codex_home(Some(&runtime))?
+                .map(|home| vec![("CODEX_HOME".into(), home.display().to_string())])
+                .unwrap_or_default())
+        }
+        _ => Ok(Vec::new()),
+    }
+}
+
 /// What the person can run in a terminal to sign an account in (`None` for
 /// the system login's own folder).
 pub fn account_login_command(provider_id: &str, config_dir: Option<&str>) -> Option<String> {

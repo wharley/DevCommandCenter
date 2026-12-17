@@ -112,6 +112,9 @@ pub struct Snapshot {
 pub struct GitIdentity {
     pub name: String,
     pub email: String,
+    /// "Mudar" in the sheet: these replace what the machine has.
+    #[serde(default)]
+    pub replace: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -305,6 +308,11 @@ pub async fn copy_git_identity(identity: &GitIdentity) -> GitStep {
         git_global("user.name").await,
         git_global("user.email").await,
     );
+    let (name, email) = if identity.replace {
+        (None, None)
+    } else {
+        (name, email)
+    };
     if let (Some(name), Some(email)) = (&name, &email) {
         return GitStep::Kept {
             name: name.clone(),

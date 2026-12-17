@@ -74,6 +74,8 @@ pub mod loader;
 pub mod lsp;
 pub mod machine_agents;
 pub mod machine_prepare;
+pub mod machine_ready;
+pub mod machine_sign_in;
 pub mod machine_clone;
 pub mod machine_health;
 pub mod machine_ssh;
