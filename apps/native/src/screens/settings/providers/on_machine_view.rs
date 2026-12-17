@@ -1,180 +1,31 @@
-//! What Provedores shows "em [máquina ▾]": the picker of where, then the
-//! machine's agents down the left and the chosen one beside them (its state
-//! there, "Ligado", who it runs as, its plan usage and models).
+//! What Provedores shows with a machine chosen
+//! (`docs/mockups/provedores-preparar-maquina.html`, screen 1, local): the
+//! machine's agents down the left, as each one reads there, and the chosen
+//! one beside them in the same cards as this Mac's (accounts, plan usage,
+//! update, models). Only the data comes from the machine.
 
 use dcc_core::domain::provider::ProviderDescriptor;
-use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
 
 use super::super::Settings;
+use super::detail_card::{
+    ChipTone, account_row, card, chip, detail_head, hairlines, head_note, list_group, list_row,
+    list_separator, pair, status_line, usage_bar, where_pill,
+};
 use super::on_machine::{ReadState, Updates};
-use super::view::detail_section;
 use crate::data::machine_agents::{AgentState, MachineAgent, agent_state};
+use crate::data::machine_providers::{line, split};
+use crate::data::provider_accounts::of_provider;
 use crate::i18n::Translate;
-use crate::project::ProviderIcon;
 use crate::theme::ActiveTheme;
 use crate::theme::tailwind as tw;
-use crate::ui::popover::{Popover, PopoverAlign};
-use crate::ui::{Icon, Switch, card_shadow};
-
-/// How an agent's state reads in the list, and its dot.
-fn state_line(state: &AgentState, who: Option<&str>) -> (String, gpui::Hsla) {
-    let amber = tw::AMBER_500.hsla();
-    match state {
-        AgentState::Ready => (
-            who.map_or_else(|| "Pronto".to_string(), |who| format!("Pronto · {who}")),
-            tw::EMERALD_500.hsla(),
-        ),
-        AgentState::NotInstalled => ("Não instalado".into(), amber.opacity(0.5)),
-        AgentState::SignedOut => ("Precisa entrar".into(), amber),
-        AgentState::Off => ("Desligado".into(), amber.opacity(0.3)),
-        AgentState::Problem(_) => ("Com problema".into(), amber),
-    }
-}
+use crate::ui::{Button, ButtonSize, ButtonVariant, Icon, Switch};
 
 impl Settings {
     /// The machine's name, or none for this computer.
     fn place_name(&self) -> Option<String> {
         let id = self.providers.machine.place.as_deref()?;
-        Some(
-            self.connections
-                .machines
-                .list
-                .iter()
-                .find(|machine| machine.id == id)
-                .map_or_else(
-                    || "outra máquina".to_string(),
-                    |machine| machine.name.clone(),
-                ),
-        )
-    }
-
-    /// "PROVEDORES em [Este Mac ▾]" over the list.
-    pub(in crate::screens::settings) fn providers_place_header(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let colors = cx.theme().colors.clone();
-        let shown = self.place_name().unwrap_or_else(|| "Este Mac".into());
-        let trigger = div()
-            .id("providers-place")
-            .debug_selector(|| "providers-place".into())
-            .flex()
-            .items_center()
-            .gap(px(4.0))
-            .px(px(6.0))
-            .py(px(2.0))
-            .rounded(px(6.0))
-            .cursor_pointer()
-            .hover(|trigger| trigger.bg(colors.background.opacity(0.6)))
-            .text_size(px(12.0))
-            .text_color(colors.foreground)
-            .child(div().truncate().child(shown))
-            .child(
-                Icon::new("chevron-down")
-                    .size(12.0)
-                    .color(colors.muted_foreground),
-            );
-        let mut places: Vec<(Option<String>, String, bool)> = vec![(None, "Este Mac".into(), true)];
-        places.extend(self.connections.machines.list.iter().map(|machine| {
-            (
-                Some(machine.id.clone()),
-                machine.name.clone(),
-                machine.connected,
-            )
-        }));
-        let chosen = self.providers.machine.place.clone();
-        let entity = cx.entity().downgrade();
-        let rows: Vec<AnyElement> = places
-            .into_iter()
-            .map(|(id, name, connected)| {
-                let selector = format!("providers-place-{}", id.as_deref().unwrap_or("this-mac"));
-                let checked = id == chosen;
-                let entity = entity.clone();
-                div()
-                    .id(SharedString::from(selector.clone()))
-                    .debug_selector(move || selector.clone())
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .px(px(8.0))
-                    .py(px(6.0))
-                    .rounded(px(6.0))
-                    .cursor_pointer()
-                    .hover(|row| row.bg(colors.accent.opacity(0.6)))
-                    .text_size(px(12.5))
-                    .child(
-                        div()
-                            .flex_none()
-                            .size(px(6.0))
-                            .rounded_full()
-                            .bg(if connected {
-                                tw::EMERALD_500.hsla()
-                            } else {
-                                colors.muted_foreground.opacity(0.4)
-                            }),
-                    )
-                    .child(div().flex_1().truncate().child(name))
-                    .when(checked, |row| {
-                        row.child(Icon::new("check").size(12.0).color(colors.foreground))
-                    })
-                    .on_click(move |_, _, cx| {
-                        let id = id.clone();
-                        let _ =
-                            entity.update(cx, |settings, cx| settings.set_providers_place(id, cx));
-                    })
-                    .into_any_element()
-            })
-            .collect();
-        let entity = cx.entity().downgrade();
-        let menu = Popover::new(
-            "providers-place-menu",
-            self.providers.machine.menu_open,
-            trigger,
-            move |_, _| {
-                div()
-                    .flex()
-                    .flex_col()
-                    .min_w(px(200.0))
-                    .children(rows)
-                    .into_any_element()
-            },
-            move |open, _, cx| {
-                let _ = entity.update(cx, |settings, cx| {
-                    settings.providers.machine.menu_open = open;
-                    if open && settings.connections.machines.list.is_empty() {
-                        settings.load_machines(cx);
-                    }
-                    cx.notify();
-                });
-            },
-        )
-        .align(PopoverAlign::Start);
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(6.0))
-            .px(px(6.0))
-            .pt(px(4.0))
-            .pb(px(8.0))
-            .child(
-                div()
-                    .text_size(px(11.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(colors.muted_foreground)
-                    .child("PROVEDORES"),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(2.0))
-                    .text_size(px(12.0))
-                    .text_color(colors.muted_foreground)
-                    .child("em")
-                    .child(menu),
-            )
-            .into_any_element()
+        Some(self.machine_display_name(id))
     }
 
     /// The page for a machine: its agents and the chosen one.
@@ -185,16 +36,70 @@ impl Settings {
         let colors = cx.theme().colors.clone();
         let edge = crate::ui::surface_edge(cx.theme());
         let on = &self.providers.machine;
+        let machine_id = on.place.clone().unwrap_or_default();
         let place = self.place_name().unwrap_or_default();
         let current = on.current().cloned();
-        let list: Vec<AnyElement> = on
-            .catalog
+        let snapshot = self.prepare_snapshot(&machine_id);
+        let uses = self.connections.machines.prepare.mac_uses.as_deref();
+        let (shown, others) = split(&on.catalog, uses, &snapshot);
+        let rows: Vec<AnyElement> = shown
             .iter()
             .map(|provider| {
-                let active = current.as_ref().is_some_and(|c| c.id == provider.id);
-                self.machine_rail_item(provider, active, cx)
+                let chosen = current.as_ref().is_some_and(|c| c.id == provider.id);
+                let read = line(provider, &snapshot, on.accounts.signed_in(&provider.id.0));
+                let id = provider.id.0.clone();
+                let spinner = format!("machine-provider-installing-{id}");
+                list_row(
+                    format!("settings-machine-provider-{id}"),
+                    crate::screens::settings::connections::mark_box(&id, 28.0, cx),
+                    provider.label.clone(),
+                    status_line(&read, &spinner, cx),
+                    chosen,
+                    cx,
+                )
+                .on_click(cx.listener(move |settings, _, _, cx| {
+                    settings.providers.machine.chosen = Some(id.clone());
+                    cx.notify();
+                }))
+                .into_any_element()
             })
             .collect();
+        let rest = (!others.is_empty()).then(|| {
+            let machine = machine_id.clone();
+            let mark = div()
+                .flex_none()
+                .size(px(28.0))
+                .rounded(px(8.0))
+                .border_1()
+                .border_color(colors.border)
+                .bg(colors.card)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(Icon::new("terminal").size(14.0).color(colors.muted_foreground))
+                .into_any_element();
+            let quiet = div()
+                .text_size(px(11.0))
+                .text_color(colors.muted_foreground)
+                .child("Instale quando quiser")
+                .into_any_element();
+            vec![
+                list_separator(cx),
+                list_group("Não usados neste Mac", cx),
+                list_row(
+                    "settings-machine-provider-others".into(),
+                    mark,
+                    "Outros CLIs".into(),
+                    quiet,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |settings, _, _, cx| {
+                    settings.open_ready_sheet(&machine, cx)
+                }))
+                .into_any_element(),
+            ]
+        });
         let note = match &on.read {
             ReadState::Reading if on.catalog.is_empty() => {
                 Some(format!("Lendo os agentes de {place}…"))
@@ -216,24 +121,48 @@ impl Settings {
                 div()
                     .id("providers-page-list")
                     .flex_none()
-                    .w(px(248.0))
+                    .w(px(260.0))
                     .h_full()
                     .overflow_y_scroll()
                     .border_r_1()
                     .border_color(edge)
                     .bg(colors.muted.opacity(0.25))
-                    .p(px(8.0))
-                    .child(self.providers_place_header(cx))
+                    .px(px(8.0))
+                    .py(px(10.0))
+                    .child(
+                        div()
+                            .debug_selector(|| "providers-machine-hostnote".into())
+                            .mx(px(6.0))
+                            .mt(px(2.0))
+                            .mb(px(10.0))
+                            .flex()
+                            .items_start()
+                            .gap(px(6.0))
+                            .text_size(px(11.0))
+                            .line_height(px(16.0))
+                            .text_color(colors.muted_foreground)
+                            .child(
+                                div().pt(px(1.0)).child(
+                                    Icon::new("server")
+                                        .size(12.0)
+                                        .color(colors.muted_foreground),
+                                ),
+                            )
+                            .child(div().flex_1().min_w_0().child(format!(
+                                "Mostrando o que está na {place}. O que está neste Mac não muda."
+                            ))),
+                    )
                     .children(note.map(|note| {
                         div()
                             .debug_selector(|| "providers-machine-note".into())
-                            .px(px(10.0))
+                            .px(px(8.0))
                             .py(px(8.0))
                             .text_size(px(12.0))
                             .text_color(colors.muted_foreground)
                             .child(note)
                     }))
-                    .child(div().flex().flex_col().gap(px(4.0)).children(list)),
+                    .child(div().flex().flex_col().gap(px(1.0)).children(rows))
+                    .children(rest.into_iter().flatten()),
             )
             .child(
                 div()
@@ -248,78 +177,6 @@ impl Settings {
             .into_any_element()
     }
 
-    fn machine_rail_item(
-        &self,
-        provider: &ProviderDescriptor,
-        active: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let colors = cx.theme().colors.clone();
-        let state = agent_state(provider);
-        let who = self.providers.machine.who.get(&provider.id.0);
-        let (line, dot) = state_line(&state, who.map(String::as_str));
-        let id = provider.id.0.clone();
-        let selector = format!("settings-machine-provider-{id}");
-        div()
-            .id(SharedString::from(selector.clone()))
-            .debug_selector(move || selector.clone())
-            .flex()
-            .items_center()
-            .gap(px(10.0))
-            .rounded(px(10.0))
-            .px(px(10.0))
-            .py(px(8.0))
-            .cursor_pointer()
-            .map(|item| {
-                if active {
-                    item.bg(colors.background)
-                        .shadow(card_shadow())
-                        .border_1()
-                        .border_color(colors.border.opacity(0.6))
-                } else {
-                    item.border_1()
-                        .border_color(gpui::transparent_black())
-                        .hover(|item| item.bg(colors.background.opacity(0.6)))
-                }
-            })
-            .on_click(cx.listener(move |settings, _, _, cx| {
-                settings.providers.machine.chosen = Some(id.clone());
-                cx.notify();
-            }))
-            .child(ProviderIcon::new(&provider.id.0).size(16.0).opacity(
-                if state == AgentState::Ready {
-                    1.0
-                } else {
-                    0.45
-                },
-            ))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(px(13.0))
-                            .text_color(colors.foreground.opacity(if active { 1.0 } else { 0.85 }))
-                            .when(active, |label| label.font_weight(FontWeight::MEDIUM))
-                            .child(provider.label.clone()),
-                    )
-                    .child(
-                        div()
-                            .mt(px(2.0))
-                            .flex()
-                            .items_center()
-                            .gap(px(6.0))
-                            .text_size(px(11.0))
-                            .text_color(colors.muted_foreground)
-                            .child(div().flex_none().size(px(6.0)).rounded_full().bg(dot))
-                            .child(div().truncate().child(line)),
-                    ),
-            )
-            .into_any_element()
-    }
-
     fn machine_provider_detail(
         &self,
         provider: &ProviderDescriptor,
@@ -330,199 +187,394 @@ impl Settings {
         let on = &self.providers.machine;
         let id = provider.id.0.clone();
         let state = agent_state(provider);
-        let who = on.who.get(&id).cloned();
-        let (line, dot) = state_line(&state, None);
-        let problem = match &state {
-            AgentState::Problem(reason) => Some(reason.clone()),
-            _ => None,
-        };
         let machine_id = on.place.clone().unwrap_or_default();
         let agent = MachineAgent {
             id: id.clone(),
             label: provider.label.clone(),
             state: state.clone(),
-            signed_in_as: who.clone(),
+            signed_in_as: on.who.get(&id).cloned(),
         };
-        let setup = self.setup_button(&machine_id, &agent, cx);
         let pending = on.pending.contains(&id);
-        let error = on.errors.get(&id).cloned();
-        let header = div()
-            .flex()
-            .items_start()
-            .gap(px(12.0))
-            .px(px(24.0))
-            .pt(px(24.0))
-            .pb(px(20.0))
-            .child(div().mt(px(2.0)).child(ProviderIcon::new(&id).size(20.0)))
-            .child(
+        // Under the title: its version and folder there, else its state.
+        let mut under = Vec::new();
+        match (on.versions.get(&id), &state) {
+            (Some(cli), _) => under.push(head_note(
+                format!(
+                    "Versão {} · em {}",
+                    dcc_providers::cli_updates::short_version(&cli.version),
+                    cli.folder
+                ),
+                cx,
+            )),
+            (None, AgentState::NotInstalled) => {
+                under.push(head_note(format!("Não está instalado na {place}."), cx))
+            }
+            _ => {}
+        }
+        let step = self.prepare_step(&machine_id, &id).cloned();
+        let installing = step.as_ref().is_some_and(|step| step.running());
+        if let (
+            Some(crate::data::machine_prepare::Step::Failed { message }),
+            AgentState::NotInstalled | AgentState::Problem(_),
+        ) = (&step, &state)
+        {
+            under.push(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .flex()
-                            .items_baseline()
-                            .gap(px(8.0))
-                            .child(
-                                div()
-                                    .text_size(px(16.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(provider.label.clone()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.0))
-                                    .text_color(colors.muted_foreground)
-                                    .child(format!("em {place}")),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .mt(px(6.0))
-                            .flex()
-                            .items_center()
-                            .gap(px(6.0))
-                            .text_size(px(12.0))
-                            .text_color(colors.muted_foreground)
-                            .child(div().size(px(6.0)).rounded_full().bg(dot))
-                            .child(line),
-                    )
-                    .children(problem.map(|problem| {
-                        div()
-                            .mt(px(8.0))
-                            .text_size(px(12.0))
-                            .line_height(px(19.5))
-                            .text_color(tw::AMBER_500.hsla())
-                            .child(problem)
-                    })),
-            )
-            .children(setup)
-            .child({
-                let toggle_id = id.clone();
-                let this = cx.entity().downgrade();
-                Switch::new("settings-machine-provider-enabled", provider.enabled)
-                    .disabled(pending)
-                    .on_toggle(move |on, _, cx| {
-                        let id = toggle_id.clone();
-                        let _ = this.update(cx, |settings, cx| {
-                            settings.set_machine_availability(id, on, cx)
-                        });
-                    })
-            });
-        let account = div()
-            .debug_selector(|| "settings-machine-provider-account".into())
-            .text_size(px(12.5))
-            .text_color(colors.foreground)
-            .child(match (&who, &state) {
-                (Some(who), _) => who.clone(),
-                (None, AgentState::Ready) => {
-                    format!("A conta em que o {} entrou em {place}.", provider.label)
-                }
-                _ => "Ninguém entrou ainda.".into(),
-            });
-        let usage = on.usage.get(&id).map(|usage| {
-            let windows: Vec<String> = usage
-                .windows
-                .iter()
-                .map(|window| {
-                    let label = match crate::data::provider_usage::window_label(window) {
-                        Ok(key) => cx.t(&format!("settings.model.{key}")).to_string(),
-                        Err(spelled) => spelled,
-                    };
-                    format!("{label}: {:.0}% usado", window.used_percent)
+                    .mt(px(6.0))
+                    .text_size(px(12.0))
+                    .line_height(px(18.0))
+                    .text_color(tw::AMBER_500.hsla())
+                    .child(format!("Não instalou: {message}"))
+                    .into_any_element(),
+            );
+        } else if let AgentState::Problem(reason) = &state {
+            under.push(
+                div()
+                    .mt(px(6.0))
+                    .text_size(px(12.0))
+                    .line_height(px(18.0))
+                    .text_color(tw::AMBER_500.hsla())
+                    .child(reason.clone())
+                    .into_any_element(),
+            );
+        }
+        if let Some(error) = on.errors.get(&id) {
+            under.push(
+                div()
+                    .mt(px(6.0))
+                    .text_size(px(12.0))
+                    .text_color(colors.destructive)
+                    .child(error.clone())
+                    .into_any_element(),
+            );
+        }
+        let mut trailing: Vec<AnyElement> = Vec::new();
+        // Signing in goes by the Contas card when the agent keeps several.
+        if !installing && (state != AgentState::SignedOut || !provider.capabilities.supports_accounts)
+        {
+            trailing.extend(self.setup_button(&machine_id, &agent, cx));
+        }
+        trailing.push(
+            div()
+                .flex_none()
+                .text_size(px(12.0))
+                .text_color(colors.muted_foreground)
+                .child(if pending {
+                    "Salvando…"
+                } else if provider.enabled {
+                    "Ligado"
+                } else {
+                    "Desligado"
                 })
-                .collect();
-            detail_section(
-                "Uso do plano".into(),
-                None,
+                .into_any_element(),
+        );
+        trailing.push({
+            let toggle_id = id.clone();
+            let this = cx.entity().downgrade();
+            Switch::new("settings-machine-provider-enabled", provider.enabled)
+                .disabled(pending)
+                .on_toggle(move |on, _, cx| {
+                    let id = toggle_id.clone();
+                    let _ = this.update(cx, |settings, cx| {
+                        settings.set_machine_availability(id, on, cx)
+                    });
+                })
+                .into_any_element()
+        });
+        let head = detail_head(
+            crate::screens::settings::connections::mark_box(&id, 40.0, cx),
+            provider.label.clone(),
+            where_pill("server", format!("na {place}"), cx),
+            under,
+            trailing,
+            cx,
+        );
+        let installed = state != AgentState::NotInstalled;
+        let accounts = installed.then(|| self.machine_accounts_card(provider, place, cx));
+        let usage = self.machine_usage_card(provider, cx);
+        let update = installed.then(|| self.machine_update_card(&id, &provider.label, cx));
+        let models = (!provider.models.is_empty()).then(|| {
+            card(
+                "Modelos".into(),
+                Some(format!("Lidos do {} da {place}", short_label(&provider.label)).into()),
                 div()
-                    .text_size(px(12.5))
-                    .child(windows.join(" · "))
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(6.0))
+                    .children(provider.models.iter().map(|model| {
+                        if model.recommended {
+                            chip(format!("{} · recomendado", model.label), ChipTone::Ok, cx)
+                        } else {
+                            chip(model.label.clone(), ChipTone::Plain, cx)
+                        }
+                    }))
                     .into_any_element(),
                 cx,
             )
         });
-        let update = (state != AgentState::NotInstalled)
-            .then(|| self.machine_update_section(&id, &provider.label, place, cx));
-        let models: Vec<String> = provider
-            .models
-            .iter()
-            .map(|model| model.label.clone())
-            .collect();
         div()
             .debug_selector(|| "settings-machine-provider-detail".into())
-            .child(header)
-            .children(error.map(|error| {
-                div()
-                    .px(px(24.0))
-                    .pb(px(12.0))
-                    .text_size(px(12.0))
-                    .text_color(colors.destructive)
-                    .child(error)
-            }))
-            .child(detail_section(
-                "Conta".into(),
-                Some(format!("Quem roda as tarefas do {} em {place}.", provider.label).into()),
-                account.into_any_element(),
-                cx,
-            ))
-            .children(usage)
-            .children(update)
-            .when(!models.is_empty(), |detail| {
-                detail.child(detail_section(
-                    "Modelos".into(),
-                    Some(format!("Lidos da CLI de {place}.").into()),
-                    div()
-                        .text_size(px(12.5))
-                        .child(models.join(", "))
-                        .into_any_element(),
-                    cx,
-                ))
-            })
+            .flex()
+            .flex_col()
+            .gap(px(16.0))
+            .px(px(28.0))
+            .py(px(22.0))
+            .child(head)
+            .children(accounts)
+            .children(pair(usage.into_iter().chain(update).collect()))
+            .children(models)
             .into_any_element()
     }
 
-    /// "Atualização": the CLI's version there and, when newer is out, an
-    /// update run in a shell of the machine.
-    fn machine_update_section(
+    /// "Contas": the machine's own login and, for an agent that keeps
+    /// several, each named account there and "Adicionar conta na VPS".
+    fn machine_accounts_card(
         &self,
-        id: &str,
-        label: &str,
+        provider: &ProviderDescriptor,
         place: &str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        use crate::ui::{Button, ButtonSize, ButtonVariant};
+        let on = &self.providers.machine;
+        let machine_id = on.place.clone().unwrap_or_default();
+        let id = provider.id.0.clone();
+        let label = provider.label.clone();
+        let entrar = |account: Option<String>, cx: &mut Context<Self>| {
+            let (machine, provider_id, label) = (machine_id.clone(), id.clone(), label.clone());
+            let selector = format!(
+                "machine-account-sign-in-{}",
+                account.as_deref().unwrap_or("default")
+            );
+            Button::new(SharedString::from(selector))
+                .variant(ButtonVariant::Outline)
+                .size(ButtonSize::Sm)
+                .text_size(12.0)
+                .disabled(self.connections.machines.sign_in.is_some())
+                .on_click(cx.listener(move |settings, _, window, cx| {
+                    let account = account
+                        .clone()
+                        .map(crate::screens::settings::connections::ForAccount::Existing);
+                    settings.sign_in_on_machine(
+                        &machine,
+                        &provider_id,
+                        &label,
+                        account,
+                        window,
+                        cx,
+                    )
+                }))
+                .child("Entrar")
+                .into_any_element()
+        };
+        let connected = |cx: &mut Context<Self>| {
+            chip("Conectada".into(), ChipTone::Ok, cx).into_any_element()
+        };
+        let mut rows = Vec::new();
+        if provider.capabilities.supports_accounts {
+            let default = on.accounts.status.get(&(id.clone(), None));
+            let signed_in = default.is_some_and(|status| status.signed_in());
+            let found = default.and_then(|status| status.status.clone());
+            let name = found
+                .as_ref()
+                .and_then(|status| status.email.clone())
+                .unwrap_or_else(|| format!("Login da {place}"));
+            let line = match found.as_ref().and_then(|status| status.plan.clone()) {
+                Some(plan) if signed_in => format!("{plan} · padrão nesta máquina"),
+                _ => "Padrão nesta máquina".into(),
+            };
+            rows.push(account_row(
+                "machine-account-default".into(),
+                name,
+                line,
+                if signed_in {
+                    connected(cx)
+                } else {
+                    entrar(None, cx)
+                },
+                cx,
+            ));
+            for account in of_provider(&on.accounts.list, &id) {
+                let status = on
+                    .accounts
+                    .status
+                    .get(&(id.clone(), Some(account.id.clone())));
+                let signed_in = status.is_some_and(|status| status.signed_in());
+                let line = status
+                    .and_then(|status| status.who())
+                    .unwrap_or_else(|| "Ninguém entrou ainda".into());
+                rows.push(account_row(
+                    format!("machine-account-{}", account.id),
+                    account.label.clone(),
+                    line,
+                    if signed_in {
+                        connected(cx)
+                    } else {
+                        entrar(Some(account.id.clone()), cx)
+                    },
+                    cx,
+                ));
+            }
+            let (machine, provider_id, label) = (machine_id.clone(), id.clone(), label.clone());
+            let colors = cx.theme().colors.clone();
+            rows.push(
+                div()
+                    .py(px(7.0))
+                    .child(
+                        Button::new("machine-account-add")
+                            .variant(ButtonVariant::Ghost)
+                            .size(ButtonSize::Sm)
+                            .text_size(11.5)
+                            .disabled(
+                                on.adding_account || self.connections.machines.sign_in.is_some(),
+                            )
+                            .on_click(cx.listener(move |settings, _, window, cx| {
+                                settings.add_machine_account(
+                                    &machine,
+                                    &provider_id,
+                                    &label,
+                                    window,
+                                    cx,
+                                )
+                            }))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.0))
+                                    .text_color(colors.muted_foreground)
+                                    .child(Icon::new("plus").size(13.0))
+                                    .child(format!("Adicionar conta na {}", place)),
+                            ),
+                    )
+                    .into_any_element(),
+            );
+        } else {
+            let state = agent_state(provider);
+            let who = on.who.get(&id).cloned();
+            let ready = state == AgentState::Ready;
+            rows.push(account_row(
+                "machine-account-default".into(),
+                who.clone()
+                    .or_else(|| ready.then(|| format!("Login da {place}")))
+                    .unwrap_or_else(|| "Ninguém entrou ainda".into()),
+                "Padrão nesta máquina".into(),
+                if ready {
+                    connected(cx)
+                } else {
+                    div().into_any_element()
+                },
+                cx,
+            ));
+        }
+        card(
+            "Contas".into(),
+            Some(
+                format!(
+                    "Os logins ficam guardados na {}. As contas deste Mac continuam como estão.",
+                    place
+                )
+                .into(),
+            ),
+            div()
+                .debug_selector(|| "settings-machine-provider-account".into())
+                .children(hairlines(rows, cx))
+                .into_any_element(),
+            cx,
+        )
+    }
+
+    /// "Uso do plano" of the machine's own login.
+    fn machine_usage_card(
+        &self,
+        provider: &ProviderDescriptor,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let on = &self.providers.machine;
+        let usage = on.usage.get(&provider.id.0)?;
+        if usage.windows.is_empty() {
+            return None;
+        }
+        let bars: Vec<AnyElement> = usage
+            .windows
+            .iter()
+            .map(|window| {
+                let label = match crate::data::provider_usage::window_label(window) {
+                    Ok(key) => cx.t(&format!("settings.model.{key}")).to_string(),
+                    Err(spelled) => spelled,
+                };
+                usage_bar(label, window.used_percent, cx)
+            })
+            .collect();
+        let whose = on
+            .accounts
+            .status
+            .get(&(provider.id.0.clone(), None))
+            .and_then(|status| status.status.as_ref())
+            .and_then(|status| status.email.clone());
+        Some(card(
+            "Uso do plano".into(),
+            whose.map(Into::into),
+            div()
+                .debug_selector(|| "settings-machine-provider-usage".into())
+                .flex()
+                .flex_col()
+                .gap(px(9.0))
+                .children(bars)
+                .into_any_element(),
+            cx,
+        ))
+    }
+
+    /// "Atualização": the CLI's version there and, when newer is out, its
+    /// update run in a shell of the machine.
+    fn machine_update_card(
+        &self,
+        id: &str,
+        label: &str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         use dcc_providers::cli_updates::short_version;
         let colors = cx.theme().colors.clone();
-        let text = |text: String| {
+        let on = &self.providers.machine;
+        let version = on
+            .versions
+            .get(id)
+            .map(|cli| short_version(&cli.version));
+        let quiet = |text: String| {
             div()
-                .debug_selector(|| "settings-machine-provider-update".into())
-                .text_size(px(12.5))
-                .text_color(colors.foreground)
+                .text_size(px(12.0))
+                .text_color(colors.muted_foreground)
                 .child(text)
                 .into_any_element()
         };
-        let content = match &self.providers.machine.updates {
-            Updates::Checking => text("Conferindo se há versão nova…".into()),
-            Updates::Failed(error) => text(error.clone()),
+        let content = match &on.updates {
+            Updates::Checking => quiet("Conferindo se há versão nova…".into()),
+            Updates::Failed(error) => quiet(error.clone()),
             Updates::Found(found) => match found.get(id) {
-                None => text("Em dia.".into()),
+                None => div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(chip("Em dia".into(), ChipTone::Ok, cx))
+                    .children(version.map(quiet))
+                    .into_any_element(),
                 Some(update) => {
                     let command = update.terminal_command.clone();
                     let (machine_id, agent_id, agent_label) = (
-                        self.providers.machine.place.clone().unwrap_or_default(),
+                        on.place.clone().unwrap_or_default(),
                         id.to_string(),
                         label.to_string(),
                     );
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(12.0))
-                        .child(text(format!(
-                            "{} instalada · {} disponível",
-                            short_version(&update.installed),
-                            short_version(&update.latest)
-                        )))
+                        .gap(px(8.0))
+                        .child(chip(
+                            format!("{} disponível", short_version(&update.latest)),
+                            ChipTone::Attention,
+                            cx,
+                        ))
+                        .child(quiet(short_version(&update.installed)))
+                        .child(div().flex_1())
                         .child(
                             Button::new(SharedString::from(format!("machine-cli-update-{id}")))
                                 .variant(ButtonVariant::Outline)
@@ -546,11 +598,19 @@ impl Settings {
                 }
             },
         };
-        detail_section(
+        card(
             "Atualização".into(),
-            Some(format!("A versão do {label} em {place}.").into()),
-            content,
+            None,
+            div()
+                .debug_selector(|| "settings-machine-provider-update".into())
+                .child(content)
+                .into_any_element(),
             cx,
         )
     }
+}
+
+/// "Claude Code" reads "Claude" in "Lidos do Claude da VPS".
+fn short_label(label: &str) -> &str {
+    label.strip_suffix(" Code").unwrap_or(label)
 }

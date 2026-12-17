@@ -105,6 +105,14 @@ impl Shell {
                     }
                 });
             }
+            SettingsEvent::AddMachine => {
+                cx.defer_in(window, move |shell, window, cx| {
+                    shell.open_place(crate::screens::settings::SectionId::Connections, window, cx);
+                    if let Some((_, page, _)) = &shell.place {
+                        page.update(cx, |page, cx| page.start_adding_machine(cx));
+                    }
+                });
+            }
             SettingsEvent::Theme(theme) => {
                 self.update_prefs(|prefs| prefs.theme = *theme);
                 crate::theme::Theme::init(*theme, cx);

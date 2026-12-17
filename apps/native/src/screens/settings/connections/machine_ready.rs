@@ -125,7 +125,7 @@ impl Settings {
         }
     }
 
-    pub(super) fn open_ready_sheet(&mut self, machine_id: &str, cx: &mut Context<Self>) {
+    pub(in crate::screens::settings) fn open_ready_sheet(&mut self, machine_id: &str, cx: &mut Context<Self>) {
         let ready = &mut self.connections.machines.ready;
         ready.open = Some(machine_id.to_string());
         ready.git_edit = None;
@@ -202,7 +202,7 @@ impl Settings {
     ) {
         match row.action {
             Some(Action::SignIn) => {
-                self.sign_in_on_machine(machine_id, &row.id, &row.label, window, cx)
+                self.sign_in_on_machine(machine_id, &row.id, &row.label, None, window, cx)
             }
             Some(Action::Terminal) => {
                 if let Some(command) = super::machine_sign_in::terminal_login(&row.id) {

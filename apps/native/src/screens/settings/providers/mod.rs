@@ -6,8 +6,11 @@
 mod account_rows;
 mod accounts;
 mod antigravity;
+mod detail_card;
+mod mac_cli;
 mod on_machine;
 mod on_machine_view;
+mod place_bar;
 mod runtime;
 mod usage;
 mod usage_resets;
@@ -15,6 +18,7 @@ mod view;
 
 #[cfg(test)]
 pub(super) use accounts::Status as AccountStatusView;
+pub(super) use on_machine::older_machine;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -58,6 +62,8 @@ pub(super) struct Providers {
     pub(super) antigravity: antigravity::Antigravity,
     /// "em [máquina ▾]": another machine's agents instead of this computer's.
     pub(super) machine: on_machine::OnMachine,
+    /// This Mac's CLIs' versions, for the detail.
+    pub(super) mac_cli: mac_cli::MacCli,
     _inputs: Vec<Subscription>,
 }
 
@@ -109,6 +115,7 @@ impl Providers {
             usage: usage::Usage::default(),
             antigravity: antigravity::Antigravity::default(),
             machine: on_machine::OnMachine::default(),
+            mac_cli: mac_cli::MacCli::default(),
             _inputs: inputs,
         }
     }

@@ -1,121 +1,10 @@
-//! What Settings → Providers says about each provider (`catalog-text.ts`,
-//! `provider-setup-message.ts`, `providers-settings.logic.ts`): the catalog
-//! comes in English, so known providers, model descriptions and the setup
-//! reasons DCC's adapters write are said through the catalog; anything else
-//! shows as written. And the one line under each name in the list.
+//! What Settings → Providers says about each provider
+//! (`provider-setup-message.ts`, `providers-settings.logic.ts`): the setup
+//! reasons DCC's adapters write, in English, are said through the catalog;
+//! anything else shows as written. And the one line under each name in the
+//! list.
 
 use dcc_core::domain::provider::{HealthStatus, ProviderDescriptor};
-
-/// `KNOWN_PROVIDERS`: `catalogText.provider.<id>`.
-const KNOWN_PROVIDERS: [&str; 7] = [
-    "claude_code",
-    "codex",
-    "cursor",
-    "grok",
-    "antigravity",
-    "gemini",
-    "droid",
-];
-
-/// `MODEL_DESCRIPTION_KEYS`: exact backend description → `catalogText.model.<key>`.
-const MODEL_DESCRIPTIONS: [(&str, &str); 24] = [
-    (
-        "Most capable Claude model for demanding reasoning and long-horizon agentic work.",
-        "claudeFable",
-    ),
-    (
-        "Everyday and complex tasks with a 1M-token context window.",
-        "claudeOpus",
-    ),
-    ("Most efficient for simpler tasks.", "efficientSimple"),
-    (
-        "Fastest and cheapest Claude model for quick follow-ups and subagent work.",
-        "claudeHaiku",
-    ),
-    (
-        "Previous small model; use it on Claude Code older than 2.1.293.",
-        "claudeHaikuPrevious",
-    ),
-    (
-        "Frontier intelligence for the most demanding work.",
-        "frontier",
-    ),
-    (
-        "Latest workhorse model for coding and everyday work.",
-        "latestWorkhorse",
-    ),
-    (
-        "Fast and affordable model for easier tasks.",
-        "fastAffordable",
-    ),
-    ("Previous generation workhorse model.", "previousWorkhorse"),
-    ("Older generation workhorse model.", "olderWorkhorse"),
-    (
-        "Older balanced model for straightforward work.",
-        "olderBalanced",
-    ),
-    ("Older fast and efficient model.", "olderFast"),
-    ("Legacy coding model.", "legacyCoding"),
-    (
-        "Use Cursor's recommended model for this account.",
-        "cursorAuto",
-    ),
-    (
-        "Model reported by Cursor Agent CLI for this account.",
-        "cursorReported",
-    ),
-    (
-        "Latest Grok Build model for coding, agentic tasks, and knowledge work through the local ACP CLI.",
-        "grokLatest",
-    ),
-    (
-        "Use the default model offered to this Google account.",
-        "antigravityDefault",
-    ),
-    (
-        "Model available to the authenticated Antigravity account.",
-        "antigravityAccount",
-    ),
-    (
-        "Latest stable model for long-horizon coding and agentic workflows. CLI availability depends on the account rollout.",
-        "geminiLatest",
-    ),
-    (
-        "Stable long-context model with the broadest CLI compatibility.",
-        "geminiStable",
-    ),
-    (
-        "Use Droid's default model selection for this account.",
-        "droidAuto",
-    ),
-    (
-        "Fast Gemini option when available in the local Droid account.",
-        "droidGeminiFast",
-    ),
-    (
-        "High capability coding model routed through Droid.",
-        "droidHighCapability",
-    ),
-    (
-        "Latest high-reasoning OpenAI option exposed by Droid.",
-        "droidOpenAiLatest",
-    ),
-];
-
-/// `providerDescriptionText`: the key to try (then the catalog's own text).
-pub fn provider_description_key(provider_id: &str) -> Option<String> {
-    KNOWN_PROVIDERS
-        .contains(&provider_id)
-        .then(|| format!("catalogText.provider.{provider_id}"))
-}
-
-/// `modelDescriptionText`
-pub fn model_description_key(description: &str) -> Option<String> {
-    MODEL_DESCRIPTIONS
-        .iter()
-        .find(|(text, _)| *text == description.trim())
-        .map(|(_, key)| format!("catalogText.model.{key}"))
-}
 
 /// `providerSetupMessage` + `localizedProviderSetupReason`: the key and its
 /// `command` / `binary` values, for a reason DCC's adapters write.
@@ -277,11 +166,6 @@ mod tests {
             "providerSetup.runtimeMissing"
         );
         assert_eq!(read("something else"), None);
-        assert_eq!(
-            model_description_key(" Older fast and efficient model. ").as_deref(),
-            Some("catalogText.model.olderFast")
-        );
-        assert_eq!(provider_description_key("nope"), None);
     }
 
     #[test]

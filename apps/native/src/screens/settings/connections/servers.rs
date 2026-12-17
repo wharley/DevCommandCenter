@@ -167,6 +167,11 @@ impl Settings {
         }
     }
 
+    /// "+" beside Provedores' places: the form to add a machine, clean.
+    pub fn start_adding_machine(&mut self, cx: &mut Context<Self>) {
+        self.open_add_server(true, cx);
+    }
+
     /// "+ Adicionar servidor" (and "Adicionar outro": a clean form).
     pub(super) fn open_add_server(&mut self, clean: bool, cx: &mut Context<Self>) {
         let servers = &mut self.connections.servers;

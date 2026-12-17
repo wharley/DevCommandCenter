@@ -4,7 +4,9 @@
 //! (shown big, copied as the browser opens); Claude a link whose page shows
 //! a code to paste back; Grok and Cursor a link the CLI waits on. It closes
 //! itself once the machine says the login ended. "Usar o terminal da VPS"
-//! falls back to the CLI's login in a shell of the machine.
+//! falls back to the CLI's login in a shell of the machine. The same dialog
+//! signs a named account of the machine in, and "Adicionar conta do Claude
+//! na VPS" adds one: it asks the account's name too.
 
 use std::time::Duration;
 
@@ -30,8 +32,27 @@ pub(in crate::screens::settings) enum SignInEvent {
     Closed,
 }
 
+/// The account a login is for: one the machine keeps, or one just made by
+/// "Adicionar conta" (named when it ends, removed when it does not).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::screens::settings) enum ForAccount {
+    Existing(String),
+    New(String),
+}
+
+impl ForAccount {
+    fn id(&self) -> &str {
+        match self {
+            ForAccount::Existing(id) | ForAccount::New(id) => id,
+        }
+    }
+}
+
 pub(in crate::screens::settings) struct MachineSignIn {
     provider_id: String,
+    account: Option<ForAccount>,
+    /// "Nome da conta" of a new account.
+    name: Entity<TextInput>,
     label: String,
     machine: String,
     api: DesktopApi,
@@ -52,6 +73,7 @@ impl EventEmitter<SignInEvent> for MachineSignIn {}
 impl MachineSignIn {
     pub fn new(
         provider_id: String,
+        account: Option<ForAccount>,
         label: String,
         machine: String,
         api: DesktopApi,
@@ -59,6 +81,7 @@ impl MachineSignIn {
         cx: &mut Context<Self>,
     ) -> Self {
         let code = cx.new(|cx| TextInput::new(window, cx).with_placeholder("Cole aqui"));
+        let name = cx.new(|cx| TextInput::new(window, cx).with_placeholder("Zedy"));
         let code_events = cx.subscribe(&code, |this: &mut Self, _, event, cx| match event {
             TextInputEvent::Submitted => this.send_code(cx),
             TextInputEvent::Changed => cx.notify(),
@@ -66,6 +89,8 @@ impl MachineSignIn {
         });
         let mut dialog = Self {
             provider_id,
+            account,
+            name,
             label,
             machine,
             api,
@@ -82,6 +107,28 @@ impl MachineSignIn {
         dialog
     }
 
+    /// The new account and the name typed for it.
+    pub(in crate::screens::settings) fn new_account(&self, cx: &gpui::App) -> Option<(String, String)> {
+        match &self.account {
+            Some(ForAccount::New(id)) => Some((id.clone(), self.name.read(cx).text().trim().to_string())),
+            _ => None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(in crate::screens::settings) fn type_for_test(
+        &mut self,
+        code: &str,
+        name: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.code
+            .update(cx, |input, cx| input.set_text(code, cx));
+        self.name
+            .update(cx, |input, cx| input.set_text(name, cx));
+        cx.notify();
+    }
+
     fn kind(&self) -> Kind {
         kind(&self.provider_id).unwrap_or(Kind::Link)
     }
@@ -92,12 +139,13 @@ impl MachineSignIn {
         self.opened = false;
         self.sending = false;
         let (api, provider) = (self.api.clone(), self.provider_id.clone());
+        let account = self.account.as_ref().map(|account| account.id().to_string());
         self._follow = Some(cx.spawn(async move |this, cx| {
             let started = cx
                 .background_executor()
                 .spawn({
                     let api = api.clone();
-                    async move { api.machine_sign_in(&provider) }
+                    async move { api.machine_sign_in(&provider, account.as_deref()) }
                 })
                 .await;
             let mut flow = match started {
@@ -276,7 +324,7 @@ fn step_row(number: Option<&'static str>, text: &str, cx: &gpui::App) -> gpui::D
 }
 
 /// The provider's mark in the 40px box of the sheet's header (`.pvbox.lg`).
-pub(super) fn mark_box(provider_id: &str, size: f32, cx: &gpui::App) -> AnyElement {
+pub(in crate::screens::settings) fn mark_box(provider_id: &str, size: f32, cx: &gpui::App) -> AnyElement {
     let colors = &cx.theme().colors;
     let mark = if provider_id == "github" {
         Icon::new("github")
@@ -303,7 +351,48 @@ pub(super) fn mark_box(provider_id: &str, size: f32, cx: &gpui::App) -> AnyEleme
 }
 
 impl MachineSignIn {
+    /// What the login needs, and "3 Nome da conta" for a new account.
     fn body(&self, cx: &mut Context<Self>) -> AnyElement {
+        let steps = self.steps(cx);
+        let prompting = matches!(
+            self.flow.as_ref().map(|flow| &flow.state),
+            Some(State::Prompt { .. })
+        );
+        if !prompting || !matches!(self.account, Some(ForAccount::New(_))) {
+            return steps;
+        }
+        let colors = cx.theme().colors.clone();
+        div()
+            .flex()
+            .flex_col()
+            .child(steps)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .px(px(22.0))
+                    .pb(px(16.0))
+                    .mt(px(-2.0))
+                    .child(step_row(Some("3"), "Nome da conta", cx).mb(px(8.0)))
+                    .child(
+                        div()
+                            .debug_selector(|| "machine-sign-in-name".into())
+                            .flex()
+                            .items_center()
+                            .h(px(32.0))
+                            .px(px(10.0))
+                            .rounded(px(8.0))
+                            .border_1()
+                            .border_color(colors.border)
+                            .bg(colors.background)
+                            .text_size(px(12.5))
+                            .child(self.name.clone()),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn steps(&self, cx: &mut Context<Self>) -> AnyElement {
         let colors = cx.theme().colors.clone();
         let mono = cx.theme().fonts.mono.clone();
         let column = div().flex().flex_col().px(px(22.0)).pb(px(16.0));
@@ -455,12 +544,13 @@ impl MachineSignIn {
         let colors = cx.theme().colors.clone();
         let state = self.flow.as_ref().map(|flow| flow.state.clone());
         let failed = self.error.is_some() || matches!(state, Some(State::Failed { .. }));
-        let terminal = Button::new("machine-sign-in-terminal")
+        // A shell logs the machine's own login in, not one of its accounts.
+        let terminal = self.account.is_none().then(|| Button::new("machine-sign-in-terminal")
             .variant(ButtonVariant::Ghost)
             .size(ButtonSize::Sm)
             .text_size(11.5)
             .on_click(cx.listener(|this, _, _, cx| this.use_terminal(cx)))
-            .child(format!("Usar o terminal da {}", self.machine));
+            .child(format!("Usar o terminal da {}", self.machine)));
         let bar = div()
             .flex()
             .items_center()
@@ -473,7 +563,7 @@ impl MachineSignIn {
         if failed {
             return bar
                 .child(div().flex_1())
-                .child(terminal)
+                .children(terminal)
                 .child(
                     Button::new("machine-sign-in-retry")
                         .size(ButtonSize::Sm)
@@ -526,7 +616,7 @@ impl MachineSignIn {
                     .text_color(colors.muted_foreground)
                     .child(format!("Esperando a {} confirmar…", self.machine)),
             )
-            .child(div().flex_none().child(terminal))
+            .children(terminal.map(|terminal| div().flex_none().child(terminal)))
             .into_any_element()
     }
 }
@@ -549,10 +639,18 @@ impl Render for MachineSignIn {
         let colors = cx.theme().colors.clone();
         let close = cx.entity().downgrade();
         let close_button = cx.entity().downgrade();
+        let adding = matches!(self.account, Some(ForAccount::New(_)));
         let title = if self.provider_id == "github" {
             format!("Entrar no GitHub na {}", self.machine)
+        } else if adding {
+            format!("Adicionar conta do {} na {}", self.label, self.machine)
         } else {
             format!("Entrar no {} na {}", self.label, self.machine)
+        };
+        let subtitle = if adding {
+            "Ex.: Zedy. As contas deste Mac não mudam.".to_string()
+        } else {
+            format!("O login fica guardado na {}.", self.machine)
         };
         let body = self.body(cx);
         let footer = self.footer(cx);
@@ -588,7 +686,7 @@ impl Render for MachineSignIn {
                                 .mt(px(3.0))
                                 .text_size(px(12.0))
                                 .text_color(colors.muted_foreground)
-                                .child(format!("O login fica guardado na {}.", self.machine)),
+                                .child(subtitle),
                         ),
                 )
                 .child(
@@ -620,6 +718,7 @@ impl super::super::Settings {
         machine_id: &str,
         provider_id: &str,
         label: &str,
+        account: Option<ForAccount>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -634,6 +733,7 @@ impl super::super::Settings {
         let dialog = cx.new(|cx| {
             MachineSignIn::new(
                 provider_id.to_string(),
+                account,
                 label.to_string(),
                 machine.clone(),
                 api,
@@ -646,8 +746,23 @@ impl super::super::Settings {
             provider_id.to_string(),
             label.to_string(),
         );
-        let events = cx.subscribe_in(&dialog, window, move |settings, _, event, window, cx| {
+        let events = cx.subscribe_in(&dialog, window, move |settings, dialog, event, window, cx| {
             settings.connections.machines.sign_in = None;
+            // A new account is named once in, and goes when it never was.
+            if let Some((account, name)) = dialog.read(cx).new_account(cx) {
+                let signed_in = matches!(event, SignInEvent::SignedIn);
+                settings.end_new_machine_account(&id, account, name, signed_in, cx);
+                if !signed_in {
+                    if matches!(event, SignInEvent::UseTerminal) {
+                        crate::ui::Toaster::error(
+                            super::super::providers::older_machine("HTTP 404".into()),
+                            cx,
+                        );
+                    }
+                    cx.notify();
+                    return;
+                }
+            }
             match event {
                 SignInEvent::SignedIn => {
                     let who = if provider == "github" {
@@ -682,6 +797,91 @@ impl super::super::Settings {
             _events: events,
         });
         cx.notify();
+    }
+
+    /// "Adicionar conta na VPS": the machine keeps a new account of the
+    /// agent, and the dialog signs it in and asks its name.
+    pub(in crate::screens::settings) fn add_machine_account(
+        &mut self,
+        machine_id: &str,
+        provider_id: &str,
+        label: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(api) = self.general.api() else {
+            return;
+        };
+        if self.connections.machines.sign_in.is_some() || self.providers.machine.adding_account {
+            return;
+        }
+        self.providers.machine.adding_account = true;
+        cx.notify();
+        let (machine, provider, label) = (
+            machine_id.to_string(),
+            provider_id.to_string(),
+            label.to_string(),
+        );
+        let api = api.on_machine(machine_id);
+        cx.spawn_in(window, async move |this, cx| {
+            let asked = provider.clone();
+            let made = cx
+                .background_executor()
+                .spawn(async move { api.create_provider_account(&asked, "Nova conta") })
+                .await;
+            let _ = this.update_in(cx, |settings, window, cx| {
+                settings.providers.machine.adding_account = false;
+                match made {
+                    Ok(account) => settings.sign_in_on_machine(
+                        &machine,
+                        &provider,
+                        &label,
+                        Some(ForAccount::New(account.id)),
+                        window,
+                        cx,
+                    ),
+                    Err(error) => crate::ui::Toaster::error(
+                        super::super::providers::older_machine(error.to_string()),
+                        cx,
+                    ),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The new account's login ended: named as typed, or removed.
+    fn end_new_machine_account(
+        &mut self,
+        machine_id: &str,
+        account: String,
+        name: String,
+        signed_in: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(api) = self.general.api() else {
+            return;
+        };
+        let api = api.on_machine(machine_id);
+        let machine = machine_id.to_string();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .spawn(async move {
+                    if !signed_in {
+                        let _ = api.remove_provider_account(&account);
+                    } else if !name.is_empty() {
+                        let _ = api.rename_provider_account(&account, &name);
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |settings, cx| {
+                if settings.providers.machine.place.as_deref() == Some(machine.as_str()) {
+                    settings.load_machine_providers(cx);
+                }
+            });
+        })
+        .detach();
     }
 
     pub(in crate::screens::settings) fn machine_sign_in_dialog(&self) -> Option<AnyElement> {

@@ -10,9 +10,7 @@ use super::super::Settings;
 use super::machines::Reach;
 use super::view::card;
 use crate::data::machine_agents::{AgentState, MachineAgent};
-use crate::data::machine_prepare::Step;
 use crate::data::machines::Machine;
-use crate::project::ProviderIcon;
 use crate::theme::{ActiveTheme, StateTone};
 use crate::ui::{
     Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, Icon, card_shadow, spinner,
@@ -43,17 +41,6 @@ pub(super) fn machine_name(machine: &Machine, reach: Option<&Reach>) -> String {
             card.name.clone()
         }
         _ => machine.name.clone(),
-    }
-}
-
-/// What a state is called on the page, and its badge.
-fn state_badge(state: &AgentState) -> (&'static str, BadgeVariant) {
-    match state {
-        AgentState::Ready => ("pronto", BadgeVariant::Success),
-        AgentState::NotInstalled => ("não instalado", BadgeVariant::Outline),
-        AgentState::SignedOut => ("precisa entrar", BadgeVariant::Warn),
-        AgentState::Off => ("desligado", BadgeVariant::Outline),
-        AgentState::Problem(_) => ("com problema", BadgeVariant::Destructive),
     }
 }
 
@@ -119,7 +106,11 @@ impl Settings {
     }
 
     /// Asked when the machine answers, and by "Conferir de novo".
-    pub(super) fn load_machine_agents(&mut self, id: String, cx: &mut Context<Self>) {
+    pub(in crate::screens::settings) fn load_machine_agents(
+        &mut self,
+        id: String,
+        cx: &mut Context<Self>,
+    ) {
         let Some(api) = self.general.api() else {
             return;
         };
@@ -582,53 +573,62 @@ impl Settings {
             .into_any_element()
     }
 
+    /// "Agentes": how many the machine has and how many are ready; each
+    /// one's accounts, install and login live in Provedores and in
+    /// "Preparar a máquina".
     fn agents_card(&self, id: &str, cx: &mut Context<Self>) -> AnyElement {
         let colors = cx.theme().colors.clone();
         let machines = &self.connections.machines;
         let reach = machines.reach.get(id);
         let online = matches!(reach, Some(Reach::Online(_)));
         let read = machines.agents.get(id);
-        let note = |text: String| {
-            div()
-                .px(px(16.0))
-                .py(px(12.0))
-                .border_t_1()
-                .border_color(colors.border.opacity(0.6))
-                .text_size(px(12.0))
-                .text_color(colors.muted_foreground)
-                .child(text)
-                .into_any_element()
-        };
-        let body: Vec<AnyElement> = match read {
-            Some(Agents::Read(agents)) => agents
-                .iter()
-                .map(|agent| self.agent_row(id, agent, cx))
-                .collect(),
+        let snapshot = self.prepare_snapshot(id);
+        let (marks, line): (Vec<AnyElement>, String) = match read {
+            Some(Agents::Read(agents)) => {
+                let installed: Vec<&MachineAgent> = agents
+                    .iter()
+                    .filter(|agent| agent.state != AgentState::NotInstalled)
+                    .collect();
+                let ready = installed
+                    .iter()
+                    .filter(|agent| agent.state == AgentState::Ready)
+                    .count();
+                let installing = snapshot.agents.values().filter(|step| step.running()).count();
+                let mut line = format!(
+                    "{} {} · {ready} {}",
+                    installed.len(),
+                    if installed.len() == 1 { "agente" } else { "agentes" },
+                    if ready == 1 { "pronto" } else { "prontos" }
+                );
+                if installing > 0 {
+                    line.push_str(&format!(" · {installing} instalando"));
+                }
+                let marks = installed
+                    .iter()
+                    .map(|agent| {
+                        div()
+                            .opacity(if agent.state == AgentState::Ready { 1.0 } else { 0.55 })
+                            .child(super::machine_sign_in::mark_box(&agent.id, 24.0, cx))
+                            .into_any_element()
+                    })
+                    .collect();
+                (marks, line)
+            }
             Some(Agents::Failed(error)) => {
-                vec![note(format!("Não foi possível ler os agentes: {error}"))]
+                (Vec::new(), format!("Não foi possível ler os agentes: {error}"))
             }
-            Some(Agents::Reading) => vec![
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .px(px(16.0))
-                    .py(px(12.0))
-                    .border_t_1()
-                    .border_color(colors.border.opacity(0.6))
-                    .text_size(px(12.0))
-                    .text_color(colors.muted_foreground)
-                    .child(spinner("machine-agents-reading", 14.0))
-                    .child("Lendo os agentes da máquina…")
-                    .into_any_element(),
-            ],
-            None if online => vec![note("Os agentes ainda não foram lidos.".into())],
+            Some(Agents::Reading) => (
+                vec![spinner("machine-agents-reading", 14.0).into_any_element()],
+                "Lendo os agentes da máquina…".into(),
+            ),
+            None if online => (Vec::new(), "Os agentes ainda não foram lidos.".into()),
             None if !matches!(reach, Some(Reach::Offline)) => {
-                vec![note("Conferindo se a máquina responde…".into())]
+                (Vec::new(), "Conferindo se a máquina responde…".into())
             }
-            None => vec![note(
+            None => (
+                Vec::new(),
                 "A máquina não está respondendo: os agentes aparecem quando ela voltar.".into(),
-            )],
+            ),
         };
         let reading = read == Some(&Agents::Reading);
         let again = {
@@ -643,11 +643,10 @@ impl Settings {
                 }))
                 .child("Conferir de novo")
         };
-        // Its agents' accounts, usage and on/off live in Provedores "em" it.
         let in_providers = {
             let id = id.to_string();
             Button::new("machine-agents-providers")
-                .variant(ButtonVariant::Ghost)
+                .variant(ButtonVariant::Outline)
                 .size(ButtonSize::Sm)
                 .text_size(12.0)
                 .on_click(cx.listener(move |_, _, _, cx| {
@@ -663,97 +662,32 @@ impl Settings {
                 div()
                     .flex()
                     .items_center()
+                    .gap(px(10.0))
                     .px(px(16.0))
-                    .py(px(8.0))
+                    .py(px(12.0))
                     .child(
                         div()
                             .flex_1()
-                            .text_size(px(13.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .child("Agentes nesta máquina"),
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .text_size(px(13.0))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child("Agentes"),
+                            )
+                            .child(
+                                div()
+                                    .debug_selector(|| "machine-agents-summary".into())
+                                    .mt(px(2.0))
+                                    .truncate()
+                                    .text_size(px(12.0))
+                                    .text_color(colors.muted_foreground)
+                                    .child(line),
+                            ),
                     )
-                    .child(in_providers)
-                    .child(again),
-            )
-            .children(body)
-            .into_any_element()
-    }
-
-    fn agent_row(
-        &self,
-        machine_id: &str,
-        agent: &MachineAgent,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let colors = cx.theme().colors.clone();
-        let step = self.prepare_step(machine_id, &agent.id).cloned();
-        let installing = step.as_ref().is_some_and(Step::running);
-        let (label, variant) = if installing {
-            ("instalando…", BadgeVariant::Secondary)
-        } else {
-            state_badge(&agent.state)
-        };
-        let detail = match (&step, &agent.state) {
-            (Some(Step::Failed { message }), AgentState::NotInstalled | AgentState::Problem(_)) => {
-                Some(format!("Não instalou: {message}"))
-            }
-            (_, AgentState::Problem(reason)) => Some(reason.clone()),
-            (_, AgentState::Ready) => agent.signed_in_as.clone(),
-            _ => None,
-        };
-        let selector = format!("machine-agent-{}", agent.id);
-        div()
-            .debug_selector(move || selector.clone())
-            .flex()
-            .items_center()
-            .gap(px(10.0))
-            .px(px(16.0))
-            .py(px(10.0))
-            .border_t_1()
-            .border_color(colors.border.opacity(0.6))
-            .child(ProviderIcon::new(&agent.id).size(16.0).opacity(
-                if agent.state == AgentState::Ready {
-                    1.0
-                } else {
-                    0.55
-                },
-            ))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(px(13.0))
-                            .child(agent.label.clone()),
-                    )
-                    .children(detail.map(|detail| {
-                        div()
-                            .mt(px(2.0))
-                            .truncate()
-                            .text_size(px(11.0))
-                            .text_color(colors.muted_foreground)
-                            .child(detail)
-                    })),
-            )
-            .children(
-                (!installing)
-                    .then(|| self.setup_button(machine_id, agent, cx))
-                    .flatten(),
-            )
-            .children(installing.then(|| {
-                spinner(
-                    SharedString::from(format!("machine-agent-installing-{}", agent.id)),
-                    13.0,
-                )
-            }))
-            .child(
-                Badge::new(label, variant)
-                    .height(22.0)
-                    .padding_x(8.0)
-                    .text_size(11.0)
-                    .weight(FontWeight::NORMAL),
+                    .child(div().flex().items_center().gap(px(4.0)).children(marks))
+                    .child(again)
+                    .child(in_providers),
             )
             .into_any_element()
     }

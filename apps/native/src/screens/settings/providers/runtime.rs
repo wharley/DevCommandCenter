@@ -124,11 +124,14 @@ impl Settings {
                 .children(subagents)
                 .children(reset)
         });
+        // A card, as the detail's other parts.
         div()
-            .border_t_1()
-            .border_color(colors.border.opacity(0.5))
-            .px(px(24.0))
-            .py(px(16.0))
+            .rounded(px(12.0))
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.card)
+            .px(px(14.0))
+            .py(px(11.0))
             .child(header)
             .children(fields)
             .into_any_element()

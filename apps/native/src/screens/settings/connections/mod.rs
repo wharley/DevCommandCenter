@@ -14,6 +14,8 @@ mod machine_sign_in;
 mod machine_setup;
 #[cfg(test)]
 pub(super) use machine_page::Agents;
+pub(super) use machine_sign_in::{ForAccount, mark_box};
+pub(super) use machines::Reach;
 mod machine_route;
 mod machine_upkeep;
 mod machines;

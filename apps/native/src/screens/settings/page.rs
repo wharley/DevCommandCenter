@@ -34,10 +34,13 @@ impl Settings {
         let (title, description) = self.page_heading(cx);
         let content = self.section_content(cx);
         let overlay = self.overlay(cx);
+        // Provedores' head carries the choice of where (this Mac or a
+        // machine) instead of a line under the title.
+        let provider_head = (self.active == SectionId::Model).then(|| self.providers_page_head(cx));
         let theme = cx.theme();
         let colors = theme.colors.clone();
         let edge = crate::ui::surface_edge(theme);
-        let heading = div()
+        let heading = provider_head.unwrap_or_else(|| div()
             .flex_none()
             .px(px(28.0))
             .pt(px(22.0))
@@ -59,7 +62,8 @@ impl Settings {
                     .line_height(px(19.0))
                     .text_color(colors.muted_foreground)
                     .child(description),
-            );
+            )
+            .into_any_element());
         // Provedores and Máquinas lay their list and the chosen one side
         // by side, each scrolling; the others scroll as one column.
         let body = if matches!(self.active, SectionId::Model | SectionId::Connections) {

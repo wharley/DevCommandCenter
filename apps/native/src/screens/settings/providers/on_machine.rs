@@ -12,7 +12,8 @@ use gpui::{Context, Task};
 
 use super::super::Settings;
 use crate::data::desktop_api::DesktopApi;
-use crate::data::machine_agents::{MachineCatalog, MachineCliUpdate};
+use crate::data::machine_accounts::MachineAccounts;
+use crate::data::machine_agents::{CliVersion, MachineCatalog, MachineCliUpdate};
 
 /// Where a machine's read is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -36,11 +37,16 @@ pub(in crate::screens::settings) enum Updates {
 pub(in crate::screens::settings) struct OnMachine {
     /// The machine the page shows; none is this computer.
     pub place: Option<String>,
-    pub menu_open: bool,
     pub read: ReadState,
     pub catalog: Vec<ProviderDescriptor>,
     pub who: HashMap<String, String>,
     pub usage: HashMap<String, ProviderAccountUsage>,
+    /// Its accounts and who each one is signed in as.
+    pub accounts: MachineAccounts,
+    /// Each CLI's version there and the folder it runs from.
+    pub versions: HashMap<String, CliVersion>,
+    /// "Adicionar conta" asked the machine for a new account.
+    pub adding_account: bool,
     /// The agent clicked in the list (else the first).
     pub chosen: Option<String>,
     pub pending: HashSet<String>,
@@ -60,9 +66,13 @@ impl OnMachine {
 }
 
 /// The catalog, and each ready agent's plan usage where its DCC tells it.
-fn read_machine(
-    api: &DesktopApi,
-) -> Result<(MachineCatalog, HashMap<String, ProviderAccountUsage>), String> {
+type Read = (
+    MachineCatalog,
+    HashMap<String, ProviderAccountUsage>,
+    MachineAccounts,
+);
+
+fn read_machine(api: &DesktopApi) -> Result<Read, String> {
     let catalog = api.machine_catalog().map_err(|error| error.to_string())?;
     let usage = catalog
         .providers
@@ -77,14 +87,14 @@ fn read_machine(
             Some((provider.id.0.clone(), usage))
         })
         .collect();
-    Ok((catalog, usage))
+    let accounts = api.machine_accounts(&catalog.providers);
+    Ok((catalog, usage, accounts))
 }
 
 impl Settings {
     /// "em [máquina ▾]": this computer (`None`) or a machine.
     pub fn set_providers_place(&mut self, place: Option<String>, cx: &mut Context<Self>) {
         let on = &mut self.providers.machine;
-        on.menu_open = false;
         if on.place == place {
             cx.notify();
             return;
@@ -96,6 +106,13 @@ impl Settings {
         // Its home (to install there) comes with its card.
         if self.providers.machine.place.is_some() && self.connections.machines.list.is_empty() {
             self.load_machines(cx);
+        }
+        // What "pronta: X de Y" counts: the machine's agents as its page
+        // reads them.
+        if let Some(machine) = self.providers.machine.place.clone()
+            && !self.connections.machines.agents.contains_key(&machine)
+        {
+            self.load_machine_agents(machine, cx);
         }
         self.load_machine_providers(cx);
     }
@@ -123,10 +140,11 @@ impl Settings {
                     return;
                 }
                 match read {
-                    Ok((catalog, usage)) => {
+                    Ok((catalog, usage, accounts)) => {
                         on.catalog = catalog.providers;
                         on.who = catalog.who;
                         on.usage = usage;
+                        on.accounts = accounts;
                         on.read = ReadState::Done;
                     }
                     Err(error) => on.read = ReadState::Failed(error),
@@ -151,12 +169,16 @@ impl Settings {
                     return;
                 }
                 on.updates = match read {
-                    Ok(found) => Updates::Found(
+                    Ok(found) => {
+                        on.versions = found.installed;
+                        Updates::Found(
                         found
+                            .updates
                             .into_iter()
                             .map(|update| (update.provider_id.clone(), update))
                             .collect(),
-                    ),
+                        )
+                    }
                     Err(error) => Updates::Failed(older_machine(error.to_string())),
                 };
                 cx.notify();

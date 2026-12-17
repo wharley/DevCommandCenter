@@ -1,34 +1,21 @@
 //! The list and the chosen provider's detail (`providers-settings.tsx`).
 
 use dcc_core::domain::provider::ProviderDescriptor;
-use gpui::{AnyElement, Context, FontWeight, Hsla, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
 
 use super::super::Settings;
+use super::detail_card::{
+    ChipTone, card, chip, detail_head, head_note, list_row, pair, status_line, where_pill,
+};
+use crate::data::machine_providers::Line;
 use crate::data::provider_text::{self, Tone};
 use crate::i18n::{Args, Translate};
-use crate::project::ProviderIcon;
 use crate::theme::tailwind as tw;
 use crate::theme::{ActiveTheme, Appearance};
-use crate::ui::{Icon, Switch, card_shadow};
+use crate::ui::{Icon, Switch};
 
 /// `max-w-[60ch]` at 12px.
 const MEASURE: f32 = 432.0;
-
-fn tone_color(tone: Tone, muted: Hsla) -> Hsla {
-    match tone {
-        Tone::Ready => tw::EMERALD_500.hsla(),
-        Tone::Attention => tw::AMBER_500.hsla(),
-        Tone::Off => muted.opacity(0.35),
-    }
-}
-
-/// The catalog's text in the person's language when it is a known one.
-fn said(cx: &gpui::App, key: Option<String>, fallback: &str) -> SharedString {
-    match key {
-        Some(key) if cx.global::<crate::i18n::I18n>().has(&key, &Args::default()) => cx.t(&key),
-        _ => fallback.to_string().into(),
-    }
-}
 
 impl Settings {
     pub(in super::super) fn providers_section(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -106,15 +93,15 @@ impl Settings {
                 div()
                     .id("providers-page-list")
                     .flex_none()
-                    .w(px(248.0))
+                    .w(px(260.0))
                     .h_full()
                     .overflow_y_scroll()
                     .border_r_1()
                     .border_color(edge)
                     .bg(colors.muted.opacity(0.25))
-                    .p(px(8.0))
-                    .child(self.providers_place_header(cx))
-                    .child(div().flex().flex_col().gap(px(4.0)).children(list)),
+                    .px(px(8.0))
+                    .py(px(10.0))
+                    .child(div().flex().flex_col().gap(px(1.0)).children(list)),
             )
             .child(
                 div()
@@ -139,86 +126,36 @@ impl Settings {
         active: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let colors = cx.theme().colors.clone();
         let named = crate::data::provider_accounts::of_provider(
             &self.providers.accounts.list,
             &provider.id.0,
         )
         .len();
         let status = provider_text::rail_status(provider, named);
-        let line = match status.count {
+        let text = match status.count {
             Some(count) => cx.t_with(status.key, &Args::count(count)),
             None => cx.t(status.key),
+        }
+        .to_string();
+        let line = match status.tone {
+            Tone::Ready => Line::Ready(text),
+            Tone::Attention => Line::Attention(text),
+            Tone::Off => Line::Off(text),
         };
         let id = provider.id.0.clone();
-        let selector = format!("settings-provider-{id}");
-        div()
-            .id(SharedString::from(selector.clone()))
-            .debug_selector(move || selector.clone())
-            .flex()
-            .items_center()
-            .gap(px(10.0))
-            .rounded(px(10.0))
-            .px(px(10.0))
-            .py(px(8.0))
-            .cursor_pointer()
-            .map(|item| {
-                if active {
-                    item.bg(colors.background)
-                        .shadow(card_shadow())
-                        .border_1()
-                        .border_color(colors.border.opacity(0.6))
-                } else {
-                    item.border_1()
-                        .border_color(gpui::transparent_black())
-                        .hover(|item| item.bg(colors.background.opacity(0.6)))
-                }
-            })
-            .on_click(
-                cx.listener(move |settings, _, _, cx| settings.choose_provider(id.clone(), cx)),
-            )
-            .child(
-                ProviderIcon::new(&provider.id.0)
-                    .size(16.0)
-                    .opacity(if provider.enabled { 1.0 } else { 0.45 }),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(px(13.0))
-                            .when(active, |label| {
-                                label
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(colors.foreground)
-                            })
-                            .when(!active, |label| {
-                                label.text_color(colors.foreground.opacity(0.85))
-                            })
-                            .child(provider.label.clone()),
-                    )
-                    .child(
-                        div()
-                            .mt(px(2.0))
-                            .flex()
-                            .items_center()
-                            .gap(px(6.0))
-                            .text_size(px(11.0))
-                            .text_color(colors.muted_foreground)
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .size(px(6.0))
-                                    .rounded_full()
-                                    .bg(tone_color(status.tone, colors.muted_foreground)),
-                            )
-                            .child(div().truncate().child(line)),
-                    ),
-            )
-            .into_any_element()
+        list_row(
+            format!("settings-provider-{id}"),
+            crate::screens::settings::connections::mark_box(&id, 28.0, cx),
+            provider.label.clone(),
+            status_line(&line, "settings-provider-line", cx),
+            active,
+            cx,
+        )
+        .opacity(if provider.enabled { 1.0 } else { 0.6 })
+        .on_click(
+            cx.listener(move |settings, _, _, cx| settings.choose_provider(id.clone(), cx)),
+        )
+        .into_any_element()
     }
 
     fn provider_detail(&self, provider: &ProviderDescriptor, cx: &mut Context<Self>) -> AnyElement {
@@ -231,11 +168,6 @@ impl Settings {
         let enabled = provider.enabled;
         let pending = self.providers.pending.contains(&id);
         let checking = self.providers.checking;
-        let description = said(
-            cx,
-            provider_text::provider_description_key(&id),
-            &provider.description,
-        );
         let problem = provider_text::health_reason(provider)
             .filter(|_| enabled)
             .map(|reason| match provider_text::setup_message(reason) {
@@ -252,168 +184,158 @@ impl Settings {
                 None => reason.to_string().into(),
             });
         let toggle_id = id.clone();
-        let header = div()
-            .flex()
-            .items_start()
-            .gap(px(12.0))
-            .px(px(24.0))
-            .pt(px(24.0))
-            .pb(px(20.0))
-            .child(div().mt(px(2.0)).child(ProviderIcon::new(&id).size(20.0)))
-            .child(
+        // Under the title: its version and folder here, what is wrong.
+        let mut under: Vec<AnyElement> = Vec::new();
+        if let Some(cli) = self
+            .providers
+            .mac_cli
+            .checked
+            .as_ref()
+            .and_then(|checked| checked.installed.get(&id))
+        {
+            under.push(head_note(
+                format!(
+                    "Versão {} · em {}",
+                    dcc_providers::cli_updates::short_version(&cli.version),
+                    cli.folder
+                ),
+                cx,
+            ));
+        }
+        if !provider.stable {
+            under.push(head_note(cx.t("settings.model.experimental").to_string(), cx));
+        }
+        under.extend(problem.map(|problem| {
+            div()
+                .debug_selector(|| "settings-provider-problem".into())
+                .mt(px(6.0))
+                .max_w(px(MEASURE))
+                .flex()
+                .flex_wrap()
+                .gap_x(px(4.0))
+                .text_size(px(12.0))
+                .line_height(px(19.5))
+                .text_color(amber)
+                .child(problem)
+                .child(
+                    div()
+                        .id("settings-provider-recheck")
+                        .debug_selector(|| "settings-provider-recheck".into())
+                        .font_weight(FontWeight::MEDIUM)
+                        .map(|link| {
+                            if checking {
+                                link.text_color(colors.muted_foreground)
+                            } else {
+                                link.text_color(colors.foreground)
+                                    .cursor_pointer()
+                                    .hover(|link| link.underline())
+                                    .on_click(cx.listener(|settings, _, _, cx| {
+                                        settings.recheck_providers(cx)
+                                    }))
+                            }
+                        })
+                        .child(cx.t(if checking {
+                            "settings.model.rechecking"
+                        } else {
+                            "settings.model.recheck"
+                        })),
+                )
+                .into_any_element()
+        }));
+        if !enabled {
+            under.push(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .flex()
-                            .items_baseline()
-                            .gap(px(8.0))
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(16.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(colors.foreground)
-                                    .child(provider.label.clone()),
-                            )
-                            .when(!provider.stable, |row| {
-                                row.child(
-                                    div()
-                                        .flex_none()
-                                        .text_size(px(11.0))
-                                        .text_color(colors.muted_foreground)
-                                        .child(cx.t("settings.model.experimental")),
-                                )
-                            }),
-                    )
-                    .child(
-                        div()
-                            .mt(px(4.0))
-                            .max_w(px(MEASURE))
-                            .text_size(px(12.0))
-                            .line_height(px(19.5))
-                            .text_color(colors.muted_foreground)
-                            .child(description),
-                    )
-                    .children(problem.map(|problem| {
-                        div()
-                            .debug_selector(|| "settings-provider-problem".into())
-                            .mt(px(8.0))
-                            .max_w(px(MEASURE))
-                            .flex()
-                            .flex_wrap()
-                            .gap_x(px(4.0))
-                            .text_size(px(12.0))
-                            .line_height(px(19.5))
-                            .text_color(amber)
-                            .child(problem)
-                            .child(
-                                div()
-                                    .id("settings-provider-recheck")
-                                    .debug_selector(|| "settings-provider-recheck".into())
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .map(|link| {
-                                        if checking {
-                                            link.text_color(colors.muted_foreground)
-                                        } else {
-                                            link.text_color(colors.foreground)
-                                                .cursor_pointer()
-                                                .hover(|link| link.underline())
-                                                .on_click(cx.listener(|settings, _, _, cx| {
-                                                    settings.recheck_providers(cx)
-                                                }))
-                                        }
-                                    })
-                                    .child(cx.t(if checking {
-                                        "settings.model.rechecking"
-                                    } else {
-                                        "settings.model.recheck"
-                                    })),
-                            )
-                    }))
-                    .when(!enabled, |column| {
-                        column.child(
-                            div()
-                                .mt(px(8.0))
-                                .max_w(px(MEASURE))
-                                .text_size(px(12.0))
-                                .line_height(px(19.5))
-                                .text_color(colors.muted_foreground)
-                                .child(cx.t("settings.model.availabilityHint")),
-                        )
-                    })
-                    .children(self.providers.errors.get(&id).map(|error| {
-                        div()
-                            .mt(px(8.0))
-                            .text_size(px(12.0))
-                            .text_color(colors.destructive)
-                            .child(error.clone())
-                    })),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .pt(px(2.0))
+                    .mt(px(6.0))
+                    .max_w(px(MEASURE))
                     .text_size(px(12.0))
+                    .line_height(px(19.5))
                     .text_color(colors.muted_foreground)
-                    .child(cx.t(if pending {
-                        "settings.model.pending"
-                    } else if enabled {
-                        "settings.model.enabled"
-                    } else {
-                        "settings.model.disabled"
-                    }))
-                    .child(
-                        Switch::new("settings-provider-enabled", enabled)
-                            .disabled(pending)
-                            .on_toggle({
-                                let this = cx.entity().downgrade();
-                                move |on, _, cx| {
-                                    let id = toggle_id.clone();
-                                    let _ = this.update(cx, |settings, cx| {
-                                        settings.set_availability(id, on, cx)
-                                    });
-                                }
-                            }),
-                    ),
+                    .child(cx.t("settings.model.availabilityHint"))
+                    .into_any_element(),
             );
+        }
+        if let Some(error) = self.providers.errors.get(&id) {
+            under.push(
+                div()
+                    .mt(px(6.0))
+                    .text_size(px(12.0))
+                    .text_color(colors.destructive)
+                    .child(error.clone())
+                    .into_any_element(),
+            );
+        }
+        let trailing = vec![
+            div()
+                .flex_none()
+                .text_size(px(12.0))
+                .text_color(colors.muted_foreground)
+                .child(if pending {
+                    "Salvando…"
+                } else if enabled {
+                    "Ligado"
+                } else {
+                    "Desligado"
+                })
+                .into_any_element(),
+            Switch::new("settings-provider-enabled", enabled)
+                .disabled(pending)
+                .on_toggle({
+                    let this = cx.entity().downgrade();
+                    move |on, _, cx| {
+                        let id = toggle_id.clone();
+                        let _ = this.update(cx, |settings, cx| {
+                            settings.set_availability(id, on, cx)
+                        });
+                    }
+                })
+                .into_any_element(),
+        ];
+        let head = detail_head(
+            crate::screens::settings::connections::mark_box(&id, 40.0, cx),
+            provider.label.clone(),
+            where_pill("laptop", "neste Mac".into(), cx),
+            under,
+            trailing,
+            cx,
+        );
+        let usage = (!provider.capabilities.supports_accounts
+            && provider.capabilities.supports_account_usage)
+            .then(|| {
+                card(
+                    "Uso do plano".into(),
+                    None,
+                    self.usage_details(provider, &(id.clone(), None), cx),
+                    cx,
+                )
+            });
+        let update = self.mac_update_card(&id, cx);
         div()
             .flex_1()
             .min_w_0()
-            .child(header)
+            .flex()
+            .flex_col()
+            .gap(px(16.0))
+            .px(px(28.0))
+            .py(px(22.0))
+            .child(head)
             .children((id == "antigravity").then(|| {
-                detail_section(
+                card(
                     cx.t("settings.model.antigravitySetupTitle"),
                     None,
                     self.antigravity_setup(provider, cx),
                     cx,
                 )
             }))
-            .children(
-                (!provider.capabilities.supports_accounts
-                    && provider.capabilities.supports_account_usage)
-                    .then(|| {
-                        detail_section(
-                            cx.t("settings.model.usageTitle"),
-                            None,
-                            self.usage_details(provider, &(id.clone(), None), cx),
-                            cx,
-                        )
-                    }),
-            )
             .children(provider.capabilities.supports_accounts.then(|| {
-                detail_section(
+                card(
                     cx.t("settings.model.accountsTitle"),
                     Some(cx.t("settings.model.accountsHint")),
                     self.accounts_list(provider, cx),
                     cx,
                 )
             }))
-            .child(detail_section(
+            .children(pair(usage.into_iter().chain(update).collect()))
+            .child(card(
                 cx.t("settings.model.modelsTitle"),
                 Some(cx.t("settings.model.modelsHint")),
                 self.model_list(provider, cx),
@@ -426,6 +348,56 @@ impl Settings {
             .into_any_element()
     }
 
+    /// "Atualização": the CLI's version here and whether newer is out (the
+    /// card at the top of the window updates it).
+    fn mac_update_card(&self, id: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use dcc_providers::cli_updates::short_version;
+        let colors = cx.theme().colors.clone();
+        let quiet = |text: String| {
+            div()
+                .text_size(px(12.0))
+                .text_color(colors.muted_foreground)
+                .child(text)
+                .into_any_element()
+        };
+        let content = match &self.providers.mac_cli.checked {
+            None => quiet("Conferindo se há versão nova…".into()),
+            Some(checked) => {
+                let version = checked.installed.get(id)?;
+                match checked.updates.iter().find(|update| update.provider_id == id) {
+                    Some(update) => div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(chip(
+                            format!("{} disponível", short_version(&update.latest)),
+                            ChipTone::Attention,
+                            cx,
+                        ))
+                        .child(quiet(short_version(&version.version)))
+                        .into_any_element(),
+                    None => div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(chip("Em dia".into(), ChipTone::Ok, cx))
+                        .child(quiet(short_version(&version.version)))
+                        .into_any_element(),
+                }
+            }
+        };
+        Some(card(
+            "Atualização".into(),
+            None,
+            div()
+                .debug_selector(|| "settings-provider-update".into())
+                .child(content)
+                .into_any_element(),
+            cx,
+        ))
+    }
+
+    /// The models as chips; the one new tasks use is marked, a click picks.
     fn model_list(&self, provider: &ProviderDescriptor, cx: &mut Context<Self>) -> AnyElement {
         let colors = cx.theme().colors.clone();
         if provider.models.is_empty() {
@@ -436,128 +408,54 @@ impl Settings {
                 .into_any_element();
         }
         let enabled = provider.enabled;
-        let rows = provider.models.iter().enumerate().map(|(index, model)| {
+        let recommended = cx.t("settings.model.modelRecommended");
+        let chips = provider.models.iter().map(|model| {
             let selected =
                 self.providers.pick.as_ref().is_some_and(|pick| {
                     pick.provider_id == provider.id.0 && pick.model_id == model.id
                 });
             let (provider_id, model_id) = (provider.id.0.clone(), model.id.clone());
             let selector = format!("settings-model-{}", model.id);
-            let description = (!model.description.trim().is_empty()).then(|| {
-                said(
-                    cx,
-                    provider_text::model_description_key(&model.description),
-                    &model.description,
-                )
-            });
+            let text = if model.recommended {
+                format!("{} · {recommended}", model.label)
+            } else {
+                model.label.clone()
+            };
             div()
                 .id(SharedString::from(selector.clone()))
                 .debug_selector(move || selector.clone())
-                .flex()
-                .items_center()
-                .gap(px(12.0))
-                .px(px(12.0))
-                .py(px(8.0))
-                .when(index > 0, |row| {
-                    row.border_t_1().border_color(colors.border.opacity(0.5))
-                })
-                .when(selected, |row| row.bg(colors.accent.opacity(0.5)))
-                .map(|row| {
+                .map(|wrap| {
                     if enabled {
-                        row.cursor_pointer()
-                            .hover(|row| row.bg(colors.accent.opacity(0.4)))
+                        wrap.cursor_pointer()
                             .on_click(cx.listener(move |settings, _, _, cx| {
                                 settings.pick_model(provider_id.clone(), model_id.clone(), cx)
                             }))
                     } else {
-                        row.opacity(0.6).cursor_not_allowed()
+                        wrap.opacity(0.6).cursor_not_allowed()
                     }
                 })
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(8.0))
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .text_size(px(13.0))
-                                        .text_color(colors.foreground)
-                                        .child(model.label.clone()),
-                                )
-                                .when(model.recommended, |line| {
-                                    line.child(
-                                        div()
-                                            .flex_none()
-                                            .text_size(px(11.0))
-                                            .text_color(colors.muted_foreground)
-                                            .child(cx.t("settings.model.modelRecommended")),
-                                    )
-                                }),
-                        )
-                        .children(description.map(|description| {
-                            div()
-                                .mt(px(2.0))
-                                .truncate()
-                                .text_size(px(12.0))
-                                .text_color(colors.muted_foreground)
-                                .child(description)
-                        })),
+                    chip(
+                        text,
+                        if selected {
+                            ChipTone::Ok
+                        } else {
+                            ChipTone::Plain
+                        },
+                        cx,
+                    )
+                    .gap(px(4.0))
+                    .when(selected, |chip| {
+                        chip.child(Icon::new("check").size(11.0).stroke(2.4))
+                    }),
                 )
-                .when(selected, |row| {
-                    row.child(Icon::new("check").size(16.0).color(colors.foreground))
-                })
         });
         div()
-            .overflow_hidden()
-            .rounded(px(10.0))
-            .border_1()
-            .border_color(colors.border.opacity(0.6))
-            .bg(colors.background)
-            .children(rows)
+            .flex()
+            .flex_wrap()
+            .gap(px(6.0))
+            .children(chips)
             .into_any_element()
     }
 }
 
-/// `DetailSection`
-pub(super) fn detail_section(
-    title: SharedString,
-    hint: Option<SharedString>,
-    content: AnyElement,
-    cx: &gpui::App,
-) -> AnyElement {
-    let colors = &cx.theme().colors;
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(12.0))
-        .border_t_1()
-        .border_color(colors.border.opacity(0.5))
-        .px(px(24.0))
-        .py(px(20.0))
-        .child(
-            div()
-                .child(
-                    div()
-                        .text_size(px(13.0))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(colors.foreground)
-                        .child(title),
-                )
-                .children(hint.map(|hint| {
-                    div()
-                        .mt(px(2.0))
-                        .max_w(px(MEASURE))
-                        .text_size(px(12.0))
-                        .line_height(px(19.5))
-                        .text_color(colors.muted_foreground)
-                        .child(hint)
-                })),
-        )
-        .child(content)
-        .into_any_element()
-}

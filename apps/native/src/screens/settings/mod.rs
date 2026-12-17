@@ -71,6 +71,8 @@ pub enum SettingsEvent {
     ProvidersChanged,
     /// "Abrir em Provedores" on a machine's page: Provedores "em" it.
     ProvidersOnMachine(String),
+    /// "+" beside the places of Provedores: Máquinas, adding one.
+    AddMachine,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -321,7 +323,17 @@ impl Settings {
         if settings.active == SectionId::Connections {
             settings.ensure_connections(cx);
         }
+        if settings.active == SectionId::Model {
+            settings.ensure_provider_places(cx);
+        }
         settings
+    }
+
+    /// Provedores lists the places it shows (this Mac and each machine)
+    /// and this Mac's CLIs' versions.
+    fn ensure_provider_places(&mut self, cx: &mut Context<Self>) {
+        self.load_machines(cx);
+        self.load_mac_cli(cx);
     }
 
     #[cfg(test)]
@@ -355,6 +367,9 @@ impl Settings {
         if self.active == SectionId::Connections {
             self.ensure_connections(cx);
         }
+        if self.active == SectionId::Model {
+            self.ensure_provider_places(cx);
+        }
     }
 
     pub fn search_input(&self) -> Entity<TextInput> {
@@ -377,6 +392,9 @@ impl Settings {
         }
         if section == SectionId::Languages {
             self.ensure_languages(cx);
+        }
+        if section == SectionId::Model {
+            self.ensure_provider_places(cx);
         }
         // A new section starts at its top.
         self.scroll

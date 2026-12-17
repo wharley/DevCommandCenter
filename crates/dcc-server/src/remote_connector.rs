@@ -1289,13 +1289,23 @@ pub fn remote_path_allowed(path: &str) -> bool {
 /// a phone does neither.
 /// What another DCC of the same person does to this machine's agents from
 /// its Provedores: turn one on or off, read who it is signed in as and how
-/// much of its plan is left. Adding or signing in accounts opens a browser
-/// here, so it is not among them (signing in goes by a terminal).
+/// much of its plan is left, and keep the accounts here (list, add, rename,
+/// remove). Signing an account in goes by `/api/v1/machine/sign-in`; the
+/// local sign-in, which opens a browser here, is not among them.
 fn desktop_runs_provider(route: &str) -> bool {
     matches!(
         route,
-        "/api/v1/provider-accounts/status" | "/api/v1/provider-accounts/usage"
+        "/api/v1/provider-accounts/status"
+            | "/api/v1/provider-accounts/usage"
+            | "/api/v1/provider-accounts"
     ) || route
+        .strip_prefix("/api/v1/provider-accounts/")
+        .is_some_and(|id| {
+            !id.is_empty()
+                && !id.contains('/')
+                && !matches!(id, "sign-in" | "reset" | "status" | "usage")
+        })
+        || route
         .strip_prefix("/api/v1/providers/")
         .and_then(|rest| rest.strip_suffix("/availability"))
         .is_some_and(|id| !id.is_empty() && !id.contains('/'))
@@ -1903,9 +1913,22 @@ mod tests {
             "/api/v1/provider-accounts/sign-in",
             ClientKind::Desktop
         ));
-        assert!(!path_allowed_for(
+        // Its Provedores keeps the accounts there ("Adicionar conta na VPS").
+        assert!(path_allowed_for(
             "/api/v1/provider-accounts",
             ClientKind::Desktop
+        ));
+        assert!(path_allowed_for(
+            "/api/v1/provider-accounts/acc-1",
+            ClientKind::Desktop
+        ));
+        assert!(!path_allowed_for(
+            "/api/v1/provider-accounts/sign-in/cancel",
+            ClientKind::Desktop
+        ));
+        assert!(!path_allowed_for(
+            "/api/v1/provider-accounts",
+            ClientKind::Phone
         ));
         // Its Provedores turns an agent on or off and reads its plan usage.
         assert!(path_allowed_for(

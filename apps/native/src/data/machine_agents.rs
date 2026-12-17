@@ -110,6 +110,23 @@ pub struct MachineCliUpdate {
     pub terminal_command: String,
 }
 
+/// An agent CLI found there: its version and the folder it runs from.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CliVersion {
+    pub provider_id: String,
+    pub version: String,
+    pub folder: String,
+}
+
+/// What `/api/v1/cli-updates` answers: the newer releases and, by provider,
+/// every CLI found.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CliCheck {
+    pub updates: Vec<MachineCliUpdate>,
+    pub installed: HashMap<String, CliVersion>,
+}
+
 /// A machine's catalog as its DCC reads it, and "email · plano" of who
 /// each ready agent there is signed in as, where it says.
 pub struct MachineCatalog {
@@ -145,15 +162,26 @@ impl DesktopApi {
 
     /// This API's machine's CLIs with a newer release (its DCC runs each
     /// one's version and asks its registry, so it takes a moment).
-    pub fn machine_cli_updates(&self) -> Result<Vec<MachineCliUpdate>, ApiError> {
+    pub fn machine_cli_updates(&self) -> Result<CliCheck, ApiError> {
         let value = self.request_waiting(
             "GET",
             "/api/v1/cli-updates",
             None,
             std::time::Duration::from_secs(90),
         )?;
-        serde_json::from_value(value.get("updates").cloned().unwrap_or(Value::Null))
-            .map_err(|error| ApiError::Failed(error.to_string()))
+        let updates = serde_json::from_value(value.get("updates").cloned().unwrap_or(Value::Null))
+            .map_err(|error| ApiError::Failed(error.to_string()))?;
+        // A DCC older than 0.3.28 does not say the versions.
+        let installed: Vec<CliVersion> =
+            serde_json::from_value(value.get("installed").cloned().unwrap_or(Value::Null))
+                .unwrap_or_default();
+        Ok(CliCheck {
+            updates,
+            installed: installed
+                .into_iter()
+                .map(|cli| (cli.provider_id.clone(), cli))
+                .collect(),
+        })
     }
 
     /// The machine's agents, ready ones first in the catalog's order.

@@ -91,7 +91,7 @@ impl Settings {
         }
         // The login shown here, where the machine's DCC reads it out.
         if setup == Setup::SignIn && crate::data::machine_sign_in::kind(&agent.id).is_some() {
-            self.sign_in_on_machine(machine_id, &agent.id, &agent.label, window, cx);
+            self.sign_in_on_machine(machine_id, &agent.id, &agent.label, None, window, cx);
             return;
         }
         let command = match setup {

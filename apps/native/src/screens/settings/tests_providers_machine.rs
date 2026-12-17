@@ -1,6 +1,6 @@
-//! Provedores "em [máquina ▾]" against a fake desktop: the machine's agents
-//! as its catalog reports them, who runs them there, their plan usage, and
-//! turning one off on the machine.
+//! Provedores with a machine chosen, against a fake desktop: the machine's
+//! agents as its catalog reports them, who runs them there, their plan
+//! usage, turning one off on the machine, and adding an account there.
 
 use gpui::TestAppContext;
 use serde_json::json;
@@ -114,15 +114,21 @@ fn provedores_shows_a_machines_agents_when_chosen(cx: &mut TestAppContext) {
         })
     });
     cx.run_until_parked();
-    assert!(cx.debug_bounds("providers-place").is_some());
-    click(cx, "providers-place");
+    // The places sit in the page's head: this Mac, the machine and "+".
+    assert!(cx.debug_bounds("providers-place-this-mac").is_some());
+    assert!(cx.debug_bounds("providers-place-add").is_some());
     click(cx, "providers-place-m1");
     cx.run_until_parked();
     assert!(cx.debug_bounds("settings-providers-machine").is_some());
+    assert!(cx.debug_bounds("providers-machine-hostnote").is_some());
+    assert!(cx.debug_bounds("provider-where").is_some());
     assert!(
         cx.debug_bounds("settings-machine-provider-claude_code")
             .is_some()
     );
+    // Its own login there, in the Contas card.
+    assert!(cx.debug_bounds("machine-account-default").is_some());
+    assert!(cx.debug_bounds("machine-account-add").is_some());
     assert!(
         cx.debug_bounds("settings-machine-provider-gemini")
             .is_some()
@@ -157,8 +163,120 @@ fn provedores_shows_a_machines_agents_when_chosen(cx: &mut TestAppContext) {
     );
 
     // Back to this computer.
-    click(cx, "providers-place");
     click(cx, "providers-place-this-mac");
     assert!(cx.debug_bounds("settings-providers-machine").is_none());
     assert!(cx.debug_bounds("settings-providers").is_some());
+}
+
+#[gpui::test]
+fn adicionar_conta_signs_a_new_account_in_there_and_names_it(cx: &mut TestAppContext) {
+    use crate::test_support::fake_desktop_routes;
+    let (settings, cx, _) = open(Some(SectionId::Model), cx);
+    let catalog = json!({ "repositories": [], "workspaces": [], "providers": [
+        provider("claude_code", "Claude Code", json!("Healthy")),
+    ] })
+    .to_string();
+    let status = json!({ "status": { "loggedIn": true, "email": "dcc@vps.dev" } }).to_string();
+    let machines = json!({ "machines": [{ "id": "m1", "name": "VPS Hostinger",
+        "fingerprint": "F", "createdAt": "x", "connected": true }], "thisComputer": "T" })
+    .to_string();
+    let flow = |state: serde_json::Value| {
+        let mut flow = json!({ "id": "f1", "providerId": "claude_code", "accountId": "acc-1" });
+        flow.as_object_mut()
+            .unwrap()
+            .extend(state.as_object().unwrap().clone());
+        flow.to_string()
+    };
+    let mut routes = vec![
+        ("/api/v1/machines", 200, machines),
+        (
+            "/api/v1/machines/m1/proxy/api/v1/machine",
+            200,
+            json!({ "name": "srv", "platform": "linux", "version": "0.3.28", "home": "/home/dcc" })
+                .to_string(),
+        ),
+        // The page reads the accounts there first; then "Adicionar conta"
+        // asks the machine for a new one…
+        (
+            "/api/v1/machines/m1/proxy/api/v1/provider-accounts",
+            200,
+            json!({ "accounts": [] }).to_string(),
+        ),
+        (
+            "/api/v1/machines/m1/proxy/api/v1/provider-accounts",
+            200,
+            json!({ "account": { "id": "acc-1", "providerId": "claude_code",
+                "label": "Nova conta", "configDir": "/home/dcc/.dcc/a", "managed": true,
+                "createdAt": "x" } })
+            .to_string(),
+        ),
+        // …and signs it in there.
+        (
+            "/api/v1/machines/m1/proxy/api/v1/machine/sign-in",
+            200,
+            flow(json!({ "state": "prompt", "url": "https://claude.ai/oauth",
+                "userCode": null, "needsCode": true })),
+        ),
+        (
+            "/api/v1/machines/m1/proxy/api/v1/machine/sign-in/f1/code",
+            200,
+            flow(json!({ "state": "signedIn" })),
+        ),
+    ];
+    for _ in 0..6 {
+        routes.push((
+            "/api/v1/machines/m1/proxy/api/v1/mobile/catalog",
+            200,
+            catalog.clone(),
+        ));
+        routes.push((
+            "/api/v1/machines/m1/proxy/api/v1/provider-accounts/status",
+            200,
+            status.clone(),
+        ));
+        routes.push((
+            "/api/v1/machines/m1/proxy/api/v1/provider-accounts/status",
+            200,
+            status.clone(),
+        ));
+    }
+    let (port, _desktop) = fake_desktop_routes(routes);
+    let dir = tempfile::tempdir().unwrap();
+    cx.update(|_, cx| {
+        settings.update(cx, |settings, cx| {
+            settings.page = true;
+            settings.set_api(
+                crate::data::desktop_api::DesktopApi::new(port, "k"),
+                dir.path().to_path_buf(),
+                cx,
+            )
+        })
+    });
+    cx.run_until_parked();
+    click(cx, "providers-place-m1");
+    cx.run_until_parked();
+    click(cx, "machine-account-add");
+    cx.run_until_parked();
+    // The same login dialog, asking the new account's name too.
+    assert!(cx.debug_bounds("machine-sign-in").is_some());
+    assert!(cx.debug_bounds("machine-sign-in-paste").is_some());
+    assert!(cx.debug_bounds("machine-sign-in-name").is_some());
+    assert!(cx.debug_bounds("machine-sign-in-terminal").is_none());
+    let dialog = cx.update(|_, cx| {
+        settings
+            .read(cx)
+            .connections
+            .machines
+            .sign_in
+            .as_ref()
+            .map(|open| open.dialog.clone())
+            .expect("the dialog")
+    });
+    cx.update(|_, cx| dialog.update(cx, |dialog, cx| dialog.type_for_test("CODE#1", "Zedy", cx)));
+    // The new account and the name typed for it, renamed once it is in.
+    let named = cx.update(|_, cx| dialog.read(cx).new_account(cx));
+    assert_eq!(named, Some(("acc-1".to_string(), "Zedy".to_string())));
+    click(cx, "machine-sign-in-send");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("machine-sign-in").is_none());
 }

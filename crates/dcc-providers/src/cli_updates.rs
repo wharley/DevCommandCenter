@@ -468,6 +468,33 @@ async fn check(cli: &Cli) -> Option<CliUpdate> {
     })
 }
 
+/// An installed agent CLI: its version and the folder it runs from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Installed {
+    pub provider_id: String,
+    pub version: String,
+    pub path: PathBuf,
+}
+
+async fn read_installed(cli: &Cli) -> Option<Installed> {
+    let path = locate(cli)?;
+    let version = installed(&path).await?;
+    Some(Installed {
+        provider_id: cli.provider_id.to_string(),
+        version,
+        path,
+    })
+}
+
+/// Every agent CLI found here, with its version (Provedores' "Versão").
+pub async fn installed_all() -> Vec<Installed> {
+    futures::future::join_all(CLIS.iter().map(read_installed))
+        .await
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
 /// The installed CLIs with a newer release. A CLI DCC cannot find, read or
 /// compare is left out quietly.
 pub async fn check_all() -> Vec<CliUpdate> {

@@ -59,7 +59,7 @@ const STEPS: [&str; 3] = [
 
 /// What is known of a machine since the section opened.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Reach {
+pub(in crate::screens::settings) enum Reach {
     Asking,
     Online(MachineCard),
     Offline,
@@ -70,7 +70,7 @@ pub(in crate::screens::settings) struct Machines {
     pub(in crate::screens::settings) list: Vec<Machine>,
     /// This computer's code, shown so the machine's person can compare.
     pub(super) this_computer: String,
-    pub(super) reach: HashMap<String, Reach>,
+    pub(in crate::screens::settings) reach: HashMap<String, Reach>,
     /// Waiting for the person on the machine to approve this computer.
     pub(super) pairing: bool,
     pub(super) removing: Option<String>,

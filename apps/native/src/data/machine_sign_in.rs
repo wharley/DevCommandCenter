@@ -80,10 +80,15 @@ fn parsed<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> Result<T,
 
 impl DesktopApi {
     /// Starts the login on this API's machine (or joins the one running).
-    pub fn machine_sign_in(&self, provider_id: &str) -> Result<Flow, ApiError> {
+    /// `account_id` signs that account of the machine in, else its own login.
+    pub fn machine_sign_in(
+        &self,
+        provider_id: &str,
+        account_id: Option<&str>,
+    ) -> Result<Flow, ApiError> {
         parsed(self.post(
             "/api/v1/machine/sign-in",
-            &json!({ "providerId": provider_id }),
+            &json!({ "providerId": provider_id, "accountId": account_id }),
         )?)
     }
 

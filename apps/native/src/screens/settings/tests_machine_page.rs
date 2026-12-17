@@ -79,8 +79,9 @@ fn a_machines_page_shows_its_agents_beside_the_list(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("settings-machine-this-mac").is_some());
     assert!(cx.debug_bounds("settings-machine-m1").is_some());
     assert!(cx.debug_bounds("machine-page-m1").is_some());
-    assert!(cx.debug_bounds("machine-agent-claude_code").is_some());
-    assert!(cx.debug_bounds("machine-agent-gemini").is_some());
+    // The agents as a summary; each one's setup lives in Provedores.
+    assert!(cx.debug_bounds("machine-agents-summary").is_some());
+    assert!(cx.debug_bounds("machine-agents-providers").is_some());
     let agents = cx.update(
         |_, cx| match settings.read(cx).connections.machines.agents.get("m1") {
             Some(super::connections::Agents::Read(agents)) => agents.clone(),
@@ -90,17 +91,6 @@ fn a_machines_page_shows_its_agents_beside_the_list(cx: &mut TestAppContext) {
     assert_eq!(agents[0].id, "claude_code");
     assert_eq!(agents[0].signed_in_as.as_deref(), Some("eu@zedy.com"));
     assert_eq!(agents[1].state, AgentState::NotInstalled);
-
-    // "Instalar" where the agent is missing and DCC knows its installer;
-    // nothing to do on a ready one. The machine installs it itself: no
-    // terminal opens here.
-    assert!(cx.debug_bounds("machine-setup-gemini").is_some());
-    assert!(cx.debug_bounds("machine-setup-claude_code").is_none());
-    click(cx, "machine-setup-gemini");
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("machine-setup").is_none());
-    let step = cx.update(|_, cx| settings.read(cx).prepare_step("m1", "gemini").cloned());
-    assert_eq!(step, Some(crate::data::machine_prepare::Step::Installed));
 
     click(cx, "settings-machine-this-mac");
     assert!(cx.debug_bounds("machine-page-this-mac").is_some());
@@ -118,7 +108,7 @@ fn a_machines_page_shows_its_agents_beside_the_list(cx: &mut TestAppContext) {
 #[gpui::test]
 fn an_older_machine_still_installs_in_its_terminal(cx: &mut TestAppContext) {
     use crate::test_support::fake_desktop_routes;
-    let (settings, cx, _) = open(Some(SectionId::Connections), cx);
+    let (settings, cx, _) = open(Some(SectionId::Model), cx);
     let catalog = json!({ "repositories": [], "workspaces": [], "providers": [
         provider("gemini", "Gemini",
             json!({ "Unhealthy": { "reason": "failed to execute gemini: No such file or directory (os error 2)" } }),
@@ -145,6 +135,11 @@ fn an_older_machine_still_installs_in_its_terminal(cx: &mut TestAppContext) {
             200,
             catalog.to_string(),
         ),
+        (
+            "/api/v1/machines/m1/proxy/api/v1/mobile/catalog",
+            200,
+            catalog.to_string(),
+        ),
         ("/api/v1/never", 200, "{}".to_string()),
     ]);
     let dir = tempfile::tempdir().unwrap();
@@ -159,6 +154,10 @@ fn an_older_machine_still_installs_in_its_terminal(cx: &mut TestAppContext) {
         })
     });
     cx.run_until_parked();
+    click(cx, "providers-place-m1");
+    cx.run_until_parked();
+    // "Instalar" in Provedores: the machine cannot install it itself, so
+    // the next click opens its terminal.
     click(cx, "machine-setup-gemini");
     cx.run_until_parked();
     assert!(cx.update(|_, cx| !settings.read(cx).machine_installs_itself("m1")));
