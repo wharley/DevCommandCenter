@@ -10,6 +10,7 @@ use super::super::Settings;
 use super::machines::Reach;
 use super::view::card;
 use crate::data::machine_agents::{AgentState, MachineAgent};
+use crate::data::machine_prepare::Step;
 use crate::data::machines::Machine;
 use crate::project::ProviderIcon;
 use crate::theme::{ActiveTheme, StateTone};
@@ -136,7 +137,10 @@ impl Settings {
                 .await;
             let _ = this.update(cx, |settings, cx| {
                 let agents = match read {
-                    Ok(agents) => Agents::Read(agents),
+                    Ok(agents) => {
+                        settings.auto_prepare(&id, &agents, cx);
+                        Agents::Read(agents)
+                    }
                     Err(error) => Agents::Failed(super::message(
                         error,
                         "Não foi possível ler os agentes da máquina",
@@ -668,10 +672,19 @@ impl Settings {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let colors = cx.theme().colors.clone();
-        let (label, variant) = state_badge(&agent.state);
-        let detail = match &agent.state {
-            AgentState::Problem(reason) => Some(reason.clone()),
-            AgentState::Ready => agent.signed_in_as.clone(),
+        let step = self.prepare_step(machine_id, &agent.id).cloned();
+        let installing = step.as_ref().is_some_and(Step::running);
+        let (label, variant) = if installing {
+            ("instalando…", BadgeVariant::Secondary)
+        } else {
+            state_badge(&agent.state)
+        };
+        let detail = match (&step, &agent.state) {
+            (Some(Step::Failed { message }), AgentState::NotInstalled | AgentState::Problem(_)) => {
+                Some(format!("Não instalou: {message}"))
+            }
+            (_, AgentState::Problem(reason)) => Some(reason.clone()),
+            (_, AgentState::Ready) => agent.signed_in_as.clone(),
             _ => None,
         };
         let selector = format!("machine-agent-{}", agent.id);
@@ -710,7 +723,17 @@ impl Settings {
                             .child(detail)
                     })),
             )
-            .children(self.setup_button(machine_id, agent, cx))
+            .children(
+                (!installing)
+                    .then(|| self.setup_button(machine_id, agent, cx))
+                    .flatten(),
+            )
+            .children(installing.then(|| {
+                spinner(
+                    SharedString::from(format!("machine-agent-installing-{}", agent.id)),
+                    13.0,
+                )
+            }))
             .child(
                 Badge::new(label, variant)
                     .height(22.0)

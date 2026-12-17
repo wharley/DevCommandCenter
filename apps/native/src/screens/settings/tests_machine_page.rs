@@ -57,6 +57,11 @@ fn a_machines_page_shows_its_agents_beside_the_list(cx: &mut TestAppContext) {
             200,
             json!({ "status": { "loggedIn": true, "email": "eu@zedy.com" } }).to_string(),
         ),
+        (
+            "/api/v1/machines/m1/proxy/api/v1/machine/prepare",
+            200,
+            json!({ "agents": { "gemini": { "state": "installed" } } }).to_string(),
+        ),
     ]);
     let dir = tempfile::tempdir().unwrap();
     cx.update(|_, cx| {
@@ -87,25 +92,15 @@ fn a_machines_page_shows_its_agents_beside_the_list(cx: &mut TestAppContext) {
     assert_eq!(agents[1].state, AgentState::NotInstalled);
 
     // "Instalar" where the agent is missing and DCC knows its installer;
-    // nothing to do on a ready one.
+    // nothing to do on a ready one. The machine installs it itself: no
+    // terminal opens here.
     assert!(cx.debug_bounds("machine-setup-gemini").is_some());
     assert!(cx.debug_bounds("machine-setup-claude_code").is_none());
     click(cx, "machine-setup-gemini");
-    assert!(cx.debug_bounds("machine-setup").is_some());
-    let dialog = cx.update(|_, cx| {
-        settings
-            .read(cx)
-            .connections
-            .machines
-            .setup
-            .as_ref()
-            .map(|running| running.dialog.clone())
-            .expect("the machine's terminal is open")
-    });
-    cx.update(|_, cx| dialog.update(cx, |dialog, cx| dialog.close(cx)));
     cx.run_until_parked();
     assert!(cx.debug_bounds("machine-setup").is_none());
-    assert!(cx.update(|_, cx| settings.read(cx).connections.machines.setup.is_none()));
+    let step = cx.update(|_, cx| settings.read(cx).prepare_step("m1", "gemini").cloned());
+    assert_eq!(step, Some(crate::data::machine_prepare::Step::Installed));
 
     click(cx, "settings-machine-this-mac");
     assert!(cx.debug_bounds("machine-page-this-mac").is_some());
@@ -118,4 +113,55 @@ fn a_machines_page_shows_its_agents_beside_the_list(cx: &mut TestAppContext) {
     click(cx, "settings-machine-m1");
     assert!(cx.debug_bounds("server-form").is_none());
     assert!(cx.debug_bounds("machine-page-m1").is_some());
+}
+
+#[gpui::test]
+fn an_older_machine_still_installs_in_its_terminal(cx: &mut TestAppContext) {
+    use crate::test_support::fake_desktop_routes;
+    let (settings, cx, _) = open(Some(SectionId::Connections), cx);
+    let catalog = json!({ "repositories": [], "workspaces": [], "providers": [
+        provider("gemini", "Gemini",
+            json!({ "Unhealthy": { "reason": "failed to execute gemini: No such file or directory (os error 2)" } }),
+            false),
+    ] });
+    // No `/api/v1/machine/prepare` there: a DCC older than it.
+    let (port, _desktop) = fake_desktop_routes(vec![
+        (
+            "/api/v1/machines",
+            200,
+            json!({ "machines": [{ "id": "m1", "name": "VPS Hostinger",
+                "fingerprint": "2CCA-A7FC-F341", "createdAt": "x", "connected": true }],
+                "thisComputer": "B514-9BF9-AFCF" })
+            .to_string(),
+        ),
+        (
+            "/api/v1/machines/m1/proxy/api/v1/machine",
+            200,
+            json!({ "name": "srv", "platform": "linux", "version": "0.3.27", "home": "/home/dcc" })
+                .to_string(),
+        ),
+        (
+            "/api/v1/machines/m1/proxy/api/v1/mobile/catalog",
+            200,
+            catalog.to_string(),
+        ),
+        ("/api/v1/never", 200, "{}".to_string()),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    cx.update(|_, cx| {
+        settings.update(cx, |settings, cx| {
+            settings.page = true;
+            settings.set_api(
+                crate::data::desktop_api::DesktopApi::new(port, "k"),
+                dir.path().to_path_buf(),
+                cx,
+            )
+        })
+    });
+    cx.run_until_parked();
+    click(cx, "machine-setup-gemini");
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| !settings.read(cx).machine_installs_itself("m1")));
+    click(cx, "machine-setup-gemini");
+    assert!(cx.debug_bounds("machine-setup").is_some());
 }

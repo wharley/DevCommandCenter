@@ -32,7 +32,8 @@ pub(in crate::screens::settings) struct Running {
 pub(super) fn offered(agent: &MachineAgent) -> Option<Setup> {
     match agent.state {
         AgentState::NotInstalled | AgentState::Problem(_)
-            if install_command(&agent.id).is_some() =>
+            if install_command(&agent.id).is_some()
+                || crate::data::machine_prepare::installable(&agent.id) =>
         {
             Some(Setup::Install)
         }
@@ -80,6 +81,14 @@ impl Settings {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The machine installs it itself where its DCC does.
+        if setup == Setup::Install
+            && crate::data::machine_prepare::installable(&agent.id)
+            && self.machine_installs_itself(machine_id)
+        {
+            self.install_on_machine(machine_id, &agent.id, cx);
+            return;
+        }
         let command = match setup {
             Setup::Install => install_command(&agent.id),
             Setup::SignIn => login_command(&agent.id),
@@ -228,10 +237,12 @@ mod tests {
         // Ready, off, or nothing known to run: no button.
         assert_eq!(offered(&agent("claude_code", AgentState::Ready)), None);
         assert_eq!(offered(&agent("codex", AgentState::Off)), None);
+        // The machine installs Antigravity's verified runtime itself.
         assert_eq!(
             offered(&agent("antigravity", AgentState::NotInstalled)),
-            None
+            Some(Setup::Install)
         );
+        assert_eq!(offered(&agent("nope", AgentState::NotInstalled)), None);
         assert_eq!(offered(&agent("gemini", AgentState::SignedOut)), None);
     }
 }

@@ -1,0 +1,200 @@
+//! "Preparar a máquina" from this computer (`docs/mockups/
+//! provedores-preparar-maquina.html`, local): which agents this Mac uses
+//! that the machine lacks, this Mac's git name and e-mail, and the machine's
+//! answer to `/api/v1/machine/prepare` while it installs them on its own.
+
+use std::collections::BTreeMap;
+
+use dcc_core::domain::provider::ProviderDescriptor;
+use serde::Deserialize;
+use serde_json::json;
+
+use super::desktop_api::{ApiError, DesktopApi};
+use super::machine_agents::{AgentState, MachineAgent, agent_state};
+
+/// The agents the machine installs itself (`crate::machine_prepare` there).
+const INSTALLABLE: [&str; 7] = [
+    "claude_code",
+    "codex",
+    "cursor",
+    "grok",
+    "droid",
+    "gemini",
+    "antigravity",
+];
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", tag = "state")]
+pub enum Step {
+    Waiting,
+    Installing,
+    Installed,
+    Failed { message: String },
+}
+
+impl Step {
+    pub fn running(&self) -> bool {
+        matches!(self, Step::Waiting | Step::Installing)
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", tag = "state")]
+pub enum GitStep {
+    Copied { name: String, email: String },
+    Kept { name: String, email: String },
+    Failed { message: String },
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+pub struct Snapshot {
+    #[serde(default)]
+    pub agents: BTreeMap<String, Step>,
+    #[serde(default)]
+    pub git: Option<GitStep>,
+}
+
+impl Snapshot {
+    pub fn running(&self) -> bool {
+        self.agents.values().any(Step::running)
+    }
+}
+
+/// This Mac's `git config --global` name and e-mail, when both are set.
+pub fn mac_git_identity() -> Option<(String, String)> {
+    let read = |key: &str| {
+        let output = std::process::Command::new("git")
+            .args(["config", "--global", "--get", key])
+            .output()
+            .ok()?;
+        let value = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        (!value.is_empty()).then_some(value)
+    };
+    Some((read("user.name")?, read("user.email")?))
+}
+
+/// The agents this Mac uses (on and installed here) that the machine does
+/// not have and installs itself, in this Mac's catalog order.
+pub fn wanted(this_mac: &[ProviderDescriptor], machine: &[MachineAgent]) -> Vec<String> {
+    this_mac
+        .iter()
+        .filter(|provider| INSTALLABLE.contains(&provider.id.0.as_str()))
+        .filter(|provider| {
+            !matches!(
+                agent_state(provider),
+                AgentState::Off | AgentState::NotInstalled
+            )
+        })
+        .filter(|provider| {
+            machine
+                .iter()
+                .any(|agent| agent.id == provider.id.0 && agent.state == AgentState::NotInstalled)
+        })
+        .map(|provider| provider.id.0.clone())
+        .collect()
+}
+
+/// Whether the machine installs this agent itself.
+pub fn installable(provider_id: &str) -> bool {
+    INSTALLABLE.contains(&provider_id)
+}
+
+impl DesktopApi {
+    /// Asks this API's machine to install `agents` and take `git` as its
+    /// own when it has none (`self` is a machine's API).
+    pub fn machine_prepare(
+        &self,
+        agents: &[String],
+        git: Option<(String, String)>,
+    ) -> Result<Snapshot, ApiError> {
+        let git = git.map(|(name, email)| json!({ "name": name, "email": email }));
+        let value = self.post(
+            "/api/v1/machine/prepare",
+            &json!({ "agents": agents, "git": git }),
+        )?;
+        serde_json::from_value(value).map_err(|error| ApiError::Failed(error.to_string()))
+    }
+
+    /// How far this API's machine got.
+    pub fn machine_prepare_status(&self) -> Result<Snapshot, ApiError> {
+        let value = self.get("/api/v1/machine/prepare")?;
+        serde_json::from_value(value).map_err(|error| ApiError::Failed(error.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    fn provider(id: &str, enabled: bool, health: Value) -> ProviderDescriptor {
+        serde_json::from_value(json!({
+            "id": id, "label": id, "description": "", "models": [],
+            "capabilities": { "streaming": true, "mcpSupport": "unsupported", "tools": true,
+                "vision": true, "resumable": true, "experimental": false,
+                "canBeDelegationTarget": true, "canRequestDelegation": true,
+                "supportsReadOnlyDelegation": true, "supportsEditDelegation": true },
+            "health": health, "enabled": enabled, "stable": true
+        }))
+        .unwrap()
+    }
+
+    fn agent(id: &str, state: AgentState) -> MachineAgent {
+        MachineAgent {
+            id: id.into(),
+            label: id.into(),
+            state,
+            signed_in_as: None,
+        }
+    }
+
+    #[test]
+    fn the_machine_installs_what_this_mac_uses_and_it_lacks() {
+        let missing = json!({ "Unhealthy": { "reason":
+            "failed to execute gemini: No such file or directory (os error 2)" } });
+        let signed_out =
+            json!({ "Unhealthy": { "reason": "Grok is not signed in: run `grok login` first" } });
+        let this_mac = [
+            provider("claude_code", true, json!("Healthy")),
+            provider("codex", true, json!("Healthy")),
+            // Installed here but signed out: still used.
+            provider("grok", true, signed_out),
+            // Not installed here, or turned off: not used.
+            provider("gemini", true, missing),
+            provider("droid", false, json!("Healthy")),
+            provider("nope", true, json!("Healthy")),
+        ];
+        let machine = [
+            agent("claude_code", AgentState::Ready),
+            agent("codex", AgentState::NotInstalled),
+            agent("grok", AgentState::NotInstalled),
+            agent("gemini", AgentState::NotInstalled),
+            agent("droid", AgentState::NotInstalled),
+            agent("nope", AgentState::NotInstalled),
+        ];
+        assert_eq!(wanted(&this_mac, &machine), ["codex", "grok"]);
+    }
+
+    #[test]
+    fn the_machines_answer_reads_by_state() {
+        let snapshot: Snapshot = serde_json::from_value(json!({
+            "agents": {
+                "codex": { "state": "installing" },
+                "gemini": { "state": "failed", "message": "sem rede" },
+                "grok": { "state": "installed" },
+            },
+            "git": { "state": "kept", "name": "W", "email": "w@x" },
+        }))
+        .unwrap();
+        assert!(snapshot.running());
+        assert_eq!(
+            snapshot.agents["gemini"],
+            Step::Failed {
+                message: "sem rede".into()
+            }
+        );
+        // An older machine answers nothing of it.
+        let empty: Snapshot = serde_json::from_value(json!({})).unwrap();
+        assert!(!empty.running());
+    }
+}

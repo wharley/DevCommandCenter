@@ -1,0 +1,249 @@
+//! "Preparar a máquina", first slice (`docs/mockups/
+//! provedores-preparar-maquina.html`, local): once a machine is read online,
+//! it is asked, once per opening of the app, to install on its own the
+//! agents this Mac uses that it lacks and to take this Mac's git name and
+//! e-mail. While it installs, the page follows it and the agents are read
+//! again as each one ends; "Instalar" on a row asks the machine the same.
+
+use std::collections::{HashMap, HashSet};
+use std::time::Duration;
+
+use gpui::Context;
+
+use super::super::Settings;
+use crate::data::machine_agents::MachineAgent;
+use crate::data::machine_prepare::{Snapshot, Step, mac_git_identity, wanted};
+
+const POLL: Duration = Duration::from_secs(3);
+
+/// What each machine said of its preparation since the app opened.
+#[derive(Default)]
+pub(in crate::screens::settings) struct Prepares {
+    by_machine: HashMap<String, Prepared>,
+    /// Machines already asked on their own this time.
+    asked: HashSet<String>,
+    /// Machines being followed.
+    following: HashSet<String>,
+}
+
+#[derive(Clone, Default)]
+struct Prepared {
+    snapshot: Snapshot,
+    /// `false` once the machine's DCC did not answer it (older than this).
+    unsupported: bool,
+}
+
+impl Settings {
+    /// The machine's step for this agent, when it was asked to install it.
+    pub(in crate::screens::settings) fn prepare_step(
+        &self,
+        machine_id: &str,
+        agent_id: &str,
+    ) -> Option<&Step> {
+        self.connections
+            .machines
+            .prepare
+            .by_machine
+            .get(machine_id)?
+            .snapshot
+            .agents
+            .get(agent_id)
+    }
+
+    /// Whether this machine's DCC installs agents itself (unknown counts as
+    /// yes until it fails to answer).
+    pub(in crate::screens::settings) fn machine_installs_itself(&self, machine_id: &str) -> bool {
+        !self
+            .connections
+            .machines
+            .prepare
+            .by_machine
+            .get(machine_id)
+            .is_some_and(|prepared| prepared.unsupported)
+    }
+
+    /// Asked once per opening of the app, right after its agents are read.
+    pub(super) fn auto_prepare(
+        &mut self,
+        machine_id: &str,
+        agents: &[MachineAgent],
+        cx: &mut Context<Self>,
+    ) {
+        if !self
+            .connections
+            .machines
+            .prepare
+            .asked
+            .insert(machine_id.to_string())
+        {
+            return;
+        }
+        let Some(api) = self.general.api() else {
+            return;
+        };
+        let (id, agents) = (machine_id.to_string(), agents.to_vec());
+        cx.spawn(async move |this, cx| {
+            let ask = cx
+                .background_executor()
+                .spawn(async move {
+                    // This Mac's own catalog says which agents it uses.
+                    let this_mac = api.machine_catalog().ok()?.providers;
+                    let agents = wanted(&this_mac, &agents);
+                    Some((agents, mac_git_identity()))
+                })
+                .await;
+            let Some((agents, git)) = ask else {
+                return;
+            };
+            let _ = this.update(cx, |settings, cx| {
+                settings.ask_prepare(&id, agents, git, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// "Instalar" on a row: the machine installs it itself.
+    pub(super) fn install_on_machine(
+        &mut self,
+        machine_id: &str,
+        agent_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.ask_prepare(machine_id, vec![agent_id.to_string()], None, cx);
+    }
+
+    fn ask_prepare(
+        &mut self,
+        machine_id: &str,
+        agents: Vec<String>,
+        git: Option<(String, String)>,
+        cx: &mut Context<Self>,
+    ) {
+        if agents.is_empty() && git.is_none() {
+            return;
+        }
+        let Some(api) = self.general.api() else {
+            return;
+        };
+        let api = api.on_machine(machine_id);
+        // Shown as waiting at once; the machine's answer replaces it.
+        let prepared = self
+            .connections
+            .machines
+            .prepare
+            .by_machine
+            .entry(machine_id.to_string())
+            .or_default();
+        for agent in &agents {
+            prepared
+                .snapshot
+                .agents
+                .insert(agent.clone(), Step::Waiting);
+        }
+        cx.notify();
+        let id = machine_id.to_string();
+        cx.spawn(async move |this, cx| {
+            let answer = cx
+                .background_executor()
+                .spawn(async move { api.machine_prepare(&agents, git) })
+                .await;
+            let _ = this.update(cx, |settings, cx| {
+                let prepared = settings
+                    .connections
+                    .machines
+                    .prepare
+                    .by_machine
+                    .entry(id.clone())
+                    .or_default();
+                match answer {
+                    Ok(snapshot) => {
+                        prepared.snapshot = snapshot;
+                        settings.follow_prepare(id, cx);
+                    }
+                    // An older DCC there: its rows keep the terminal.
+                    Err(_) => {
+                        prepared.unsupported = true;
+                        prepared.snapshot = Snapshot::default();
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Reads the machine's steps until none runs; the agents are read again
+    /// whenever one ends.
+    fn follow_prepare(&mut self, machine_id: String, cx: &mut Context<Self>) {
+        if !self
+            .connections
+            .machines
+            .prepare
+            .following
+            .insert(machine_id.clone())
+        {
+            return;
+        }
+        let Some(api) = self.general.api() else {
+            return;
+        };
+        let api = api.on_machine(&machine_id);
+        cx.spawn(async move |this, cx| {
+            loop {
+                let ended = this
+                    .update(cx, |settings, _| {
+                        settings
+                            .connections
+                            .machines
+                            .prepare
+                            .by_machine
+                            .get(&machine_id)
+                            .is_none_or(|prepared| !prepared.snapshot.running())
+                    })
+                    .unwrap_or(true);
+                if ended {
+                    let _ = this.update(cx, |settings, cx| {
+                        settings
+                            .connections
+                            .machines
+                            .prepare
+                            .following
+                            .remove(&machine_id);
+                        settings.load_machine_agents(machine_id.clone(), cx);
+                    });
+                    return;
+                }
+                cx.background_executor().timer(POLL).await;
+                let api = api.clone();
+                let read = cx
+                    .background_executor()
+                    .spawn(async move { api.machine_prepare_status() })
+                    .await;
+                let Ok(snapshot) = read else {
+                    continue;
+                };
+                let alive = this.update(cx, |settings, cx| {
+                    let prepared = settings
+                        .connections
+                        .machines
+                        .prepare
+                        .by_machine
+                        .entry(machine_id.clone())
+                        .or_default();
+                    let finished = prepared.snapshot.agents.iter().any(|(id, step)| {
+                        step.running() && snapshot.agents.get(id).is_some_and(|now| !now.running())
+                    });
+                    prepared.snapshot = snapshot;
+                    if finished {
+                        settings.load_machine_agents(machine_id.clone(), cx);
+                    }
+                    cx.notify();
+                });
+                if alive.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+}
