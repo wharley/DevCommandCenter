@@ -1,4 +1,5 @@
-//! The project rules reach every provider on every turn: before a turn
+//! The project rules (and skills, `turn_skills`) reach every provider on
+//! every turn: before a turn
 //! starts, the block in the checkout's `CLAUDE.md`, `AGENTS.md` and
 //! `GEMINI.md` is written again from the rules (`dcc_infra::project_rules`).
 //! Those files are often git-ignored, so a new worktree comes without them;
@@ -48,10 +49,22 @@ pub(crate) async fn ensure_rules_for_turn(state: &SessionCommandState, task: &Wo
     }
     let written = tokio::task::spawn_blocking(move || {
         let source = rules_source(&checkout, &project_root).to_string();
-        compile_rules_from(&source, &checkout)
+        let rules = compile_rules_from(&source, &checkout);
+        // The skills too, in each provider's place (`turn_skills`).
+        let skills = crate::turn_skills::ensure_skills_in(&checkout, &project_root);
+        // Out of the task's changes (`turn_exclude`).
+        if let Err(error) = crate::turn_exclude::hide_generated(&checkout) {
+            eprintln!("[DCC] generated files not hidden from git: {error}");
+        }
+        (rules, skills)
     })
     .await;
-    if let Ok(Err(error)) = written {
-        eprintln!("[DCC] project rules not written before the turn: {error}");
+    if let Ok((rules, skills)) = written {
+        if let Err(error) = rules {
+            eprintln!("[DCC] project rules not written before the turn: {error}");
+        }
+        if let Err(error) = skills {
+            eprintln!("[DCC] project skills not written before the turn: {error}");
+        }
     }
 }
