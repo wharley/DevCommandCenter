@@ -74,6 +74,7 @@ pub mod loader;
 pub mod lsp;
 pub mod machine_accounts;
 pub mod machine_agents;
+pub mod machine_cli_upkeep;
 pub mod machine_prepare;
 pub mod machine_providers;
 pub mod machine_ready;

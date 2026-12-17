@@ -14,6 +14,7 @@ mod browser_opens;
 mod cached;
 mod check_in;
 mod cli_updates;
+mod cli_updates_machines;
 mod computer;
 mod deliver_auto;
 mod delivery;

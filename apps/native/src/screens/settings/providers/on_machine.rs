@@ -14,6 +14,7 @@ use super::super::Settings;
 use crate::data::desktop_api::DesktopApi;
 use crate::data::machine_accounts::MachineAccounts;
 use crate::data::machine_agents::{CliVersion, MachineCatalog, MachineCliUpdate};
+use crate::data::machine_cli_upkeep::Upkeep;
 
 /// Where a machine's read is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -52,8 +53,12 @@ pub(in crate::screens::settings) struct OnMachine {
     pub pending: HashSet<String>,
     pub errors: HashMap<String, String>,
     pub updates: Updates,
+    /// How far the machine got keeping its CLIs current; none from an
+    /// older DCC there, which updates in its terminal.
+    pub upkeep: Option<Upkeep>,
     _read: Option<Task<()>>,
     _updates: Option<Task<()>>,
+    pub(super) _upkeep: Option<Task<()>>,
 }
 
 impl OnMachine {
@@ -128,6 +133,7 @@ impl Settings {
         }
         let api = api.on_machine(&machine);
         self.check_machine_updates(machine.clone(), api.clone(), cx);
+        self.follow_machine_upkeep(machine.clone(), api.clone(), false, cx);
         self.providers.machine._read = Some(cx.spawn(async move |this, cx| {
             let read = cx
                 .background_executor()

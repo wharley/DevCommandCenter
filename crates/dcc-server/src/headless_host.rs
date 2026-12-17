@@ -116,6 +116,13 @@ pub fn serve(options: ServeOptions) -> Result<(), String> {
         let _mark = plugin
             .then(|| crate::plugin_serve_mark::PluginServeMark::write(&app_data_dir))
             .flatten();
+        // A machine nobody sits at keeps its agent CLIs current itself,
+        // between tasks; the plugin's server does nothing in the background.
+        if !plugin {
+            crate::cli_upkeep::start(Arc::new(crate::cli_upkeep::Live {
+                sessions: host.sessions.clone(),
+            }));
+        }
         report(&host, port);
         wait_for_stop().await;
         eprintln!("[DCC] saindo…");

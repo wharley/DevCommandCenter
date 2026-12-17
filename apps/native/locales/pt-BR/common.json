@@ -1,7 +1,5 @@
 {
   "cliUpdates": {
-    "title_one": "Atualização disponível",
-    "title_other": "Atualizações disponíveis",
     "updateAll": "Atualizar tudo",
     "update": "Atualizar",
     "updating": "Atualizando",
@@ -11,7 +9,15 @@
     "hintUpdated": "As próximas conversas já usam a versão nova, e o seletor lê os modelos dela.",
     "openTerminal": "Abrir no terminal",
     "terminalTitle": "Atualizar {{agent}}",
-    "terminalFailed": "O comando terminou com erro; veja no terminal."
+    "terminalFailed": "O comando terminou com erro; veja no terminal.",
+    "heading": "Atualizações de CLI",
+    "open_one": "{{count}} pendente",
+    "open_other": "{{count}} pendentes",
+    "thisMac": "Este Mac",
+    "afterTask": "Depois da tarefa atual",
+    "done": "Atualizado",
+    "machineUpdatesItself": "A {{machine}} se atualiza sozinha entre tarefas",
+    "machinesUpdateThemselves": "As máquinas se atualizam sozinhas entre tarefas"
   },
   "localBranch": {
     "choose": "Escolher branch",

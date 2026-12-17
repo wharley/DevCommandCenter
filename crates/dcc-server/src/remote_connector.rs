@@ -1331,6 +1331,8 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
         // Installing agents and taking a git name is the paired desktop's
         // "Preparar a máquina".
         && (client == ClientKind::Desktop || route != "/api/v1/machine/prepare")
+        // Updating this machine's CLIs is the paired desktop's "Atualizar".
+        && (client == ClientKind::Desktop || route != "/api/v1/machine/cli-upkeep")
         // Signing this machine's CLIs in is the paired desktop's "Entrar".
         && (client == ClientKind::Desktop || !route.starts_with("/api/v1/machine/sign-in"))
         && !route.starts_with("/api/v1/browser/bridge/")
@@ -1881,6 +1883,14 @@ mod tests {
         ));
         assert!(!path_allowed_for(
             "/api/v1/machine/prepare",
+            ClientKind::Phone
+        ));
+        assert!(path_allowed_for(
+            "/api/v1/machine/cli-upkeep",
+            ClientKind::Desktop
+        ));
+        assert!(!path_allowed_for(
+            "/api/v1/machine/cli-upkeep",
             ClientKind::Phone
         ));
         for route in [

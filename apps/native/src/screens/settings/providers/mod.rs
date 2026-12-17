@@ -8,6 +8,7 @@ mod accounts;
 mod antigravity;
 mod detail_card;
 mod mac_cli;
+mod machine_upkeep;
 mod on_machine;
 mod on_machine_view;
 mod place_bar;
@@ -18,6 +19,7 @@ mod view;
 
 #[cfg(test)]
 pub(super) use accounts::Status as AccountStatusView;
+pub(crate) use detail_card::{ChipTone, chip};
 pub(super) use on_machine::older_machine;
 
 use std::collections::{HashMap, HashSet};

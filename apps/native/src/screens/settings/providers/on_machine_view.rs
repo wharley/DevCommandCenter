@@ -546,9 +546,18 @@ impl Settings {
                 .child(text)
                 .into_any_element()
         };
+        // Updated there since the versions were read.
+        let fresh = self.machine_upkeep_updated(id);
         let content = match &on.updates {
             Updates::Checking => quiet("Conferindo se há versão nova…".into()),
             Updates::Failed(error) => quiet(error.clone()),
+            Updates::Found(found) if fresh.is_some() || !found.contains_key(id) => div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(chip("Em dia".into(), ChipTone::Ok, cx))
+                .children(fresh.map(|version| short_version(&version)).or(version).map(quiet))
+                .into_any_element(),
             Updates::Found(found) => match found.get(id) {
                 None => div()
                     .flex()
@@ -558,6 +567,7 @@ impl Settings {
                     .children(version.map(quiet))
                     .into_any_element(),
                 Some(update) => {
+                    let trailing = self.machine_upkeep_state(id, cx);
                     let command = update.terminal_command.clone();
                     let (machine_id, agent_id, agent_label) = (
                         on.place.clone().unwrap_or_default(),
@@ -575,7 +585,7 @@ impl Settings {
                         ))
                         .child(quiet(short_version(&update.installed)))
                         .child(div().flex_1())
-                        .child(
+                        .child(trailing.unwrap_or_else(|| {
                             Button::new(SharedString::from(format!("machine-cli-update-{id}")))
                                 .variant(ButtonVariant::Outline)
                                 .size(ButtonSize::Sm)
@@ -592,18 +602,30 @@ impl Settings {
                                         cx,
                                     )
                                 }))
-                                .child("Atualizar"),
-                        )
+                                .child("Atualizar")
+                                .into_any_element()
+                        }))
                         .into_any_element()
                 }
             },
         };
+        let hint = self
+            .place_name()
+            .and_then(|place| self.machine_upkeep_hint(&place));
         card(
             "Atualização".into(),
             None,
             div()
                 .debug_selector(|| "settings-machine-provider-update".into())
                 .child(content)
+                .children(hint.map(|hint| {
+                    div()
+                        .debug_selector(|| "settings-machine-provider-update-hint".into())
+                        .mt(px(8.0))
+                        .text_size(px(11.5))
+                        .text_color(colors.muted_foreground)
+                        .child(hint)
+                }))
                 .into_any_element(),
             cx,
         )

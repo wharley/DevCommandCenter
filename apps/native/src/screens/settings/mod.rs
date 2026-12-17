@@ -20,6 +20,7 @@ mod nav;
 mod page;
 mod preview;
 mod providers;
+pub(crate) use providers::{ChipTone, chip};
 mod room_notices;
 mod shortcuts;
 #[cfg(test)]

@@ -263,15 +263,16 @@ pub(in crate::screens::settings) fn pair(cards: Vec<AnyElement>) -> Option<AnyEl
     )
 }
 
-/// The chip's colors (`.chip`, `.chip.ok`, `.chip.attn`).
+/// The chip's colors (`.chip`, `.chip.ok`, `.chip.attn`, `.chip.run`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::screens::settings) enum ChipTone {
+pub(crate) enum ChipTone {
     Plain,
     Ok,
     Attention,
+    Running,
 }
 
-pub(in crate::screens::settings) fn chip(
+pub(crate) fn chip(
     text: String,
     tone: ChipTone,
     cx: &gpui::App,
@@ -286,6 +287,10 @@ pub(in crate::screens::settings) fn chip(
         }
         ChipTone::Attention => {
             let tone = StateTone::NeedsYou.text(theme);
+            (tone.opacity(0.14), tone)
+        }
+        ChipTone::Running => {
+            let tone = StateTone::Waiting.text(theme);
             (tone.opacity(0.14), tone)
         }
     };

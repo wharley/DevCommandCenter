@@ -1,7 +1,5 @@
 {
   "cliUpdates": {
-    "title_one": "Update available",
-    "title_other": "Updates available",
     "updateAll": "Update all",
     "update": "Update",
     "updating": "Updating",
@@ -11,7 +9,15 @@
     "hintUpdated": "New conversations use the new version, and the picker reads its models.",
     "openTerminal": "Open in terminal",
     "terminalTitle": "Update {{agent}}",
-    "terminalFailed": "The command failed; see the terminal."
+    "terminalFailed": "The command failed; see the terminal.",
+    "heading": "CLI updates",
+    "open_one": "{{count}} pending",
+    "open_other": "{{count}} pending",
+    "thisMac": "This Mac",
+    "afterTask": "After the current task",
+    "done": "Updated",
+    "machineUpdatesItself": "{{machine}} updates itself between tasks",
+    "machinesUpdateThemselves": "The machines update themselves between tasks"
   },
   "localBranch": {
     "choose": "Choose branch",
