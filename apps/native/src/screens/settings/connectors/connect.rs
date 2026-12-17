@@ -222,6 +222,7 @@ impl ConnectorConnect {
                 client_id,
                 client_secret,
             } => {
+                let port_busy = cx.t("settings.connectors.machine.portBusy").to_string();
                 cx.spawn_in(window, async move |this, cx| {
                     let started = cx
                         .background_executor()
@@ -288,18 +289,37 @@ impl ConnectorConnect {
                             login_id,
                             authorization_url,
                         } => {
-                            let _ = this.update(cx, |this, cx| {
-                                this.login_id = Some(login_id.clone());
-                                cx.open_url(&authorization_url);
-                            });
-                            let waiter = api.clone();
-                            cx.background_executor()
-                                .spawn(async move { waiter.wait_connect(&login_id) })
-                                .await
-                                .unwrap_or_else(|error| Finish::Failed {
+                            // On a machine, the browser's way back reaches it
+                            // (`machine_sign_in`).
+                            let (opener, page) = (api.clone(), authorization_url.clone());
+                            let opened = cx
+                                .background_executor()
+                                .spawn(async move {
+                                    super::machine_sign_in::open_way_back(&opener, &page, |port| {
+                                        port_busy.replace("{{port}}", &port.to_string())
+                                    })
+                                })
+                                .await;
+                            match opened {
+                                Err(error) => Finish::Failed {
                                     reason: "other".into(),
                                     message: error.to_string(),
-                                })
+                                },
+                                Ok(()) => {
+                                    let _ = this.update(cx, |this, cx| {
+                                        this.login_id = Some(login_id.clone());
+                                        cx.open_url(&authorization_url);
+                                    });
+                                    let waiter = api.clone();
+                                    cx.background_executor()
+                                        .spawn(async move { waiter.wait_connect(&login_id) })
+                                        .await
+                                        .unwrap_or_else(|error| Finish::Failed {
+                                            reason: "other".into(),
+                                            message: error.to_string(),
+                                        })
+                                }
+                            }
                         }
                     };
                     // A connector this attempt added goes when the sign-in did not finish.

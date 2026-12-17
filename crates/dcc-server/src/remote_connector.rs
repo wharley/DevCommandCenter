@@ -1350,7 +1350,10 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
         && !route.starts_with("/api/v1/ai-memory/outbox")
         && !route.starts_with("/api/v1/app/")
         && !route.starts_with("/api/v1/workspaces/automation")
-        && !route.starts_with("/api/v1/mcp/")
+        // A machine's connectors are the paired desktop's Conectores page
+        // on that machine; the app the person registered never leaves.
+        && (client == ClientKind::Desktop || !route.starts_with("/api/v1/mcp/"))
+        && !route.starts_with(crate::http_api::MCP_OWN_CLIENT_PATH)
         && !route.starts_with("/api/v1/agents/")
         && !route.starts_with("/api/v1/pull-request-hub/")
         && !route.starts_with("/api/v1/issue-hub/")
@@ -1985,6 +1988,20 @@ mod tests {
         assert!(!remote_path_allowed("/api/v1/forge/select-login"));
         assert!(!remote_path_allowed("/api/v1/workspaces/automation/run"));
         assert!(!remote_path_allowed("/api/v1/mcp/connect/start"));
+        // The paired desktop manages a machine's connectors, but the app
+        // the person registered (Slack's Client ID and Secret) never leaves.
+        for path in [
+            "/api/v1/mcp/integrations",
+            "/api/v1/mcp/connect/start",
+            "/api/v1/mcp/connect/wait",
+            "/api/v1/mcp/test",
+        ] {
+            assert!(path_allowed_for(path, ClientKind::Desktop), "{path}");
+        }
+        assert!(!path_allowed_for(
+            "/api/v1/mcp/own-client?definitionId=x",
+            ClientKind::Desktop
+        ));
         assert!(remote_path_allowed("/api/v1/forge/accounts"));
         assert!(!remote_path_allowed("/api/v1/remote/pairing/offers"));
         assert!(!remote_path_allowed("/api/v1/terminals/spawn"));

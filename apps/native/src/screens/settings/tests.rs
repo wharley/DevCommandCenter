@@ -45,6 +45,7 @@ pub(crate) fn open(
                 SettingsEvent::ProvidersChanged => "providers".into(),
                 SettingsEvent::ProvidersOnMachine(machine) => format!("providers on {machine}"),
                 SettingsEvent::AddMachine => "add machine".into(),
+                SettingsEvent::ConnectorsOnMachine(machine) => format!("connectors on {machine}"),
                 SettingsEvent::Theme(theme) => format!("theme {theme:?}"),
                 SettingsEvent::Locale(locale) => format!("locale {locale:?}"),
                 SettingsEvent::Density(density) => format!("density {density:?}"),

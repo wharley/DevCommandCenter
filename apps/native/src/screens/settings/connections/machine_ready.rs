@@ -2,8 +2,8 @@
 //! screen 2, local) and its pill "VPS pronta: 6 de 9 · Continuar": what the
 //! machine did alone, what came from this Mac and what only the person
 //! does, one button per row. It opens on its own when the machine ends
-//! installing, and again from the pill. The rows "Skills e regras pessoais"
-//! and "Lista de conectores" come with the slice that copies them.
+//! installing, and again from the pill. The row "Skills e regras pessoais"
+//! comes with the slice that copies them.
 
 use std::collections::{HashMap, HashSet};
 
@@ -530,7 +530,8 @@ impl Settings {
                 cx,
             ));
         }
-        let from_mac = vec![self.git_item(id, machine, cx)];
+        let mut from_mac = vec![self.git_item(id, machine, cx)];
+        from_mac.extend(self.connectors_item(id, cx));
         div()
             .flex_1()
             .min_w_0()
@@ -539,6 +540,40 @@ impl Settings {
             .child(heading(None, "Veio do seu Mac", machine, cx))
             .children(divided(from_mac, cx))
             .into_any_element()
+    }
+
+    /// "Lista de conectores · Slack, Linear · sem os logins": the copy
+    /// (`connectors::machine_place`); it leads to Conectores on the machine,
+    /// where each one signs in.
+    fn connectors_item(&self, id: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let names = self.connectors.place.brought.get(id)?;
+        if names.is_empty() {
+            return None;
+        }
+        let colors = cx.theme().colors.clone();
+        let machine_id = id.to_string();
+        Some(
+            div()
+                .id("machine-ready-connectors")
+                .debug_selector(|| "machine-ready-connectors".into())
+                .rounded(px(8.0))
+                .cursor_pointer()
+                .hover(|row| row.bg(colors.muted.opacity(0.5)))
+                .on_click(cx.listener(move |settings, _, _, cx| {
+                    settings.close_ready_sheet(cx);
+                    cx.emit(super::super::SettingsEvent::ConnectorsOnMachine(
+                        machine_id.clone(),
+                    ));
+                }))
+                .child(item(
+                    Check::Done,
+                    "Lista de conectores".into(),
+                    format!("{} · sem os logins", names.join(", ")),
+                    None,
+                    cx,
+                ))
+                .into_any_element(),
+        )
     }
 
     fn git_item(&self, id: &str, machine: &str, cx: &mut Context<Self>) -> AnyElement {

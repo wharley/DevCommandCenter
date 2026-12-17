@@ -105,6 +105,9 @@ mod machines;
 mod screen_only;
 mod servers;
 mod mcp;
+mod mcp_own_client;
+/// Refused to every remote client (`remote_connector::path_allowed_for`).
+pub(crate) const MCP_OWN_CLIENT_PATH: &str = mcp_own_client::PATH;
 mod mcp_request;
 mod menu_bar;
 mod mobile;
@@ -1374,6 +1377,7 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .merge(machines::routes())
         .merge(cli_updates::routes())
         .merge(cli_upkeep::routes())
+        .merge(mcp_own_client::routes())
         .merge(machine_health::routes())
         .merge(machine_prepare::routes())
         .merge(machine_sign_in::routes())

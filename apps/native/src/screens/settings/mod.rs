@@ -18,6 +18,7 @@ mod languages;
 mod memory;
 mod nav;
 mod page;
+mod place_seg;
 mod preview;
 mod providers;
 pub(crate) use providers::{ChipTone, chip};
@@ -74,6 +75,8 @@ pub enum SettingsEvent {
     ProvidersOnMachine(String),
     /// "+" beside the places of Provedores: Máquinas, adding one.
     AddMachine,
+    /// "Lista de conectores" on Preparar: Conectores on that machine.
+    ConnectorsOnMachine(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

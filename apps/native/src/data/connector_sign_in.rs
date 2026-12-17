@@ -73,6 +73,24 @@ impl DesktopApi {
     }
 
     /// `cancelMcpConnect`
+    /// The OAuth app the person registered for a connector of this
+    /// computer (Slack's Client ID and Secret), to sign in to the same one
+    /// on a machine; none when DCC registered it on its own. Asked of this
+    /// computer only: a machine's proxy refuses the route.
+    pub fn own_client(&self, id: &str) -> Result<Option<(String, Option<String>)>, ApiError> {
+        let value = self.get(&format!(
+            "/api/v1/mcp/own-client?definitionId={}",
+            super::desktop_api::encode(id)
+        ))?;
+        let client = &value["client"];
+        Ok(client["clientId"].as_str().map(|client_id| {
+            (
+                client_id.to_string(),
+                client["clientSecret"].as_str().map(str::to_string),
+            )
+        }))
+    }
+
     pub fn cancel_connect(&self, login_id: &str) -> Result<(), ApiError> {
         self.post(
             "/api/v1/mcp/connect/cancel",

@@ -37,6 +37,11 @@ impl Settings {
         // Provedores' head carries the choice of where (this Mac or a
         // machine) instead of a line under the title.
         let provider_head = (self.active == SectionId::Model).then(|| self.providers_page_head(cx));
+        // Conectores' choice of where sits beside its title, only while
+        // there is a machine (`connectors/machine_place`).
+        let place = (self.active == SectionId::Integrations)
+            .then(|| self.connectors_place_segments(cx))
+            .flatten();
         let theme = cx.theme();
         let colors = theme.colors.clone();
         let edge = crate::ui::surface_edge(theme);
@@ -47,22 +52,29 @@ impl Settings {
             .pb(px(16.0))
             .border_b_1()
             .border_color(edge)
+            .flex()
+            .items_center()
+            .gap(px(18.0))
             .child(
                 div()
-                    .debug_selector(|| "settings-page-title".into())
-                    .text_size(px(20.0))
-                    .line_height(px(26.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(title),
+                    .child(
+                        div()
+                            .debug_selector(|| "settings-page-title".into())
+                            .text_size(px(20.0))
+                            .line_height(px(26.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            .mt(px(4.0))
+                            .text_size(px(12.5))
+                            .line_height(px(19.0))
+                            .text_color(colors.muted_foreground)
+                            .child(description),
+                    ),
             )
-            .child(
-                div()
-                    .mt(px(4.0))
-                    .text_size(px(12.5))
-                    .line_height(px(19.0))
-                    .text_color(colors.muted_foreground)
-                    .child(description),
-            )
+            .children(place)
             .into_any_element());
         // Provedores and Máquinas lay their list and the chosen one side
         // by side, each scrolling; the others scroll as one column.

@@ -58,7 +58,7 @@ impl Settings {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (Some(api), Some(managed)) = (self.general.api(), self.connectors.managed.as_mut())
+        let (Some(api), Some(managed)) = (self.connectors_api(), self.connectors.managed.as_mut())
         else {
             return;
         };

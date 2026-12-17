@@ -111,6 +111,8 @@ impl Settings {
         let Some(api) = self.general.api() else {
             return;
         };
+        // "Lista de conectores" comes with it.
+        self.bring_mac_connectors(machine_id, cx);
         let (id, agents) = (machine_id.to_string(), agents.to_vec());
         cx.spawn(async move |this, cx| {
             let ask = cx

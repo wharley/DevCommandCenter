@@ -238,12 +238,18 @@ impl Settings {
                 )
             )
         };
+        let on_machine = self.connectors.place.machine.is_some();
         div()
             .debug_selector(|| "settings-connectors".into())
             .flex()
             .flex_col()
             .gap(px(28.0))
             .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.0))
+                    .child(
                 div()
                     .flex()
                     .items_center()
@@ -284,6 +290,9 @@ impl Settings {
                                     .child(cx.t("settings.connectors.addCustom")),
                             ),
                     ),
+                    )
+                    // On a machine: whose connectors these are.
+                    .children(self.connectors_host_note(cx)),
             )
             .when(self.general.api().is_none(), |column| {
                 column.child(
@@ -294,7 +303,10 @@ impl Settings {
                 )
             })
             .children(state)
-            .children(self.import_offer(cx))
+            .children(self.connectors_sign_in_offer(cx))
+            .children(self.connectors_copy_offer(cx))
+            // This Mac's own files and servers: not a machine's.
+            .when(!on_machine, |column| column.children(self.import_offer(cx)))
             .when(!connected_rows.is_empty(), |column| {
                 column.child(shelf(
                     cx.t("settings.connectors.connectedTitle"),
@@ -311,7 +323,7 @@ impl Settings {
                     .text_color(colors.muted_foreground)
                     .child(footer),
             )
-            .child(self.advanced_section(cx))
+            .when(!on_machine, |column| column.child(self.advanced_section(cx)))
             .into_any_element()
     }
 
@@ -332,8 +344,15 @@ impl Settings {
         } else {
             self.connector_status(view, cx).into_any_element()
         };
+        // A machine's rows say where to sign in, and how the run goes.
+        let machine_row = self.machine_row(view, cx);
+        let on_machine_row = machine_row.is_some();
+        let (line, machine_action) = match machine_row {
+            Some(row) => (row.line, row.action),
+            None => (line, None),
+        };
         let reconnect_view = view.clone();
-        let reconnect = (view.status == Status::NeedsAuth && view.remote).then(|| {
+        let reconnect = (!on_machine_row && view.status == Status::NeedsAuth && view.remote).then(|| {
             Button::new(SharedString::from(format!(
                 "settings-connector-reconnect-{id}"
             )))
@@ -450,7 +469,8 @@ impl Settings {
                 )
             }))
             .children(reconnect)
-            .child(menu)
+            .children(machine_action)
+            .when(!on_machine_row, |row| row.child(menu))
             .into_any_element()
     }
 

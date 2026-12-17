@@ -9,6 +9,10 @@ mod connect_view;
 mod custom;
 mod glyph;
 mod import;
+mod machine_place;
+mod machine_rows;
+mod machine_sign_in;
+mod machine_sign_in_all;
 mod manage;
 mod manage_tools;
 mod view;
@@ -49,6 +53,8 @@ pub(super) struct Connectors {
     pub(super) import: import::Import,
     /// "Avançado": servers added by hand.
     pub(super) advanced: advanced::Advanced,
+    /// This Mac or a machine (`machine_place`).
+    pub(super) place: machine_place::Place,
     started: bool,
     _search_events: Subscription,
 }
@@ -80,6 +86,7 @@ impl Connectors {
             managed: None,
             import: import::Import::default(),
             advanced: advanced::Advanced::default(),
+            place: machine_place::Place::default(),
             started: false,
             _search_events: events,
         }
@@ -110,6 +117,10 @@ fn message(error: ApiError, cx: &gpui::App) -> String {
 impl Settings {
     /// Read once "Conectores" shows.
     pub(super) fn ensure_connectors(&mut self, cx: &mut Context<Self>) {
+        // "Este Mac | <máquina>" shows once there is one.
+        if self.connections.machines.list.is_empty() {
+            self.load_machines(cx);
+        }
         if self.connectors.started {
             return;
         }
@@ -118,14 +129,19 @@ impl Settings {
     }
 
     pub(super) fn load_connectors(&mut self, cx: &mut Context<Self>) {
-        let api = self.general.api();
+        let api = self.connectors_api();
+        let place = self.connectors.place.machine.clone();
         cx.spawn(async move |this, cx| {
             let read = cx
                 .background_executor()
                 .spawn(async move { api.ok_or(ApiError::DesktopClosed)?.connectors() })
                 .await;
             let _ = this.update(cx, |settings, cx| {
-                let loaded = read.is_ok();
+                // Read for a place the page has left.
+                if settings.connectors.place.machine != place {
+                    return;
+                }
+                let loaded = read.is_ok() && place.is_none();
                 settings.connectors.integrations = Some(read.map_err(|error| message(error, cx)));
                 if loaded {
                     settings.ensure_import_offer(cx);
@@ -145,7 +161,7 @@ impl Settings {
         if self.connectors.connect.is_some() {
             return;
         }
-        let api = self.general.api();
+        let api = self.connectors_api();
         let integrations = self.connectors.list().to_vec();
         let dialog = cx.new(|cx| ConnectorConnect::new(target, integrations, api, window, cx));
         let events = cx.subscribe(&dialog, |settings, _, event, cx| match event {
@@ -198,7 +214,7 @@ impl Settings {
 
     /// `runTest`: connected (with the tool count), needs reconnecting, or failed.
     pub(super) fn test_connector(&mut self, view: &View, cx: &mut Context<Self>) {
-        let Some(api) = self.general.api() else {
+        let Some(api) = self.connectors_api() else {
             return;
         };
         let (id, name) = (view.id().to_string(), view.name.clone());
@@ -241,7 +257,7 @@ impl Settings {
 
     /// After "Desconectar …?" or "Remover …?".
     pub(super) fn confirmed(&mut self, cx: &mut Context<Self>) {
-        let (Some(api), Some(confirm)) = (self.general.api(), self.connectors.confirm.take())
+        let (Some(api), Some(confirm)) = (self.connectors_api(), self.connectors.confirm.take())
         else {
             return;
         };

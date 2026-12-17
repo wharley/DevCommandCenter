@@ -105,6 +105,15 @@ impl Shell {
                     }
                 });
             }
+            SettingsEvent::ConnectorsOnMachine(machine) => {
+                let machine = machine.clone();
+                cx.defer_in(window, move |shell, window, cx| {
+                    shell.open_place(crate::screens::settings::SectionId::Integrations, window, cx);
+                    if let Some((_, page, _)) = &shell.place {
+                        page.update(cx, |page, cx| page.set_connectors_place(Some(machine), cx));
+                    }
+                });
+            }
             SettingsEvent::AddMachine => {
                 cx.defer_in(window, move |shell, window, cx| {
                     shell.open_place(crate::screens::settings::SectionId::Connections, window, cx);
