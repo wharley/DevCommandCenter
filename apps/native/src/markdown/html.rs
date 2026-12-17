@@ -77,7 +77,10 @@ pub(super) fn push(html: &str, state: &mut Html, inline: &mut InlineBuilder) {
             rest = &rest[end + 1..];
             continue;
         }
-        let next = rest[1..].find('<').map_or(rest.len(), |at| at + 1);
+        // Past the first character whole: a text after a tag may start with
+        // an accent or an emoji, and a byte in its middle is no place to cut.
+        let first = rest.chars().next().map_or(1, char::len_utf8);
+        let next = rest[first..].find('<').map_or(rest.len(), |at| at + first);
         text(&rest[..next], state, inline);
         rest = &rest[next..];
     }
@@ -247,6 +250,12 @@ mod tests {
             review.spans[0].link.as_deref(),
             Some("https://vercel.com/review?a=1&b=2")
         );
+    }
+
+    #[test]
+    fn a_text_after_a_tag_may_start_with_an_accent_or_an_emoji() {
+        let blocks = parse("<p>✅ Pronto <b>é</b>ótimo</p>\n");
+        assert_eq!(paragraph(&blocks, 0).text, "✅ Pronto éótimo");
     }
 
     #[test]
