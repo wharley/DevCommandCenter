@@ -980,6 +980,8 @@ async fn run_cursor_about_command(
 ) -> Result<CursorCommandResult> {
     let mut command = Command::new(cursor_binary);
     command.arg("about").args(["--format", "json"]);
+    // A service (a machine's `dcc serve`) does not have the installers' folders.
+    command.env("PATH", crate::common::augmented_path());
     command.current_dir(cwd);
     command.stdin(Stdio::null());
     command.stdout(Stdio::piped());
@@ -1271,6 +1273,8 @@ async fn run_cursor_models_command(
 ) -> Result<CursorCommandResult> {
     let mut command = Command::new(cursor_binary);
     command.arg("models");
+    // A service (a machine's `dcc serve`) does not have the installers' folders.
+    command.env("PATH", crate::common::augmented_path());
     command.current_dir(cwd);
     command.stdin(Stdio::null());
     command.stdout(Stdio::piped());
