@@ -1324,7 +1324,9 @@
     "rail": {
       "tasks": "Tasks",
       "machines": "Machines"
-    }
+    },
+    "machineOff": "offline",
+    "machineOn": "connected"
   },
   "projectEditor": {
     "title": "Edit project",
@@ -7377,5 +7379,15 @@
     "agentsRunning_other": "Agents · {{count}} running",
     "changes": "Changes",
     "openIn": "Open in {{editor}}"
+  },
+  "machinePlace": {
+    "machineTip": "The task runs on {{name}}: code, terminal and ports stay there.",
+    "machineSilent": "{{name}} is not answering.",
+    "tunnelPort": "port {{port}} · tunnel",
+    "onMachineIn": "on",
+    "thisMac": "This Mac",
+    "otherMachine": "another machine",
+    "newTerminalIn": "New terminal on",
+    "machineSilentOld": "The machine did not answer, or its DCC is older than 0.3.26."
   }
 }

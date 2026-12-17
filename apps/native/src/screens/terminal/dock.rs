@@ -12,7 +12,7 @@ use gpui::{AppContext, Context, Entity, EventEmitter, Subscription, Task, WeakEn
 use super::session::{SessionEvent, ShellContext, TerminalSession};
 use super::tabs::{TabStore, owner_key};
 use crate::data::desktop_api::DesktopApi;
-use crate::data::terminal_api::{ShellSpec, TerminalEvent};
+use crate::data::terminal_api::{MACHINE_SHELL, ShellSpec, TerminalEvent};
 
 /// `DEFAULT_HEIGHT_PX`, `MIN_HEIGHT_PX`, `COMPACT_MIN_HEIGHT_PX`, `MIN_CHAT_HEIGHT_PX`
 pub const DEFAULT_HEIGHT: f32 = 340.0;
@@ -325,15 +325,24 @@ impl TerminalDock {
         }
         let scope = self.scope()?;
         let cwd = scope.cwd?;
+        // A floating terminal's tab on another machine opens in its home
+        // there (the only folder outside a task its DCC opens a shell in).
+        if let Some(tab) = self.tabs.tab(scope_key, tab)
+            && let (Some(id), Some(home)) = (tab.machine, tab.machine_home)
+        {
+            self.ensure_machine_stream(&id, cx);
+            let api = self.api.as_ref().map(|api| api.on_machine(&id));
+            return Some(self.start_session(owner, home, Some(MACHINE_SHELL.into()), api, cx));
+        }
         // A task on another machine: its shell opens there, in its folder
-        // there, with that machine's own shell.
+        // there, with bash (`MACHINE_SHELL`): its zsh may not exist.
         let machine = crate::data::machines::machine_of_path(&cwd);
         let (cwd, shell, api) = match &machine {
             Some(id) => {
                 self.ensure_machine_stream(id, cx);
                 (
                     crate::data::machines::remote_path(&cwd)?,
-                    None::<String>,
+                    Some(MACHINE_SHELL.to_string()),
                     self.api.as_ref().map(|api| api.on_machine(id)),
                 )
             }
@@ -342,6 +351,17 @@ impl TerminalDock {
                 (cwd, std::env::var("SHELL").ok(), self.api.clone())
             }
         };
+        Some(self.start_session(owner, cwd, shell, api, cx))
+    }
+
+    fn start_session(
+        &mut self,
+        owner: String,
+        cwd: String,
+        shell: Option<String>,
+        api: Option<DesktopApi>,
+        cx: &mut Context<Self>,
+    ) -> Entity<TerminalSession> {
         let context = self
             .place
             .as_ref()
@@ -365,7 +385,7 @@ impl TerminalDock {
             }),
         );
         self.sessions.insert(owner, session.clone());
-        Some(session)
+        session
     }
 
     /// The `+`: a new tab (or the last one at the cap), focused.

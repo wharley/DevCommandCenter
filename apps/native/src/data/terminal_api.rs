@@ -22,6 +22,10 @@ pub struct ShellSpec {
     pub rows: u16,
 }
 
+/// The shell opened on another machine: a Linux server may have no zsh,
+/// and this computer's `$SHELL` means nothing there.
+pub const MACHINE_SHELL: &str = "/bin/bash";
+
 impl ShellSpec {
     /// `getDefaultShell` and the login flag the dock adds for zsh, bash and sh.
     pub fn login(cwd: String, shell: Option<String>, cols: u16, rows: u16) -> Self {

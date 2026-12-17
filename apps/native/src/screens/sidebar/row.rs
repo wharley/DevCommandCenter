@@ -43,11 +43,9 @@ pub fn render(
         .as_ref()
         .map(|project| project.display_name.clone())
         .or_else(|| path_leaf(&task.root_path));
-    let project_name = crate::data::machines::with_place(
-        project_name,
-        &task.root_path,
-        &cx.t("sidebar.onMachine"),
-    );
+    // A task of another machine: where it runs comes first, never cut
+    // (`docs/mockups/tarefa-na-maquina.html`, screen 1, local).
+    let place = crate::data::machine_places::of_path(&task.root_path).map(|(_, place)| place);
     let provider = sidebar.state.data.provider_ids.get(task_id).cloned();
     let git = sidebar.state.row_git(task);
     let state_line = status(
@@ -191,6 +189,19 @@ pub fn render(
                 .line_height(px(16.0))
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(muted)
+                .when_some(place, |line, place| {
+                    let short = crate::data::machine_places::short(&place.name);
+                    let off = !place.connected;
+                    line.child(
+                        crate::ui::machine_place::machine_tag(&place, short, 10.5, cx)
+                            .debug_selector(|| "task-row-machine".into()),
+                    )
+                    .when(off, |line| {
+                        line.child(div().flex_shrink_0().opacity(0.4).child("·"))
+                            .child(div().flex_shrink_0().child(cx.t("sidebar.machineOff")))
+                    })
+                    .child(div().flex_shrink_0().opacity(0.4).child("·"))
+                })
                 .when_some(project_name, |line, name| {
                     line.child(
                         div()

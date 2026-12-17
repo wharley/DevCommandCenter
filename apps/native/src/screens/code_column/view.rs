@@ -175,6 +175,10 @@ impl Render for CodeColumn {
             .border_color(colors.border.opacity(0.6))
             .bg(colors.sidebar)
             .child(header)
+            .children(super::machine_band::machine_band(
+                self.machine_root.as_deref(),
+                cx,
+            ))
             .child(body)
     }
 }

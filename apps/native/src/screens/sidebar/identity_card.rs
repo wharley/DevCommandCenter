@@ -129,6 +129,46 @@ pub fn render(input: CardInput, cx: &App) -> AnyElement {
                     )
                 }),
         )
+        .when_some(
+            crate::data::machine_places::of_path(&task.root_path),
+            |details, (_, place)| {
+                let state = cx.t(if place.connected {
+                    "sidebar.machineOn"
+                } else {
+                    "sidebar.machineOff"
+                });
+                details.child(
+                    line(
+                        if place.connected {
+                            "server"
+                        } else {
+                            "server-off"
+                        },
+                        Some(colors.muted_foreground),
+                    )
+                    .debug_selector(|| "identity-card-machine".into())
+                    .child(
+                        div()
+                            .truncate()
+                            .text_color(colors.popover_foreground.opacity(0.9))
+                            .child(SharedString::from(place.name.clone())),
+                    )
+                    .child(div().flex_shrink_0().size(px(6.0)).rounded_full().bg(
+                        if place.connected {
+                            protected
+                        } else {
+                            colors.muted_foreground
+                        },
+                    ))
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_color(colors.muted_foreground)
+                            .child(state),
+                    ),
+                )
+            },
+        )
         .child(if worktree {
             line("shield-check", Some(protected))
                 .child(cx.t("sidebar.workspaceIdentity.protectedWorktree"))

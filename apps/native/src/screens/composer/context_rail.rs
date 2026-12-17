@@ -404,6 +404,23 @@ pub(super) fn context_rail(composer: &Composer, cx: &mut Context<Composer>) -> O
                             .flex_shrink_0()
                             .items_center()
                             .gap(px(12.0))
+                            // A task of another machine says where it runs.
+                            .children(
+                                composer
+                                    .session
+                                    .workspace_path
+                                    .as_deref()
+                                    .and_then(crate::data::machine_places::of_path)
+                                    .map(|(_, place)| {
+                                        crate::ui::machine_place::machine_tag(
+                                            &place,
+                                            place.name.clone(),
+                                            10.5,
+                                            cx,
+                                        )
+                                        .debug_selector(|| "composer-machine".into())
+                                    }),
+                            )
                             .child(mode)
                             .child(capture),
                     )
@@ -419,37 +436,43 @@ pub(super) fn context_rail(composer: &Composer, cx: &mut Context<Composer>) -> O
                             .gap(px(16.0))
                             .children(deps)
                             .children(port)
-                            .when(!card, |row| row.child(
-                                div()
-                                    .flex()
-                                    .min_w_0()
-                                    .items_center()
-                                    .gap(px(6.0))
-                                    .child(
-                                        div().pl(px(4.0)).flex_shrink_0().child(
-                                            ProjectGlyph::new(
-                                                context.project_icon.as_deref(),
-                                                context.project_color.as_deref(),
-                                                context.project_seed.as_deref(),
-                                            )
-                                            .size(GlyphSize::Tiny),
-                                        ),
-                                    )
-                                    .child(div().max_w(px(176.0)).truncate().child(label)),
-                            ))
-                            .when(!card || picker, |row| row.map(|row| match composer.local_branch.clone() {
-                                // The project's own checkout: its branch is picked here.
-                                Some(picker) if !isolated => row.child(picker),
-                                _ => row.children(branch.map(|branch| {
+                            .when(!card, |row| {
+                                row.child(
                                     div()
                                         .flex()
                                         .min_w_0()
                                         .items_center()
                                         .gap(px(6.0))
-                                        .child(Icon::new("git-branch").size(14.0))
-                                        .child(div().min_w_0().child(SharedString::from(branch)))
-                                })),
-                            })),
+                                        .child(
+                                            div().pl(px(4.0)).flex_shrink_0().child(
+                                                ProjectGlyph::new(
+                                                    context.project_icon.as_deref(),
+                                                    context.project_color.as_deref(),
+                                                    context.project_seed.as_deref(),
+                                                )
+                                                .size(GlyphSize::Tiny),
+                                            ),
+                                        )
+                                        .child(div().max_w(px(176.0)).truncate().child(label)),
+                                )
+                            })
+                            .when(!card || picker, |row| {
+                                row.map(|row| match composer.local_branch.clone() {
+                                    // The project's own checkout: its branch is picked here.
+                                    Some(picker) if !isolated => row.child(picker),
+                                    _ => row.children(branch.map(|branch| {
+                                        div()
+                                            .flex()
+                                            .min_w_0()
+                                            .items_center()
+                                            .gap(px(6.0))
+                                            .child(Icon::new("git-branch").size(14.0))
+                                            .child(
+                                                div().min_w_0().child(SharedString::from(branch)),
+                                            )
+                                    })),
+                                })
+                            }),
                     ),
             )
             .into_any_element(),

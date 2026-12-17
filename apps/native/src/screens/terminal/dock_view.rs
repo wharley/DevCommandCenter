@@ -89,6 +89,10 @@ impl TerminalDock {
         let colors = cx.theme().colors.clone();
         let scope_tabs = self.tabs.scope(&scope.key);
         let active = scope_tabs.active().map(|tab| tab.id.clone());
+        // Where the shells run: a task's machine, or the floating "+" that
+        // asks where when a machine answers.
+        let lead = self.machine_lead(cx);
+        let places_plus = self.floating_plus_menu(cx);
         let tabs =
             scope_tabs.tabs.iter().enumerate().map(|(index, tab)| {
                 let session = self.sessions.get(&owner_key(&scope.key, &tab.id));
@@ -113,11 +117,14 @@ impl TerminalDock {
                     .title
                     .strip_prefix("Terminal ")
                     .is_some_and(|rest| rest.parse::<u32>().is_ok());
-                let title = match (&label, numbered) {
-                    (Some(label), true) => label.clone(),
+                // A floating tab says where it runs ("Este Mac", the machine).
+                let title = match (&label, numbered, self.tab_place_name(tab, cx)) {
+                    (Some(label), true, _) => label.clone(),
+                    (None, true, Some(place)) => place,
                     _ => tab.title.clone(),
                 };
                 let is_active = active.as_deref() == Some(tab.id.as_str());
+                let place_icon = self.tab_place_icon(tab);
                 let group: SharedString = format!("terminal-tab-{index}").into();
                 let id = tab.id.clone();
                 let close_id = tab.id.clone();
@@ -193,6 +200,7 @@ impl TerminalDock {
                                     .rounded_full()
                                     .bg(dot_color(status, cx)),
                             )
+                            .children(place_icon)
                             .child(div().truncate().child(title)),
                     )
                     .child(
@@ -239,14 +247,20 @@ impl TerminalDock {
             .disabled(at_cap || scope.cwd.is_none())
             .on_click(cx.listener(|dock, _, window, cx| dock.add_tab(window, cx)))
             .child(Icon::new("plus").size(16.0));
+        // The floating terminal's "+" asks where when a machine answers.
+        let plus = match places_plus {
+            Some(menu) => menu,
+            None => tip("terminal-new-tab-tip", plus_tip, plus).into_any_element(),
+        };
         Some(
             div()
                 .flex()
                 .min_w_0()
                 .items_center()
                 .gap(px(4.0))
+                .children(lead)
                 .children(tabs)
-                .child(tip("terminal-new-tab-tip", plus_tip, plus))
+                .child(plus)
                 .into_any_element(),
         )
     }

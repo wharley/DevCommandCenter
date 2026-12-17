@@ -13,6 +13,7 @@ mod editor;
 mod history;
 mod issue_chip;
 mod lineage;
+mod machine_chip;
 pub(crate) mod task_team;
 mod view;
 

@@ -889,7 +889,8 @@ impl Shell {
         self.prefs.code_column_open
             && self.merge.is_none()
             && self.surface == Surface::Conversation
-            && self.code_column.read(cx).root.is_some()
+            // Also a task on another machine: its tree is read there.
+            && self.code_column.read(cx).tree_root().is_some()
     }
 
     /// A task the desktop just created opens once the list has it.

@@ -173,6 +173,14 @@ impl ConversationView {
     fn environment_section(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let data = self.data()?;
         let context = data.context.clone()?;
+        // A task of another machine: its place, its ports through the
+        // tunnel, and no editor of this computer.
+        let place = data
+            .workspace_path
+            .as_deref()
+            .and_then(crate::data::machine_places::of_path)
+            .map(|(_, place)| place);
+        let tunneled = place.is_some();
         let project = context
             .project_label
             .clone()
@@ -191,11 +199,56 @@ impl ConversationView {
                     cx.stop_propagation();
                     cx.emit(ConversationEvent::OpenBrowserAt(url.clone()))
                 }))
-                .child(cx.t_with(
-                    "composer.executionDock.taskPort",
-                    &Args::default().with("port", port.to_string()),
-                ))
+                .child(if tunneled {
+                    cx.t_with(
+                        "machinePlace.tunnelPort",
+                        &Args::default().with("port", port.to_string()),
+                    )
+                } else {
+                    cx.t_with(
+                        "composer.executionDock.taskPort",
+                        &Args::default().with("port", port.to_string()),
+                    )
+                })
                 .into_any_element()
+        });
+        let machine_row = place.map(|place| {
+            let colors = cx.theme().colors.clone();
+            let state = cx.t(if place.connected {
+                "sidebar.machineOn"
+            } else {
+                "sidebar.machineOff"
+            });
+            row(
+                "details-machine",
+                crate::ui::Icon::new(if place.connected {
+                    "server"
+                } else {
+                    "server-off"
+                })
+                .size(14.0)
+                .into_any_element(),
+                div()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(SharedString::from(place.name.clone()))
+                    .into_any_element(),
+                Some(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.0))
+                        .text_color(colors.muted_foreground)
+                        .child(div().size(px(6.0)).rounded_full().bg(if place.connected {
+                            colors.success
+                        } else {
+                            colors.muted_foreground
+                        }))
+                        .child(state)
+                        .into_any_element(),
+                ),
+                cx,
+            )
+            .cursor_default()
         });
         let glyph = ProjectGlyph::new(
             context.project_icon.as_deref(),
@@ -246,8 +299,9 @@ impl ConversationView {
                         .pb(px(4.0))
                         .child(section_label(cx.t("taskDetails.environment"), cx)),
                 )
+                .children(machine_row)
                 .child(project_row)
-                .child(editor_row)
+                .when(!tunneled, |section| section.child(editor_row))
                 .into_any_element(),
         )
     }

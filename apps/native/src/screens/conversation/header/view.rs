@@ -229,7 +229,12 @@ fn code_tools(
     // lineage are in the card (`details_card`), not here twice.
     let card = view.details_beside;
     let mut tools = Vec::new();
-    if !card {
+    // A task on another machine has no folder here for an editor to open.
+    let on_machine = view
+        .data()
+        .and_then(|data| data.workspace_path.as_deref())
+        .is_some_and(|path| crate::data::machines::machine_of_path(path).is_some());
+    if !card && !on_machine {
         tools.push(view.editor_picker(cx).into_any_element());
     }
     tools.push(view.terminal_button(cx).into_any_element());
@@ -275,7 +280,8 @@ pub(crate) fn header(view: &ConversationView, cx: &mut Context<ConversationView>
         18.0,
     );
     let issue = view.issue_chip(cx);
-    let has_issue = issue.is_some();
+    let machine = super::machine_chip::machine_chip(view, cx);
+    let has_issue = issue.is_some() || machine.is_some();
     div()
         .debug_selector(|| "conversation-header".into())
         .flex_shrink_0()
@@ -320,8 +326,15 @@ pub(crate) fn header(view: &ConversationView, cx: &mut Context<ConversationView>
                             // `min-w-0 flex-1`: the title gives way to the buttons
                             // (truncated, down to nothing) instead of under them;
                             // with the issue's chip, the chip stays right after it.
-                            .map(|title| if has_issue { title.shrink() } else { title.fill() }),
+                            .map(|title| {
+                                if has_issue {
+                                    title.shrink()
+                                } else {
+                                    title.fill()
+                                }
+                            }),
                         )
+                        .children(machine)
                         .children(issue),
                 )
                 .child(

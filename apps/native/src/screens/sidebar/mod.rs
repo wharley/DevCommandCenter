@@ -385,7 +385,9 @@ impl Sidebar {
                     if front || !sidebar.usage_rings_read() {
                         sidebar.refresh_usage_rings(now, cx);
                     }
-                    if front {
+                    // Read once at start too: the same read names the
+                    // machines the rows show.
+                    if front || sidebar.memory_watch.read_behind() {
                         sidebar.refresh_memory_watch(now, cx);
                     }
                     let animating = front && !sidebar.state.running_ids().is_empty();
@@ -613,11 +615,30 @@ impl Sidebar {
         if root.is_empty() {
             return None;
         }
-        self.state
+        let projects = &self.state.data.projects;
+        if let Some(project) = projects.iter().find(|project| project.root_path.trim() == root) {
+            return Some(project);
+        }
+        // A task of another machine is this Mac's project there: the one a
+        // task here of the same project lives in, else the folder of the
+        // same name (its glyph and name, as in `tarefa-na-maquina`).
+        crate::data::machines::remote_path(root)?;
+        let here = self
+            .state
             .data
-            .projects
+            .tasks
             .iter()
-            .find(|project| project.root_path.trim() == root)
+            .filter(|other| other.project_id == task.project_id && !task.project_id.is_empty())
+            .find_map(|other| {
+                let root = other.root_path.trim();
+                projects.iter().find(|project| project.root_path.trim() == root)
+            });
+        here.or_else(|| {
+            let leaf = crate::data::tasks::path_leaf(root)?;
+            projects
+                .iter()
+                .find(|project| crate::data::tasks::path_leaf(&project.root_path).as_deref() == Some(leaf.as_str()))
+        })
     }
 
     pub fn section_state(&self) -> (bool, bool) {

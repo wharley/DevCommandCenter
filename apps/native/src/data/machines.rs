@@ -124,15 +124,21 @@ pub fn remote_path(path: &str) -> Option<String> {
     Some(format!("/{on_machine}"))
 }
 
-/// A row's project name, saying so when the task runs on a machine:
-/// "vendeagora-app · em outra máquina".
+/// A row's project name, the machine first when the task runs on one
+/// ("VPS · vendeagora-app"), so a cut line keeps where it runs.
 pub fn with_place(project: Option<String>, path: &str, elsewhere: &str) -> Option<String> {
-    if machine_of_path(path).is_none() {
+    let Some((_, place)) = super::machine_places::of_path(path) else {
         return project;
-    }
+    };
+    let short = super::machine_places::short(&place.name);
+    let short = if short.is_empty() || place.name == "Máquina" {
+        elsewhere.to_string()
+    } else {
+        short
+    };
     Some(match project {
-        Some(project) => format!("{project} · {elsewhere}"),
-        None => elsewhere.to_string(),
+        Some(project) => format!("{short} · {project}"),
+        None => short,
     })
 }
 
@@ -154,7 +160,9 @@ impl DesktopApi {
 
     /// The machines and this computer's code for pairing with them.
     pub fn machine_list(&self) -> Result<MachineList, ApiError> {
-        decode(self.get("/api/v1/machines")?)
+        let list: MachineList = decode(self.get("/api/v1/machines")?)?;
+        super::machine_places::remember(&list.machines);
+        Ok(list)
     }
 
     /// Pairs from the link the machine showed; answers once the person
@@ -286,10 +294,10 @@ mod tests {
         assert_eq!(
             with_place(
                 Some("app".into()),
-                "dcc-machine://m-1/srv/app",
+                "dcc-machine://m-unread/srv/app",
                 "em outra máquina"
             ),
-            Some("app · em outra máquina".into())
+            Some("em outra máquina · app".into())
         );
         assert_eq!(
             with_place(Some("app".into()), "/Users/me/app", "em outra máquina"),

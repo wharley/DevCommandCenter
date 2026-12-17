@@ -1324,7 +1324,9 @@
     "rail": {
       "tasks": "Tarefas",
       "machines": "Máquinas"
-    }
+    },
+    "machineOff": "fora do ar",
+    "machineOn": "conectada"
   },
   "projectEditor": {
     "title": "Editar projeto",
@@ -7377,5 +7379,15 @@
     "agentsRunning_other": "Agentes · {{count}} rodando",
     "changes": "Mudanças",
     "openIn": "Abrir no {{editor}}"
+  },
+  "machinePlace": {
+    "machineTip": "A tarefa roda em {{name}}: código, terminal e portas ficam lá.",
+    "machineSilent": "{{name}} não está respondendo.",
+    "tunnelPort": "porta {{port}} · túnel",
+    "onMachineIn": "na",
+    "thisMac": "Este Mac",
+    "otherMachine": "outra máquina",
+    "newTerminalIn": "Novo terminal em",
+    "machineSilentOld": "A máquina não respondeu, ou o DCC de lá é anterior à 0.3.26."
   }
 }

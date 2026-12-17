@@ -9,6 +9,7 @@ pub mod dock;
 mod dock_actions;
 mod dock_dialogs;
 mod dock_menus;
+mod dock_places;
 mod dock_view;
 pub mod emulator;
 mod floating;

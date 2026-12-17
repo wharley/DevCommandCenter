@@ -17,6 +17,12 @@ const FILE_NAME: &str = "terminal-tabs.json";
 pub struct Tab {
     pub id: String,
     pub title: String,
+    /// A floating terminal's tab on another machine, and that machine's
+    /// home, where its shell opens; none on this computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine_home: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -142,12 +148,44 @@ impl TabStore {
         let tab = Tab {
             id: new_id(),
             title: next_title(&current.tabs),
+            machine: None,
+            machine_home: None,
         };
         let id = tab.id.clone();
         current.tabs.push(tab);
         current.active_id = Some(id.clone());
         self.write(scope, current);
         Some(id)
+    }
+
+    /// A new tab on another machine, opening in its home there (the
+    /// floating terminal's "+"); at the cap, none.
+    pub fn add_on_machine(&mut self, scope: &str, machine: &str, home: &str) -> Option<String> {
+        let mut current = self.scope(scope);
+        if current.tabs.len() >= MAX_TABS {
+            return None;
+        }
+        let tab = Tab {
+            id: new_id(),
+            title: next_title(&current.tabs),
+            machine: Some(machine.to_string()),
+            machine_home: Some(home.to_string()),
+        };
+        let id = tab.id.clone();
+        current.tabs.push(tab);
+        current.active_id = Some(id.clone());
+        self.write(scope, current);
+        Some(id)
+    }
+
+    /// The tab of an id in a scope.
+    pub fn tab(&self, scope: &str, id: &str) -> Option<Tab> {
+        self.scopes
+            .get(scope)?
+            .tabs
+            .iter()
+            .find(|tab| tab.id == id)
+            .cloned()
     }
 
     /// At least one tab; returns the active one.
@@ -220,6 +258,8 @@ impl TabStore {
         current.tabs.push(Tab {
             id: id.to_string(),
             title: next_title(&current.tabs),
+            machine: None,
+            machine_home: None,
         });
         current.active_id = Some(id.to_string());
         self.scopes.insert(scope.to_string(), current);

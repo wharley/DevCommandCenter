@@ -80,7 +80,7 @@ fn spec(command: String) -> ShellSpec {
 fn machine_spec(home: String) -> ShellSpec {
     ShellSpec {
         cwd: home,
-        command: "/bin/bash".into(),
+        command: crate::data::terminal_api::MACHINE_SHELL.into(),
         args: vec!["-l".into()],
         cols: 96,
         rows: 24,

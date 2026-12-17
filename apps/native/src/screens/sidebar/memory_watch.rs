@@ -46,9 +46,17 @@ pub(super) struct MemoryWatch {
     read_at_ms: i64,
     reading: bool,
     stopping: Option<String>,
+    /// The machine names last drawn (`machine_places::generation`).
+    places_seen: u64,
 }
 
 impl MemoryWatch {
+    /// The machines to read even with the app behind: not read since it
+    /// opened, or one did not answer (their rows show its name and state).
+    pub(super) fn read_behind(&self) -> bool {
+        !crate::data::machine_places::read_once() || crate::data::machine_places::any_silent()
+    }
+
     /// The warnings to show at `now`.
     pub(super) fn shown(&self, now: i64) -> Vec<&Pressed> {
         self.pressed
@@ -102,7 +110,13 @@ fn read_pressed(api: &DesktopApi) -> Vec<Pressed> {
 impl Sidebar {
     pub(super) fn refresh_memory_watch(&mut self, now: i64, cx: &mut Context<Self>) {
         let watch = &mut self.memory_watch;
-        if cfg!(test) || watch.reading || now - watch.read_at_ms < EVERY_MS {
+        // Until the machines are read (the server still starting), soon again.
+        let every = if crate::data::machine_places::read_once() {
+            EVERY_MS
+        } else {
+            3_000
+        };
+        if cfg!(test) || watch.reading || now - watch.read_at_ms < every {
             return;
         }
         let Some(api) = DesktopApi::load() else {
@@ -117,6 +131,12 @@ impl Sidebar {
                 .await;
             let _ = this.update(cx, |sidebar, cx| {
                 sidebar.memory_watch.reading = false;
+                // The same read names the machines the rows show.
+                let places = crate::data::machine_places::generation();
+                if sidebar.memory_watch.places_seen != places {
+                    sidebar.memory_watch.places_seen = places;
+                    cx.notify();
+                }
                 if sidebar.memory_watch.pressed != pressed {
                     sidebar.memory_watch.take(pressed);
                     cx.notify();

@@ -7,6 +7,7 @@ mod branch_context;
 mod button;
 pub mod changed_files;
 pub mod verdict_chip;
+pub mod machine_place;
 pub mod command;
 mod copy_popup;
 pub mod delivery_rail;

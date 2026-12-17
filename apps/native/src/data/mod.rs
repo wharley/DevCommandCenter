@@ -81,6 +81,7 @@ pub mod machine_ready;
 pub mod machine_sign_in;
 pub mod machine_clone;
 pub mod machine_health;
+pub mod machine_places;
 pub mod machine_ssh;
 pub mod machine_upkeep;
 pub mod screen_only;
