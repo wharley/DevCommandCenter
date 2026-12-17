@@ -78,6 +78,13 @@ pub async fn serve_callback_connection(
         io::Result::Ok(())
     })
     .await;
+    // A connection the browser opened ahead (a preconnect) and never used
+    // gets no answer: it would show "Não encontrado" for the sign-in's real
+    // request sent on it later. Closed, the browser opens another.
+    if buffer.is_empty() {
+        let _ = stream.shutdown().await;
+        return;
+    }
     let page = match (read, parse_callback_request(&buffer)) {
         (Ok(Ok(())), Some(params)) => handle(params),
         _ => CallbackPage::NotFound,
@@ -189,6 +196,21 @@ mod tests {
         assert!(page.contains("Content-Security-Policy: default-src 'none'"));
         assert!(page.contains("Cache-Control: no-store"));
         assert!(page.contains("Referrer-Policy: no-referrer"));
+    }
+
+    #[tokio::test]
+    async fn a_connection_that_sends_nothing_gets_no_page() {
+        use tokio::io::AsyncReadExt;
+        let bound = bind_callback_listener(0).await.expect("listener");
+        let mut client = TcpStream::connect(("127.0.0.1", bound.port))
+            .await
+            .expect("connect");
+        let (server, _) = bound.listener.accept().await.expect("accept");
+        client.shutdown().await.expect("no request");
+        serve_callback_connection(server, |_| CallbackPage::Done).await;
+        let mut answer = Vec::new();
+        client.read_to_end(&mut answer).await.expect("read");
+        assert!(answer.is_empty(), "{}", String::from_utf8_lossy(&answer));
     }
 
     #[tokio::test]
