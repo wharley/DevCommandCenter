@@ -1,5 +1,7 @@
+import { runnableSandbox } from "./linux-sandbox.mjs";
+
 function protectedSandbox(additionalDirectories) {
-	return {
+	return runnableSandbox({
 		enabled: true,
 		failIfUnavailable: true,
 		autoAllowBashIfSandboxed: true,
@@ -7,7 +9,7 @@ function protectedSandbox(additionalDirectories) {
 		filesystem: {
 			allowWrite: [process.cwd(), ...additionalDirectories],
 		},
-	};
+	});
 }
 
 /**
@@ -15,7 +17,7 @@ function protectedSandbox(additionalDirectories) {
  * sandbox that denies every write to the workspace roots.
  */
 function readOnlySandbox(additionalDirectories) {
-	return {
+	return runnableSandbox({
 		enabled: true,
 		failIfUnavailable: true,
 		autoAllowBashIfSandboxed: true,
@@ -23,7 +25,7 @@ function readOnlySandbox(additionalDirectories) {
 		filesystem: {
 			denyWrite: [process.cwd(), ...additionalDirectories],
 		},
-	};
+	});
 }
 
 /** File-editing tools a read-only turn never gets, whatever the prompt says. */
