@@ -406,6 +406,11 @@ pub(super) fn render(
                                             None => model_chip(composer, cx),
                                         })
                                         .children(super::voice_view::mic_button(composer, cx))
+                                        .children(
+                                            super::machine_away::away(composer).map(|place| {
+                                                super::machine_away::reason(&place, cx)
+                                            }),
+                                        )
                                         .child(
                                             div().ml(px(6.0)).child(action_button(composer, cx)),
                                         ),

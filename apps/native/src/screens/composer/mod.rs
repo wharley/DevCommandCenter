@@ -25,6 +25,7 @@ mod images;
 mod issue_strip;
 mod limit_accounts;
 mod local_branch;
+mod machine_away;
 mod machine_scope;
 pub(crate) mod mentions;
 mod objective;
@@ -460,6 +461,7 @@ impl Composer {
         (self.session.session_id.is_some() || self.new_task_pick().is_some())
             && self.busy.is_none()
             && !self.prompt(cx).trim().is_empty()
+            && machine_away::away(self).is_none()
     }
 
     /// Enter or the send button; Enter while the agent works queues.

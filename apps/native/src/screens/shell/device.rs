@@ -37,7 +37,9 @@ fn finished_tasks(tasks: Vec<String>) -> Vec<String> {
                         WorkspaceState::Completed | WorkspaceState::Archived
                     )
                 }
-                Ok(None) => true,
+                // Gone from here: deleted, unless it is a machine's task
+                // (listed from the machine, with no row here).
+                Ok(None) => crate::data::task_place::TaskPlace::machine_of_task(id).is_none(),
                 Err(_) => false,
             }
         })

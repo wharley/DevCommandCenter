@@ -196,6 +196,11 @@ pub fn delete_task(db_path: &Path, task: &DeleteTask) -> Result<(), DeleteError>
         && let Some(machine) = task_machine(db_path, &task.task_id)
     {
         delete_on_machine(&machine, task)?;
+        // Its copy here (until F6) goes too; without one, nothing is left.
+        if !has_copy(db_path, &task.task_id) {
+            crate::data::machine_lists::read_now(&machine);
+            return Ok(());
+        }
     }
     // Hosting the backend, this process owns the checkouts: the host's own
     // runtime deletes, as the desktop's commands do.
@@ -207,13 +212,26 @@ pub fn delete_task(db_path: &Path, task: &DeleteTask) -> Result<(), DeleteError>
     exclusive(db_path, |runtime| block_on(delete_task_with(runtime, task)))
 }
 
-/// The machine a task runs on, from its folder (`dcc-machine://<id>/…`).
+/// The machine a task runs on: as the list read it from the machine, or
+/// from its copy's folder here (`dcc-machine://<id>/…`).
 fn task_machine(db_path: &Path, task_id: &str) -> Option<String> {
-    let repo = SqliteWorkspaceRepo::open(db_path).ok()?;
-    let workspace = block_on(repo.get_workspace(&WorkspaceId(task_id.to_string())))
+    use crate::data::task_place::TaskPlace;
+    TaskPlace::machine_of_task(task_id).or_else(|| {
+        let repo = SqliteWorkspaceRepo::open(db_path).ok()?;
+        let workspace = block_on(repo.get_workspace(&WorkspaceId(task_id.to_string())))
+            .ok()
+            .flatten()?;
+        TaskPlace::machine_of(&workspace.root_path)
+    })
+}
+
+/// Whether this Mac keeps a copy of the task (one created from here).
+fn has_copy(db_path: &Path, task_id: &str) -> bool {
+    SqliteWorkspaceRepo::open(db_path)
         .ok()
-        .flatten()?;
-    crate::data::task_place::TaskPlace::machine_of(&workspace.root_path)
+        .and_then(|repo| block_on(repo.get_workspace(&WorkspaceId(task_id.to_string()))).ok())
+        .flatten()
+        .is_some()
 }
 
 fn delete_on_machine(machine: &str, task: &DeleteTask) -> Result<(), DeleteError> {

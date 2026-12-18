@@ -216,9 +216,25 @@ impl ConversationView {
             let colors = cx.theme().colors.clone();
             let state = cx.t(if place.connected {
                 "sidebar.machineOn"
+            } else if place.connecting {
+                "sidebar.machineConnectingLower"
             } else {
                 "sidebar.machineOff"
             });
+            // As on Máquinas: a full dot answering, a hollow one not, the
+            // spinner while it is tried again (`maquina-fora-do-ar.html`).
+            let dot = if place.connecting {
+                crate::ui::spinner("details-machine-connecting", 10.0).into_any_element()
+            } else {
+                div()
+                    .size(px(6.0))
+                    .rounded_full()
+                    .when(place.connected, |dot| dot.bg(colors.success))
+                    .when(!place.connected, |dot| {
+                        dot.border(px(1.5)).border_color(colors.muted_foreground)
+                    })
+                    .into_any_element()
+            };
             row(
                 "details-machine",
                 crate::ui::Icon::new(if place.connected {
@@ -238,11 +254,7 @@ impl ConversationView {
                         .items_center()
                         .gap(px(5.0))
                         .text_color(colors.muted_foreground)
-                        .child(div().size(px(6.0)).rounded_full().bg(if place.connected {
-                            colors.success
-                        } else {
-                            colors.muted_foreground
-                        }))
+                        .child(dot)
                         .child(state)
                         .into_any_element(),
                 ),

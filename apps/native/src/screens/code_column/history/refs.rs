@@ -147,10 +147,8 @@ pub(crate) fn siblings(
                 return None;
             }
             let (_, task) = tasks.iter().find(|(checkout, _)| *checkout == path)?;
-            let project = sidebar
-                .projects()
-                .iter()
-                .find(|project| project.root_path.trim() == task.root_path.trim());
+            // A machine's task shows its project as the list does.
+            let project = sidebar.project_for(task);
             let running = sidebar
                 .task_checkout(&task.id)
                 .is_some_and(|checkout| checkout.turn_open);
@@ -162,7 +160,10 @@ pub(crate) fn siblings(
                     running,
                     icon: project.and_then(|p| p.icon.clone()),
                     color: project.and_then(|p| p.color.clone()),
-                    seed: task.root_path.clone(),
+                    seed: project.map_or_else(
+                        || task.root_path.clone(),
+                        |project| project.root_path.clone(),
+                    ),
                 },
             ))
         })

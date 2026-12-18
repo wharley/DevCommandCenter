@@ -6,8 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use dcc_core::domain::delegation::DelegationStatus;
-use dcc_core::domain::workspace::WorkspaceId;
-use dcc_core::ports::{DelegationRepo, RepositoryRepo, WorkspaceBundleRepo, WorkspaceRepo};
+use dcc_core::ports::RepositoryRepo;
 use dcc_infra::db::{SqliteSessionRepo, SqliteWorkspaceRepo};
 use futures::executor::block_on;
 
@@ -39,6 +38,14 @@ pub struct SidebarData {
     pub tasks: Vec<TaskSummary>,
     /// Projects, the agents' homes excluded.
     pub projects: Vec<Project>,
+    /// The project a machine's task shows, by the machine's folder: this
+    /// Mac's project of the same remote, else the machine's own. Not in
+    /// `projects`: no task of this Mac starts there.
+    pub machine_projects: HashMap<String, Project>,
+    /// Each machine project as the machine has it (its own folder there),
+    /// with its machine, by the folder marked with the machine: where a
+    /// task of it starts ("Nova tarefa daqui" on a commit there).
+    pub machine_origins: HashMap<String, (String, Project)>,
     pub activities: HashMap<String, TaskActivity>,
     pub provider_ids: HashMap<String, String>,
     /// Notes still open, across projects (the rail's Notes count).
@@ -108,10 +115,18 @@ pub fn load(db_path: &Path, untitled: &str) -> anyhow::Result<SidebarData> {
     if !db_path.exists() {
         return Ok(SidebarData::default());
     }
-    let workspaces = SqliteWorkspaceRepo::open(db_path)?;
     let sessions = SqliteSessionRepo::open_read_only(db_path)?;
+    // This Mac's tasks, then each paired machine's as it last listed them.
+    let here = dcc_server::task_list::read(db_path).map_err(anyhow::Error::msg)?;
+    let mut lists = vec![here];
+    lists.extend(super::machine_lists::current().into_iter().map(|machine| {
+        let mut list = machine.list;
+        mark(&mut list, &machine.machine);
+        list
+    }));
 
-    let projects: Vec<Project> = block_on(workspaces.list_repositories())?
+    let projects: Vec<Project> = lists[0]
+        .repositories
         .iter()
         .filter(|repository| home_agent_id(&repository.project_id.0).is_none())
         .map(|repository| Project {
@@ -119,18 +134,22 @@ pub fn load(db_path: &Path, untitled: &str) -> anyhow::Result<SidebarData> {
             ..Project::from_repository(repository)
         })
         .collect();
-    let mut context_folders: HashMap<String, Vec<String>> = workspaces
-        .list_workspace_context_folders()?
-        .into_iter()
-        .map(|(id, folders)| (id.0, folders))
-        .collect();
-    let tasks: Vec<TaskSummary> = block_on(workspaces.list_workspaces())?
-        .iter()
-        .map(|workspace| {
-            let folders = context_folders.remove(&workspace.id.0).unwrap_or_default();
-            TaskSummary::from_workspace(workspace, folders, untitled)
-        })
-        .collect();
+    let machine_projects = machine_projects(&lists, &projects);
+    let machine_origins = machine_origins(&lists);
+    let mut tasks: Vec<TaskSummary> = Vec::new();
+    for list in &mut lists {
+        for workspace in &list.workspaces {
+            let folders = list
+                .context_folders
+                .remove(&workspace.id.0)
+                .unwrap_or_default();
+            tasks.push(TaskSummary::from_workspace(workspace, folders, untitled));
+        }
+    }
+    // As each database orders them: newest update first.
+    tasks.sort_by(|left, right| {
+        (&right.updated_at, &right.created_at).cmp(&(&left.updated_at, &left.created_at))
+    });
     super::task_place::TaskPlace::remember_machines(tasks.iter().filter_map(|task| {
         Some((
             task.id.clone(),
@@ -147,13 +166,16 @@ pub fn load(db_path: &Path, untitled: &str) -> anyhow::Result<SidebarData> {
             ))
         })
         .collect();
-    let bundles = block_on(workspaces.list_workspace_bundles())?;
+    let bundles: Vec<_> = lists.iter().flat_map(|list| list.bundles.clone()).collect();
     let tasks: Vec<TaskSummary> = fold_bundles(tasks, &bundles, &projects)
         .into_iter()
         .filter(|task| home_agent_id(&task.project_id).is_none())
         .collect();
 
-    let delegations = block_on(sessions.list_delegations(None, None))?;
+    let delegations: Vec<_> = lists
+        .iter()
+        .flat_map(|list| list.delegations.clone())
+        .collect();
     // A task an agent opened in a project is that task's own conversation.
     let delegated: HashSet<String> = delegations
         .iter()
@@ -171,16 +193,24 @@ pub fn load(db_path: &Path, untitled: &str) -> anyhow::Result<SidebarData> {
     }
     let mut activities = HashMap::new();
     let mut provider_ids = HashMap::new();
+    let summaries_of: HashMap<&str, &Vec<_>> = lists
+        .iter()
+        .flat_map(|list| list.sessions.iter())
+        .map(|(task, summaries)| (task.as_str(), summaries))
+        .collect();
     for task in &tasks {
-        let summaries = sessions.list_workspace_sessions(&WorkspaceId(task.id.clone()))?;
-        if let Some(provider) = provider_id(&summaries, &delegated) {
+        let summaries = summaries_of
+            .get(task.id.as_str())
+            .map(|summaries| summaries.as_slice())
+            .unwrap_or_default();
+        if let Some(provider) = provider_id(summaries, &delegated) {
             provider_ids.insert(task.id.clone(), provider);
         }
         // Like the desktop, only open tasks are followed live.
         if !task.status.is_selectable() {
             continue;
         }
-        if let Some(activity) = task_activity(&summaries) {
+        if let Some(activity) = task_activity(summaries) {
             activities.insert(task.id.clone(), activity);
         }
     }
@@ -200,10 +230,13 @@ pub fn load(db_path: &Path, untitled: &str) -> anyhow::Result<SidebarData> {
     let review_requests = sessions.waiting_pr_review_requests().unwrap_or_default();
     let agent_proposals = sessions.waiting_agent_proposals().unwrap_or_default();
     let agent_changes = sessions.waiting_agent_changes().unwrap_or_default();
-    let issue_numbers = super::issue_hub::issue_numbers(&sessions);
+    let issue_numbers: HashMap<String, u32> = lists
+        .iter()
+        .flat_map(|list| list.issues.iter())
+        .map(|issue| (issue.workspace_id.clone(), issue.link.number))
+        .collect();
 
-    let linked_folders = workspaces
-        .list_repository_linked_folders()?
+    let linked_folders = std::mem::take(&mut lists[0].linked_folders)
         .into_iter()
         .filter(|(_, paths)| !paths.is_empty())
         .map(|(id, paths)| {
@@ -211,13 +244,15 @@ pub fn load(db_path: &Path, untitled: &str) -> anyhow::Result<SidebarData> {
                 context_paths: dcc_infra::project_actions::linked_context_paths(&paths),
                 paths,
             };
-            (id.0, linked)
+            (id, linked)
         })
         .collect();
     Ok(SidebarData {
         linked_folders,
         tasks,
         projects,
+        machine_projects,
+        machine_origins,
         activities,
         provider_ids,
         open_notes,
@@ -234,3 +269,82 @@ pub fn load(db_path: &Path, untitled: &str) -> anyhow::Result<SidebarData> {
         issue_numbers,
     })
 }
+
+/// Each machine project's look, by its folder: a project cloned on this
+/// Mac too (the same remote) is shown as here, with its glyph and name, as
+/// T3 groups projects by their repository.
+fn machine_projects(
+    lists: &[dcc_server::task_list::TaskList],
+    projects: &[Project],
+) -> HashMap<String, Project> {
+    use dcc_core::domain::repository::remote_key;
+    let key = |repository: &dcc_core::domain::repository::Repository| {
+        repository.remote_url.as_deref().and_then(remote_key)
+    };
+    let here: HashMap<String, &Project> = lists[0]
+        .repositories
+        .iter()
+        .filter_map(|repository| {
+            let project = projects
+                .iter()
+                .find(|project| project.id == repository.id.0)?;
+            Some((key(repository)?, project))
+        })
+        .collect();
+    lists[1..]
+        .iter()
+        .flat_map(|list| list.repositories.iter())
+        .map(|repository| {
+            let project = key(repository)
+                .and_then(|key| here.get(&key))
+                .map(|project| (*project).clone())
+                .unwrap_or_else(|| Project::from_repository(repository));
+            (repository.root_path.clone(), project)
+        })
+        .collect()
+}
+
+fn machine_origins(
+    lists: &[dcc_server::task_list::TaskList],
+) -> HashMap<String, (String, Project)> {
+    lists[1..]
+        .iter()
+        .flat_map(|list| list.repositories.iter())
+        .filter_map(|repository| {
+            let machine = super::machines::machine_of_path(&repository.root_path)?;
+            let there = super::machines::remote_path(&repository.root_path)?;
+            let project = Project {
+                root_path: there,
+                ..Project::from_repository(repository)
+            };
+            Some((repository.root_path.clone(), (machine, project)))
+        })
+        .collect()
+}
+
+/// A machine's list with its folders marked with the machine, as the task's
+/// screens find it (until F6 gives them the place itself).
+fn mark(list: &mut dcc_server::task_list::TaskList, machine: &str) {
+    let here = |path: &mut String| *path = super::machines::machine_path(machine, path);
+    for workspace in &mut list.workspaces {
+        here(&mut workspace.root_path);
+        if let Some(worktree) = workspace.worktree_path.as_mut() {
+            here(worktree);
+        }
+    }
+    for repository in &mut list.repositories {
+        here(&mut repository.root_path);
+    }
+    for summary in list.sessions.values_mut().flatten() {
+        if let Some(folder) = summary.session.working_directory_override.as_mut() {
+            here(folder);
+        }
+    }
+    for folders in list.context_folders.values_mut() {
+        folders.iter_mut().for_each(here);
+    }
+}
+
+#[cfg(test)]
+#[path = "loader_tests.rs"]
+mod tests;

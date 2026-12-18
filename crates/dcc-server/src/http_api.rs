@@ -108,6 +108,8 @@ mod mcp;
 mod git_history_place;
 mod lsp_remote;
 mod task_conversation;
+mod task_list;
+mod task_action;
 mod mcp_own_client;
 mod rules_checkout;
 /// Refused to every remote client (`remote_connector::path_allowed_for`).
@@ -1384,6 +1386,8 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .merge(git_history_place::routes())
         .merge(lsp_remote::routes())
         .merge(task_conversation::routes())
+        .merge(task_list::routes())
+        .merge(task_action::routes())
         .merge(mcp_own_client::routes())
         .merge(rules_checkout::routes())
         .merge(machine_health::routes())

@@ -70,9 +70,43 @@ pub fn github_slug(remote_url: &str) -> Option<String> {
         .then(|| format!("{owner}/{name}").to_lowercase())
 }
 
+/// The same repository wherever it is cloned: `host/owner/name` of its
+/// remote, lowercased, with no user, port, scheme or `.git`
+/// (`git@github.com:Acme/App.git` and `https://github.com/acme/app` →
+/// `github.com/acme/app`), as T3 groups projects by their remote.
+pub fn remote_key(remote_url: &str) -> Option<String> {
+    let url = remote_url.trim().trim_end_matches('/');
+    let url = url.strip_suffix(".git").unwrap_or(url);
+    let (host, path) = match url.split_once("://") {
+        Some((_, rest)) => rest.split_once('/')?,
+        // `user@host:owner/name`
+        None => url.split_once(':')?,
+    };
+    let host = host.rsplit('@').next()?;
+    let host = host.split(':').next()?;
+    let path = path.trim_matches('/');
+    (!host.is_empty() && path.contains('/') && !path.contains("//"))
+        .then(|| format!("{host}/{path}").to_lowercase())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_repository_has_one_key_wherever_it_is_cloned() {
+        for (url, key) in [
+            ("git@github.com:Acme/App.git", Some("github.com/acme/app")),
+            ("https://github.com/acme/app", Some("github.com/acme/app")),
+            ("https://user@github.com/acme/app.git/", Some("github.com/acme/app")),
+            ("ssh://git@github.com:22/acme/app.git", Some("github.com/acme/app")),
+            ("git@gitlab.com:group/sub/app.git", Some("gitlab.com/group/sub/app")),
+            ("https://github.com/acme", None),
+            ("", None),
+        ] {
+            assert_eq!(remote_key(url).as_deref(), key, "{url}");
+        }
+    }
 
     #[test]
     fn a_github_remote_names_its_repository() {

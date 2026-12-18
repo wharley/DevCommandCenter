@@ -325,6 +325,28 @@ impl NewTaskView {
         start_at: Option<String>,
         cx: &mut Context<Self>,
     ) {
+        let place = self.place.clone();
+        self.create_in(
+            place,
+            project,
+            worktree,
+            include_linked_folders,
+            start_at,
+            cx,
+        )
+    }
+
+    /// `create_at` where `place` says (a machine's project, by its own
+    /// folder there), whatever "Onde" shows.
+    pub fn create_in(
+        &mut self,
+        place: Option<String>,
+        project: &Project,
+        worktree: bool,
+        include_linked_folders: bool,
+        start_at: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         if self.busy() {
             return;
         }
@@ -340,7 +362,6 @@ impl NewTaskView {
             name: None,
         };
         let endpoint = self.endpoint.clone();
-        let place = self.place.clone();
         cx.notify();
         cx.spawn(async move |this, cx| {
             let result = cx
@@ -349,13 +370,18 @@ impl NewTaskView {
                     let api = endpoint
                         .or_else(DesktopApi::load)
                         .ok_or(ApiError::DesktopClosed)?;
-                    let created = match place {
-                        // On the machine, mirrored here.
-                        Some(machine) => api.create_machine_task(&machine, &request),
+                    let created = match &place {
+                        Some(machine) => api.create_machine_task(machine, &request),
                         None => api.create_task(&request),
                     }?;
+                    // "Nova tarefa daqui": the commit is in the task's own
+                    // checkout, on its machine.
                     if let Some(sha) = start_at {
-                        api.git_start_at(&created.workspace_id, &sha)?;
+                        let there = match &place {
+                            Some(machine) => api.on_machine(machine),
+                            None => api.clone(),
+                        };
+                        there.git_start_at(&created.workspace_id, &sha)?;
                     }
                     Ok(created)
                 })

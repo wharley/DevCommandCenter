@@ -36,7 +36,7 @@ pub(super) fn routes() -> Router<HttpState> {
             get(terminal_stream),
         )
         .route("/api/v1/machines/:id/lsp/events/stream", get(lsp_stream))
-        .route("/api/v1/machines/:id/events/stream", get(session_stream))
+        .route("/api/v1/machines/:id/events/stream", get(events_stream))
 }
 
 fn operator(device: &Option<axum::Extension<PairedDeviceIdentity>>) -> Result<(), HttpApiError> {
@@ -239,28 +239,36 @@ async fn lsp_stream(
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct SessionStreamQuery {
-    session_id: String,
+struct EventsStreamQuery {
+    session_id: Option<String>,
+    kinds: Option<String>,
 }
 
-/// What one of the machine's conversations does, as it happens: the app
-/// reads the conversation again on each event (`/api/v1/events/stream`
-/// there, asked by the machine itself, not by a copied task).
-async fn session_stream(
+/// The machine's events as they happen, asked by the machine itself (not
+/// by a copied task): one conversation's (`sessionId`), for the app to read
+/// it again on each; or what moves its tasks (`kinds=lifecycle`), for the
+/// task list.
+async fn events_stream(
     State(backend): State<Arc<HttpBackend>>,
     device: Option<axum::Extension<PairedDeviceIdentity>>,
     Path(id): Path<String>,
-    axum::extract::Query(query): axum::extract::Query<SessionStreamQuery>,
+    axum::extract::Query(query): axum::extract::Query<EventsStreamQuery>,
 ) -> Result<MachineEvents, HttpApiError> {
     operator(&device)?;
-    let session =
-        url::form_urlencoded::byte_serialize(query.session_id.as_bytes()).collect::<String>();
-    follow(
-        &backend,
-        &id,
-        format!("/api/v1/events/stream?sessionId={session}"),
-    )
-    .await
+    let path = match (query.session_id, query.kinds.as_deref()) {
+        (Some(session), None) => {
+            let session =
+                url::form_urlencoded::byte_serialize(session.as_bytes()).collect::<String>();
+            format!("/api/v1/events/stream?sessionId={session}")
+        }
+        (None, Some("lifecycle")) => "/api/v1/events/stream?kinds=lifecycle".to_string(),
+        _ => {
+            return Err(HttpApiError::bad_request(
+                "one conversation (sessionId) or kinds=lifecycle",
+            ))
+        }
+    };
+    follow(&backend, &id, path).await
 }
 
 /// One of the machine's event streams, as server-sent events.

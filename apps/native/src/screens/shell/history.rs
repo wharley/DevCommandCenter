@@ -69,21 +69,27 @@ impl Shell {
         }
     }
 
-    /// The project of the checkout the commit was read in.
+    /// The project of the checkout the commit was read in: on its machine,
+    /// for a task of a machine.
     fn new_task_from(&mut self, root: &str, sha: &str, cx: &mut Context<Self>) {
         let sidebar = self.sidebar.read(cx);
-        let project = sidebar
+        let found = sidebar
             .tasks()
             .iter()
             .find(|task| task.worktree_path.as_deref().unwrap_or(&task.root_path) == root)
             .and_then(|task| {
+                let root = task.root_path.trim();
                 sidebar
                     .projects()
                     .iter()
-                    .find(|project| project.root_path.trim() == task.root_path.trim())
-            })
-            .cloned();
-        let Some(project) = project else {
+                    .find(|project| project.root_path.trim() == root)
+                    .map(|project| (None, project.clone()))
+                    .or_else(|| {
+                        let (machine, project) = sidebar.machine_origin(root)?;
+                        Some((Some(machine.clone()), project.clone()))
+                    })
+            });
+        let Some((place, project)) = found else {
             crate::ui::Toaster::error(
                 crate::i18n::Translate::t(&**cx, "commitView.newTaskNoProject"),
                 cx,
@@ -93,7 +99,7 @@ impl Shell {
         let sha = sha.to_string();
         self.show(Surface::Conversation, cx);
         self.new_task.update(cx, |new_task, cx| {
-            new_task.create_at(&project, true, true, Some(sha), cx)
+            new_task.create_in(place, &project, true, true, Some(sha), cx)
         });
     }
 }

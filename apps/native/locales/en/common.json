@@ -1326,6 +1326,9 @@
       "machines": "Machines"
     },
     "machineOff": "offline",
+    "machineAway": "Offline",
+    "machineConnecting": "Connecting…",
+    "machineConnectingLower": "connecting…",
     "machineOn": "connected"
   },
   "projectEditor": {
@@ -2684,6 +2687,10 @@
     "missingFolder": "Folder not found"
   },
   "composer": {
+    "machine": {
+      "away": "{{name}} is offline",
+      "connecting": "Connecting to {{name}}…"
+    },
     "fileMentions": "Files",
     "agentMentions": {
       "title": "Agents",

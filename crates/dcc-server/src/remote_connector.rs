@@ -1328,6 +1328,9 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
         // Deleting a task is another DCC's "Excluir" (its list shows it).
         && (client == ClientKind::Desktop
             || !(route.starts_with("/api/v1/workspaces/") && route.ends_with("/delete")))
+        // So is the list's own change to a task (rename, pin, complete…).
+        && (client == ClientKind::Desktop
+            || !(route.starts_with("/api/v1/workspaces/") && route.ends_with("/action")))
         // Ending a task's processes is the paired desktop's "Parar".
         && (client == ClientKind::Desktop || route != "/api/v1/machine/health/stop")
         // Installing agents and taking a git name is the paired desktop's
@@ -1916,6 +1919,11 @@ mod tests {
         let delete = "/api/v1/workspaces/w-1/delete";
         assert!(path_allowed_for(delete, ClientKind::Desktop));
         assert!(!path_allowed_for(delete, ClientKind::Phone));
+        // Its list reads this machine's tasks and changes them.
+        let action = "/api/v1/workspaces/w-1/action";
+        assert!(path_allowed_for(action, ClientKind::Desktop));
+        assert!(!path_allowed_for(action, ClientKind::Phone));
+        assert!(path_allowed_for("/api/v1/task-list", ClientKind::Desktop));
         assert!(!path_allowed_for(
             "/api/v1/machines/tasks/follow",
             ClientKind::Desktop

@@ -8,12 +8,15 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{LazyLock, RwLock};
 
+use super::machine_lists::Reach;
 use super::machines::Machine;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Place {
     pub name: String,
     pub connected: bool,
+    /// Not answering, and being tried again right now ("Conectando…").
+    pub connecting: bool,
 }
 
 static PLACES: LazyLock<RwLock<HashMap<String, Place>>> =
@@ -25,6 +28,12 @@ static GENERATION: AtomicU64 = AtomicU64::new(0);
 
 pub fn generation() -> u64 {
     GENERATION.load(Ordering::Relaxed)
+}
+
+/// Whether a machine answers changed outside a read of the list (the task
+/// list's follower, `machine_lists`): the screens draw again.
+pub fn reach_changed() {
+    GENERATION.fetch_add(1, Ordering::Relaxed);
 }
 
 /// A list was read since the app opened (none when its server was not up
@@ -46,6 +55,7 @@ pub fn remember(machines: &[Machine]) {
                 Place {
                     name: machine.name.trim().to_string(),
                     connected: machine.connected,
+                    connecting: false,
                 },
             )
         })
@@ -77,8 +87,37 @@ pub fn of_path(path: &str) -> Option<(String, Place)> {
         .unwrap_or(Place {
             name: "Máquina".into(),
             connected: true,
+            connecting: false,
         });
-    Some((id, place))
+    Some((
+        id.clone(),
+        with_reach(place, super::machine_lists::reach(&id)),
+    ))
+}
+
+/// What the task list's follower of the machine says last: it read the
+/// list (answering), it could not (away), or it is trying again.
+fn with_reach(place: Place, reach: Option<Reach>) -> Place {
+    match reach {
+        Some(Reach::Online) => Place {
+            connected: true,
+            connecting: false,
+            ..place
+        },
+        Some(Reach::Away) => Place {
+            connected: false,
+            connecting: false,
+            ..place
+        },
+        // The link may still be up: only a machine that is not is
+        // "Conectando…".
+        Some(Reach::Connecting) => Place {
+            connecting: !place.connected,
+            connected: place.connected,
+            ..place
+        },
+        None => place,
+    }
 }
 
 /// A machine's name made short for a list row: its first word
@@ -135,5 +174,27 @@ mod tests {
         assert_eq!(short("VPS Hostinger"), "VPS");
         let unknown = of_path("dcc-machine://m-unknown/x").unwrap().1;
         assert_eq!(unknown.name, "Máquina");
+    }
+
+    #[test]
+    fn the_list_says_whether_a_machine_answers() {
+        let up = Place {
+            name: "VPS".into(),
+            connected: true,
+            connecting: false,
+        };
+        let down = Place {
+            connected: false,
+            ..up.clone()
+        };
+        let away = with_reach(up.clone(), Some(Reach::Away));
+        assert!(!away.connected && !away.connecting);
+        let back = with_reach(down.clone(), Some(Reach::Online));
+        assert!(back.connected && !back.connecting);
+        let trying = with_reach(down.clone(), Some(Reach::Connecting));
+        assert!(!trying.connected && trying.connecting);
+        // At launch, its link already up: nothing to say yet.
+        assert_eq!(with_reach(up.clone(), Some(Reach::Connecting)), up);
+        assert_eq!(with_reach(down.clone(), None), down);
     }
 }

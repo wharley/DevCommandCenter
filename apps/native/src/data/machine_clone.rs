@@ -124,8 +124,8 @@ impl DesktopApi {
         })
     }
 
-    /// Clones `project` on the machine and starts a task there, mirrored
-    /// here when this answers.
+    /// Clones `project` on the machine and starts a task there, in this
+    /// app's list when this answers.
     pub fn clone_on_machine(&self, id: &str, project: &Clonable) -> Result<CreatedTask, ApiError> {
         let value = self.request_waiting(
             "POST",
@@ -139,6 +139,7 @@ impl DesktopApi {
             // A first clone of a big repository takes a while.
             std::time::Duration::from_secs(600),
         )?;
+        super::machine_lists::read_now(id);
         serde_json::from_value(value).map_err(|error| ApiError::Failed(error.to_string()))
     }
 }

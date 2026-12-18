@@ -195,8 +195,8 @@ impl DesktopApi {
         Ok(repositories.iter().map(Project::from_repository).collect())
     }
 
-    /// "Nova tarefa" on a machine: created there and mirrored here, so it
-    /// is in this app's list when this answers.
+    /// "Nova tarefa" on a machine: created there, and in this app's list
+    /// when this answers (its copy here serves the phone until F6).
     pub fn create_machine_task(
         &self,
         id: &str,
@@ -206,6 +206,8 @@ impl DesktopApi {
             &format!("/api/v1/machines/{}/tasks", encode(id)),
             &request.body(),
         )?;
+        // The list shows the machine's own tasks: it reads them now.
+        super::machine_lists::read_now(id);
         decode(value)
     }
 
@@ -348,7 +350,10 @@ mod tests {
         let path = format!("{}s-1", crate::data::desktop_api::SESSION_STREAM);
         let _ = machine.open_stream(&path, std::time::Duration::from_secs(1));
         let (request, _) = server.join().unwrap();
-        assert_eq!(request, "GET /api/v1/machines/m-1/events/stream?sessionId=s-1");
+        assert_eq!(
+            request,
+            "GET /api/v1/machines/m-1/events/stream?sessionId=s-1"
+        );
     }
 
     #[test]

@@ -27,11 +27,20 @@ pub(crate) struct RewindState {
     _task: Option<Task<()>>,
 }
 
-fn api() -> Option<DesktopApi> {
-    if cfg!(test) { None } else { DesktopApi::load() }
-}
-
 impl ConversationView {
+    /// Where the conversation is: a machine's task rewinds there, its
+    /// files in its own checkout (the composer's endpoint).
+    fn rewind_api(&self, cx: &gpui::App) -> Option<DesktopApi> {
+        if cfg!(test) {
+            return None;
+        }
+        self.composer
+            .read(cx)
+            .endpoint
+            .clone()
+            .or_else(DesktopApi::load)
+    }
+
     /// `useEditFromHere().begin`: a prompt without a durable turn is only
     /// copied to the composer.
     pub(super) fn edit_from_here(
@@ -48,7 +57,7 @@ impl ConversationView {
         if self.rewind.preparing {
             return;
         }
-        let Some(api) = api() else {
+        let Some(api) = self.rewind_api(cx) else {
             Toaster::error(cx.t("native.desktopClosed"), cx);
             return;
         };
@@ -113,7 +122,7 @@ impl ConversationView {
         let Some(plan) = self.rewind.target.clone().filter(|_| !self.rewind.working) else {
             return;
         };
-        let Some(api) = api() else {
+        let Some(api) = self.rewind_api(cx) else {
             Toaster::error(cx.t("native.desktopClosed"), cx);
             return;
         };

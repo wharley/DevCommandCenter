@@ -3,7 +3,6 @@
 //! it, and the task's issue as the sidebar, the header and the composer
 //! show it (read from the database, as the rest of the task).
 
-use std::collections::HashMap;
 use std::path::Path;
 
 use dcc_core::domain::issue_task::IssueDetail;
@@ -162,24 +161,25 @@ impl From<dcc_infra::db::TaskIssue> for TaskIssue {
     }
 }
 
-/// The task's issue, when it came from one.
+/// The task's issue, when it came from one: a machine's task, as its
+/// machine last listed it.
 pub fn task_issue(db_path: &Path, workspace_id: &str) -> Option<TaskIssue> {
+    if let Some(machine) = super::task_place::TaskPlace::machine_of_task(workspace_id) {
+        return super::machine_lists::current()
+            .into_iter()
+            .find(|tasks| tasks.machine == machine)?
+            .list
+            .issues
+            .into_iter()
+            .find(|issue| issue.workspace_id == workspace_id)
+            .map(TaskIssue::from);
+    }
     SqliteSessionRepo::open_read_only(db_path)
         .ok()?
         .task_issue(workspace_id)
         .ok()
         .flatten()
         .map(TaskIssue::from)
-}
-
-/// Every task's issue number, by task (the sidebar's rows).
-pub fn issue_numbers(sessions: &SqliteSessionRepo) -> HashMap<String, u32> {
-    sessions
-        .task_issues()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|task| (task.workspace_id, task.link.number))
-        .collect()
 }
 
 fn decode<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> Result<T, ApiError> {

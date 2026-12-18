@@ -359,9 +359,18 @@ impl Sidebar {
                     .background_executor()
                     .spawn(async move { loader::load(&path, &name) })
                     .await;
-                let alive = this.update(cx, |sidebar, cx| match loaded {
-                    Ok(data) => sidebar.apply(data, cx),
-                    Err(error) => eprintln!("[dcc-native] sidebar data: {error:#}"),
+                let alive = this.update(cx, |sidebar, cx| {
+                    match loaded {
+                        Ok(data) => sidebar.apply(data, cx),
+                        Err(error) => eprintln!("[dcc-native] sidebar data: {error:#}"),
+                    }
+                    // A machine went away or came back: its rows, the
+                    // composer and the environment card say so at once.
+                    let places = crate::data::machine_places::generation();
+                    if sidebar.memory_watch.places_seen != places {
+                        sidebar.memory_watch.places_seen = places;
+                        cx.refresh_windows();
+                    }
                 });
                 if alive.is_err() {
                     return;
@@ -540,6 +549,12 @@ impl Sidebar {
         &self.state.data.projects
     }
 
+    /// A machine's project as the machine has it, with the machine, by the
+    /// marked folder its tasks carry (`SidebarData::machine_origins`).
+    pub fn machine_origin(&self, root: &str) -> Option<&(String, Project)> {
+        self.state.data.machine_origins.get(root)
+    }
+
     /// The folders each project links, by repository id.
     pub fn linked_folders(
         &self,
@@ -610,7 +625,7 @@ impl Sidebar {
     }
 
     /// The project a task belongs to (`repositoriesBySourceKey`).
-    fn project_for(&self, task: &TaskSummary) -> Option<&Project> {
+    pub(crate) fn project_for(&self, task: &TaskSummary) -> Option<&Project> {
         let root = task.root_path.trim();
         if root.is_empty() {
             return None;
@@ -619,26 +634,9 @@ impl Sidebar {
         if let Some(project) = projects.iter().find(|project| project.root_path.trim() == root) {
             return Some(project);
         }
-        // A task of another machine is this Mac's project there: the one a
-        // task here of the same project lives in, else the folder of the
-        // same name (its glyph and name, as in `tarefa-na-maquina`).
-        crate::data::task_place::TaskPlace::machine_of(root)?;
-        let here = self
-            .state
-            .data
-            .tasks
-            .iter()
-            .filter(|other| other.project_id == task.project_id && !task.project_id.is_empty())
-            .find_map(|other| {
-                let root = other.root_path.trim();
-                projects.iter().find(|project| project.root_path.trim() == root)
-            });
-        here.or_else(|| {
-            let leaf = crate::data::tasks::path_leaf(root)?;
-            projects
-                .iter()
-                .find(|project| crate::data::tasks::path_leaf(&project.root_path).as_deref() == Some(leaf.as_str()))
-        })
+        // A task of another machine: this Mac's project of the same remote,
+        // else the machine's own (`SidebarData::machine_projects`).
+        self.state.data.machine_projects.get(root)
     }
 
     pub fn section_state(&self) -> (bool, bool) {

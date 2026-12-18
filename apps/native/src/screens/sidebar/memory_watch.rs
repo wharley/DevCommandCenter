@@ -47,7 +47,7 @@ pub(super) struct MemoryWatch {
     reading: bool,
     stopping: Option<String>,
     /// The machine names last drawn (`machine_places::generation`).
-    places_seen: u64,
+    pub(super) places_seen: u64,
 }
 
 impl MemoryWatch {

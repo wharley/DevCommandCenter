@@ -27,6 +27,9 @@ pub struct RowContext<'a> {
     pub unseen_result: bool,
     pub compact: bool,
     pub now_ms: i64,
+    /// Its machine does not answer: "Fora do ar" takes the time's place
+    /// (`docs/mockups/maquina-fora-do-ar.html`).
+    pub away: bool,
 }
 
 fn recap_args(recap: &Recap) -> Args {
@@ -169,7 +172,7 @@ pub fn status(row: &RowContext, cx: &App) -> Option<AnyElement> {
             ),
             AgentActivityState::UsageLimited => ("sidebar.agentState.limited", None),
         };
-        let time = activity_time(activity, false, row.now_ms, cx);
+        let time = activity_time(activity, false, row.now_ms, cx).filter(|_| !row.away);
         return Some(
             div()
                 .flex()

@@ -5,7 +5,7 @@
 use gpui::{AppContext, Context, Entity, Subscription, Window};
 
 use super::Sidebar;
-use crate::data::actions::{self, TaskAction};
+use crate::data::actions::{self, ErrorKey, TaskAction};
 use crate::data::loader;
 use crate::data::snooze::{SnoozeOption, snooze_until};
 use crate::i18n::Translate;

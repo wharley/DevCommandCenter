@@ -46,6 +46,12 @@ pub fn render(
     // A task of another machine: where it runs comes first, never cut
     // (`docs/mockups/tarefa-na-maquina.html`, screen 1, local).
     let place = crate::data::machine_places::of_path(&task.root_path).map(|(_, place)| place);
+    // Its machine does not answer: its last list shows, dimmed, and says so
+    // where the row's time would be (`docs/mockups/maquina-fora-do-ar.html`).
+    let away = place
+        .as_ref()
+        .filter(|place| !place.connected)
+        .map(|place| place.connecting);
     let provider = sidebar.state.data.provider_ids.get(task_id).cloned();
     let git = sidebar.state.row_git(task);
     let state_line = status(
@@ -57,6 +63,7 @@ pub fn render(
             unseen_result: unseen,
             compact,
             now_ms: sidebar.state.now_ms,
+            away: away.is_some(),
         },
         cx,
     );
@@ -100,6 +107,10 @@ pub fn render(
         .into_any_element(),
         None => avatar(&title, &task.name, provider.as_deref(), cx).into_any_element(),
     };
+    let glyph = div()
+        .when(away.is_some(), |glyph| glyph.opacity(AWAY_DIM))
+        .child(glyph)
+        .into_any_element();
 
     let renaming = sidebar
         .renaming
@@ -113,6 +124,7 @@ pub fn render(
             .font_weight(gpui::FontWeight::MEDIUM)
             .line_height(px(20.0))
             .text_color(colors.foreground)
+            .when(away.is_some(), |title| title.opacity(AWAY_DIM))
             .child(title.clone())
             .into_any_element(),
     };
@@ -170,6 +182,10 @@ pub fn render(
                     }),
             )
         });
+    let title_line = match away {
+        Some(connecting) => title_line.child(away_label(task_id, connecting, muted, cx)),
+        None => title_line,
+    };
 
     let detail_line = div()
         .mt(px(1.0))
@@ -191,15 +207,10 @@ pub fn render(
                 .text_color(muted)
                 .when_some(place, |line, place| {
                     let short = crate::data::machine_places::short(&place.name);
-                    let off = !place.connected;
                     line.child(
                         crate::ui::machine_place::machine_tag(&place, short, 10.5, cx)
                             .debug_selector(|| "task-row-machine".into()),
                     )
-                    .when(off, |line| {
-                        line.child(div().flex_shrink_0().opacity(0.4).child("·"))
-                            .child(div().flex_shrink_0().child(cx.t("sidebar.machineOff")))
-                    })
                     .child(div().flex_shrink_0().opacity(0.4).child("·"))
                 })
                 .when_some(project_name, |line, name| {
@@ -459,4 +470,41 @@ mod tests {
         assert_eq!(initials("  "), "WS");
         assert_eq!(initials("ção"), "O");
     }
+}
+
+/// How much a row of a machine that does not answer is dimmed.
+const AWAY_DIM: f32 = 0.55;
+
+/// "Fora do ar" with the plug, or "Conectando…" turning, at the row's end.
+fn away_label(task_id: &str, connecting: bool, muted: Hsla, cx: &App) -> gpui::AnyElement {
+    let (mark, text) = if connecting {
+        (
+            crate::ui::spinner(
+                SharedString::from(format!("row-connecting-{task_id}")),
+                11.0,
+            )
+            .into_any_element(),
+            cx.t("sidebar.machineConnecting"),
+        )
+    } else {
+        (
+            Icon::new("plug-off")
+                .size(12.0)
+                .stroke(1.8)
+                .into_any_element(),
+            cx.t("sidebar.machineAway"),
+        )
+    };
+    div()
+        .ml_auto()
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap(px(4.0))
+        .text_size(px(11.0))
+        .text_color(muted)
+        .debug_selector(|| "task-row-away".into())
+        .child(mark)
+        .child(text)
+        .into_any_element()
 }

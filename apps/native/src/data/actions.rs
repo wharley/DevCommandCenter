@@ -1,34 +1,26 @@
-//! The task writes the sidebar makes, through the same `dcc_infra`
-//! functions the desktop's commands call. Blocking: run off the UI thread.
+//! The task writes the sidebar makes. A task of this Mac changes in its own
+//! database; a task of a machine changes there (`dcc_server::task_actions`,
+//! one way for both). Blocking: run off the UI thread.
 
 use std::path::Path;
 
-use chrono::Utc;
-use dcc_core::domain::workspace_bundle::{WorkspaceBundleId, WorkspaceBundleState};
-use dcc_core::ports::WorkspaceBundleRepo;
-use dcc_infra::db::SqliteWorkspaceRepo;
-use dcc_infra::workspace_actions as actions;
-use futures::executor::block_on;
+use serde_json::json;
 
 use crate::data::completion_memory;
+use crate::data::desktop_api::{DesktopApi, encode};
+use crate::data::task_place::TaskPlace;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum TaskAction {
-    Rename(String),
-    SetPinned(bool),
-    /// An RFC 3339 instant, or `None` to wake the task.
-    Snooze(Option<String>),
-    /// "Em espera".
-    Archive,
-    Complete,
-    Restore,
+pub use dcc_server::task_actions::TaskAction;
+
+/// The i18n key of the toast the desktop shows when an action fails (Tauri
+/// rejects with a plain string, so the desktop never shows the backend's
+/// text). Moving between sections has none: the backend text is shown.
+pub trait ErrorKey {
+    fn error_key(&self) -> Option<&'static str>;
 }
 
-impl TaskAction {
-    /// The i18n key of the toast the desktop shows when this fails (Tauri
-    /// rejects with a plain string, so the desktop never shows the backend's
-    /// text). Moving between sections has none: the backend text is shown.
-    pub fn error_key(&self) -> Option<&'static str> {
+impl ErrorKey for TaskAction {
+    fn error_key(&self) -> Option<&'static str> {
         match self {
             Self::Rename(_) => Some("sidebar.renameWorkspaceError"),
             Self::SetPinned(_) => Some("sidebar.pinWorkspaceError"),
@@ -38,54 +30,31 @@ impl TaskAction {
     }
 }
 
-/// Runs `action` on a task; a multi-project task changes state as a whole.
-/// Completing also sends the task's memory, in the background
-/// (`completion_memory`).
+/// Runs `action` on a task where it lives; a multi-project task changes
+/// state as a whole. Completing here also sends the task's memory, in the
+/// background (`completion_memory`); a machine does that itself.
 pub fn run(
     db_path: &Path,
     task_id: &str,
     bundle_id: Option<&str>,
     action: &TaskAction,
 ) -> Result<(), String> {
-    let repo = SqliteWorkspaceRepo::open(db_path).map_err(|error| error.to_string())?;
-    let id = task_id.to_string();
-    let bundle_state = match action {
-        TaskAction::Archive => Some(WorkspaceBundleState::Archived),
-        TaskAction::Complete => Some(WorkspaceBundleState::Completed),
-        TaskAction::Restore => Some(WorkspaceBundleState::Ready),
-        _ => None,
-    };
-    if let (Some(bundle_id), Some(state)) = (bundle_id, bundle_state) {
-        let bundle_id = WorkspaceBundleId(bundle_id.to_string());
-        block_on(repo.set_workspace_bundle_state(&bundle_id, state, Utc::now().to_rfc3339()))
-            .map_err(|error| error.to_string())?
-            .ok_or_else(|| format!("workspace bundle not found: {}", bundle_id.0))?;
-        if *action == TaskAction::Complete {
-            completion_memory::export_after_completion(repo, id, Some(bundle_id.0));
-        }
+    if let Some(machine) = TaskPlace::machine_of_task(task_id) {
+        let api = DesktopApi::load()
+            .ok_or_else(|| "the app's server is not running".to_string())?
+            .on_machine(&machine);
+        api.post(
+            &format!("/api/v1/workspaces/{}/action", encode(task_id)),
+            &json!({ "action": action, "bundleId": bundle_id }),
+        )
+        .map_err(|error| error.to_string())?;
+        // Its list shows the change now, not at the next read.
+        super::machine_lists::read_now(&machine);
         return Ok(());
     }
-    let target = id.clone();
-    block_on(async {
-        match action {
-            TaskAction::Rename(name) => actions::rename_workspace(&repo, target, name)
-                .await
-                .map(drop),
-            TaskAction::SetPinned(pinned) => actions::set_workspace_pinned(&repo, target, *pinned)
-                .await
-                .map(drop),
-            TaskAction::Snooze(until) => {
-                actions::set_workspace_snooze(&repo, target, until.as_deref())
-                    .await
-                    .map(drop)
-            }
-            TaskAction::Archive => actions::archive_workspace(&repo, target).await.map(drop),
-            TaskAction::Complete => actions::complete_workspace(&repo, target).await.map(drop),
-            TaskAction::Restore => actions::restore_workspace(&repo, target).await.map(drop),
-        }
-    })?;
-    if *action == TaskAction::Complete {
-        completion_memory::export_after_completion(repo, id, None);
+    let completed = dcc_server::task_actions::run(db_path, task_id, bundle_id, action)?;
+    if !completed.is_empty() {
+        completion_memory::export_after_completion(completed);
     }
     Ok(())
 }
