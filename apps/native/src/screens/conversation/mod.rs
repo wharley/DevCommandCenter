@@ -486,15 +486,17 @@ impl ConversationView {
     /// its mirror is followed again (a follower ends when the machine
     /// leaves). A local task goes back to this computer's API.
     fn route_to_machine(&mut self, next: &Conversation, cx: &mut Context<Self>) {
-        let machine = next
+        let place = next
             .root_path
             .as_deref()
-            .and_then(crate::data::machines::machine_of_path);
+            .and_then(|root| crate::data::task_place::TaskPlace::of(root, Some(&next.task_id)));
+        let machine = place.as_ref().and_then(|place| place.machine.clone());
         if machine == self.machine {
             return;
         }
         self.machine = machine;
-        let api = crate::data::machines::api_for_path(next.root_path.as_deref());
+        // The task's machine takes its calls; none for this Mac.
+        let api = place.and_then(|place| place.machine_api());
         self.requests.endpoint = api.clone();
         self.composer
             .update(cx, |composer, cx| composer.set_endpoint(api, cx));

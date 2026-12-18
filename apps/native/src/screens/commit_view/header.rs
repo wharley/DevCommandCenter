@@ -232,7 +232,7 @@ pub(super) fn header(
             .with("deletions", deletions.to_string()),
     );
     let picture =
-        crate::data::commit_avatars::author_avatar(&view.root, &commit.email, &commit.sha, cx);
+        crate::data::commit_avatars::author_avatar(&view.place, &commit.email, &commit.sha, cx);
     let mut meta = div()
         .flex()
         .flex_wrap()

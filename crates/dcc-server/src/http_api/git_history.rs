@@ -111,14 +111,17 @@ pub(super) async fn log(
     .await
 }
 
-/// `POST /api/v1/git/history/commit`
+/// `POST /api/v1/git/history/commit`: the commit, with its page on the
+/// forge (`webUrl`) for a desktop that cannot read this checkout's remote.
 pub(super) async fn commit(
     State(backend): State<Arc<HttpBackend>>,
     Json(body): Json<CommitBody>,
 ) -> Result<Json<Value>, HttpApiError> {
     let sha = body.sha;
     read(&backend, body.workspace_root, move |root| {
-        git_history::read_commit(root, &sha)
+        let mut answer = json!(git_history::read_commit(root, &sha)?);
+        answer["webUrl"] = json!(git_history::commit_web_url(root, &sha));
+        Ok(answer)
     })
     .await
 }

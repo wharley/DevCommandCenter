@@ -10,8 +10,8 @@ use dcc_core::domain::workspace_git::WorkspaceGitPreviewScope;
 use gpui::App;
 
 use crate::data::desktop_api::{ApiError, DesktopApi};
-use crate::data::machines::machine_of_path;
 use crate::data::remote_files::Unreadable;
+use crate::data::task_place::TaskPlace;
 use crate::i18n::Translate;
 
 /// Where a tab's file is read when its folder is on another machine.
@@ -32,7 +32,7 @@ impl RemoteSource {
         endpoint: Option<DesktopApi>,
         cx: &App,
     ) -> Option<Self> {
-        let machine = machine_of_path(root)?;
+        let machine = TaskPlace::machine_of(root)?;
         let api = endpoint.or_else(DesktopApi::load)?.on_machine(&machine);
         Some(Self {
             api,

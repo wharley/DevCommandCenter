@@ -105,7 +105,9 @@ mod machines;
 mod screen_only;
 mod servers;
 mod mcp;
+mod git_history_place;
 mod mcp_own_client;
+mod rules_checkout;
 /// Refused to every remote client (`remote_connector::path_allowed_for`).
 pub(crate) const MCP_OWN_CLIENT_PATH: &str = mcp_own_client::PATH;
 mod mcp_request;
@@ -1377,7 +1379,9 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .merge(machines::routes())
         .merge(cli_updates::routes())
         .merge(cli_upkeep::routes())
+        .merge(git_history_place::routes())
         .merge(mcp_own_client::routes())
+        .merge(rules_checkout::routes())
         .merge(machine_health::routes())
         .merge(machine_prepare::routes())
         .merge(machine_sign_in::routes())
@@ -6485,6 +6489,79 @@ mod tests {
             &fixture.app,
             "/api/v1/forge/select-login",
             json!({ "provider": "github", "host": "bad host/x", "login": "ana" }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_tasks_history_place_says_head_worktrees_and_commits_ahead() {
+        use dcc_core::domain::workspace::{Workspace, WorkspaceState};
+        let fixture = embedded_fixture().await;
+        let base = tempfile::tempdir().expect("checkout");
+        let repo = std::fs::canonicalize(base.path()).unwrap().to_path_buf();
+        git(&repo, &["init", "-b", "main"]);
+        git(&repo, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-m", "base"]);
+        git(&repo, &["checkout", "-b", "feat"]);
+        git(&repo, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-m", "one"]);
+        let workspaces =
+            dcc_infra::db::SqliteWorkspaceRepo::open(&fixture.backend.workspace.db_path).unwrap();
+        dcc_core::ports::WorkspaceRepo::save_workspace(
+            &workspaces,
+            &Workspace {
+                id: WorkspaceId("w-history-place".to_string()),
+                project_id: ProjectId("project".to_string()),
+                name: None,
+                root_path: repo.to_string_lossy().to_string(),
+                base_branch: "main".to_string(),
+                worktree_path: None,
+                source: None,
+                state: WorkspaceState::Ready,
+                setup_report: None,
+                pinned_at: None,
+                snoozed_until: None,
+                created_at: "2026-12-17T00:00:00Z".to_string(),
+                updated_at: "2026-12-17T00:00:00Z".to_string(),
+            },
+        )
+        .await
+        .unwrap();
+        let root = repo.to_string_lossy().to_string();
+        let (status, place) = post_json(
+            &fixture.app,
+            "/api/v1/git/history/place",
+            json!({ "workspaceRoot": root, "base": "main" }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{place}");
+        assert!(place["head"].as_str().is_some_and(|head| head.len() >= 40), "{place}");
+        assert_eq!(place["ahead"], 1);
+        assert_eq!(place["worktrees"][0]["branch"], "feat");
+        assert_eq!(place["branch"], "feat");
+        // Off GitHub no picture is asked.
+        let (status, pictures) = post_json(
+            &fixture.app,
+            "/api/v1/git/history/avatars",
+            json!({ "workspaceRoot": root, "shas": [place["head"]] }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{pictures}");
+        assert_eq!(pictures, json!({}));
+        // The rules check's reads: no rules here, nothing uncommitted.
+        let (status, read) = post_json(
+            &fixture.app,
+            "/api/v1/rules/checkout",
+            json!({ "workspaceRoot": root }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{read}");
+        assert_eq!(read, json!({ "rules": [], "present": [] }));
+        // A folder that is no task's checkout is refused.
+        let other = tempfile::tempdir().expect("other");
+        let (status, _) = post_json(
+            &fixture.app,
+            "/api/v1/git/history/place",
+            json!({ "workspaceRoot": other.path().to_string_lossy() }),
         )
         .await;
         assert_eq!(status, StatusCode::BAD_REQUEST);

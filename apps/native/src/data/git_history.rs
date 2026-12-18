@@ -20,11 +20,18 @@ impl DesktopApi {
         decode(self.post("/api/v1/git/history/log", &body)?)
     }
 
-    pub fn git_commit(&self, root: &str, sha: &str) -> Result<CommitDetail, ApiError> {
-        decode(self.post(
+    /// The commit and its page on the forge (`webUrl`), when it has one.
+    pub fn git_commit(
+        &self,
+        root: &str,
+        sha: &str,
+    ) -> Result<(CommitDetail, Option<String>), ApiError> {
+        let answer = self.post(
             "/api/v1/git/history/commit",
             &json!({ "workspaceRoot": root, "sha": sha }),
-        )?)
+        )?;
+        let page = answer["webUrl"].as_str().map(str::to_string);
+        Ok((decode(answer)?, page))
     }
 
     pub fn git_commit_file(

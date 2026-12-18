@@ -420,7 +420,7 @@ impl Shell {
             // A task on another machine: its changes are read there.
             let machine = root
                 .as_deref()
-                .and_then(crate::data::machines::machine_of_path);
+                .and_then(crate::data::task_place::TaskPlace::machine_of);
             this.code_column.update(cx, |column, cx| {
                 column.set_root(root, cx);
                 column.set_remote_task(machine, remote_task, cx);

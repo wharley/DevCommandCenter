@@ -336,14 +336,15 @@ impl TerminalDock {
         }
         // A task on another machine: its shell opens there, in its folder
         // there, with bash (`MACHINE_SHELL`): its zsh may not exist.
-        let machine = crate::data::machines::machine_of_path(&cwd);
-        let (cwd, shell, api) = match &machine {
-            Some(id) => {
-                self.ensure_machine_stream(id, cx);
+        let place = crate::data::task_place::TaskPlace::of(&cwd, None)
+            .and_then(|place| Some((place.machine?, place.root)));
+        let (cwd, shell, api) = match place {
+            Some((id, there)) => {
+                self.ensure_machine_stream(&id, cx);
                 (
-                    crate::data::machines::remote_path(&cwd)?,
+                    there,
                     Some(MACHINE_SHELL.to_string()),
-                    self.api.as_ref().map(|api| api.on_machine(id)),
+                    self.api.as_ref().map(|api| api.on_machine(&id)),
                 )
             }
             None => {

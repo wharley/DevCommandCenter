@@ -8,6 +8,8 @@ mod items;
 mod tests;
 mod view;
 
+use crate::data::task_git;
+use crate::data::task_place::TaskPlace;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -35,8 +37,8 @@ pub struct PaletteContext {
     pub tasks: Vec<PaletteTask>,
     /// The open task's conversations.
     pub recent: Vec<PaletteSession>,
-    /// The open task's checkout (`selectedWorkspacePath`).
-    pub root: Option<String>,
+    /// Where the open task lives: its files are listed there.
+    pub place: Option<TaskPlace>,
     pub db_path: PathBuf,
 }
 
@@ -74,11 +76,11 @@ impl CommandPalette {
             TextInputEvent::Cancelled => cx.emit(PaletteEvent::Closed),
             TextInputEvent::Blurred => {}
         });
-        let files = context.root.clone().map(|root| {
+        let files = context.place.clone().map(|place| {
             cx.spawn(async move |this, cx| {
                 let listed = cx
                     .background_executor()
-                    .spawn(async move { dcc_infra::workspace_git::git_tracked_files(&root) })
+                    .spawn(async move { task_git::tracked_files(&place) })
                     .await
                     .unwrap_or_default();
                 let _ = this.update(cx, |palette, cx| {

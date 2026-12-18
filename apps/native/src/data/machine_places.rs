@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{LazyLock, RwLock};
 
-use super::machines::{Machine, machine_of_path};
+use super::machines::Machine;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Place {
@@ -61,7 +61,7 @@ pub fn remember(machines: &[Machine]) {
 /// The machine a task path runs on, as last read. A machine not read yet
 /// is "Máquina", taken as answering.
 pub fn of_path(path: &str) -> Option<(String, Place)> {
-    let id = machine_of_path(path)?;
+    let id = super::task_place::TaskPlace::machine_of(path)?;
     let place = PLACES
         .read()
         .ok()

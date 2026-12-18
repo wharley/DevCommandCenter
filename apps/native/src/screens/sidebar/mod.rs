@@ -622,7 +622,7 @@ impl Sidebar {
         // A task of another machine is this Mac's project there: the one a
         // task here of the same project lives in, else the folder of the
         // same name (its glyph and name, as in `tarefa-na-maquina`).
-        crate::data::machines::remote_path(root)?;
+        crate::data::task_place::TaskPlace::machine_of(root)?;
         let here = self
             .state
             .data

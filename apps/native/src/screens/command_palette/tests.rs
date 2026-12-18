@@ -46,7 +46,7 @@ fn empty_context() -> PaletteContext {
         selected_task: None,
         tasks: Vec::new(),
         recent: Vec::new(),
-        root: None,
+        place: None,
         db_path: std::path::PathBuf::from("/nonexistent/database.sqlite"),
     }
 }
@@ -116,7 +116,7 @@ fn with_a_task_it_lists_commands_tasks_sessions_and_files(cx: &mut TestAppContex
             },
         ],
         recent: vec![session.clone()],
-        root: Some(repo.path().to_string_lossy().into_owned()),
+        place: crate::data::task_place::TaskPlace::of(&repo.path().to_string_lossy(), None),
         db_path: std::path::PathBuf::from("/nonexistent/database.sqlite"),
     };
     let (palette, cx, ran) = open(context, cx);

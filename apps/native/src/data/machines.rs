@@ -110,7 +110,7 @@ impl RemoteChanges {
 const MACHINE_PATH_SCHEME: &str = "dcc-machine://";
 
 /// The machine a task's path is on; none for a task of this computer.
-pub fn machine_of_path(path: &str) -> Option<String> {
+pub(super) fn machine_of_path(path: &str) -> Option<String> {
     let rest = path.strip_prefix(MACHINE_PATH_SCHEME)?;
     let id = rest.split('/').next().filter(|id| !id.is_empty())?;
     Some(id.to_string())
@@ -118,7 +118,7 @@ pub fn machine_of_path(path: &str) -> Option<String> {
 
 /// The machine's own path of a mirrored task's path (a shell's folder
 /// there); none for a path of this computer.
-pub fn remote_path(path: &str) -> Option<String> {
+pub(super) fn remote_path(path: &str) -> Option<String> {
     let rest = path.strip_prefix(MACHINE_PATH_SCHEME)?;
     let (_, on_machine) = rest.split_once('/')?;
     Some(format!("/{on_machine}"))
@@ -140,13 +140,6 @@ pub fn with_place(project: Option<String>, path: &str, elsewhere: &str) -> Optio
         Some(project) => format!("{short} · {project}"),
         None => short,
     })
-}
-
-/// The API a task's calls go to: its machine's through this computer's
-/// server, or none for a local task (each call then loads the local one).
-pub fn api_for_path(path: Option<&str>) -> Option<DesktopApi> {
-    let machine = machine_of_path(path?)?;
-    DesktopApi::load().map(|api| api.on_machine(&machine))
 }
 
 fn decode<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, ApiError> {
@@ -290,7 +283,6 @@ mod tests {
         );
         assert_eq!(remote_path("/Users/me/app"), None);
         assert_eq!(machine_of_path("dcc-machine:///x"), None);
-        assert!(api_for_path(Some("/Users/me/app")).is_none());
         assert_eq!(
             with_place(
                 Some("app".into()),
@@ -303,7 +295,6 @@ mod tests {
             with_place(Some("app".into()), "/Users/me/app", "em outra máquina"),
             Some("app".into())
         );
-        assert!(api_for_path(None).is_none());
     }
 
     #[test]

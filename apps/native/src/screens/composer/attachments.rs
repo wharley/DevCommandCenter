@@ -2,6 +2,8 @@
 //! as `dcc_img_<uuid>` in the temp folder, like the desktop), a drop, and the
 //! `@arquivo` popup. Paths inside the task's checkout go in relative.
 
+use crate::data::task_git;
+use crate::data::task_place::TaskPlace;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -234,12 +236,15 @@ impl Composer {
             return;
         }
         self.files_loading = true;
+        // Listed where the task lives, this Mac or its machine.
+        let place = TaskPlace::of(&root, self.session.task_id.as_deref());
         cx.spawn(async move |this, cx| {
-            let folder = root.clone();
             let files = cx
                 .background_executor()
                 .spawn(async move {
-                    dcc_infra::workspace_git::git_tracked_files(&folder).unwrap_or_default()
+                    place
+                        .and_then(|place| task_git::tracked_files(&place).ok())
+                        .unwrap_or_default()
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {

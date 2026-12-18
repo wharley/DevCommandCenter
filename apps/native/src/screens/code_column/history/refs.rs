@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use dcc_core::domain::git_history::{GitRef, GitRefKind};
 
+use crate::data::task_place::TaskPlace;
 use crate::screens::sidebar::Sidebar;
 
 /// Another task whose worktree has a branch out.
@@ -109,27 +110,39 @@ fn same(path: &str) -> PathBuf {
         .unwrap_or_else(|_| PathBuf::from(path))
 }
 
+/// A checkout as one place: the machine it is on and its folder there
+/// (a folder of this Mac by its real path).
+fn checkout(machine: Option<&str>, path: &str) -> (Option<String>, PathBuf) {
+    match machine {
+        Some(machine) => (Some(machine.to_string()), PathBuf::from(path)),
+        None => (None, same(path)),
+    }
+}
+
 /// The worktrees' branches that are another task's, as the sidebar lists
-/// it (the checkout on screen left out).
+/// it (the checkout on screen left out). The worktrees are of the task's
+/// own place: a machine's are matched with that machine's tasks.
 pub(crate) fn siblings(
     worktrees: &HashMap<String, String>,
-    own_root: Option<&str>,
+    own: Option<&TaskPlace>,
     sidebar: &Sidebar,
 ) -> HashMap<String, SiblingTask> {
-    let own = own_root.map(same);
-    let tasks: Vec<(PathBuf, &crate::data::tasks::TaskSummary)> = sidebar
+    let machine = own.and_then(|own| own.machine.as_deref());
+    let own = own.map(|own| checkout(machine, &own.root));
+    let tasks: Vec<((Option<String>, PathBuf), &crate::data::tasks::TaskSummary)> = sidebar
         .tasks()
         .iter()
         .filter(|task| task.status.is_selectable())
-        .map(|task| {
-            let checkout = task.worktree_path.as_deref().unwrap_or(&task.root_path);
-            (same(checkout), task)
+        .filter_map(|task| {
+            let folder = task.worktree_path.as_deref().unwrap_or(&task.root_path);
+            let place = TaskPlace::of(folder, None)?;
+            Some((checkout(place.machine.as_deref(), &place.root), task))
         })
         .collect();
     worktrees
         .iter()
         .filter_map(|(branch, path)| {
-            let path = same(path);
+            let path = checkout(machine, path);
             if Some(&path) == own.as_ref() {
                 return None;
             }

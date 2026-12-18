@@ -1,0 +1,93 @@
+//! Where a task lives and how to reach it: this Mac, or a paired machine
+//! that owns it (`docs/PLANO_TAREFAS_NA_MAQUINA.md`, local). Every screen
+//! of a task asks through this one value instead of reading the task's
+//! path, as Orca's `RuntimeGitContext` carries its `RuntimeClientTarget`
+//! (`runtime-git-client-context.ts`) and T3 every call's `environmentId`.
+
+use super::desktop_api::DesktopApi;
+use super::machines::{machine_of_path, remote_path};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TaskPlace {
+    /// The machine that owns the task; none for this Mac.
+    pub machine: Option<String>,
+    /// The task's folder where it lives (the machine's own path there).
+    pub root: String,
+    /// The task's id, the same on its machine.
+    pub task: Option<String>,
+}
+
+impl TaskPlace {
+    /// The place of a task by its stored folder. While machine tasks are
+    /// still copied here (until F6), their folder says the machine.
+    pub fn of(root_path: &str, task: Option<&str>) -> Option<Self> {
+        let root_path = root_path.trim();
+        if root_path.is_empty() {
+            return None;
+        }
+        let task = task.map(str::to_string).filter(|id| !id.is_empty());
+        Some(match machine_of_path(root_path) {
+            Some(machine) => Self {
+                root: remote_path(root_path)?,
+                machine: Some(machine),
+                task,
+            },
+            None => Self {
+                machine: None,
+                root: root_path.to_string(),
+                task,
+            },
+        })
+    }
+
+    /// The machine a task's folder is on; none for this Mac.
+    pub fn machine_of(root_path: &str) -> Option<String> {
+        Self::of(root_path, None)?.machine
+    }
+
+    pub fn is_local(&self) -> bool {
+        self.machine.is_none()
+    }
+
+    /// The folder on this Mac; none for a task of a machine.
+    pub fn local_root(&self) -> Option<&str> {
+        self.is_local().then_some(self.root.as_str())
+    }
+
+    /// The API of the machine that owns the task; none for this Mac, whose
+    /// reads stay on its own disk.
+    pub fn machine_api(&self) -> Option<DesktopApi> {
+        let machine = self.machine.as_deref()?;
+        // Tests never reach this computer's running DCC.
+        if cfg!(test) {
+            return None;
+        }
+        DesktopApi::load().map(|api| api.on_machine(machine))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TaskPlace;
+
+    #[test]
+    fn a_task_of_this_mac_reads_its_own_folder() {
+        let place = TaskPlace::of("/Users/me/app", Some("t-1")).unwrap();
+        assert!(place.is_local());
+        assert_eq!(place.local_root(), Some("/Users/me/app"));
+        assert_eq!(place.task.as_deref(), Some("t-1"));
+    }
+
+    #[test]
+    fn a_task_of_a_machine_has_the_machine_s_own_folder() {
+        let place = TaskPlace::of("dcc-machine://m-1/home/dcc/app", Some("t-2")).unwrap();
+        assert_eq!(place.machine.as_deref(), Some("m-1"));
+        assert_eq!(place.root, "/home/dcc/app");
+        assert_eq!(place.local_root(), None);
+    }
+
+    #[test]
+    fn no_folder_is_no_place() {
+        assert_eq!(TaskPlace::of("  ", None), None);
+    }
+}

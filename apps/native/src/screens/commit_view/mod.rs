@@ -14,6 +14,9 @@ mod strip;
 mod tests;
 
 use dcc_core::domain::git_history::{CommitAction, CommitActionOutcome, CommitDetail};
+
+use crate::data::task_git;
+use crate::data::task_place::TaskPlace;
 use gpui::{
     AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyBinding, Render,
     Subscription, Task, Window, actions, div, prelude::*,
@@ -77,7 +80,10 @@ pub(crate) enum Strip {
 }
 
 pub struct CommitView {
+    /// The task's folder as the app names it (its tabs open by it).
     pub(crate) root: String,
+    /// Where the task lives: its git reads go there.
+    pub(crate) place: TaskPlace,
     pub(crate) sha: String,
     pub(crate) detail: Load<CommitDetail>,
     /// The file whose diff shows.
@@ -110,8 +116,14 @@ impl Focusable for CommitView {
 
 impl CommitView {
     pub fn new(root: String, sha: String, cx: &mut Context<Self>) -> Self {
+        let place = TaskPlace::of(&root, None).unwrap_or(TaskPlace {
+            machine: None,
+            root: root.clone(),
+            task: None,
+        });
         let mut view = Self {
             root,
+            place,
             sha,
             detail: Load::Loading,
             file: 0,
@@ -136,26 +148,26 @@ impl CommitView {
         &self.sha
     }
 
+    /// The server that runs the actions: the task's machine, or this Mac.
     pub(crate) fn api(&self) -> Option<DesktopApi> {
-        self.endpoint.clone().or_else(DesktopApi::load)
+        if self.place.is_local() {
+            self.endpoint.clone().or_else(DesktopApi::load)
+        } else {
+            self.place.machine_api()
+        }
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
-        let (root, sha) = (self.root.clone(), self.sha.clone());
+        let (place, sha) = (self.place.clone(), self.sha.clone());
         self._load = Some(cx.spawn(async move |this, cx| {
             let read = cx
                 .background_executor()
-                .spawn(async move {
-                    let detail = dcc_infra::git_history::read_commit(&root, &sha);
-                    let url = dcc_infra::git_history::commit_web_url(&root, &sha);
-                    (detail, url)
-                })
+                .spawn(async move { task_git::commit(&place, &sha) })
                 .await;
             let _ = this.update(cx, |view, cx| {
-                let (detail, url) = read;
-                view.web_url = url;
-                match detail {
-                    Ok(detail) => {
+                match read {
+                    Ok((detail, url)) => {
+                        view.web_url = url;
                         // The full name from now on (it may have come short).
                         view.sha = detail.commit.sha.clone();
                         view.detail = Load::Ready(detail);
@@ -195,18 +207,13 @@ impl CommitView {
         };
         self.file = index;
         self.diff = Some(FileDiff::Loading);
-        let (root, sha, dark) = (self.root.clone(), self.sha.clone(), self.dark);
+        let (place, sha, dark) = (self.place.clone(), self.sha.clone(), self.dark);
         self._file = Some(cx.spawn(async move |this, cx| {
             let path = file.path.clone();
             let texts = cx
                 .background_executor()
                 .spawn(async move {
-                    dcc_infra::git_history::read_commit_file(
-                        &root,
-                        &sha,
-                        &file.path,
-                        file.old_path.as_deref(),
-                    )
+                    task_git::commit_file(&place, &sha, &file.path, file.old_path.as_deref())
                 })
                 .await;
             let _ = this.update(cx, |view, cx| {

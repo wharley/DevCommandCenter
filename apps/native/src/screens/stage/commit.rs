@@ -34,13 +34,16 @@ impl Stage {
         self.chat_active = false;
         match &self.commit {
             Some(open) if open.view.read(cx).root == root => {
+                // The same task: the same place.
                 open.view.update(cx, |view, cx| view.show(sha, cx));
             }
             _ => {
                 let endpoint = self.endpoint.clone();
+                let task = self.remote_task.clone();
                 let view = cx.new(|cx| {
                     let mut view = CommitView::new(root, sha, cx);
                     view.endpoint = endpoint;
+                    view.place.task = task;
                     view
                 });
                 let events = cx.subscribe_in(&view, window, |stage, _, event, window, cx| {

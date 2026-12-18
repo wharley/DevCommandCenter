@@ -8,6 +8,9 @@
 use std::time::Duration;
 
 use dcc_core::domain::git_history::{Blame, BlameCommit};
+
+use crate::data::task_git;
+use crate::data::task_place::TaskPlace;
 use gpui::{App, Context, KeyBinding, Task, actions};
 
 use super::{FileView, FileViewEvent};
@@ -57,7 +60,10 @@ pub(crate) struct Card {
 }
 
 pub(crate) struct BlameLayer {
+    /// The task's folder as the app names it (a commit opens by it).
     pub root: String,
+    /// Where the task lives: blame is read there.
+    pub place: TaskPlace,
     pub data: Option<Blame>,
     /// The whole file's gutter (⌘⌥B).
     pub gutter: bool,
@@ -144,10 +150,21 @@ fn english(cx: &App) -> bool {
 }
 
 impl FileView {
-    /// The file is the task's (at `root`): its blame is read.
-    pub fn with_blame(mut self, root: String, cx: &mut Context<Self>) -> Self {
+    /// The file is the task's (at `root`): its blame is read where the
+    /// task lives, this Mac or its machine.
+    pub fn with_blame(
+        mut self,
+        root: String,
+        task: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let Some(mut place) = TaskPlace::of(&root, None) else {
+            return self;
+        };
+        place.task = task;
         self.blame = Some(BlameLayer {
             root,
+            place,
             data: None,
             gutter: false,
             card: None,
@@ -164,7 +181,7 @@ impl FileView {
         let Some(layer) = self.blame.as_mut() else {
             return;
         };
-        let (root, path) = (layer.root.clone(), self.path.clone());
+        let (place, path) = (layer.place.clone(), self.path.clone());
         let text = self.buffer.text().to_string();
         let version = self.buffer.version;
         layer._read = Some(cx.spawn(async move |this, cx| {
@@ -173,9 +190,7 @@ impl FileView {
             }
             let read = cx
                 .background_executor()
-                .spawn(async move {
-                    dcc_infra::git_history::read_blame(&root, &path, Some(&text), None)
-                })
+                .spawn(async move { task_git::blame(&place, &path, Some(&text), None) })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 if view.buffer.version != version {
@@ -269,19 +284,14 @@ impl FileView {
             return;
         };
         card.loading = true;
-        let root = layer.root.clone();
+        let place = layer.place.clone();
         layer._before = Some(cx.spawn(async move |this, cx| {
-            let read = cx
-                .background_executor()
-                .spawn(async move {
-                    dcc_infra::git_history::read_blame(
-                        &root,
-                        &previous.path,
-                        None,
-                        Some(&previous.sha),
-                    )
-                })
-                .await;
+            let read =
+                cx.background_executor()
+                    .spawn(async move {
+                        task_git::blame(&place, &previous.path, None, Some(&previous.sha))
+                    })
+                    .await;
             let _ = this.update(cx, |view, cx| {
                 let Some(card) = view.blame.as_mut().and_then(|layer| layer.card.as_mut()) else {
                     return;

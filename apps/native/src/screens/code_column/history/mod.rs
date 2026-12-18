@@ -18,6 +18,8 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use dcc_core::domain::git_history::{LogCommit, LogPage, LogQuery, LogScope};
+
+use crate::data::task_git;
 use gpui::{Context, Entity, ListAlignment, ListState, Subscription, Task, px};
 
 use super::{CodeColumn, CodeColumnEvent, CodeColumnTab, Loaded};
@@ -172,19 +174,26 @@ impl CodeColumn {
         }
     }
 
-    /// The task's base branch, once the task is read.
-    fn history_base(&self) -> Option<String> {
+    /// The task's base branch, once the task is read (on a machine, once
+    /// its changes are).
+    pub(super) fn history_base(&self) -> Option<String> {
+        let machine = || match &self.remote.changes {
+            Some(Ok(changes)) => Some(changes.base_branch.clone()),
+            _ => None,
+        };
         self.delivery
             .task
             .as_ref()
-            .map(|task| task.base_branch.trim().to_string())
+            .map(|task| task.base_branch.clone())
+            .or_else(machine)
+            .map(|base| base.trim().to_string())
             .filter(|base| !base.is_empty())
     }
 
     /// The first page again: on opening the tab, another scope, search or
     /// file, a new HEAD, "Atualizar".
     pub(crate) fn load_history(&mut self, cx: &mut Context<Self>) {
-        let Some(root) = self.root.clone() else {
+        let Some(place) = self.place() else {
             return;
         };
         self.history.generation += 1;
@@ -201,12 +210,9 @@ impl CodeColumn {
             let read = cx
                 .background_executor()
                 .spawn(async move {
-                    let page = dcc_infra::git_history::read_log(&root, &query)?;
-                    let worktrees = dcc_infra::git_history::worktree_branches(&root);
-                    let ahead = base
-                        .as_deref()
-                        .and_then(|base| dcc_infra::git_history::commits_ahead(&root, base));
-                    Ok::<_, String>((page, worktrees, ahead))
+                    let page = task_git::log(&place, &query)?;
+                    let around = task_git::history_place(&place, base.as_deref());
+                    Ok::<_, String>((page, around.worktrees, around.ahead))
                 })
                 .await;
             let _ = this.update(cx, |column, cx| {
@@ -253,7 +259,7 @@ impl CodeColumn {
         if !history.has_more || history.loading_more || history.state != Loaded::Ready(()) {
             return;
         }
-        let Some(root) = self.root.clone() else {
+        let Some(place) = self.place() else {
             return;
         };
         let generation = history.generation;
@@ -262,7 +268,7 @@ impl CodeColumn {
         self.history._more = Some(cx.spawn(async move |this, cx| {
             let read = cx
                 .background_executor()
-                .spawn(async move { dcc_infra::git_history::read_log(&root, &query) })
+                .spawn(async move { task_git::log(&place, &query) })
                 .await;
             let _ = this.update(cx, |column, cx| {
                 let history = &mut column.history;
@@ -306,14 +312,14 @@ impl CodeColumn {
         }
         // The other tasks' agents start and stop.
         self.refresh_siblings(cx);
-        let Some(root) = self.root.clone() else {
+        let Some(place) = self.place() else {
             return;
         };
         let shown = self.history.head.clone();
         self.history._head = Some(cx.spawn(async move |this, cx| {
             let head = cx
                 .background_executor()
-                .spawn(async move { dcc_infra::git_history::read_head(&root) })
+                .spawn(async move { task_git::head(&place) })
                 .await;
             if head != shown {
                 let _ = this.update(cx, |column, cx| column.load_history(cx));
@@ -327,7 +333,7 @@ impl CodeColumn {
         };
         self.history.siblings = refs::siblings(
             &self.history.worktrees,
-            self.root.as_deref(),
+            self.place().as_ref(),
             sidebar.read(cx),
         );
     }
@@ -394,7 +400,8 @@ impl CodeColumn {
             return;
         };
         self.history.selected = Some(row.commit.as_ref().map(|c| c.sha.clone()));
-        match (&row.commit, self.root.clone()) {
+        // The task's folder where it lives: the stage reads the commit there.
+        match (&row.commit, self.tree_root()) {
             (Some(commit), Some(root)) => cx.emit(CodeColumnEvent::OpenCommit {
                 root,
                 sha: commit.sha.clone(),

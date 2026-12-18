@@ -607,8 +607,8 @@ pub(in crate::screens::code_column) fn history(
     cx: &mut Context<CodeColumn>,
 ) -> AnyElement {
     column.history_input(window, cx);
-    if column.root.is_none() {
-        // A task on another machine: its git is there.
+    if column.place().is_none() {
+        // No task: nothing to read.
         let colors = cx.theme().colors.clone();
         return div()
             .px(px(16.0))

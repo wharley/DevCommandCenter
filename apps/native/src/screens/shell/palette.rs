@@ -5,6 +5,7 @@
 //! conversation (restored first when archived) or a file on the stage.
 //! ⌘⇧L focuses the composer, as on the desktop.
 
+use crate::data::task_place::TaskPlace;
 use gpui::{AnyElement, AppContext, Context, Entity, IntoElement, Subscription, Window};
 
 use super::{Shell, Surface};
@@ -77,7 +78,9 @@ impl Shell {
             selected_task,
             tasks,
             recent,
-            root: conversation.workspace_path(),
+            place: conversation
+                .workspace_path()
+                .and_then(|root| TaskPlace::of(&root, conversation.task_id())),
             db_path: crate::data::loader::database_path(),
         }
     }

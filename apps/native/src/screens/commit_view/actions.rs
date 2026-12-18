@@ -2,13 +2,12 @@
 //! confirmation (⌘↩), abort a stopped one, a branch here, the hash and the
 //! message to the clipboard, the commit to the agent, a parent (⌘[).
 
-use std::collections::HashSet;
-
 use dcc_core::domain::git_history::{CommitAction, CommitActionOutcome, RefusedReason};
 use gpui::{AppContext, ClipboardItem, Context, Window};
 
 use super::{CommitView, CommitViewEvent, Strip};
 use crate::data::desktop_api::ApiError;
+use crate::data::task_git;
 use crate::i18n::{Args, Translate};
 use crate::ui::Toaster;
 use crate::ui::text_input::{TextInput, TextInputEvent};
@@ -96,7 +95,8 @@ impl CommitView {
             return;
         };
         self.strip = Some(Strip::Running(action));
-        let (root, sha) = (self.root.clone(), self.sha.clone());
+        let (root, sha) = (self.place.root.clone(), self.sha.clone());
+        let place = self.place.clone();
         self._action = Some(cx.spawn(async move |this, cx| {
             let done = cx
                 .background_executor()
@@ -106,17 +106,7 @@ impl CommitView {
                     let dirty = match &outcome {
                         Ok(CommitActionOutcome::Refused {
                             reason: RefusedReason::DirtyTree,
-                        }) => dcc_infra::workspace_git::read_workspace_git_status(&root)
-                            .map(|status| {
-                                status
-                                    .staged
-                                    .iter()
-                                    .chain(&status.unstaged)
-                                    .map(|entry| entry.path.clone())
-                                    .collect::<HashSet<_>>()
-                                    .len()
-                            })
-                            .unwrap_or(0),
+                        }) => task_git::uncommitted_count(&place),
                         _ => 0,
                     };
                     (outcome, dirty)
@@ -152,7 +142,7 @@ impl CommitView {
         let Some(api) = self.api() else {
             return;
         };
-        let root = self.root.clone();
+        let root = self.place.root.clone();
         self._action = Some(cx.spawn(async move |this, cx| {
             let done = cx
                 .background_executor()
@@ -177,7 +167,7 @@ impl CommitView {
         let Some(api) = self.api() else {
             return;
         };
-        let root = self.root.clone();
+        let root = self.place.root.clone();
         self.strip = Some(Strip::Running(action));
         self._action = Some(cx.spawn(async move |this, cx| {
             let done = cx
@@ -250,7 +240,7 @@ impl CommitView {
         let Some(api) = self.api() else {
             return;
         };
-        let (root, sha) = (self.root.clone(), self.sha.clone());
+        let (root, sha) = (self.place.root.clone(), self.sha.clone());
         self._action = Some(cx.spawn(async move |this, cx| {
             let wanted = name.clone();
             let done = cx

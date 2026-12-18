@@ -20,8 +20,8 @@ fn shown_folder(path: &str) -> String {
 pub(super) fn machine_band(machine_root: Option<&str>, cx: &App) -> Option<AnyElement> {
     let root = machine_root?;
     let (_, place) = crate::data::machine_places::of_path(root)?;
-    let folder = crate::data::machines::remote_path(root)
-        .map(|path| shown_folder(&path))
+    let folder = crate::data::task_place::TaskPlace::of(root, None)
+        .map(|place| shown_folder(&place.root))
         .unwrap_or_default();
     let colors = cx.theme().colors.clone();
     let tag = crate::ui::machine_place::machine_tag(&place, place.name.clone(), 11.0, cx);

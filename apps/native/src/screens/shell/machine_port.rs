@@ -8,7 +8,7 @@ use gpui::{Context, Window};
 use super::Shell;
 use crate::data::desktop_api::DesktopApi;
 use crate::data::machine_ssh::{local_port, on_port};
-use crate::data::machines::machine_of_path;
+use crate::data::task_place::TaskPlace;
 use crate::ui::Toaster;
 
 impl Shell {
@@ -23,7 +23,7 @@ impl Shell {
             .read(cx)
             .workspace_path()
             .as_deref()
-            .and_then(machine_of_path);
+            .and_then(TaskPlace::machine_of);
         let (Some(machine), Some(port)) = (machine, local_port(&url)) else {
             self.open_browser(Some(url), window, cx);
             return;

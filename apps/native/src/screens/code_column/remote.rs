@@ -120,6 +120,12 @@ impl CodeColumn {
                     column.remote.pr = forge.pull_request;
                     column.remote.request_title = forge.request_title;
                 }
+                // The base came, or a turn moved HEAD: "Histórico" follows.
+                if column.history.base != column.history_base() {
+                    column.history_task_read(cx);
+                } else {
+                    column.follow_history(cx);
+                }
                 cx.notify();
             });
         })

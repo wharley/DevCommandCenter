@@ -3,6 +3,7 @@
 //! a field (a modifier chord is never typed). The picked file opens on the
 //! stage, at the line for a search hit, marked in the column's tree.
 
+use crate::data::task_place::TaskPlace;
 use gpui::{AnyElement, AppContext, Context, Entity, IntoElement, Subscription, Window};
 
 use super::{Shell, Surface};
@@ -42,6 +43,12 @@ impl Shell {
         self.conversation.read(cx).workspace_path()
     }
 
+    /// Where the open task lives: its files are listed there.
+    pub(super) fn task_place(&self, cx: &gpui::App) -> Option<TaskPlace> {
+        let conversation = self.conversation.read(cx);
+        TaskPlace::of(&conversation.workspace_path()?, conversation.task_id())
+    }
+
     pub(super) fn open_quick_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Already open: `setIsQuickOpenOpen(true)` again changes nothing.
         if matches!(
@@ -50,10 +57,10 @@ impl Shell {
         ) {
             return;
         }
-        let Some(root) = self.checkout(cx) else {
+        let Some(place) = self.task_place(cx) else {
             return;
         };
-        let open = cx.new(|cx| QuickOpen::new(root, window, cx));
+        let open = cx.new(|cx| QuickOpen::new(place, window, cx));
         let events = cx.subscribe_in(&open, window, |shell, _, event, window, cx| {
             shell.file_finder = None;
             if let QuickOpenEvent::Picked(path) = event {

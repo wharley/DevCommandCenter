@@ -1,6 +1,7 @@
 //! Quick Open over a real checkout: it lists the tracked files, typing
 //! ranks them, ↓ and Enter pick, a click too, Esc closes.
 
+use crate::data::task_place::TaskPlace;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -20,7 +21,9 @@ fn open(
         crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
         crate::ui::text_input::bind_keys(cx);
     });
-    let (open, cx) = cx.add_window_view(move |window, cx| QuickOpen::new(root, window, cx));
+    let (open, cx) = cx.add_window_view(move |window, cx| {
+        QuickOpen::new(TaskPlace::of(&root, None).unwrap(), window, cx)
+    });
     let picked: Picked = Rc::default();
     let sink = picked.clone();
     cx.update(|_, cx| {

@@ -243,6 +243,7 @@ impl Stage {
         let read_only = remote.is_some();
         let on_disk = std::path::Path::new(&root).join(&path);
         let page_root = root.clone();
+        let remote_task = self.remote_task.clone();
         let task = cx.spawn(async move |this, cx| {
             let text = cx
                 .background_executor()
@@ -295,14 +296,15 @@ impl Stage {
                         let line = file.focus_line.take();
                         let column = file.focus_column.take();
                         let name = file.path.clone();
-                        let blame_root = (!read_only).then(|| page_root.clone());
+                        let lsp_root = (!read_only).then(|| page_root.clone());
+                        let blame_root = page_root.clone();
                         let view = cx.new(|cx| {
                             let mut view =
                                 FileView::new(name, text, indentation, dark, cx).annotatable();
-                            // Who wrote each line, for a file of this machine.
-                            if let Some(root) = blame_root {
-                                view = view.with_blame(root.clone(), cx);
-                                // Its language's server, once a file of it opens.
+                            // Who wrote each line, read where the task lives.
+                            view = view.with_blame(blame_root, remote_task.clone(), cx);
+                            // Its language's server, once a file of this Mac opens.
+                            if let Some(root) = lsp_root {
                                 view = view.with_lsp(root, cx);
                             }
                             view.focus(line, cx);

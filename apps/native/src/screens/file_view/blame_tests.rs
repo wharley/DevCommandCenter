@@ -29,7 +29,7 @@ fn the_line_shows_its_commit_and_the_card_goes_back_in_time(cx: &mut TestAppCont
             false,
             cx,
         )
-        .with_blame(root, cx)
+        .with_blame(root, None, cx)
     });
     cx.simulate_resize(size(px(800.0), px(400.0)));
     view.update_in(cx, |view, window, cx| window.focus(&view.focus, cx));

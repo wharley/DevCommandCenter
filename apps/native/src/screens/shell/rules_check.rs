@@ -16,6 +16,8 @@ use gpui::Context;
 
 use super::Shell;
 use crate::data::desktop_api::{DesktopApi, TurnOptions};
+use crate::data::task_git;
+use crate::data::task_place::TaskPlace;
 use crate::i18n::{Args, Translate};
 use crate::screens::sidebar::turn_ends::EndedTurn;
 use crate::ui::Toaster;
@@ -64,20 +66,16 @@ enum Outcome {
 /// capture is not there, or when this is the turn DCC asked for); what
 /// meets it may be anywhere not committed.
 fn check(api: Option<&DesktopApi>, turn: &EndedTurn, sent_back: bool) -> Outcome {
-    let source = dcc_infra::project_rules::rules_source(&turn.root, &turn.project_root);
-    let rules = dcc_infra::project_rules::load_rules(source);
+    // Read where the task lives: this Mac, or its machine.
+    let Some(place) = TaskPlace::of(&turn.root, Some(&turn.task_id)) else {
+        return Outcome::Met;
+    };
+    let Some((rules, present)) = task_git::rules_inputs(&place, &turn.project_root) else {
+        return Outcome::Met;
+    };
     if !rules.iter().any(|rule| rule.has_check()) {
         return Outcome::Met;
     }
-    let Ok(status) = dcc_infra::workspace_git::read_rail_git_status(&turn.root) else {
-        return Outcome::Met;
-    };
-    let present: Vec<String> = status
-        .staged
-        .iter()
-        .chain(status.unstaged.iter())
-        .map(|entry| entry.path.clone())
-        .collect();
     let touched = if sent_back {
         present.clone()
     } else {
@@ -128,7 +126,12 @@ impl Shell {
                 .phases
                 .insert(turn.task_id.clone(), Phase::Checking);
             let sent_back = previous == Some(Phase::SentBack);
-            let api = DesktopApi::load();
+            // The server that runs the task: its turn review, and the
+            // `[DCC]` message back.
+            let api = match TaskPlace::of(&turn.root, Some(&turn.task_id)) {
+                Some(place) if !place.is_local() => place.machine_api(),
+                _ => DesktopApi::load(),
+            };
             cx.spawn(async move |shell, cx| {
                 let (outcome, turn, api) = cx
                     .background_executor()

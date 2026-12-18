@@ -6,6 +6,8 @@
 mod tests;
 mod view;
 
+use crate::data::task_git;
+use crate::data::task_place::TaskPlace;
 use gpui::{AppContext, Context, Entity, EventEmitter, ScrollHandle, Subscription, Task, Window};
 
 use crate::data::quick_open::rank;
@@ -32,7 +34,8 @@ impl EventEmitter<QuickOpenEvent> for QuickOpen {}
 
 impl QuickOpen {
     /// `root` is the open task's checkout.
-    pub fn new(root: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// The files of the task at `place`, listed where it lives.
+    pub fn new(place: TaskPlace, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let placeholder = crate::i18n::Translate::t(&**cx, "quickOpen.placeholder");
         let input = cx.new(|cx| TextInput::new(window, cx).with_placeholder(placeholder));
         let events = cx.subscribe(&input, |open, _, event, cx| match event {
@@ -44,7 +47,7 @@ impl QuickOpen {
         let load = cx.spawn(async move |this, cx| {
             let listed = cx
                 .background_executor()
-                .spawn(async move { dcc_infra::workspace_git::git_tracked_files(&root) })
+                .spawn(async move { task_git::tracked_files(&place) })
                 .await;
             let _ = this.update(cx, |open, cx| {
                 open.loading = false;

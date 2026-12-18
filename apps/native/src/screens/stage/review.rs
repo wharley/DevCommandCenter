@@ -6,6 +6,8 @@
 //! to the agent. Arriving from a file's badge lands on its first open
 //! conversation (or the one asked for) in the pull request's diff.
 
+use crate::data::task_git;
+use crate::data::task_place::TaskPlace;
 use std::time::Duration;
 
 use dcc_core::domain::code_annotation::CodeAnnotation;
@@ -195,30 +197,32 @@ impl Stage {
             self.review_changed(cx);
             return;
         }
-        let Some(root) = self.diff.as_ref().map(|diff| diff.request.root.clone()) else {
+        let Some(place) = self
+            .diff
+            .as_ref()
+            .and_then(|diff| TaskPlace::of(&diff.request.root, self.remote_task.as_deref()))
+        else {
             return;
         };
         let path = self.diff.as_ref().map(|diff| diff.request.path.clone());
         let db_path = self.db_path.clone();
         let task = cx.spawn(async move |this, cx| {
+            // Read where the task lives: this Mac, or its machine.
             let branch = cx
                 .background_executor()
-                .spawn(async move {
-                    dcc_infra::workspace_git::workspace_git_branch_diff(&db_path, &root).await
-                })
+                .spawn(async move { task_git::branch_diff(&place, &db_path) })
                 .await
                 .ok();
             let _ = this.update(cx, |stage, cx| {
                 let Some(review) = stage.review_mut() else {
                     return;
                 };
-                if let Some(branch) = branch {
-                    review.pr_status = branch
-                        .changes
-                        .iter()
-                        .find(|entry| Some(&entry.path) == path.as_ref())
-                        .map(|entry| entry.status.clone());
-                    review.pr_base = branch.base_branch;
+                if let Some((base, files)) = branch {
+                    review.pr_status = files
+                        .into_iter()
+                        .find(|(file, _)| Some(file) == path.as_ref())
+                        .map(|(_, status)| status);
+                    review.pr_base = base;
                 }
                 review.branch_read = true;
                 let prefer = review.prefer_pr && review.pr_base.is_some();

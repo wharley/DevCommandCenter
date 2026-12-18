@@ -587,6 +587,7 @@ impl Composer {
                 destination_provider: destination,
                 workspace_name: self.session.workspace_name.clone(),
                 workspace_path: self.session.workspace_path.clone(),
+                task_id: self.session.task_id.clone(),
                 branch: self.session.branch.clone(),
                 history: self.history.clone(),
                 prompt: prompt.clone(),

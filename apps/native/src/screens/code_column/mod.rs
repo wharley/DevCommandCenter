@@ -8,6 +8,7 @@ pub(crate) mod delivery;
 mod empty_task;
 pub(crate) mod history;
 mod machine_band;
+mod place;
 mod recap;
 mod remote;
 mod remote_delivery;
@@ -271,7 +272,7 @@ impl CodeColumn {
         // and the column says where its files are.
         let on_machine = root
             .as_deref()
-            .is_some_and(|root| crate::data::machines::machine_of_path(root).is_some());
+            .is_some_and(|root| crate::data::task_place::TaskPlace::machine_of(root).is_some());
         let machine_root = root.clone().filter(|_| on_machine);
         let root = root.filter(|_| !on_machine);
         if root == self.root && machine_root == self.machine_root {
@@ -341,16 +342,24 @@ impl CodeColumn {
     }
 
     /// "Mudanças" carries the count of changed files.
+    /// Files with uncommitted work: this Mac's status, or what the task's
+    /// machine last said.
     pub fn change_count(&self) -> usize {
-        self.status.as_ref().map_or(0, |status| {
-            status
+        let files: HashSet<&str> = match (&self.status, &self.remote.changes) {
+            (Some(status), _) => status
                 .staged
                 .iter()
                 .chain(&status.unstaged)
                 .map(|entry| entry.path.as_str())
-                .collect::<HashSet<_>>()
-                .len()
-        })
+                .collect(),
+            (None, Some(Ok(changes))) => changes
+                .changes
+                .iter()
+                .map(|change| change.path.as_str())
+                .collect(),
+            _ => HashSet::new(),
+        };
+        files.len()
     }
 
     fn open_folders(&self) -> HashSet<String> {

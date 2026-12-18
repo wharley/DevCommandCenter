@@ -13,9 +13,9 @@ struct Authors(HashMap<String, Option<String>>);
 
 impl Global for Authors {}
 
-/// The picture of `email`, the author of `sha` in the checkout at `root`.
+/// The picture of `email`, the author of `sha` in the task's checkout.
 pub fn author_avatar<V: 'static>(
-    root: &str,
+    place: &crate::data::task_place::TaskPlace,
     email: &str,
     sha: &str,
     cx: &mut Context<V>,
@@ -32,14 +32,12 @@ pub fn author_avatar<V: 'static>(
         return crate::data::avatar::avatar(known.as_deref(), cx);
     }
     cx.global_mut::<Authors>().0.insert(email.clone(), None);
-    let (root, sha) = (root.to_string(), sha.to_string());
+    let (place, sha) = (place.clone(), sha.to_string());
     cx.spawn(async move |this, cx| {
         let wanted = sha.clone();
         let found = cx
             .background_executor()
-            .spawn(async move {
-                dcc_infra::git_history::commit_avatars(&root, &[wanted]).unwrap_or_default()
-            })
+            .spawn(async move { crate::data::task_git::avatars(&place, &[wanted]) })
             .await;
         let Some(url) = found.get(&sha).cloned() else {
             return;

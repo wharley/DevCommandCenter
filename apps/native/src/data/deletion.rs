@@ -213,7 +213,7 @@ fn task_machine(db_path: &Path, task_id: &str) -> Option<String> {
     let workspace = block_on(repo.get_workspace(&WorkspaceId(task_id.to_string())))
         .ok()
         .flatten()?;
-    crate::data::machines::machine_of_path(&workspace.root_path)
+    crate::data::task_place::TaskPlace::machine_of(&workspace.root_path)
 }
 
 fn delete_on_machine(machine: &str, task: &DeleteTask) -> Result<(), DeleteError> {

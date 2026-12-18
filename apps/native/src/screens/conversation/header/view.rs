@@ -233,7 +233,7 @@ fn code_tools(
     let on_machine = view
         .data()
         .and_then(|data| data.workspace_path.as_deref())
-        .is_some_and(|path| crate::data::machines::machine_of_path(path).is_some());
+        .is_some_and(|path| crate::data::task_place::TaskPlace::machine_of(path).is_some());
     if !card && !on_machine {
         tools.push(view.editor_picker(cx).into_any_element());
     }

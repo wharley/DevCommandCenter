@@ -533,13 +533,17 @@ pub fn load(
         conversation.context.as_mut(),
         conversation.workspace_path.as_deref(),
     ) {
-        let stale = cache
-            .current_branch
-            .as_ref()
-            .is_none_or(|(at, _)| at.elapsed() >= GIT_EVERY);
+        let place = super::task_place::TaskPlace::of(root, None);
+        // A task of a machine: what the machine last said, never waited on.
+        let on_machine = place.as_ref().is_some_and(|place| !place.is_local());
+        let stale = on_machine
+            || cache
+                .current_branch
+                .as_ref()
+                .is_none_or(|(at, _)| at.elapsed() >= GIT_EVERY);
         if stale {
             // One `rev-parse`, not a whole status: "HEAD" when detached.
-            let branch = dcc_infra::workspace_git::resolve_current_branch_name(root).ok();
+            let branch = place.and_then(|place| super::task_branch::current(&place));
             cache.current_branch = Some((std::time::Instant::now(), branch));
         }
         context.current_branch = cache

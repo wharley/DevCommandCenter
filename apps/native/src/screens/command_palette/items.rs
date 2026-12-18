@@ -384,7 +384,7 @@ pub(super) fn build(palette: &CommandPalette, cx: &App) -> (Vec<Row>, Vec<Item>)
         rows.push(Row::Separator);
     }
 
-    if context.root.is_some() {
+    if context.place.is_some() {
         let files: Vec<Item> = quick_open::rank(&palette.files, deferred)
             .into_iter()
             .map(|path| Item {

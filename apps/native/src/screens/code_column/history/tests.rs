@@ -160,3 +160,25 @@ fn the_history_tab_draws_its_rows(cx: &mut TestAppContext) {
         assert!(column.history.input.is_some(), "the search field is made");
     });
 }
+
+#[gpui::test]
+fn a_machine_tasks_history_is_asked_of_the_machine_never_this_macs_disk(cx: &mut TestAppContext) {
+    // The same folder exists here: a machine task must still not read it.
+    let repo = git_checkout(&[("a.txt", "one\n")]);
+    commit(repo.path(), "a.txt", "two\n", "fix: only on this Mac");
+    let here = repo.path().to_string_lossy().into_owned();
+    let (column, cx) = open(cx);
+    column.update(cx, |column, cx| {
+        column.set_root(Some(format!("dcc-machine://m-1{here}")), cx);
+        column.set_tab(CodeColumnTab::History, cx);
+    });
+    cx.run_until_parked();
+    column.update(cx, |column, _| {
+        let place = column.place().expect("the task's place");
+        assert_eq!(place.machine.as_deref(), Some("m-1"));
+        assert_eq!(place.root, here);
+        // No machine answers in tests: the read fails, nothing from the disk.
+        assert!(subjects(column).is_empty());
+        assert!(matches!(column.history.state, Loaded::Failed(_)));
+    });
+}
