@@ -4,6 +4,7 @@ pub mod detect;
 pub mod github;
 pub mod github_actions_job;
 pub mod github_checks;
+mod github_cli;
 pub mod github_head;
 pub mod github_issues;
 pub mod github_merge;

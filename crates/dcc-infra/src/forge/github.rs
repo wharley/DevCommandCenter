@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::forge::accounts::{AuthCheck, ForgeCliAccountProfile, RepoAccess};
-use crate::forge::{resolve_cli_binary, run_forge_cli_command};
+use crate::forge::{github_cli, resolve_cli_binary, run_forge_cli_command};
 use crate::git::git_output_err;
 
 #[derive(Debug, Clone)]
@@ -272,20 +272,13 @@ pub fn list_authenticated_hosts(force_refresh: bool) -> Result<Vec<String>, Stri
 
 fn read_authenticated_hosts(force_refresh: bool) -> Result<Vec<String>, String> {
     let gh = resolve_cli_binary("gh")?;
-    let output = run_forge_cli_command(&gh, |command| {
-        command.args(["auth", "status", "--json", "hosts"]);
-    })?;
-
-    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-    let combined = format!("{stdout}\n{stderr}");
-
-    if !output.status.success() {
-        if looks_like_github_unauthenticated(&combined) {
+    let answer = github_cli::auth_status(&gh, None)?;
+    if !answer.ok {
+        if looks_like_github_unauthenticated(&answer.said) {
             return Ok(Vec::new());
         }
 
-        let trimmed = combined.trim();
+        let trimmed = answer.said.trim();
         return Err(if trimmed.is_empty() {
             "GitHub CLI authentication failed.".to_string()
         } else {
@@ -293,7 +286,7 @@ fn read_authenticated_hosts(force_refresh: bool) -> Result<Vec<String>, String> 
         });
     }
 
-    let hosts = parse_github_authenticated_hosts(&stdout)?;
+    let hosts = parse_github_authenticated_hosts(&answer.hosts)?;
     if force_refresh {
         for host in &hosts {
             auth_status_cache::invalidate(host);
@@ -316,16 +309,9 @@ pub fn auth_status_with_options(
     }
 
     let gh = resolve_cli_binary("gh")?;
-    let output = run_forge_cli_command(&gh, |command| {
-        command.args(["auth", "status", "--hostname", host, "--json", "hosts"]);
-    })?;
-
-    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-    let combined = format!("{stdout}\n{stderr}");
-
-    if !output.status.success() {
-        if looks_like_github_unauthenticated(&combined) {
+    let answer = github_cli::auth_status(&gh, Some(host))?;
+    if !answer.ok {
+        if looks_like_github_unauthenticated(&answer.said) {
             let status = GithubCliAuthStatus {
                 logins: Vec::new(),
                 active_login: None,
@@ -334,7 +320,7 @@ pub fn auth_status_with_options(
             return Ok(status);
         }
 
-        let trimmed = combined.trim();
+        let trimmed = answer.said.trim();
         return Err(if trimmed.is_empty() {
             "GitHub CLI authentication failed.".to_string()
         } else {
@@ -343,8 +329,8 @@ pub fn auth_status_with_options(
     }
 
     let status = GithubCliAuthStatus {
-        logins: parse_github_logins_for_host(&stdout, host)?,
-        active_login: parse_github_active_login_for_host(&stdout, host)?,
+        logins: parse_github_logins_for_host(&answer.hosts, host)?,
+        active_login: parse_github_active_login_for_host(&answer.hosts, host)?,
     };
     auth_status_cache::put(host, status.clone());
     Ok(status)
@@ -464,7 +450,6 @@ pub fn list_pull_review_comments(
             "--hostname",
             host,
             "--paginate",
-            "--slurp",
             "-H",
             "Accept: application/vnd.github+json",
             path.as_str(),
@@ -485,7 +470,10 @@ pub fn list_pull_review_comments(
         });
     }
 
-    let pages: Vec<Vec<GithubReviewComment>> = serde_json::from_slice(&output.stdout)
+    let pages = github_cli::pages(&output.stdout)?
+        .into_iter()
+        .map(serde_json::from_value::<Vec<GithubReviewComment>>)
+        .collect::<Result<Vec<_>, _>>()
         .map_err(|error| format!("Failed to decode GitHub review comments: {error}"))?;
     Ok(pages.into_iter().flatten().collect())
 }
@@ -501,7 +489,7 @@ pub fn pull_request_review_threads_json(
     // `side` lives on the thread (`diffSide`); asking for it on a comment fails
     // the whole query.
     const QUERY: &str = r#"query($owner:String!,$repo:String!,$number:Int!,$endCursor:String){repository(owner:$owner,name:$repo){pullRequest(number:$number){reviewThreads(first:100,after:$endCursor){nodes{id isResolved isOutdated path line originalLine startLine originalStartLine diffSide comments(first:100){nodes{databaseId body createdAt updatedAt url diffHunk replyTo{databaseId} author{login avatarUrl url} path line originalLine}}}pageInfo{hasNextPage endCursor}}}}}"#;
-    run_hub_gh_json(
+    run_hub_gh_pages(
         root,
         host,
         login,
@@ -511,7 +499,6 @@ pub fn pull_request_review_threads_json(
             "--hostname",
             host,
             "--paginate",
-            "--slurp",
             "--raw-field",
             &format!("query={QUERY}"),
             "--raw-field",
@@ -1080,6 +1067,26 @@ pub(crate) fn run_hub_gh_json(
     login: Option<&str>,
     args: &[&str],
 ) -> Result<Value, String> {
+    serde_json::from_slice(&run_hub_gh(root, host, login, args)?)
+        .map_err(|error| format!("Failed to decode GitHub response: {error}"))
+}
+
+/// `api --paginate`: a list with one item per page.
+fn run_hub_gh_pages(
+    root: &str,
+    host: &str,
+    login: Option<&str>,
+    args: &[&str],
+) -> Result<Value, String> {
+    github_cli::pages(&run_hub_gh(root, host, login, args)?).map(Value::Array)
+}
+
+fn run_hub_gh(
+    root: &str,
+    host: &str,
+    login: Option<&str>,
+    args: &[&str],
+) -> Result<Vec<u8>, String> {
     let auth = resolve_auth_context(host, login)?;
     let gh = resolve_cli_binary("gh")?;
     let mut command = Command::new(gh);
@@ -1096,8 +1103,7 @@ pub(crate) fn run_hub_gh_json(
             stderr
         });
     }
-    serde_json::from_slice(&output.stdout)
-        .map_err(|error| format!("Failed to decode GitHub response: {error}"))
+    Ok(output.stdout)
 }
 
 pub fn list_pull_requests_json(
@@ -1151,18 +1157,22 @@ pub fn pull_request_checks_json(
     number: u32,
     login: Option<&str>,
 ) -> Result<Value, String> {
-    run_hub_gh_json(
+    let number = number.to_string();
+    let fields = "name,bucket,link,workflow";
+    let checks = run_hub_gh_json(
         root,
         host,
         login,
-        &[
-            "pr",
-            "checks",
-            &number.to_string(),
-            "--json",
-            "name,bucket,link,workflow",
-        ],
-    )
+        &["pr", "checks", &number, "--json", fields],
+    );
+    match checks {
+        Err(error) if github_cli::lacks_json(&error) => {
+            let args = ["pr", "view", &number, "--json", "statusCheckRollup"];
+            let view = run_hub_gh_json(root, host, login, &args)?;
+            Ok(github_cli::checks_of_rollup(&view["statusCheckRollup"]))
+        }
+        checks => checks,
+    }
 }
 
 /// Output of the failed steps of one Actions job.
@@ -1294,7 +1304,7 @@ pub fn pull_request_files_json(
     login: Option<&str>,
 ) -> Result<Value, String> {
     let endpoint = format!("/repos/{namespace}/{repo}/pulls/{number}/files?per_page=100");
-    let pages = run_hub_gh_json(
+    let pages = run_hub_gh_pages(
         root,
         host,
         login,
@@ -1303,7 +1313,6 @@ pub fn pull_request_files_json(
             "--hostname",
             host,
             "--paginate",
-            "--slurp",
             &endpoint,
         ],
     )?;
