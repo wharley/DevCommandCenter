@@ -22,7 +22,13 @@ export type SessionSearchResult = {
 	archivedAt: string | null;
 	/** The machine the task runs on; absent for the computer's own. */
 	machine?: string | null;
+	/** That machine's id and whether the computer reaches it now. */
+	machineId?: string | null;
+	machineReach?: MachineReach | null;
 };
+
+/** Whether the computer reaches a paired machine: `away` shows "Fora do ar". */
+export type MachineReach = "connecting" | "online" | "away";
 
 export type Comb = {
 	id: string;

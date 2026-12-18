@@ -14,7 +14,14 @@ use rusqlite::OptionalExtension;
 pub(super) async fn catalog(
     State(config): State<Arc<RwLock<HttpConfig>>>,
     State(backend): State<Arc<HttpBackend>>,
+    Query(query): Query<super::machine_join::OwnQuery>,
 ) -> Result<Json<Value>, HttpApiError> {
+    // Each paired machine's own, for a task there, unless one is asking;
+    // asked while this computer reads its own (both ask their agents).
+    let machines = (!query.own()).then(|| {
+        let backend = backend.clone();
+        tokio::spawn(async move { super::machine_join::machine_catalogs(&backend).await })
+    });
     let providers =
         dcc_tauri::commands::provider_commands::list_providers_for_state(&backend.sessions)
             .await
@@ -28,9 +35,16 @@ pub(super) async fn catalog(
     repositories.retain(|repository| !home(&repository.project_id.0));
     let mut workspaces = repo.list_workspaces().await.map_err(core_error)?;
     workspaces.retain(|workspace| !home(&workspace.project_id.0));
-    Ok(Json(
-        json!({ "providers": providers.catalog.providers, "repositories": repositories, "workspaces": workspaces }),
-    ))
+    let mine = json!({
+        "providers": providers.catalog.providers,
+        "repositories": repositories,
+        "workspaces": workspaces,
+    });
+    let Some(machines) = machines else {
+        return Ok(Json(mine));
+    };
+    let answers = machines.await.unwrap_or_default();
+    Ok(Json(super::machine_join::join_catalog(mine, &answers)))
 }
 
 fn core_error(error: dcc_core::CoreError) -> HttpApiError {

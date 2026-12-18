@@ -4,7 +4,7 @@
 //! `POST /api/v1/workspaces/clone` does it in `~/projetos/<folder>`, with
 //! this computer's project id so both sides name the same project; the
 //! task is mirrored here like any other the machine runs.
-use super::machine_tasks::{machine_json, machine_json_within, mirror_created, operator};
+use super::machine_tasks::{created_there, machine_json, machine_json_within, operator};
 use super::*;
 
 pub(super) fn routes() -> Router<HttpState> {
@@ -74,7 +74,7 @@ async fn clone(
     )
     .await
     .map_err(HttpApiError::BadGateway)?;
-    mirror_created(&backend, machine_id, answer).await
+    created_there(&backend, machine_id, answer).await
 }
 
 /// `~/x` on the machine that clones it: its own home.

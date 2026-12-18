@@ -240,14 +240,12 @@ async fn lsp_stream(
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct EventsStreamQuery {
-    session_id: Option<String>,
-    kinds: Option<String>,
+    session_id: String,
 }
 
-/// The machine's events as they happen, asked by the machine itself (not
-/// by a copied task): one conversation's (`sessionId`), for the app to read
-/// it again on each; or what moves its tasks (`kinds=lifecycle`), for the
-/// task list.
+/// One of the machine's conversations as it happens, asked by the machine
+/// itself (not by a copied task), for the app to read it again on each
+/// event. The task list is followed by the server (`machine_lists`).
 async fn events_stream(
     State(backend): State<Arc<HttpBackend>>,
     device: Option<axum::Extension<PairedDeviceIdentity>>,
@@ -255,20 +253,14 @@ async fn events_stream(
     axum::extract::Query(query): axum::extract::Query<EventsStreamQuery>,
 ) -> Result<MachineEvents, HttpApiError> {
     operator(&device)?;
-    let path = match (query.session_id, query.kinds.as_deref()) {
-        (Some(session), None) => {
-            let session =
-                url::form_urlencoded::byte_serialize(session.as_bytes()).collect::<String>();
-            format!("/api/v1/events/stream?sessionId={session}")
-        }
-        (None, Some("lifecycle")) => "/api/v1/events/stream?kinds=lifecycle".to_string(),
-        _ => {
-            return Err(HttpApiError::bad_request(
-                "one conversation (sessionId) or kinds=lifecycle",
-            ))
-        }
-    };
-    follow(&backend, &id, path).await
+    let session =
+        url::form_urlencoded::byte_serialize(query.session_id.as_bytes()).collect::<String>();
+    follow(
+        &backend,
+        &id,
+        format!("/api/v1/events/stream?sessionId={session}"),
+    )
+    .await
 }
 
 /// One of the machine's event streams, as server-sent events.

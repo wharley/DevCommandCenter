@@ -5,7 +5,7 @@
  * message then carries `@path`, as the desktop composer writes it. Removing a
  * thumbnail just leaves it out of the message.
  */
-import { attachmentRefusal, base64Size, MAX_ATTACHMENTS, promptWithAttachments } from "@dcc/mobile-core";
+import { attachmentRefusal, base64Size, MAX_ATTACHMENTS, onMachine, promptWithAttachments } from "@dcc/mobile-core";
 import type { Backend } from "../backend/types";
 import { errorMessage } from "../backend/types";
 
@@ -39,6 +39,8 @@ export class AttachmentQueue {
 	constructor(
 		private readonly backend: Backend,
 		private readonly onChange: (items: PendingAttachment[]) => void,
+		/** A task on a paired machine: its files are saved there, where its agent reads them. */
+		private readonly machineId: string | null = null,
 	) {}
 
 	list(): PendingAttachment[] {
@@ -92,7 +94,7 @@ export class AttachmentQueue {
 
 	private async upload(id: string, file: PreparedAttachment) {
 		try {
-			const saved = await this.backend.request<Uploaded>("POST", "/api/v1/mobile/attachments", {
+			const saved = await this.backend.request<Uploaded>("POST", onMachine("/api/v1/mobile/attachments", this.machineId), {
 				name: file.name,
 				data: file.base64,
 			});

@@ -3,7 +3,7 @@
  * the desktop as the person types (the desktop's ranking, 50 at most). The
  * phone only ever sends an id and the typed text — never a path to read.
  */
-import { fileSearchPath, splitPath, t, type FileSearchResult } from "@dcc/mobile-core";
+import { fileSearchPath, onMachine, splitPath, t, type FileSearchResult } from "@dcc/mobile-core";
 import Feather from "@expo/vector-icons/Feather";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -18,11 +18,14 @@ const DEBOUNCE_MS = 120;
 export function FileMentionList({
 	backend,
 	scope,
+	machineId = null,
 	query,
 	onPick,
 }: {
 	backend: Backend;
 	scope: FileScope;
+	/** A new task's project on a paired machine: its files are there. */
+	machineId?: string | null;
 	/** What follows the `@`. */
 	query: string;
 	onPick: (path: string) => void;
@@ -31,13 +34,13 @@ export function FileMentionList({
 	const styles = useStyles();
 	const [files, setFiles] = useState<string[] | null>(null);
 	const [error, setError] = useState<string | null>(null);
-	const scopeKey = "workspaceId" in scope ? `w:${scope.workspaceId}` : `r:${scope.repositoryId}`;
+	const scopeKey = `${machineId ?? ""}:${"workspaceId" in scope ? `w:${scope.workspaceId}` : `r:${scope.repositoryId}`}`;
 
 	useEffect(() => {
 		let cancelled = false;
 		const timer = setTimeout(() => {
 			backend
-				.request<FileSearchResult>("GET", fileSearchPath(scope, query))
+				.request<FileSearchResult>("GET", onMachine(fileSearchPath(scope, query), machineId))
 				.then((result) => {
 					if (cancelled) return;
 					setFiles(result.files.map((file) => file.path));

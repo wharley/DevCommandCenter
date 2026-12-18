@@ -39,6 +39,9 @@ pub struct Task {
     pub(crate) project: String,
     pub(crate) status: String,
     pub(crate) updated_at: String,
+    /// The paired machine the task runs on; none for this computer's own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) machine: Option<String>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -62,13 +65,21 @@ fn read_tasks(conn: &mut Connection) -> Result<Vec<Task>, rusqlite::Error> {
     read_tasks_with(conn, 5)
 }
 
-/// Every task that needs the person or runs, and the `recent` latest others.
-/// The agents' own conversations (their homes) and side questions
-/// ("À parte") are not tasks.
+/// Every task that needs the person or runs, and the `recent` latest others,
+/// this computer's and each paired machine's (`menu_bar_machines`).
 pub(crate) fn read_tasks_with(
     conn: &mut Connection,
     recent_limit: usize,
 ) -> Result<Vec<Task>, rusqlite::Error> {
+    let mut tasks = read_local_tasks(conn)?;
+    tasks.extend(crate::menu_bar_machines::machine_tasks());
+    Ok(order(tasks, recent_limit))
+}
+
+/// This computer's own tasks, one per workspace, in no order. The agents'
+/// own conversations (their homes), side questions ("À parte") and the
+/// copies of a machine's tasks (its machine lists them) are not tasks.
+pub(crate) fn read_local_tasks(conn: &mut Connection) -> Result<Vec<Task>, rusqlite::Error> {
     let tx = conn.transaction()?;
     let mut tasks = HashMap::<String, Task>::new();
     let mut sessions = tx.prepare(
@@ -79,6 +90,7 @@ pub(crate) fn read_tasks_with(
          LEFT JOIN dcc_repositories r ON r.project_id = w.project_id
          WHERE t.archived_at IS NULL AND w.state NOT IN ('archived','completed')
          AND w.project_id NOT LIKE 'dcc-agent-%'
+         AND w.root_path NOT LIKE 'dcc-machine://%'
          AND s.id NOT IN (SELECT session_id FROM dcc_side_questions)",
     )?;
     let candidates = sessions
@@ -168,6 +180,7 @@ pub(crate) fn read_tasks_with(
             project,
             status: status.into(),
             updated_at,
+            machine: None,
         };
         // A workspace is a task even when it has several conversations. Open the
         // conversation needing attention, then a running one, then the newest.
@@ -180,7 +193,12 @@ pub(crate) fn read_tasks_with(
             tasks.insert(workspace_id, task);
         }
     }
-    let mut tasks: Vec<_> = tasks.into_values().collect();
+    Ok(tasks.into_values().collect())
+}
+
+/// Needing the person first, then running, then the newest; every active
+/// task and only the `recent_limit` latest others.
+pub(crate) fn order(mut tasks: Vec<Task>, recent_limit: usize) -> Vec<Task> {
     tasks.sort_by(|a, b| {
         priority(&a.status)
             .cmp(&priority(&b.status))
@@ -197,7 +215,7 @@ pub(crate) fn read_tasks_with(
             recent <= recent_limit
         }
     });
-    Ok(tasks)
+    tasks
 }
 
 fn descendants(roots: &[u32], parents: &[(u32, Option<u32>)]) -> HashSet<u32> {

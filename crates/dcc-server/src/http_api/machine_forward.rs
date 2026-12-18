@@ -5,9 +5,9 @@
 //! the machine itself (`/api/v1/machines/:id/proxy`); the phone keeps
 //! talking to this computer, which is what it is paired with.
 //!
-//! The machine's events carry the same sequences as the mirror here
-//! (`machine_mirror`), so a phone moving between the two never sees a gap
-//! or a repeat.
+//! The machine that owns a task is found by the task's or the session's id
+//! in the machines' lists followed here (`machine_lists`), whether or not a
+//! copy of the task sits here (`docs/PLANO_TAREFAS_NA_MAQUINA.md`, F4).
 use std::pin::Pin;
 
 use axum::body::{to_bytes, Body};
@@ -17,7 +17,6 @@ use axum::middleware::Next;
 use super::machine_tasks::{follow_task, id};
 use super::*;
 use crate::machine_link::StreamItem;
-use crate::machine_mirror::{self, MirroredTask};
 
 #[derive(Debug, PartialEq, Eq)]
 enum Target {
@@ -27,6 +26,12 @@ enum Target {
 
 /// The task a path acts on, when it is one a machine's task answers.
 fn target_of(path: &str) -> Option<Target> {
+    // The phone's preview of an image a prompt of the session attached.
+    if let Some(rest) = path.strip_prefix("/api/v1/mobile/sessions/") {
+        let (session, action) = rest.split_once('/')?;
+        return (action == "attachment" && id(session).is_ok())
+            .then(|| Target::Session(session.to_string()));
+    }
     if let Some(rest) = path.strip_prefix("/api/v1/sessions/") {
         let (session, action) = rest.split_once('/')?;
         let forwarded = matches!(
@@ -42,36 +47,65 @@ fn target_of(path: &str) -> Option<Target> {
         ) || action.starts_with("queue/");
         return (forwarded && id(session).is_ok()).then(|| Target::Session(session.to_string()));
     }
+    // Every phone read and action of a task: its files, tree, preview,
+    // changes, delivery and the question about its PR.
     let rest = path.strip_prefix("/api/v1/mobile/workspaces/")?;
     let (workspace, action) = rest.split_once('/')?;
-    let forwarded = action == "patch" || action == "delivery" || action.starts_with("delivery/");
-    (forwarded && id(workspace).is_ok()).then(|| Target::Workspace(workspace.to_string()))
+    (!action.is_empty() && id(workspace).is_ok()).then(|| Target::Workspace(workspace.to_string()))
 }
 
-/// The mirrored task behind a session or a workspace of this computer.
-async fn mirrored(backend: &HttpBackend, target: Target) -> Option<MirroredTask> {
-    let path = backend.workspace.db_path.clone();
-    tokio::task::spawn_blocking(move || {
-        let conn = machine_mirror::open(&path).ok()?;
-        let workspace = match target {
-            Target::Workspace(workspace) => workspace,
-            Target::Session(session) => conn
-                .query_row(
-                    "SELECT workspace_id FROM dcc_machine_tasks WHERE session_id = ?1
-                     UNION SELECT m.workspace_id FROM dcc_machine_tasks m
-                        JOIN dcc_sessions s ON s.workspace_id = m.workspace_id
-                     WHERE s.id = ?1
-                     LIMIT 1",
-                    rusqlite::params![session],
-                    |row| row.get::<_, String>(0),
-                )
-                .ok()?,
-        };
-        machine_mirror::find(&conn, &workspace).ok().flatten()
+/// A task on a machine: the machine and the task's id (none for a task
+/// still to be made there).
+struct Owned {
+    machine: String,
+    workspace: Option<String>,
+}
+
+/// The machine that owns the task behind a session or a workspace.
+fn owner(target: Target) -> Option<Owned> {
+    let lists = super::machine_lists::lists();
+    let (machine, workspace) = match target {
+        Target::Workspace(workspace) => (lists.machine_of_task(&workspace)?, workspace),
+        Target::Session(session) => lists.machine_of_session(&session)?,
+    };
+    Some(Owned {
+        machine,
+        workspace: Some(workspace),
     })
-    .await
-    .ok()
-    .flatten()
+}
+
+/// A new task, its creation's progress or a file for it, the phone asks for
+/// on a machine (`?machineId=`): that machine's own route answers, with its
+/// own projects and folders.
+fn asked_of_machine(uri: &axum::http::Uri) -> Option<Owned> {
+    let machine = machine_asked(uri)?;
+    super::machine_lists::lists()
+        .is_paired(&machine)
+        .then_some(Owned {
+            machine,
+            workspace: None,
+        })
+}
+
+/// The machine a phone's new task, creation or file names, if any.
+fn machine_asked(uri: &axum::http::Uri) -> Option<String> {
+    let path = uri.path();
+    let made_there = path == "/api/v1/mobile/tasks"
+        || path == "/api/v1/mobile/attachments"
+        || path
+            .strip_prefix("/api/v1/mobile/repositories/")
+            .and_then(|rest| rest.strip_suffix("/files"))
+            // A project's id is its folder, percent-encoded in the path.
+            .is_some_and(|repository| !repository.is_empty() && !repository.contains('/'))
+        || path
+            .strip_prefix("/api/v1/mobile/tasks/")
+            .is_some_and(|request| id(request).is_ok());
+    if !made_there {
+        return None;
+    }
+    url::form_urlencoded::parse(uri.query()?.as_bytes())
+        .find(|(name, _)| name == "machineId")
+        .map(|(_, value)| value.into_owned())
 }
 
 pub(super) async fn middleware(
@@ -79,13 +113,20 @@ pub(super) async fn middleware(
     request: Request<Body>,
     next: Next,
 ) -> Response {
-    let Some(target) = target_of(request.uri().path()) else {
-        return next.run(request).await;
-    };
-    let Some(task) = mirrored(&backend, target).await else {
-        return next.run(request).await;
+    let task = match asked_of_machine(request.uri()) {
+        Some(task) => task,
+        None => {
+            let Some(target) = target_of(request.uri().path()) else {
+                return next.run(request).await;
+            };
+            let Some(task) = owner(target) else {
+                return next.run(request).await;
+            };
+            task
+        }
     };
     let method = request.method().as_str().to_string();
+    let carries = super::machine_attachments::carries_prompt(&method, request.uri().path());
     // A read the copy here can answer too, when the machine cannot.
     let fallback = (method == "GET").then(|| {
         let mut again = Request::builder()
@@ -114,14 +155,20 @@ pub(super) async fn middleware(
     let Ok(body) = to_bytes(request.into_body(), 16 * 1024 * 1024).await else {
         return (StatusCode::PAYLOAD_TOO_LARGE, "body too large").into_response();
     };
+    // The files of this computer's a prompt names go with it.
+    let body = if carries {
+        super::machine_attachments::carried(&backend, &task.machine, body.to_vec()).await
+    } else {
+        body.to_vec()
+    };
     let answer = backend
         .machines()
         .request_within(
-            &task.machine_id,
+            &task.machine,
             &method,
             &path,
             headers,
-            body.to_vec(),
+            body,
             std::time::Duration::from_secs(600),
         )
         .await;
@@ -137,7 +184,9 @@ pub(super) async fn middleware(
     };
     // A prompt there: this computer's copy follows it.
     if method == "POST" && (200..300).contains(&answer.status) {
-        follow_task(&backend, task.workspace_id.clone()).await;
+        if let Some(workspace) = task.workspace.clone() {
+            follow_task(&backend, workspace).await;
+        }
     }
     let mut response = Response::builder()
         .status(StatusCode::from_u16(answer.status).unwrap_or(StatusCode::BAD_GATEWAY));
@@ -152,17 +201,29 @@ pub(super) async fn middleware(
 pub(super) type EventStream =
     Pin<Box<dyn tokio_stream::Stream<Item = Result<Event, std::convert::Infallible>> + Send>>;
 
-/// A mirrored session's live events, from its machine: the same frames
-/// the machine's own stream sends.
-pub(super) async fn machine_stream(backend: &HttpBackend, session: &str) -> Option<EventStream> {
+/// A machine's session's live events, from its machine: the same frames
+/// the machine's own stream sends, from the phone's cursor on. None for a
+/// session of this computer; an error when the machine does not answer
+/// (never this computer's silent stream in its place).
+pub(super) async fn machine_stream(
+    backend: &HttpBackend,
+    session: &str,
+    after: Option<&str>,
+) -> Option<Result<EventStream, HttpApiError>> {
     id(session).ok()?;
-    let task = mirrored(backend, Target::Session(session.to_string())).await?;
-    let path = format!("/api/v1/events/stream?sessionId={session}");
-    let mut items = backend
-        .machines()
-        .subscribe(&task.machine_id, &path)
-        .await
-        .ok()?;
+    let task = owner(Target::Session(session.to_string()))?;
+    let mut path = format!("/api/v1/events/stream?sessionId={session}");
+    if let Some(after) = after.filter(|after| after.chars().all(|c| c.is_ascii_digit())) {
+        path.push_str(&format!("&after={after}"));
+    }
+    let mut items = match backend.machines().subscribe(&task.machine, &path).await {
+        Ok(items) => items,
+        Err(error) => {
+            return Some(Err(HttpApiError::BadGateway(format!(
+                "a máquina da tarefa não respondeu: {error}"
+            ))))
+        }
+    };
     let stream = async_stream_of(move |send| async move {
         while let Some(StreamItem::Event(event)) = items.recv().await {
             let mut frame = Event::default().event(event.event).data(match event.data {
@@ -177,7 +238,7 @@ pub(super) async fn machine_stream(backend: &HttpBackend, session: &str) -> Opti
             }
         }
     });
-    Some(stream)
+    Some(Ok(stream))
 }
 
 /// A stream fed by `work` through a channel.
@@ -198,6 +259,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_new_task_or_file_asked_of_a_machine_goes_there() {
+        let asked = |uri: &str| machine_asked(&uri.parse().unwrap());
+        let made = "/api/v1/mobile/tasks?machineId=m-1";
+        assert_eq!(asked(made).as_deref(), Some("m-1"));
+        let creating = "/api/v1/mobile/tasks/0b9a6e5e-8f2e-4d55-9a57-3f1f0c0e6d11?machineId=m-1";
+        assert_eq!(asked(creating).as_deref(), Some("m-1"));
+        let file = "/api/v1/mobile/attachments?machineId=m-1";
+        assert_eq!(asked(file).as_deref(), Some("m-1"));
+        let mention = "/api/v1/mobile/repositories/%2Fhome%2Fdcc%2Fapp/files?q=main&machineId=m-1";
+        assert_eq!(asked(mention).as_deref(), Some("m-1"));
+        // This computer's own: no machine named, or a route of no new task.
+        assert_eq!(asked("/api/v1/mobile/tasks"), None);
+        assert_eq!(asked("/api/v1/mobile/catalog?machineId=m-1"), None);
+    }
+
+    #[test]
     fn only_a_tasks_own_actions_are_forwarded() {
         let session = |s: &str| Some(Target::Session(s.into()));
         assert_eq!(target_of("/api/v1/sessions/s-1/turns"), session("s-1"));
@@ -214,6 +291,21 @@ mod tests {
         assert_eq!(target_of("/api/v1/sessions/search"), None);
         assert_eq!(target_of("/api/v1/sessions/s-1/fork"), None);
         assert_eq!(target_of("/api/v1/sessions/..%2Fx/turns"), None);
-        assert_eq!(target_of("/api/v1/mobile/workspaces/w-1/files"), None);
+        for action in ["files", "tree", "preview", "pr-ask"] {
+            assert_eq!(
+                target_of(&format!("/api/v1/mobile/workspaces/w-1/{action}")),
+                Some(Target::Workspace("w-1".into()))
+            );
+        }
+        assert_eq!(target_of("/api/v1/mobile/workspaces/w-1/"), None);
+        assert_eq!(
+            target_of("/api/v1/mobile/workspaces/w-1/file"),
+            Some(Target::Workspace("w-1".into()))
+        );
+        assert_eq!(
+            target_of("/api/v1/mobile/sessions/s-1/attachment"),
+            session("s-1")
+        );
+        assert_eq!(target_of("/api/v1/mobile/sessions/s-1/other"), None);
     }
 }

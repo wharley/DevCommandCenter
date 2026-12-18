@@ -60,12 +60,17 @@ pub(crate) fn local_time(at: &str) -> String {
 }
 
 fn task_view(task: &Task) -> Value {
-    json!({
+    let mut view = json!({
         "task": task.title,
         "project": task.project,
         "status": task.status,
         "updatedAt": local_time(&task.updated_at),
-    })
+    });
+    // A paired machine's task: it runs there, not on this computer.
+    if let Some(machine) = &task.machine {
+        view["machine"] = json!(machine);
+    }
+    view
 }
 
 /// Where a repository lives, as its remote says it without the scheme, a
@@ -222,7 +227,27 @@ pub fn read_overview(
             .map(task_view)
             .collect()
     };
-    let needs = needs_you(attention, &labels, &tasks);
+    let mut needs = needs_you(attention, &labels, &tasks);
+    // A paired machine's tasks waiting on the person: this computer's
+    // attention list does not have them.
+    if attention.is_some() {
+        needs.extend(
+            tasks
+                .iter()
+                .filter(|task| task.machine.is_some())
+                .filter(|task| matches!(task.status.as_str(), "permission" | "input"))
+                .map(|task| {
+                    let mut view = json!({
+                        "task": task.title,
+                        "project": task.project,
+                        "reason": task.status,
+                        "since": local_time(&task.updated_at),
+                    });
+                    view["machine"] = json!(task.machine);
+                    view
+                }),
+        );
+    }
     let running = pick(&["running"]);
     let recent = pick(&["completed", "aborted"]);
     Ok(json!({

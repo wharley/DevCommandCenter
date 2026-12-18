@@ -149,6 +149,8 @@ pub(crate) fn serve(
         crate::http_api::agent_clock::start(server.config(), server.backend().clone());
         // The reviewed pull requests, searched here every 5 minutes.
         crate::http_api::pr_watch::start(server.backend().clone());
+        // Each paired machine's tasks, followed here for every reader.
+        crate::http_api::machine_lists::start(server.backend().clone());
         remote
     };
     let listening = server.clone();

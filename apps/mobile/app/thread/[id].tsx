@@ -2,6 +2,7 @@ import {
 	accessPolicies,
 	agentTurnHeads,
 	canSteer,
+	catalogOn,
 	queuePath,
 	queuedTurnPath,
 	steerFellBack,
@@ -37,6 +38,7 @@ import { useBackend } from "@/backend/session";
 import { ApiError, errorMessage, isAlreadyResolved } from "@/backend/types";
 import { AssistantBlock, PermissionCard, QuestionCard, SystemRow, TraceBlock, UserBubble } from "@/screens/ThreadParts";
 import { ThreadSync, type ThreadSnapshot } from "@/screens/threadSync";
+import { useMachineReach } from "@/screens/threadMachine";
 import { alpha, makeStyles, useTheme } from "@/theme";
 import { AgentRequestCard } from "@/ui/AgentRequestCard";
 import { TaskProposalCard } from "@/ui/TaskProposalCard";
@@ -49,6 +51,7 @@ import { FileMentionList } from "@/ui/FileMentionList";
 import { useDictation } from "@/dictation/useDictation";
 import { Glass, GlassButton, GlassPill } from "@/ui/glass";
 import { haptic } from "@/ui/haptics";
+import { isAway, PlugOff } from "@/ui/MachineAway";
 import { Button, Loading, Mono, StateDot } from "@/ui/primitives";
 import { EdgeFade } from "@/ui/surfaces";
 import { AgentMascot } from "@/ui/sprites";
@@ -109,7 +112,8 @@ export default function ThreadScreen() {
 	const [removing, setRemoving] = useState<Set<string>>(() => new Set());
 	const [modelOpen, setModelOpen] = useState(false);
 	const [modelPick, setModelPick] = useState<ModelPick | null>(() => threadPicks.get(threadId) ?? null);
-	const attachments = useAttachments(backend);
+	// A task on a paired machine: its files go there, where its agent reads them.
+	const attachments = useAttachments(backend, meta?.machineId ?? null);
 	const dictation = useDictation(composer, setComposer);
 	const input = useRef<TextInput>(null);
 	const sync = useRef<ThreadSync | null>(null);
@@ -131,19 +135,27 @@ export default function ThreadScreen() {
 		};
 	}, [backend, threadId]);
 
-	// No per-session metadata endpoint: find the row in the index once.
-	useEffect(() => {
-		let cancelled = false;
+	// No per-session metadata endpoint: find the row in the index; again when
+	// its machine comes and goes.
+	const metaRead = useRef(0);
+	const readMeta = useCallback(() => {
+		const read = ++metaRead.current;
 		backend
 			.request<SessionSearchResult[]>("GET", "/api/v1/sessions/search?limit=120")
 			.then((rows) => {
-				if (!cancelled) setMeta(rows.find((row) => row.sessionId === threadId) ?? null);
+				if (read !== metaRead.current) return;
+				const found = rows.find((row) => row.sessionId === threadId);
+				if (found) setMeta(found);
 			})
 			.catch(() => {});
-		return () => {
-			cancelled = true;
-		};
 	}, [backend, threadId]);
+	useEffect(() => {
+		readMeta();
+		return () => {
+			metaRead.current += 1;
+		};
+	}, [readMeta]);
+	useMachineReach(backend, meta?.machineId, readMeta);
 
 	// What the agent enforces (`capabilities.approvalPolicies`) comes with the catalog.
 	useEffect(() => {
@@ -224,7 +236,9 @@ export default function ThreadScreen() {
 	const agentLabel = meta?.model || (meta?.providerId ? normalizeProvider(meta.providerId) : null);
 	// The agent picked here for the next turn, else the session's own.
 	const agentId = modelPick?.providerId ?? meta?.providerId;
-	const provider = catalog?.providers.find((p) => p.id === agentId) ?? null;
+	// A task on a paired machine runs that machine's agents.
+	const placeCatalog = useMemo(() => (catalog ? catalogOn(catalog, meta?.machineId) : null), [catalog, meta?.machineId]);
+	const provider = placeCatalog?.providers.find((p) => p.id === agentId) ?? null;
 	const availableAccess = useMemo(() => accessPolicies(provider), [provider]);
 	const recorded = threadApprovalPolicy(state.messages);
 	const sessionAccess = isAccessPolicy(recorded) && availableAccess.includes(recorded) ? recorded : null;
@@ -295,7 +309,9 @@ export default function ThreadScreen() {
 	const uploading = attachments.items.some((item) => item.status === "uploading");
 	const hasReadyAttachment = attachments.items.some((item) => item.status === "ready");
 	const hasText = composer.trim().length > 0 || hasReadyAttachment;
-	const canSend = hasText && !uploading && !sending;
+	// Its machine is away: what shows is the last read, and nothing can be sent there.
+	const machineAway = isAway(meta?.machineReach);
+	const canSend = hasText && !uploading && !sending && !machineAway;
 	const steerable = running && canSteer(provider);
 	const steering = steerable && followUp === "steer";
 	const imagesUnsupported =
@@ -589,12 +605,23 @@ export default function ThreadScreen() {
 						<Text style={styles.title} numberOfLines={1} accessibilityRole="header">
 							{title}
 						</Text>
-						<View style={styles.subtitle}>
-							<StateDot state={waitingOnYou ? "wait" : running ? "live" : "idle"} size={6} />
-							<Mono style={styles.subtitleText} numberOfLines={1}>
-								{[stateText, agentLabel].filter(Boolean).join(" · ")}
-							</Mono>
-						</View>
+						{machineAway ? (
+							<View style={styles.subtitle}>
+								<View style={styles.awayDot} />
+								{/* A long name gives way; "fora do ar" never does. */}
+								<Mono style={styles.subtitleText} numberOfLines={1}>
+									{meta?.machine ?? "Máquina"}
+								</Mono>
+								<Mono style={[styles.subtitleText, styles.awayWord]}>· fora do ar</Mono>
+							</View>
+						) : (
+							<View style={styles.subtitle}>
+								<StateDot state={waitingOnYou ? "wait" : running ? "live" : "idle"} size={6} />
+								<Mono style={styles.subtitleText} numberOfLines={1}>
+									{[stateText, agentLabel].filter(Boolean).join(" · ")}
+								</Mono>
+							</View>
+						)}
 					</View>
 					{openDelivery ? (
 						<GlassButton icon="git-pull-request" accessibilityLabel="Entrega: commit, envio e PR" onPress={openDelivery} />
@@ -647,6 +674,15 @@ export default function ThreadScreen() {
 						) : null}
 					<QueueTray queue={state.queue} removing={removing} onRemove={(turn) => void removeQueued(turn)} />
 					<Glass radius={26} style={styles.capsule}>
+						{machineAway ? (
+							<View style={styles.awayLine} accessibilityLabel={`${meta?.machine ?? "Máquina"} fora do ar`}>
+								<PlugOff size={13} color={color.mute} />
+								<Mono style={styles.awayText} numberOfLines={1}>
+									{meta?.machine ?? "Máquina"}
+								</Mono>
+								<Mono style={[styles.awayText, styles.awayWord]}>fora do ar</Mono>
+							</View>
+						) : null}
 						<AttachmentTray attachments={attachments} />
 						{imagesUnsupported ? <Text style={styles.notice}>{t("composer.attachments.imagesUnsupported")}</Text> : null}
 						<DictationStatus dictation={dictation} />
@@ -689,7 +725,7 @@ export default function ThreadScreen() {
 							{steerable && hasText ? <FollowUpToggle value={followUp} onChange={setFollowUp} /> : null}
 							{!running && shownPick ? (
 								<ModelPill
-									providers={catalog?.providers ?? []}
+									providers={placeCatalog?.providers ?? []}
 									pick={shownPick}
 									fallbackLabel={agentLabel}
 									showEffort={!!modelPick?.effort}
@@ -734,7 +770,7 @@ export default function ThreadScreen() {
 					</Glass>
 					<ModelSheet
 						visible={modelOpen}
-						providers={catalog?.providers ?? []}
+						providers={placeCatalog?.providers ?? []}
 						value={shownPick}
 						onChange={(next) => {
 							setModelPick(next);
@@ -786,6 +822,11 @@ const useStyles = makeStyles((color) =>
 		diffText: { fontSize: 12, color: color.mute },
 		error: { color: color.danger, fontSize: 12 },
 		notice: { color: color.mute, fontSize: 12 },
+		// Its machine is away: a line of its own at the top of the composer, a long name ends in "…".
+		awayLine: { flexDirection: "row", alignItems: "center", gap: 5, marginHorizontal: 4, minWidth: 0 },
+		awayText: { fontSize: 11, color: color.mute, flexShrink: 1 },
+		awayWord: { flexShrink: 0 },
+		awayDot: { width: 7, height: 7, borderRadius: 4, borderWidth: 1.5, borderColor: color.mute },
 		listContent: { paddingHorizontal: 16 },
 		agentHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
 		agentLabel: { fontSize: 11, color: color.mute, flexShrink: 1 },

@@ -7,7 +7,7 @@
  */
 import { pathBasename, splitPrompt } from "./attachments.ts";
 import { t } from "./labels.ts";
-import type { Comb, SessionSearchResult } from "./triage.ts";
+import type { Comb, MachineReach, SessionSearchResult } from "./triage.ts";
 
 export type CatalogModel = {
 	id: string;
@@ -67,7 +67,35 @@ export type MobileCatalog = {
 	providers: CatalogProvider[];
 	repositories: CatalogRepository[];
 	workspaces: CatalogWorkspace[];
+	/** Each paired machine's own agents, projects and tasks, for a task there. */
+	machines?: CatalogMachine[];
 };
+
+export type CatalogMachine = {
+	id: string;
+	name: string;
+	reach: MachineReach;
+	providers?: CatalogProvider[] | null;
+	repositories?: CatalogRepository[] | null;
+	workspaces?: CatalogWorkspace[] | null;
+};
+
+/** What a new task or a task's thread picks from: the computer's own, or a paired machine's. */
+export function catalogOn(catalog: MobileCatalog, machineId: string | null | undefined): MobileCatalog {
+	if (!machineId) return catalog;
+	const machine = catalog.machines?.find((m) => m.id === machineId);
+	return {
+		providers: machine?.providers ?? [],
+		repositories: machine?.repositories ?? [],
+		workspaces: machine?.workspaces ?? [],
+	};
+}
+
+/** `path` asked of a paired machine (`?machineId=`); the computer's own without one. */
+export function onMachine(path: string, machineId: string | null | undefined): string {
+	if (!machineId) return path;
+	return `${path}${path.includes("?") ? "&" : "?"}machineId=${encodeURIComponent(machineId)}`;
+}
 
 export function repositoryLabel(repository: CatalogRepository): string {
 	return repository.displayName?.trim() || repository.name;

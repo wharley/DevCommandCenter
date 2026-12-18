@@ -119,25 +119,26 @@ async fn with_mirror<T: Send + 'static>(
 /// Copies the task's workspace, session and thread as the machine has them
 /// now (its name, state and title change as it runs), with its paths marked
 /// as the machine's. Answers the task's session, empty while it has none.
-async fn copy_rows(
-    backend: &HttpBackend,
-    task: &MirroredTask,
-    rows: Rows,
-) -> Result<String, String> {
-    if rows == Rows::Existing {
-        // Deleted here: the machine still has it, and copying would put it
-        // back in the list as a task nobody asked for.
-        let workspace = task.workspace_id.clone();
-        let deleted = with_mirror(backend, move |conn| {
-            machine_mirror::forget_if_deleted(conn, &workspace).map_err(|error| error.to_string())
-        })
-        .await?;
-        if deleted {
-            return Err("the task was deleted here".into());
-        }
+async fn copy_rows(backend: &HttpBackend, task: &MirroredTask) -> Result<String, String> {
+    // Deleted here: the machine still has it, and copying would put it
+    // back in the list as a task nobody asked for.
+    let workspace = task.workspace_id.clone();
+    let deleted = with_mirror(backend, move |conn| {
+        machine_mirror::forget_if_deleted(conn, &workspace).map_err(|error| error.to_string())
+    })
+    .await?;
+    if deleted {
+        return Err("the task was deleted here".into());
     }
     let machine = task.machine_id.as_str();
-    let catalog = machine_json(backend, machine, "GET", "/api/v1/mobile/catalog", None).await?;
+    let catalog = machine_json(
+        backend,
+        machine,
+        "GET",
+        "/api/v1/mobile/catalog?own=1",
+        None,
+    )
+    .await?;
     let workspaces: Vec<Workspace> =
         serde_json::from_value(catalog.get("workspaces").cloned().unwrap_or(Value::Null))
             .map_err(|error| error.to_string())?;
@@ -193,13 +194,6 @@ async fn copy_rows(
         .await?;
     }
     Ok(session_id)
-}
-
-/// Whether the task may be new here (just created) or must still be here.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Rows {
-    Created,
-    Existing,
 }
 
 /// What one read of the machine's events brought.
@@ -274,7 +268,7 @@ async fn copy_events(backend: &HttpBackend, workspace_id: &str) -> Result<bool, 
 /// then waits on the machine's stream and copies again each time it says
 /// something happened.
 async fn follow(backend: Arc<HttpBackend>, mut task: MirroredTask) -> Result<(), String> {
-    task.session_id = copy_rows(&backend, &task, Rows::Existing).await?;
+    task.session_id = copy_rows(&backend, &task).await?;
     if task.session_id.is_empty() {
         // No prompt was sent yet: nothing to follow until one is.
         return Ok(());
@@ -292,7 +286,7 @@ async fn follow(backend: Arc<HttpBackend>, mut task: MirroredTask) -> Result<(),
         tokio::time::sleep(SETTLE).await;
         while stream.try_recv().is_ok() {}
         if copy_events(&backend, &task.workspace_id).await? {
-            copy_rows(&backend, &task, Rows::Existing).await?;
+            copy_rows(&backend, &task).await?;
         }
     }
     Ok(())
@@ -411,34 +405,20 @@ async fn create(
     )
     .await
     .map_err(HttpApiError::BadGateway)?;
-    mirror_created(&backend, machine_id, answer).await
+    created_there(&backend, machine_id, answer).await
 }
 
-/// A task the machine just created: mirrored here and followed, with its
-/// rows copied before this answers, so it is in the list already.
-pub(super) async fn mirror_created(
-    backend: &HttpBackend,
+/// A task the machine just created: its list read again before this
+/// answers, so the task is listed here already (no copy of it here).
+pub(super) async fn created_there(
+    backend: &Arc<HttpBackend>,
     machine_id: String,
     answer: Value,
 ) -> Result<Json<Value>, HttpApiError> {
-    let workspace_id = created_workspace(&answer)
+    created_workspace(&answer)
         .ok_or_else(|| HttpApiError::BadGateway("the machine created no task".into()))?;
-    let (workspace, machine) = (workspace_id.clone(), machine_id.clone());
-    with_mirror(backend, move |conn| {
-        machine_mirror::record(conn, &workspace, &machine, "").map_err(|error| error.to_string())
-    })
-    .await
-    .map_err(HttpApiError::internal)?;
-    let task = MirroredTask {
-        workspace_id,
-        machine_id,
-        session_id: String::new(),
-        cursor: 0,
-    };
-    // The rows first, so the task is in the list when this answers.
-    copy_rows(backend, &task, Rows::Created)
-        .await
-        .map_err(HttpApiError::BadGateway)?;
+    // Not read: the follower brings it on its next read.
+    super::machine_lists::read_list(backend, &machine_id).await;
     Ok(Json(answer))
 }
 

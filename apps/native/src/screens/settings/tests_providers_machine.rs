@@ -55,17 +55,17 @@ fn provedores_shows_a_machines_agents_when_chosen(cx: &mut TestAppContext) {
         ),
         ("/api/v1/machines/m1/proxy/api/v1/machine", 200, card),
         (
-            "/api/v1/machines/m1/proxy/api/v1/mobile/catalog",
+            "/api/v1/machines/m1/proxy/api/v1/mobile/catalog?own=1",
             200,
             catalog.clone(),
         ),
         (
-            "/api/v1/machines/m1/proxy/api/v1/mobile/catalog",
+            "/api/v1/machines/m1/proxy/api/v1/mobile/catalog?own=1",
             200,
             catalog.clone(),
         ),
         (
-            "/api/v1/machines/m1/proxy/api/v1/mobile/catalog",
+            "/api/v1/machines/m1/proxy/api/v1/mobile/catalog?own=1",
             200,
             catalog,
         ),
@@ -225,7 +225,7 @@ fn adicionar_conta_signs_a_new_account_in_there_and_names_it(cx: &mut TestAppCon
     ];
     for _ in 0..6 {
         routes.push((
-            "/api/v1/machines/m1/proxy/api/v1/mobile/catalog",
+            "/api/v1/machines/m1/proxy/api/v1/mobile/catalog?own=1",
             200,
             catalog.clone(),
         ));

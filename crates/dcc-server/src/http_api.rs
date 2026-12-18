@@ -110,6 +110,9 @@ mod lsp_remote;
 mod task_conversation;
 mod task_list;
 mod task_action;
+pub(crate) mod machine_lists;
+mod machine_join;
+mod machine_attachments;
 mod mcp_own_client;
 mod rules_checkout;
 /// Refused to every remote client (`remote_connector::path_allowed_for`).
@@ -196,6 +199,8 @@ const PTY_INPUT_CHUNK_BYTES: usize = 8192;
 #[serde(rename_all = "camelCase")]
 struct ProjectFilterQuery {
     project_id: Option<String>,
+    /// `own=1`: this computer's only (`machine_join`).
+    own: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -222,6 +227,8 @@ struct WorkspaceSessionsQuery {
 struct SessionSearchQuery {
     #[serde(default = "default_session_search_limit")]
     limit: usize,
+    /// `own=1`: this computer's sessions only (`machine_join`).
+    own: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -259,6 +266,9 @@ enum HttpStreamPayload {
     /// `event: agent-requests`: the open Browser/computer-use requests
     /// changed (see `attention`); the data is the new list.
     AgentRequests(Value),
+    /// `event: machine-lists`: a paired machine's tasks or reach changed
+    /// (`machine_lists`); the readers read `/api/v1/machine-lists` again.
+    MachineLists,
 }
 
 impl HttpStreamItem {
@@ -1388,6 +1398,7 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .merge(task_conversation::routes())
         .merge(task_list::routes())
         .merge(task_action::routes())
+        .merge(machine_lists::routes())
         .merge(mcp_own_client::routes())
         .merge(rules_checkout::routes())
         .merge(machine_health::routes())
@@ -2359,6 +2370,8 @@ struct EventsStreamQuery {
     /// or tool output. The phone's home and banners need nothing else, and
     /// over the relay the deltas of every running agent add up.
     kinds: Option<String>,
+    /// The phone's cursor, passed on to a machine's session stream.
+    after: Option<String>,
 }
 
 /// The events `kinds=lifecycle` keeps: those that move a task between
@@ -2411,6 +2424,12 @@ fn events_stream_frame(
                             .data(requests.to_string()),
                     )
                 }
+                // The lists, not a session's: never on a thread's stream.
+                HttpStreamPayload::MachineLists => {
+                    return session_filter
+                        .is_none()
+                        .then(|| Event::default().event("machine-lists").data("{}"));
+                }
             };
             if session_filter.is_some() && event.session_id() != session_filter {
                 return None;
@@ -2442,8 +2461,10 @@ async fn events_stream_handler(
     let lifecycle_only = query.kinds.as_deref() == Some("lifecycle");
     // A machine's task: its machine's own stream.
     if let Some(session) = session_filter.as_deref() {
-        if let Some(stream) = machine_forward::machine_stream(&backend, session).await {
-            return Ok(Sse::new(stream).keep_alive(
+        if let Some(stream) =
+            machine_forward::machine_stream(&backend, session, query.after.as_deref()).await
+        {
+            return Ok(Sse::new(stream?).keep_alive(
                 KeepAlive::new()
                     .interval(Duration::from_secs(15))
                     .text("keep-alive"),
@@ -3018,11 +3039,17 @@ async fn restart_process_handler(
 
 async fn list_combs_handler(
     State(config): State<Arc<RwLock<HttpConfig>>>,
+    State(backend): State<Arc<HttpBackend>>,
     Query(query): Query<ProjectFilterQuery>,
 ) -> Result<Json<Value>, HttpApiError> {
     // In-process read of the live worktrees (see `live_combs`).
     let project_id = query.project_id.clone();
     let payload = db_read(config, move |conn| live_combs(conn, project_id)).await?;
+    // Each paired machine's too (one project here is none of theirs),
+    // unless one of them is asking.
+    if query.own.is_none() && query.project_id.is_none() {
+        return Ok(Json(machine_join::join_combs(&backend, payload).await));
+    }
     Ok(Json(payload))
 }
 
@@ -3227,6 +3254,7 @@ async fn list_workspace_sessions_handler(
 
 async fn search_sessions_handler(
     State(config): State<Arc<RwLock<HttpConfig>>>,
+    State(backend): State<Arc<HttpBackend>>,
     Query(query): Query<SessionSearchQuery>,
 ) -> Result<Json<Value>, HttpApiError> {
     // Reads the live `dcc_sessions`/`dcc_workspaces` tables in-process instead
@@ -3234,6 +3262,12 @@ async fn search_sessions_handler(
     // The text query is applied client-side by the mobile companion.
     let limit = query.limit.clamp(1, 200) as i64;
     let payload = db_read(config, move |conn| live_sessions(conn, limit)).await?;
+    // Each paired machine's too, unless one of them is asking.
+    if query.own.is_none() {
+        return Ok(Json(
+            machine_join::join_sessions(&backend, payload, limit as usize).await,
+        ));
+    }
     Ok(Json(payload))
 }
 

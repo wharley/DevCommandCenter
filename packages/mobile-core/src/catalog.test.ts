@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+	catalogOn,
+	onMachine,
 	defaultModelId,
 	defaultProviderId,
 	projectGroups,
@@ -133,5 +135,39 @@ describe("task titles with attachments", () => {
 		const base = { requestId: "r", repositoryId: "repo", providerId: "claude", model: null, worktree: true, access: null };
 		expect(taskRequestBody({ ...base, prompt: "Ajuste o layout @/tmp/dcc_img_1.jpg" }).title).toBe("Ajuste o layout");
 		expect(taskRequestBody({ ...base, prompt: "@/tmp/dcc_file_2/spec.pdf" }).title).toBe("spec.pdf");
+	});
+});
+
+describe("a new task on a paired machine", () => {
+	const catalog = {
+		providers: [{ id: "codex", label: "Codex", models: [] }],
+		repositories: [],
+		workspaces: [],
+		machines: [
+			{
+				id: "m-1",
+				name: "VPS",
+				reach: "online" as const,
+				providers: [{ id: "claude_code", label: "Claude", models: [] }],
+				repositories: null,
+				workspaces: null,
+			},
+		],
+	};
+
+	it("picks from that machine's agents and projects", () => {
+		expect(catalogOn(catalog, null)).toBe(catalog);
+		expect(catalogOn(catalog, "m-1").providers.map((p) => p.id)).toEqual(["claude_code"]);
+		expect(catalogOn(catalog, "m-1").repositories).toEqual([]);
+		// A machine no longer paired has nothing to pick.
+		expect(catalogOn(catalog, "gone").providers).toEqual([]);
+	});
+
+	it("asks the computer to hand the request to the machine", () => {
+		expect(onMachine("/api/v1/mobile/tasks", null)).toBe("/api/v1/mobile/tasks");
+		expect(onMachine("/api/v1/mobile/tasks", "m 1")).toBe("/api/v1/mobile/tasks?machineId=m%201");
+		expect(onMachine("/api/v1/mobile/repositories/r/files?q=a", "m-1")).toBe(
+			"/api/v1/mobile/repositories/r/files?q=a&machineId=m-1",
+		);
 	});
 });

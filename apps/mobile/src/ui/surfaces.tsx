@@ -55,6 +55,7 @@ export function Row({
 	onLongPress,
 	chevron = false,
 	tone,
+	dimmed = false,
 	accessibilityLabel,
 }: {
 	leading?: ReactNode;
@@ -68,6 +69,8 @@ export function Row({
 	chevron?: boolean;
 	/** `danger`: a destructive action (sign out, forget); `accent`: an action that adds. */
 	tone?: "danger" | "accent";
+	/** Its machine is away: the title and the leading icon fade (the detail and trailing stay). */
+	dimmed?: boolean;
 	accessibilityLabel?: string;
 }) {
 	const { color } = useTheme();
@@ -90,9 +93,12 @@ export function Row({
 			accessibilityHint={onLongPress ? "Toque e segure para mais ações" : undefined}
 			style={({ pressed }) => [styles.row, pressed && { backgroundColor: color.elevated }]}
 		>
-			{leading}
+			{dimmed && leading ? <View style={styles.dimmed}>{leading}</View> : leading}
 			<View style={styles.rowBody}>
-				<Text style={[styles.rowTitle, tone && { color: tone === "danger" ? color.danger : color.accent }]} numberOfLines={1}>
+				<Text
+					style={[styles.rowTitle, tone && { color: tone === "danger" ? color.danger : color.accent }, dimmed && styles.dimmed]}
+					numberOfLines={1}
+				>
 					{title}
 				</Text>
 				{typeof detail === "string" ? (
@@ -354,6 +360,7 @@ const useStyles = makeStyles((color) =>
 		row: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 12, minHeight: 56 },
 		rowBody: { flex: 1, minWidth: 0, gap: 2 },
 		rowTitle: { color: color.fg, fontSize: 15, fontWeight: "500", letterSpacing: -0.2 },
+		dimmed: { opacity: 0.55 },
 		rowDetail: { color: color.mute, fontSize: 12, fontFamily: font.mono },
 		chip: {
 			flexDirection: "row",

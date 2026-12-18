@@ -139,7 +139,7 @@ impl DesktopApi {
     /// ready agent is signed in as is asked one by one; a machine whose DCC
     /// does not answer that (older than 0.3.26) just does not say.
     pub fn machine_catalog(&self) -> Result<MachineCatalog, ApiError> {
-        let catalog = self.get("/api/v1/mobile/catalog")?;
+        let catalog = self.get("/api/v1/mobile/catalog?own=1")?;
         let providers: Vec<ProviderDescriptor> = serde_json::from_value(
             catalog
                 .get("providers")
@@ -279,7 +279,7 @@ mod tests {
             json!({ "providers": [missing, ready], "repositories": [], "workspaces": [] });
         let (port, server) = fake_desktop_routes(vec![
             (
-                "/api/v1/machines/m-1/proxy/api/v1/mobile/catalog",
+                "/api/v1/machines/m-1/proxy/api/v1/mobile/catalog?own=1",
                 200,
                 catalog.to_string(),
             ),

@@ -293,6 +293,8 @@ pub(super) async fn enqueue_fixture_agent_request(
 pub(super) struct AttentionQuery {
     /// The `snapshotId` the client already holds.
     after: Option<String>,
+    /// `own=1`: this computer's tasks only (`machine_join`).
+    own: Option<String>,
 }
 
 /// The home's state in one small read: what needs the person, what runs and
@@ -309,8 +311,12 @@ pub(super) async fn workspace_attention(
     )
     .await
     .map_err(HttpApiError::internal)?;
-    let value =
+    let mut value =
         serde_json::to_value(output).map_err(|error| HttpApiError::internal(error.to_string()))?;
+    // Each paired machine's tasks too, unless one of them is asking.
+    if query.own.is_none() {
+        value = super::machine_join::join_attention(&backend, value).await;
+    }
     Ok(Json(conditional_snapshot(value, query.after.as_deref())))
 }
 

@@ -48,7 +48,7 @@ fn a_machines_page_shows_its_agents_beside_the_list(cx: &mut TestAppContext) {
             .to_string(),
         ),
         (
-            "/api/v1/machines/m1/proxy/api/v1/mobile/catalog",
+            "/api/v1/machines/m1/proxy/api/v1/mobile/catalog?own=1",
             200,
             catalog.to_string(),
         ),
@@ -131,12 +131,12 @@ fn an_older_machine_still_installs_in_its_terminal(cx: &mut TestAppContext) {
                 .to_string(),
         ),
         (
-            "/api/v1/machines/m1/proxy/api/v1/mobile/catalog",
+            "/api/v1/machines/m1/proxy/api/v1/mobile/catalog?own=1",
             200,
             catalog.to_string(),
         ),
         (
-            "/api/v1/machines/m1/proxy/api/v1/mobile/catalog",
+            "/api/v1/machines/m1/proxy/api/v1/mobile/catalog?own=1",
             200,
             catalog.to_string(),
         ),

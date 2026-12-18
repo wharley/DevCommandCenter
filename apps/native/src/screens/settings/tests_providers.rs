@@ -28,7 +28,7 @@ fn providers_pick_the_default_switch_off_and_keep_the_launch_settings(cx: &mut T
         .unwrap();
     let catalog = serde_json::json!({ "providers": providers }).to_string();
     let (port, server) = fake_desktop_routes(vec![
-        ("/api/v1/mobile/catalog", 200, catalog),
+        ("/api/v1/mobile/catalog?own=1", 200, catalog),
         (
             "/api/v1/providers/codex/availability",
             200,
@@ -130,7 +130,7 @@ fn provider_accounts_sign_in_add_rename_and_remove(cx: &mut TestAppContext) {
         serde_json::json!({ "providers": dcc_providers::offline_catalog().providers }).to_string();
     let (port, server) = fake_desktop_routes(vec![
         ("/api/v1/provider-accounts", 200, list(vec![zedy.clone()])),
-        ("/api/v1/mobile/catalog", 200, catalog),
+        ("/api/v1/mobile/catalog?own=1", 200, catalog),
         (
             "/api/v1/provider-accounts/status",
             200,
@@ -222,7 +222,7 @@ fn provider_accounts_sign_in_add_rename_and_remove(cx: &mut TestAppContext) {
         requests,
         [
             "GET /api/v1/provider-accounts",
-            "GET /api/v1/mobile/catalog",
+            "GET /api/v1/mobile/catalog?own=1",
             "POST /api/v1/provider-accounts/status",
             "POST /api/v1/provider-accounts/status",
             "POST /api/v1/provider-accounts",
@@ -291,7 +291,7 @@ fn plan_usage_spends_a_reset_and_antigravity_installs(cx: &mut TestAppContext) {
             200,
             r#"{"accounts":[]}"#.into(),
         ),
-        ("/api/v1/mobile/catalog", 200, catalog.clone()),
+        ("/api/v1/mobile/catalog?own=1", 200, catalog.clone()),
         ("/api/v1/provider-accounts/usage", 200, usage.clone()),
         (
             "/api/v1/provider-accounts/reset",
@@ -310,7 +310,7 @@ fn plan_usage_spends_a_reset_and_antigravity_installs(cx: &mut TestAppContext) {
             200,
             r#"{"accounts":[]}"#.into(),
         ),
-        ("/api/v1/mobile/catalog", 200, catalog),
+        ("/api/v1/mobile/catalog?own=1", 200, catalog),
         ("/api/v1/antigravity/status", 200, status(true)),
     ]);
     let dir = tempfile::tempdir().unwrap();
@@ -342,7 +342,7 @@ fn plan_usage_spends_a_reset_and_antigravity_installs(cx: &mut TestAppContext) {
         &requests[..7],
         [
             "GET /api/v1/provider-accounts",
-            "GET /api/v1/mobile/catalog",
+            "GET /api/v1/mobile/catalog?own=1",
             "POST /api/v1/provider-accounts/usage",
             "POST /api/v1/provider-accounts/reset",
             "POST /api/v1/provider-accounts/usage",

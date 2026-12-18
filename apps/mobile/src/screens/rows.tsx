@@ -23,6 +23,7 @@ import { useHomeData } from "./homeData";
 import { markWorkspaceSeen } from "../backend/seenResults";
 import { alpha, makeStyles, radius, useTheme, type Palette } from "../theme";
 import { Button, Mono } from "../ui/primitives";
+import { AwayTag, isAway } from "../ui/MachineAway";
 import { AgentMascot } from "../ui/sprites";
 import { Row } from "../ui/surfaces";
 
@@ -126,7 +127,8 @@ export function RunningRow({ session }: { session: SessionSearchResult }) {
 			<Row
 				onLongPress={menu}
 				onPress={() => openThread(session.sessionId)}
-				accessibilityLabel={`${sessionTitle(session)}, rodando`}
+				accessibilityLabel={`${sessionTitle(session)}, rodando${isAway(session.machineReach) ? ", fora do ar" : ""}`}
+				dimmed={isAway(session.machineReach)}
 				leading={<AgentMascot provider={session.providerId} model={session.model} state="working" size={30} />}
 				title={sessionTitle(session)}
 				detail={
@@ -181,7 +183,8 @@ export function RecentRow({
 			<Row
 				onLongPress={menu}
 				onPress={onPress ?? (() => openThread(session.sessionId))}
-				accessibilityLabel={`${sessionTitle(session)}${label ? `, ${label.text}` : ""}`}
+				accessibilityLabel={`${sessionTitle(session)}${label ? `, ${label.text}` : ""}${isAway(session.machineReach) ? ", fora do ar" : ""}`}
+				dimmed={isAway(session.machineReach)}
 				leading={
 					<View style={styles.glyph}>
 						<Feather name={status ? DONE_ICON[status] : "message-square"} size={13} color={status === "aborted" ? color.danger : color.mute} />
@@ -200,7 +203,8 @@ function RowMeta({ session }: { session: SessionSearchResult }) {
 	const model = shortModelName(session.model) ?? (session.providerId ? normalizeProvider(session.providerId) : null);
 	return (
 		<View style={styles.trail}>
-			<Mono style={styles.metaText}>{formatAgo(session.updatedAt)}</Mono>
+			{/* Its machine is away: what the row shows is the last it read. */}
+			{isAway(session.machineReach) ? <AwayTag /> : <Mono style={styles.metaText}>{formatAgo(session.updatedAt)}</Mono>}
 			{model ? (
 				<Mono style={styles.metaText} numberOfLines={1}>
 					{model}

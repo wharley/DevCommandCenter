@@ -16,10 +16,11 @@ import type { Dictation } from "../dictation/useDictation";
 import { alpha, makeStyles, radius, useTheme } from "../theme";
 import { Mono } from "./primitives";
 
-export function useAttachments(backend: Backend) {
+/** `machineId`: the files go to that paired machine (a new queue, empty, when it changes). */
+export function useAttachments(backend: Backend, machineId: string | null = null) {
 	const [items, setItems] = useState<PendingAttachment[]>([]);
 	const [notice, setNotice] = useState<string | null>(null);
-	const queue = useMemo(() => new AttachmentQueue(backend, setItems), [backend]);
+	const queue = useMemo(() => new AttachmentQueue(backend, setItems, machineId), [backend, machineId]);
 	useEffect(() => () => queue.clear(), [queue]);
 
 	const pick = async (source: PickSource) => {

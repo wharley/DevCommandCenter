@@ -1320,6 +1320,8 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
         && !route.starts_with("/api/v1/remote/")
         // Never a hop to another machine.
         && !route.starts_with("/api/v1/machines")
+        // Nor another machine's list, followed here for this app.
+        && !route.starts_with("/api/v1/machine-lists")
         && (client == ClientKind::Desktop || !route.starts_with("/api/v1/terminals/"))
         // The editor's language servers run for a paired desktop only.
         && (client == ClientKind::Desktop || !route.starts_with("/api/v1/lsp/"))
@@ -1924,6 +1926,14 @@ mod tests {
         assert!(path_allowed_for(action, ClientKind::Desktop));
         assert!(!path_allowed_for(action, ClientKind::Phone));
         assert!(path_allowed_for("/api/v1/task-list", ClientKind::Desktop));
+        assert!(!path_allowed_for(
+            "/api/v1/machine-lists",
+            ClientKind::Desktop
+        ));
+        assert!(!path_allowed_for(
+            "/api/v1/machine-lists/m-1/read",
+            ClientKind::Phone
+        ));
         assert!(!path_allowed_for(
             "/api/v1/machines/tasks/follow",
             ClientKind::Desktop

@@ -17,7 +17,7 @@ fn a_machines_catalog_comes_with_who_its_agents_run_as() {
     providers[0].capabilities.supports_accounts = true;
     let routes = vec![
         (
-            "/api/v1/machines/m-1/proxy/api/v1/mobile/catalog",
+            "/api/v1/machines/m-1/proxy/api/v1/mobile/catalog?own=1",
             200,
             json!({ "providers": providers, "repositories": [], "workspaces": [] }).to_string(),
         ),

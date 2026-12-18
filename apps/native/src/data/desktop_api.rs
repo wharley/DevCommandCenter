@@ -169,7 +169,8 @@ const MACHINE_ROUTE_AT: usize = "/api/v1".len();
 /// One conversation's events, with `?sessionId=`; a machine's through
 /// `/api/v1/machines/<id>/events/stream`.
 pub(crate) const SESSION_STREAM: &str = "/api/v1/events/stream?sessionId=";
-/// What moves a machine's tasks (turns, requests, new tasks), for its list.
+/// What moves this computer's tasks, and `event: machine-lists` when a
+/// paired machine's list changed (`machine_lists`).
 pub(crate) const LIFECYCLE_STREAM: &str = "/api/v1/events/stream?kinds=lifecycle";
 
 /// The field that carries this computer's account for a provider.
@@ -301,7 +302,7 @@ impl DesktopApi {
                 &machine_stream
             }
             // One of its conversations, as it happens.
-            Some(id) if path.starts_with(SESSION_STREAM) || path == LIFECYCLE_STREAM => {
+            Some(id) if path.starts_with(SESSION_STREAM) => {
                 machine_stream = format!(
                     "/api/v1/machines/{}{}",
                     encode(id),
@@ -549,7 +550,7 @@ impl DesktopApi {
     /// The providers the desktop runs, as its own composer sees them (the
     /// phone's catalog: models, effort levels, approval modes, health).
     pub fn providers(&self) -> Result<Vec<ProviderDescriptor>, ApiError> {
-        let value = self.get("/api/v1/mobile/catalog")?;
+        let value = self.get("/api/v1/mobile/catalog?own=1")?;
         serde_json::from_value(value.get("providers").cloned().unwrap_or(Value::Null))
             .map_err(|error| ApiError::Failed(error.to_string()))
     }

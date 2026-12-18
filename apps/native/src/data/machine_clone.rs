@@ -112,10 +112,10 @@ pub fn clonable(local: &[Repository], machine: &[Repository]) -> Vec<Clonable> {
 impl DesktopApi {
     /// The machine's projects, and this computer's that it could clone.
     pub fn machine_place(&self, id: &str) -> Result<MachinePlace, ApiError> {
-        let there = repositories(&self.on_machine(id).get("/api/v1/mobile/catalog")?)?;
+        let there = repositories(&self.on_machine(id).get("/api/v1/mobile/catalog?own=1")?)?;
         // This computer's list only adds the "clonar" rows.
         let here = self
-            .get("/api/v1/mobile/catalog")
+            .get("/api/v1/mobile/catalog?own=1")
             .and_then(|catalog| repositories(&catalog))
             .unwrap_or_default();
         Ok(MachinePlace {

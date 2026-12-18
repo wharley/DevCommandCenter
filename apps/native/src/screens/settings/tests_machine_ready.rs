@@ -59,11 +59,11 @@ fn the_sheet_lists_what_is_left_and_entrar_signs_in_there(cx: &mut TestAppContex
                 .to_string(),
         ),
         // Each route answers once: Provedores reads this Mac's catalog too.
-        ("/api/v1/mobile/catalog", 200, mac.to_string()),
-        ("/api/v1/mobile/catalog", 200, mac.to_string()),
-        ("/api/v1/mobile/catalog", 200, mac.to_string()),
+        ("/api/v1/mobile/catalog?own=1", 200, mac.to_string()),
+        ("/api/v1/mobile/catalog?own=1", 200, mac.to_string()),
+        ("/api/v1/mobile/catalog?own=1", 200, mac.to_string()),
         (
-            "/api/v1/machines/m1/proxy/api/v1/mobile/catalog",
+            "/api/v1/machines/m1/proxy/api/v1/mobile/catalog?own=1",
             200,
             machine.to_string(),
         ),

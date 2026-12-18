@@ -248,7 +248,8 @@ export function HomeDataProvider({ children }: { children: ReactNode }) {
 				}
 			},
 			onEvent: (event) => {
-				if (event.event === "resync") return soon();
+				// A paired machine's tasks or reach changed: the computer's list has them.
+				if (event.event === "resync" || event.event === "machine-lists") return soon();
 				const kind = incomingEventKindType(event.data);
 				if (!kind || !LIFECYCLE.has(kind)) return;
 				const sessionId = incomingEventSessionId(event.data);

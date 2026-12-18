@@ -5,20 +5,27 @@
  * o limite), the agent and model pill, dictation and send. Creation runs on the desktop
  * (`POST /api/v1/mobile/tasks`, idempotent by `requestId`); the phone polls
  * its progress and opens the thread as soon as the session exists.
+ *
+ * With a paired machine, a "Computador" row comes first: on a machine the
+ * projects, agents, files and creation are that machine's (`?machineId=`,
+ * which the computer hands to it), as Orca's phone picks the computer first.
  */
 import {
 	accessLabel,
 	accessPolicies,
 	applyFileMention,
+	catalogOn,
 	defaultModelId,
 	defaultProviderId,
 	findActiveFileMention,
+	onMachine,
 	pickAccessPolicy,
 	providerUnavailableReason,
 	repositoryLabel,
 	t,
 	taskRequestBody,
 	type AccessPolicy,
+	type CatalogMachine,
 	type MobileCatalog,
 	type TaskProgress,
 } from "@dcc/mobile-core";
@@ -37,6 +44,7 @@ import { FileMentionList } from "@/ui/FileMentionList";
 import { useDictation } from "@/dictation/useDictation";
 import { GlassButton } from "@/ui/glass";
 import { haptic } from "@/ui/haptics";
+import { isAway } from "@/ui/MachineAway";
 import { PickerSheet } from "@/ui/PickerSheet";
 import { Button, Loading, Panel } from "@/ui/primitives";
 import { ProjectGlyph } from "@/ui/sprites";
@@ -70,6 +78,8 @@ export default function NewTaskScreen() {
 	// An iOS sheet already starts below the status bar; Android modals are full screen.
 	const topInset = Platform.OS === "ios" ? 8 : insets.top;
 	const [catalog, setCatalog] = useState<MobileCatalog | null>(null);
+	/** The paired machine the task is made on; null: this computer. */
+	const [machineId, setMachineId] = useState<string | null>(null);
 	const [loadError, setLoadError] = useState<string | null>(null);
 	const [repositoryId, setRepositoryId] = useState<string | null>(null);
 	const [prompt, setPrompt] = useState("");
@@ -87,26 +97,38 @@ export default function NewTaskScreen() {
 	const input = useRef<TextInput>(null);
 	const scroll = useRef<KeyboardAwareScrollViewRef>(null);
 	const [phase, setPhase] = useState<Phase>({ kind: "editing" });
-	const [picker, setPicker] = useState<"project" | "agent" | "where" | "access" | null>(null);
+	const [picker, setPicker] = useState<"computer" | "project" | "agent" | "where" | "access" | null>(null);
 	const alive = useRef(true);
 	const initialized = useRef(false);
 	/** Kept while the draft is unchanged, so a retry can't create the task twice. */
 	const requestId = useRef<string | null>(null);
+
+	/** The project, agent and model a computer starts with. */
+	const startOn = useCallback((place: MobileCatalog, wantedRepository?: string) => {
+		setRepositoryId(pickRepository(place, wantedRepository));
+		const id = defaultProviderId(place.providers, rememberedPick?.providerId);
+		const picked = place.providers.find((p) => p.id === id);
+		const remembered = rememberedPick?.providerId === id ? rememberedPick.model : null;
+		setProviderId(id);
+		setModel(remembered && picked?.models.some((m) => m.id === remembered) ? remembered : defaultModelId(picked));
+	}, []);
 
 	const adopt = useCallback(
 		(next: MobileCatalog) => {
 			setCatalog(next);
 			if (initialized.current) return;
 			initialized.current = true;
-			setRepositoryId(pickRepository(next, params.repositoryId));
-			const id = defaultProviderId(next.providers, rememberedPick?.providerId);
-			const picked = next.providers.find((p) => p.id === id);
-			const remembered = rememberedPick?.providerId === id ? rememberedPick.model : null;
-			setProviderId(id);
-			setModel(remembered && picked?.models.some((m) => m.id === remembered) ? remembered : defaultModelId(picked));
+			startOn(next, params.repositoryId);
 		},
-		[params.repositoryId],
+		[params.repositoryId, startOn],
 	);
+
+	const chooseComputer = (id: string | null) => {
+		setPicker(null);
+		if (id === machineId || !catalog) return;
+		setMachineId(id);
+		startOn(catalogOn(catalog, id));
+	};
 
 	const load = useCallback(async () => {
 		setLoadError(null);
@@ -137,18 +159,23 @@ export default function NewTaskScreen() {
 			.catch(() => {});
 	}, [backend]);
 
-	const attachments = useAttachments(backend);
+	// The files go to the computer the task is made on.
+	const attachments = useAttachments(backend, machineId);
 	const dictation = useDictation(prompt, setPrompt);
 	const attached = attachments.items.map((item) => item.path ?? item.id).join("|");
 	useEffect(() => {
 		requestId.current = null;
-	}, [repositoryId, prompt, providerId, model, worktree, access, autoResume, planMode, attached]);
+	}, [machineId, repositoryId, prompt, providerId, model, worktree, access, autoResume, planMode, attached]);
 
+	/** The chosen computer's agents and projects. */
+	const place = useMemo(() => (catalog ? catalogOn(catalog, machineId) : null), [catalog, machineId]);
+	const machines = catalog?.machines ?? [];
+	const machine = machines.find((m) => m.id === machineId) ?? null;
 	const provider = useMemo(
-		() => catalog?.providers.find((p) => p.id === providerId) ?? null,
-		[catalog, providerId],
+		() => place?.providers.find((p) => p.id === providerId) ?? null,
+		[place, providerId],
 	);
-	const repository = catalog?.repositories.find((r) => r.id === repositoryId) ?? null;
+	const repository = place?.repositories.find((r) => r.id === repositoryId) ?? null;
 	const projectKey = repository?.projectId ?? null;
 	const availableAccess = useMemo(() => accessPolicies(provider), [provider]);
 
@@ -205,7 +232,7 @@ export default function NewTaskScreen() {
 		try {
 			let progress = await backend.request<TaskProgress>(
 				"POST",
-				"/api/v1/mobile/tasks",
+				onMachine("/api/v1/mobile/tasks", machineId),
 				taskRequestBody({
 					requestId: id,
 					repositoryId,
@@ -229,7 +256,7 @@ export default function NewTaskScreen() {
 					return;
 				}
 				await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-				progress = await backend.request<TaskProgress>("GET", `/api/v1/mobile/tasks/${encodeURIComponent(id)}`);
+				progress = await backend.request<TaskProgress>("GET", onMachine(`/api/v1/mobile/tasks/${encodeURIComponent(id)}`, machineId));
 			}
 			if (!alive.current) return;
 			if (progress.state === "started" && progress.sessionId) {
@@ -271,7 +298,7 @@ export default function NewTaskScreen() {
 					) : (
 						<Loading />
 					)
-				) : catalog.repositories.length === 0 ? (
+				) : catalog.repositories.length === 0 && machines.length === 0 ? (
 					<Panel>
 						<Text style={styles.body}>Nenhum projeto no computador. Adicione um pelo app do DCC no computador.</Text>
 					</Panel>
@@ -297,6 +324,14 @@ export default function NewTaskScreen() {
 
 						{keyboardOpen ? null : (
 							<View style={styles.rows}>
+								{machines.length > 0 ? (
+									<ContextRow
+										leading={<Feather name={machine ? "server" : "monitor"} size={17} color={color.mute} />}
+										label={machine?.name ?? "Este Mac"}
+										accessibilityLabel={`Computador: ${machine?.name ?? "este Mac"}. Trocar`}
+										onPress={creating ? undefined : () => setPicker("computer")}
+									/>
+								) : null}
 								<ContextRow
 									leading={
 										repository ? (
@@ -310,9 +345,9 @@ export default function NewTaskScreen() {
 											<Feather name="folder" size={17} color={color.mute} />
 										)
 									}
-									label={repoLabel ?? "Escolha o projeto"}
+									label={repoLabel ?? (place?.repositories.length ? "Escolha o projeto" : "Nenhum projeto nesse computador")}
 									accessibilityLabel={`Projeto: ${repoLabel ?? "nenhum"}. Trocar`}
-									onPress={creating ? undefined : () => setPicker("project")}
+									onPress={creating || !place?.repositories.length ? undefined : () => setPicker("project")}
 								/>
 								<ContextRow
 									leading={<Feather name={worktree ? "git-branch" : "folder"} size={17} color={color.mute} />}
@@ -347,7 +382,13 @@ export default function NewTaskScreen() {
 						) : null}
 
 						{mention && repositoryId ? (
-							<FileMentionList backend={backend} scope={{ repositoryId }} query={mention.query} onPick={insertMention} />
+							<FileMentionList
+								backend={backend}
+								scope={{ repositoryId }}
+								machineId={machineId}
+								query={mention.query}
+								onPick={insertMention}
+							/>
 						) : null}
 
 						<View style={styles.composer}>
@@ -407,7 +448,7 @@ export default function NewTaskScreen() {
 								/>
 								{provider ? (
 									<ModelPill
-										providers={catalog.providers}
+										providers={place?.providers ?? []}
 										pick={{ providerId: provider.id, model, effort: null, fast: false }}
 										// The desktop does not take an effort when it creates a task yet.
 										showEffort={false}
@@ -452,9 +493,42 @@ export default function NewTaskScreen() {
 				<View style={{ width: 44 }} />
 			</View>
 
+			<PickerSheet visible={picker === "computer"} title="Computador" onClose={() => setPicker(null)}>
+				<GroupedList inset={54}>
+					<Row
+						onPress={() => {
+							haptic("select");
+							chooseComputer(null);
+						}}
+						leading={<Feather name="monitor" size={18} color={color.mute} />}
+						title="Este Mac"
+						trailing={machineId === null ? <Feather name="check" size={18} color={color.accent} /> : null}
+					/>
+					{machines.map((option) => (
+						<Row
+							key={option.id}
+							// Away: listed, but no task can be made there (Orca: "Offline").
+							onPress={
+								isAway(option.reach)
+									? undefined
+									: () => {
+											haptic("select");
+											chooseComputer(option.id);
+										}
+							}
+							dimmed={isAway(option.reach)}
+							leading={<Feather name="server" size={18} color={color.mute} />}
+							title={option.name}
+							detail={reachText(option)}
+							trailing={option.id === machineId ? <Feather name="check" size={18} color={color.accent} /> : null}
+						/>
+					))}
+				</GroupedList>
+			</PickerSheet>
+
 			<PickerSheet visible={picker === "project"} title="Projeto" onClose={() => setPicker(null)}>
 				<GroupedList inset={54}>
-					{(catalog?.repositories ?? []).map((repo) => (
+					{(place?.repositories ?? []).map((repo) => (
 						<Row
 							key={repo.id}
 							onPress={() => {
@@ -496,7 +570,7 @@ export default function NewTaskScreen() {
 
 			<ModelSheet
 				visible={picker === "agent"}
-				providers={catalog?.providers ?? []}
+				providers={place?.providers ?? []}
 				value={provider ? { providerId: provider.id, model, effort: null, fast: false } : null}
 				showEffort={false}
 				onChange={(next) => {
@@ -526,6 +600,18 @@ const CREATING_TEXT = {
 	workspace: "Criando o workspace…",
 	agent: "Abrindo o agente…",
 } as const;
+
+/** What the computer knows of a paired machine now. */
+function reachText(machine: CatalogMachine): string {
+	switch (machine.reach) {
+		case "online":
+			return "conectada";
+		case "connecting":
+			return "conectando";
+		case "away":
+			return "fora do ar";
+	}
+}
 
 /** The project of the most recently touched workspace, unless one was asked for. */
 function pickRepository(catalog: MobileCatalog, wanted?: string): string | null {

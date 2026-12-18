@@ -185,7 +185,7 @@ impl DesktopApi {
 
     /// The projects a machine offers for a new task (its catalog).
     pub fn machine_projects(&self, id: &str) -> Result<Vec<Project>, ApiError> {
-        let catalog = self.on_machine(id).get("/api/v1/mobile/catalog")?;
+        let catalog = self.on_machine(id).get("/api/v1/mobile/catalog?own=1")?;
         let repositories: Vec<dcc_core::domain::repository::Repository> = decode(
             catalog
                 .get("repositories")
