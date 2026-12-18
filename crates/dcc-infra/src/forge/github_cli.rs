@@ -1,7 +1,8 @@
 //! The `gh` a computer has, whatever its age. Linux distributions ship old
 //! ones (Ubuntu 26.04: 2.46) and offer no newer, so what DCC asks must work
 //! there too: `auth status --json` came with 2.81, `pr checks --json` with
-//! 2.50, `api --slurp` with 2.48.
+//! 2.50, `api --slurp` with 2.48, and the `baseRefOid` of a pull request
+//! after 2.46 as well.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -258,5 +259,38 @@ ghe.example.com
         );
         assert_eq!(checks[3]["link"], "https://v");
         assert_eq!(checks_of_rollup(&Value::Null), json!([]));
+    }
+
+    /// What `pr view` and `issue view` take in `--json` on gh 2.46. One field
+    /// it does not know refuses the whole request.
+    const OLD_FIELDS: &str =
+        "additions assignees author autoMergeRequest baseRefName body changedFiles closed \
+        closedAt comments commits createdAt deletions files headRefName headRefOid \
+        headRepository headRepositoryOwner id isCrossRepository isDraft labels latestReviews \
+        maintainerCanModify mergeCommit mergeStateStatus mergeable mergedAt mergedBy \
+        milestone number potentialMergeCommit projectCards projectItems reactionGroups \
+        reviewDecision reviewRequests reviews state statusCheckRollup title updatedAt url";
+
+    #[test]
+    fn an_old_gh_knows_every_field_asked_of_a_pull_request_or_issue() {
+        let known: HashSet<&str> = OLD_FIELDS.split_whitespace().collect();
+        let mut lists = 0;
+        for source in [
+            include_str!("github.rs"),
+            include_str!("github_read.rs"),
+            include_str!("github_issues.rs"),
+        ] {
+            for text in source.split('"') {
+                let list = text.starts_with("number,") || text.contains(",url,");
+                if !list || !text.chars().all(|c| c.is_ascii_alphabetic() || c == ',') {
+                    continue;
+                }
+                lists += 1;
+                for field in text.split(',') {
+                    assert!(known.contains(field), "gh 2.46 has no `{field}`: {text}");
+                }
+            }
+        }
+        assert!(lists >= 9, "only {lists} field lists found");
     }
 }

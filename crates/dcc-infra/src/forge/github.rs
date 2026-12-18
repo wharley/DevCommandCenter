@@ -580,7 +580,7 @@ pub fn resolve_pull_review_state_json(
     let Some(auth) = resolve_auth_context(host, login)? else {
         return Err("GitHub CLI is not authenticated for this repository host.".to_string());
     };
-    let fields = "number,url,state,isDraft,mergeable,mergeStateStatus,baseRefName,baseRefOid,headRefName,headRefOid,reviewDecision,reviewRequests,latestReviews";
+    let fields = "number,url,state,isDraft,mergeable,mergeStateStatus,baseRefName,headRefName,headRefOid,reviewDecision,reviewRequests,latestReviews";
     let repository = format!("{owner}/{repo}");
     let gh = resolve_cli_binary("gh")?;
     let mut command = Command::new(gh);
@@ -613,18 +613,20 @@ pub fn resolve_pull_review_state_json(
         .map_err(|error| format!("Failed to decode GitHub pull request review state: {error}"))
 }
 
+/// What `head_sha` has over the tip of the branch `base`, and what it misses.
 pub fn compare_commits_json(
     host: &str,
     owner: &str,
     repo: &str,
-    base_sha: &str,
+    base: &str,
     head_sha: &str,
     login: Option<&str>,
 ) -> Result<Value, String> {
     let Some(auth) = resolve_auth_context(host, login)? else {
         return Err("GitHub CLI is not authenticated for this repository host.".to_string());
     };
-    let endpoint = format!("/repos/{owner}/{repo}/compare/{base_sha}...{head_sha}");
+    let base = super::github_read::encode(base);
+    let endpoint = format!("/repos/{owner}/{repo}/compare/{base}...{head_sha}");
     let gh = resolve_cli_binary("gh")?;
     let mut command = Command::new(gh);
     command

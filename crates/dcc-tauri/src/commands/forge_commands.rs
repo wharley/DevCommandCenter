@@ -2865,15 +2865,15 @@ pub async fn workspace_review_state_with_state(
                 forge_context.effective_login.as_deref(),
             )?;
             let behind_by = raw
-                .get("baseRefOid")
+                .get("baseRefName")
                 .and_then(|value| value.as_str())
                 .zip(raw.get("headRefOid").and_then(|value| value.as_str()))
-                .and_then(|(base_sha, head_sha)| {
+                .and_then(|(base, head_sha)| {
                     crate::commands::forge::github::compare_commits_json(
                         &forge_context.host,
                         &forge_context.namespace,
                         &forge_context.repo,
-                        base_sha,
+                        base,
                         head_sha,
                         forge_context.effective_login.as_deref(),
                     )

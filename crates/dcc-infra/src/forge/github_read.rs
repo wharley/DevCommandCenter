@@ -405,7 +405,7 @@ fn api_argv(host: &str, path: String) -> Vec<String> {
     ])
 }
 
-fn encode(value: &str) -> String {
+pub(super) fn encode(value: &str) -> String {
     value
         .bytes()
         .map(|byte| match byte {
