@@ -403,7 +403,9 @@ fn latest_session(db_path: &FsPath, workspace_id: &str) -> Option<String> {
     .ok()
 }
 
-fn has_push_targets(db_path: &FsPath) -> bool {
+/// Whether someone gets these: a phone with a live token, or the computer
+/// this machine runs tasks for (`machine_alerts`).
+fn has_listener(db_path: &FsPath) -> bool {
     let Ok(conn) = rusqlite::Connection::open(db_path) else {
         return false;
     };
@@ -412,6 +414,7 @@ fn has_push_targets(db_path: &FsPath) -> bool {
         &crate::remote_push::lease_time(chrono::Utc::now()),
     )
     .is_ok_and(|targets| !targets.is_empty())
+        || crate::pairing::has_paired_computer(&conn).unwrap_or(false)
 }
 
 pub(super) fn watch_blockers(
@@ -429,10 +432,10 @@ pub(super) fn watch_blockers(
                 return;
             }
             let db_path = workspace.db_path.clone();
-            let targets = tokio::task::spawn_blocking(move || has_push_targets(&db_path))
+            let listener = tokio::task::spawn_blocking(move || has_listener(&db_path))
                 .await
                 .unwrap_or(false);
-            if !targets {
+            if !listener {
                 // Nobody to tell: start over, so what is there now is old news.
                 news = BlockerNews::default();
                 continue;
@@ -456,6 +459,7 @@ pub(super) fn watch_blockers(
                     kind,
                     session_id,
                     key,
+                    about: None,
                 });
             }
         }

@@ -175,7 +175,7 @@ impl MergeResolver {
         }
         cx.notify();
         let api = self.api();
-        let root = self.request.root.clone();
+        let root = self.checkout();
         self._agent = Some(cx.spawn(async move |this, cx| {
             let run = token.clone();
             let answered = cx

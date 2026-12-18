@@ -154,6 +154,10 @@ fn a_commit_without_a_remote_goes_through_its_preview(cx: &mut TestAppContext) {
         Some(false),
         "the preview opens while it is prepared"
     );
+    // Its words stay inside the box: a machine takes a moment to prepare it.
+    let waiting = cx.debug_bounds("commit-preview-preparing").unwrap();
+    let words = cx.debug_bounds("commit-preview-preparing-text").unwrap();
+    assert!(words.left() >= waiting.left() && words.right() <= waiting.right());
     cx.run_until_parked();
     column.read_with(cx, |column, cx| {
         let preview = column.delivery.preview.as_ref().expect("the preview");

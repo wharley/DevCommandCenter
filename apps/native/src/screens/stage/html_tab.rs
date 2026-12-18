@@ -129,7 +129,6 @@ pub(super) fn html_switch(stage: &Stage, cx: &mut Context<Stage>) -> Option<AnyE
 pub(super) fn diff_preview(stage: &Stage, cx: &mut Context<Stage>) -> Option<AnyElement> {
     let request = stage.diff.as_ref().map(|diff| diff.request.clone())?;
     if !is_html(&request.path)
-        || stage.remote_task.is_some()
         || !std::path::Path::new(&request.root)
             .join(&request.path)
             .is_file()

@@ -172,10 +172,10 @@ impl CodeColumn {
     /// read every `PR_EVERY` (each read runs `gh`/`glab` several times), at
     /// once when the branch changes or a step asks (`force`).
     pub(crate) fn read_pull_request(&mut self, force: bool, cx: &mut Context<Self>) {
-        let Some(root) = self.root.clone() else {
+        let (Some(root), Some(Ok(reads))) = (self.root.clone(), self.reads()) else {
             return;
         };
-        let (db_path, branch) = (self.db_path.clone(), self.current_branch());
+        let branch = self.current_branch();
         let fresh = self
             .delivery
             .pr_read
@@ -186,38 +186,24 @@ impl CodeColumn {
         }
         self.delivery.pr_read = Some((std::time::Instant::now(), branch.clone()));
         self._pull_request = Some(cx.spawn(async move |this, cx| {
-            let path = root.clone();
-            let (task, pr, policy) = cx
+            let read = cx
                 .background_executor()
-                // Straight on the background executor: the forge's context
-                // blocks on its own futures inside, which a `block_on`
-                // around it would refuse.
-                .spawn(async move {
-                    let task = match dcc_infra::db::SqliteWorkspaceRepo::open(&db_path) {
-                        Ok(repo) => dcc_infra::workspace_git::find_workspace_by_root(&repo, &path)
-                            .await
-                            .ok()
-                            .flatten(),
-                        Err(_) => None,
-                    };
-                    let pr = dcc_infra::workspace_git::workspace_pr_status(
-                        &db_path, &path, branch, None,
-                    )
-                    .await
-                    .ok();
-                    (task, pr, delivery_policy(&path))
-                })
+                .spawn(async move { reads.delivery(branch).await })
                 .await;
+            // A machine that did not answer: what was read stays.
+            let Ok(read) = read else {
+                return;
+            };
             let _ = this.update(cx, |column, cx| {
                 if column.root.as_deref() != Some(root.as_str()) {
                     return;
                 }
                 let task_changed = column.delivery.task.as_ref().map(|task| &task.id)
-                    != task.as_ref().map(|task| &task.id);
-                column.delivery.task = task;
+                    != read.task.as_ref().map(|task| &task.id);
+                column.delivery.task = read.task;
                 column.history_task_read(cx);
-                column.delivery.policy = policy;
-                if let Some(pr) = pr {
+                column.delivery.policy = read.policy;
+                if let Some(pr) = read.pull_request {
                     column.delivery.pr = Some(pr);
                 }
                 column.complete_if_merged(cx);
@@ -231,21 +217,4 @@ impl CodeColumn {
             });
         }));
     }
-}
-
-/// The project's delivery rules; none without a readable `.dcc.toml`.
-fn delivery_policy(root: &str) -> Option<(RecapDeliveryPolicy, i64)> {
-    let config =
-        dcc_infra::git::read_workspace_automation_config(std::path::Path::new(root)).ok()??;
-    let policy = config.delivery_policy;
-    Some((
-        RecapDeliveryPolicy {
-            minimum_approvals: i64::from(policy.minimum_approvals),
-            require_pipeline: policy.require_pipeline,
-            require_resolved_discussions: policy.require_resolved_discussions,
-            require_current_base: policy.require_current_base,
-            require_before_merge_checks: policy.require_before_merge_checks,
-        },
-        config.before_merge.len() as i64,
-    ))
 }

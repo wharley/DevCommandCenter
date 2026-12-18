@@ -6,7 +6,7 @@
 //! to the agent. Arriving from a file's badge lands on its first open
 //! conversation (or the one asked for) in the pull request's diff.
 
-use crate::data::task_git;
+use crate::data::checkout_reads::CheckoutReads;
 use crate::data::task_place::TaskPlace;
 use std::time::Duration;
 
@@ -23,7 +23,7 @@ use dcc_core::domain::workspace_git::WorkspaceGitPreviewScope;
 use gpui::{AppContext, Context, Entity, Subscription, Task, Window};
 
 use super::{DiffLoad, Stage, StageEvent};
-use crate::data::desktop_api::{ApiError, DesktopApi, ThreadReply};
+use crate::data::desktop_api::{ApiError, ThreadReply};
 use crate::i18n::Translate;
 use crate::ui::{TextArea, TextAreaEvent};
 
@@ -86,12 +86,6 @@ impl StageReview {
         let id = self.active.as_ref()?;
         self.threads().into_iter().find(|thread| &thread.id == id)
     }
-}
-
-fn api(endpoint: Option<DesktopApi>) -> Result<DesktopApi, ApiError> {
-    endpoint
-        .or_else(DesktopApi::load)
-        .ok_or(ApiError::DesktopClosed)
 }
 
 impl Stage {
@@ -200,7 +194,7 @@ impl Stage {
         let Some(place) = self
             .diff
             .as_ref()
-            .and_then(|diff| TaskPlace::of(&diff.request.root, self.remote_task.as_deref()))
+            .and_then(|diff| TaskPlace::of(&diff.request.root, None))
         else {
             return;
         };
@@ -210,19 +204,20 @@ impl Stage {
             // Read where the task lives: this Mac, or its machine.
             let branch = cx
                 .background_executor()
-                .spawn(async move { task_git::branch_diff(&place, &db_path) })
+                .spawn(async move { CheckoutReads::at(&place, db_path)?.branch_diff().await })
                 .await
                 .ok();
             let _ = this.update(cx, |stage, cx| {
                 let Some(review) = stage.review_mut() else {
                     return;
                 };
-                if let Some((base, files)) = branch {
-                    review.pr_status = files
+                if let Some(diff) = branch {
+                    review.pr_status = diff
+                        .changes
                         .into_iter()
-                        .find(|(file, _)| Some(file) == path.as_ref())
-                        .map(|(_, status)| status);
-                    review.pr_base = base;
+                        .find(|entry| Some(&entry.path) == path.as_ref())
+                        .map(|entry| entry.status);
+                    review.pr_base = diff.base_branch;
                 }
                 review.branch_read = true;
                 let prefer = review.prefer_pr && review.pr_base.is_some();
@@ -263,7 +258,8 @@ impl Stage {
                 let read = cx
                     .background_executor()
                     .spawn(async move {
-                        api(endpoint)?.review_comments(&root, branch.as_deref(), login.as_deref())
+                        let (api, root) = TaskPlace::reach(&root, endpoint)?;
+                        api.review_comments(&root, branch.as_deref(), login.as_deref())
                     })
                     .await;
                 let alive = this.update(cx, |stage, cx| {
@@ -434,7 +430,7 @@ impl Stage {
         if body.is_empty() || review.busy.is_some() {
             return;
         }
-        let reply = ThreadReply {
+        let mut reply = ThreadReply {
             root: review.source.root.clone(),
             number,
             comment_id: review_thread_root(&thread).id.clone(),
@@ -445,7 +441,11 @@ impl Stage {
         let endpoint = self.endpoint.clone();
         self.forge_action(
             ForgeBusy::Reply,
-            move || api(endpoint)?.reply_thread(&reply),
+            move || {
+                let (api, root) = TaskPlace::reach(&reply.root, endpoint)?;
+                reply.root = root;
+                api.reply_thread(&reply)
+            },
             cx,
         );
     }
@@ -471,7 +471,8 @@ impl Stage {
         self.forge_action(
             ForgeBusy::Resolve,
             move || {
-                api(endpoint)?.resolve_thread(&root, number, &thread.id, resolved, login.as_deref())
+                let (api, root) = TaskPlace::reach(&root, endpoint)?;
+                api.resolve_thread(&root, number, &thread.id, resolved, login.as_deref())
             },
             cx,
         );

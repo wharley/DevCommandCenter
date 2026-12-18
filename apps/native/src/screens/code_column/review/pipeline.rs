@@ -31,14 +31,14 @@ impl CodeColumn {
             return;
         }
         let (Some(root), Some(PipelineLoad::Ready(Some(pipeline)))) =
-            (self.root.clone(), self.review.pipeline.clone())
+            (self.checkout(), self.review.pipeline.clone())
         else {
             return;
         };
         self.review.active_job = Some(job);
         self.review.job_log = None;
         cx.notify();
-        let api = self.review_api();
+        let api = self.api();
         let login = self.review.login();
         self._job_log = Some(cx.spawn(async move |this, cx| {
             let log = cx
@@ -65,14 +65,14 @@ impl CodeColumn {
         }
         self.review.confirm_job_retry = None;
         let (Some(root), Some(PipelineLoad::Ready(Some(pipeline)))) =
-            (self.root.clone(), self.review.pipeline.clone())
+            (self.checkout(), self.review.pipeline.clone())
         else {
             return;
         };
         let (id, name) = (job.id, job.name.clone());
         self.review.retrying_job = Some(id);
         cx.notify();
-        let api = self.review_api();
+        let api = self.api();
         let login = self.review.login();
         self._job_retry = Some(cx.spawn(async move |this, cx| {
             let result =

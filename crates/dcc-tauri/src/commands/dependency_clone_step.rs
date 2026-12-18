@@ -60,9 +60,13 @@ fn run(repo: &SqliteWorkspaceRepo, id: &WorkspaceId, source: &Path, worktree: &P
         Planned::Clone(plan) => {
             record(Some(DependencyClone::Copying { at: now() }));
             let state = match worktree_deps::clone(&plan, worktree_deps::DEADLINE) {
-                Cloned::Ready { folders, millis } => {
+                Cloned::Ready {
+                    folders,
+                    millis,
+                    kind,
+                } => {
                     eprintln!(
-                        "[dcc] dependencies: {folders} node_modules cloned in {millis} ms from {} into {}",
+                        "[dcc] dependencies: {folders} node_modules ({kind:?}) in {millis} ms from {} into {}",
                         plan.source.display(),
                         worktree.display()
                     );
@@ -70,6 +74,7 @@ fn run(repo: &SqliteWorkspaceRepo, id: &WorkspaceId, source: &Path, worktree: &P
                         folders,
                         millis,
                         from: from.as_ref().map(|path| path.to_string_lossy().to_string()),
+                        kind: Some(kind),
                         at: now(),
                     })
                 }

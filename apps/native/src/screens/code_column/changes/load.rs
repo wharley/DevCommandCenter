@@ -145,7 +145,7 @@ impl CodeColumn {
 
     /// Reads one card's diff (its two sides, then the diff off the UI thread).
     pub(crate) fn load_diff(&mut self, at: usize, cx: &mut Context<Self>) {
-        let Some(root) = self.root.clone() else {
+        let (Some(root), Some(Ok(reads))) = (self.root.clone(), self.reads()) else {
             return;
         };
         let Some(card) = self.changes.cards.get(at) else {
@@ -157,20 +157,16 @@ impl CodeColumn {
             .flatten();
         let task = cx.spawn(async move |this, cx| {
             let (path, status) = (entry.path.clone(), entry.status.clone());
-            let read_root = root.clone();
             let content = cx
                 .background_executor()
                 .spawn(async move {
-                    dcc_infra::workspace_file_preview::file_preview_bytes(
-                        &read_root,
-                        &path,
-                        &status,
-                        &group.preview_scope(),
-                        base.as_deref(),
-                    )
-                    .map(|(original, modified, inline)| {
-                        crate::screens::file_preview::classify(&path, original, modified, inline)
-                    })
+                    reads
+                        .versions(&path, &status, &group.preview_scope(), base.as_deref())
+                        .map(|(original, modified, inline)| {
+                            crate::screens::file_preview::classify(
+                                &path, original, modified, inline,
+                            )
+                        })
                 })
                 .await;
             let _ = this.update(cx, |column, cx| {
@@ -234,17 +230,13 @@ impl CodeColumn {
     /// base (the conversation header counts them too, as the desktop's
     /// panel hoists the query).
     pub(crate) fn read_branch(&mut self, cx: &mut Context<Self>) {
-        let Some(root) = self.root.clone() else {
+        let (Some(root), Some(Ok(reads))) = (self.root.clone(), self.reads()) else {
             return;
         };
-        let db_path = self.db_path.clone();
         self._branch = Some(cx.spawn(async move |this, cx| {
-            let path = root.clone();
             let diff = cx
                 .background_executor()
-                .spawn(async move {
-                    dcc_infra::workspace_git::workspace_git_branch_diff(&db_path, &path).await
-                })
+                .spawn(async move { reads.branch_diff().await })
                 .await;
             let _ = this.update(cx, |column, cx| {
                 if column.root.as_deref() != Some(root.as_str()) {

@@ -1,22 +1,10 @@
-//! The files of a task that runs on another machine, to read: the whole
-//! list the tree draws (what git tracks there, plus the ignored files
-//! outside ignored folders), one file's text, and the two versions of a
-//! changed file for its diff. All are asked by the
-//! task's id on the machine's API (`DesktopApi::on_machine`); nothing here
-//! writes.
+//! A file of a task that runs on another machine, to read: its text, asked
+//! by the task's id on the machine's API (`DesktopApi::on_machine`);
+//! nothing here writes.
 
-use dcc_core::domain::workspace_git::WorkspaceGitPreviewScope;
 use serde::Deserialize;
 
 use super::desktop_api::{ApiError, DesktopApi, encode};
-
-/// The machine's listing of a task's checkout.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(default)]
-pub struct RemoteTree {
-    pub tracked: Vec<String>,
-    pub ignored: Vec<String>,
-}
 
 /// One file as the machine read it: cut at its own cap, and no text for a
 /// binary one.
@@ -26,25 +14,6 @@ pub struct RemoteFile {
     pub text: String,
     pub truncated: bool,
     pub binary: bool,
-}
-
-/// A changed file's two versions, as the machine's git reads them.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(default)]
-pub struct RemotePreview {
-    pub original: String,
-    pub modified: String,
-    /// Added, removed or new: one column instead of side by side.
-    pub inline: bool,
-}
-
-/// `scope` as the machine's route reads it.
-fn scope_name(scope: &WorkspaceGitPreviewScope) -> &'static str {
-    match scope {
-        WorkspaceGitPreviewScope::Staged => "staged",
-        WorkspaceGitPreviewScope::Unstaged => "unstaged",
-        WorkspaceGitPreviewScope::Committed => "committed",
-    }
 }
 
 /// Why a file of the machine does not open here.
@@ -73,36 +42,6 @@ fn decode<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> Result<T,
 }
 
 impl DesktopApi {
-    pub fn remote_tree(&self, workspace_id: &str) -> Result<RemoteTree, ApiError> {
-        decode(self.get(&format!(
-            "/api/v1/mobile/workspaces/{}/tree",
-            encode(workspace_id)
-        ))?)
-    }
-
-    /// A change's diff: the file against HEAD when not committed yet, HEAD
-    /// against `base` for one of the branch.
-    pub fn remote_preview(
-        &self,
-        workspace_id: &str,
-        path: &str,
-        status: &str,
-        scope: &WorkspaceGitPreviewScope,
-        base: Option<&str>,
-    ) -> Result<RemotePreview, ApiError> {
-        let mut address = format!(
-            "/api/v1/mobile/workspaces/{}/preview?path={}&status={}&scope={}",
-            encode(workspace_id),
-            encode(path),
-            encode(status),
-            scope_name(scope)
-        );
-        if let Some(base) = base.filter(|base| !base.is_empty()) {
-            address.push_str(&format!("&base={}", encode(base)));
-        }
-        decode(self.get(&address)?)
-    }
-
     pub fn remote_file(&self, workspace_id: &str, path: &str) -> Result<RemoteFile, ApiError> {
         decode(self.get(&format!(
             "/api/v1/mobile/workspaces/{}/file?path={}",
@@ -136,11 +75,6 @@ mod tests {
 
     #[test]
     fn the_machines_answers_decode() {
-        let tree: RemoteTree = decode(serde_json::json!({
-            "tracked": ["src/main.rs"], "ignored": [".env"]
-        }))
-        .unwrap();
-        assert_eq!((tree.tracked.len(), tree.ignored[0].as_str()), (1, ".env"));
         let file: RemoteFile = decode(serde_json::json!({
             "path": "a.rs", "text": "x", "truncated": false, "binary": false, "size": 1
         }))

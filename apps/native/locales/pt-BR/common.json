@@ -3078,18 +3078,21 @@
         "readyHintFrom_other": "node_modules clonado de outra worktree do projeto ({{folder}}) em {{seconds}} s · {{count}} pastas: o checkout do projeto está com outro lockfile.",
         "readyNoteApfs": "Cópia do APFS: só ocupa disco quando um arquivo muda.",
         "readyNoteReflink": "Cópia por reflink: só ocupa disco quando um arquivo muda.",
+        "readyNoteCopy": "Cópia completa: o disco desta máquina não clona. O espaço volta quando a tarefa é excluída.",
         "skipped": "Dependências não copiadas · {{reason}}",
         "reason": {
           "lockfileChanged": "nenhuma cópia com o mesmo lockfile",
           "otherDisk": "outro disco",
           "tooSlow": "demorou demais",
-          "unsafeLinks": "links fora da pasta"
+          "unsafeLinks": "links fora da pasta",
+          "noSpace": "pouco espaço no disco"
         },
         "why": {
           "lockfileChanged": "O {{file}} desta tarefa é diferente no checkout do projeto e nas outras worktrees dele. Uma tarefa da mesma branch já instalada serve de origem para as próximas.",
           "otherDisk": "A worktree está em outro disco; lá a cópia ocuparia espaço de verdade.",
-          "tooSlow": "A cópia passou de 30 s e foi deixada de lado.",
-          "unsafeLinks": "Um link dentro do node_modules aponta para fora da worktree; copiar deixaria a tarefa mexer no projeto."
+          "tooSlow": "A cópia demorou demais e foi deixada de lado.",
+          "unsafeLinks": "Um link dentro do node_modules aponta para fora da worktree; copiar deixaria a tarefa mexer no projeto.",
+          "noSpace": "A cópia deixaria o disco desta máquina com menos de 10 GB livres."
         },
         "installLater": "Rode o install quando precisar.",
         "popoverReady": "Dependências prontas · clonadas em {{seconds}} s",
@@ -5090,6 +5093,8 @@
       },
       "status": {
         "idle": "Nada para entregar ainda",
+        "reading": "Lendo as mudanças…",
+        "unread": "Não deu para ler as mudanças",
         "toCommit_one": "{{count}} arquivo para commitar",
         "toCommit_other": "{{count}} arquivos para commitar",
         "toPush_one": "{{count}} commit para enviar",
@@ -6312,50 +6317,6 @@
     "open": "Atividade, contexto e spec da sessão"
   },
   "codeColumn": {
-    "remote": {
-      "steps": {
-        "commit": "Commitar e enviar",
-        "push": "Enviar",
-        "request": "Criar PR",
-        "merge": "Mesclar"
-      },
-      "confirm": {
-        "commit": {
-          "title": "Commitar e enviar na máquina?",
-          "description_one": "{{count}} arquivo entra no commit, com a mensagem \"{{message}}\", e a branch {{branch}} é enviada. Tudo roda na máquina, com o git dela.",
-          "description_other": "{{count}} arquivos entram no commit, com a mensagem \"{{message}}\", e a branch {{branch}} é enviada. Tudo roda na máquina, com o git dela."
-        },
-        "push": {
-          "title": "Enviar a branch da máquina?",
-          "description": "Os commits da branch {{branch}} são enviados ao remoto, a partir da máquina."
-        },
-        "request": {
-          "title": "Criar o PR pela máquina?",
-          "description": "Abre o pull request de {{branch}} para {{base}} com o título \"{{title}}\", com a conta do forge que está na máquina."
-        },
-        "merge": {
-          "title": "Mesclar pela máquina?",
-          "description": "O pull request de {{branch}} é mesclado em {{base}} com a conta do forge que está na máquina. Isso não se desfaz por aqui."
-        }
-      },
-      "done": {
-        "commit": "Commit feito e enviado na máquina",
-        "push": "Branch enviada pela máquina",
-        "request": "PR criado pela máquina",
-        "merge": "PR mesclado pela máquina"
-      },
-      "failed": {
-        "commit": "A máquina não conseguiu commitar e enviar",
-        "push": "A máquina não conseguiu enviar",
-        "request": "A máquina não conseguiu criar o PR",
-        "merge": "A máquina não conseguiu mesclar"
-      },
-      "title": "Mudanças na máquina",
-      "reading": "Lendo as mudanças na máquina…",
-      "none": "Esta tarefa ainda não mudou nenhum arquivo.",
-      "uncommitted": "Ainda não commitadas",
-      "onBranch": "No branch"
-    },
     "ariaLabel": "Código do projeto",
     "files": "Arquivos",
     "changes": "Mudanças",

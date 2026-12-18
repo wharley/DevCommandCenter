@@ -10,7 +10,6 @@ use std::path::{Path, PathBuf};
 
 use dcc_core::domain::repository::RepositoryId;
 use dcc_core::domain::workspace::WorkspaceId;
-use dcc_core::domain::workspace_bundle::WorkspaceBundleId;
 use dcc_core::ports::WorkspaceRepo;
 use dcc_infra::db::{SqliteSessionRepo, SqliteWorkspaceRepo};
 use dcc_infra::runtime_owner::RuntimeOwner;
@@ -192,9 +191,7 @@ pub struct DeleteTask {
 pub fn delete_task(db_path: &Path, task: &DeleteTask) -> Result<(), DeleteError> {
     // A task that runs on a machine goes there first: deleting only the
     // copy here would leave it running and listed on the machine.
-    if task.bundle_id.is_none()
-        && let Some(machine) = task_machine(db_path, &task.task_id)
-    {
+    if let Some(machine) = task_machine(db_path, &task.task_id) {
         delete_on_machine(&machine, task)?;
         // Its copy here (until F6) goes too; without one, nothing is left.
         if !has_copy(db_path, &task.task_id) {
@@ -244,7 +241,12 @@ fn delete_on_machine(machine: &str, task: &DeleteTask) -> Result<(), DeleteError
             "/api/v1/workspaces/{}/delete",
             crate::data::desktop_api::encode(&task.task_id)
         ),
-        Some(&serde_json::json!({ "discardDelegationChanges": task.discard_child_edits })),
+        Some(&serde_json::json!({
+            "bundleId": task.bundle_id,
+            "deleteRemoteBranches": task.delete_remote_branches,
+            "expectedRemoteTargets": task.remote_targets,
+            "discardDelegationChanges": task.discard_child_edits,
+        })),
         std::time::Duration::from_secs(120),
     ))
 }
@@ -344,41 +346,66 @@ async fn remove_project_with<R: DeletionRuntime>(
     .map(drop)
 }
 
-/// The remote branches the deletion dialog offers to remove with the task:
-/// a multi-project task's are those of the worktrees it created.
+/// The remote branches the deletion dialog offers to remove with the task,
+/// from the computer that has its worktrees.
 pub fn remote_targets(
     db_path: &Path,
     task_id: &str,
     bundle_id: Option<&str>,
 ) -> Vec<WorkspaceRemoteBranchDeletionTarget> {
-    let Ok(repo) = SqliteWorkspaceRepo::open(db_path) else {
-        return Vec::new();
+    let Some(machine) = task_machine(db_path, task_id) else {
+        return block_on(deletion::task_remote_targets(db_path, task_id, bundle_id));
     };
-    let workspaces = match bundle_id {
-        Some(bundle_id) => block_on(deletion::bundle_created_workspaces(
-            &repo,
-            &WorkspaceBundleId(bundle_id.to_string()),
-        ))
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|workspace| workspace.worktree_path.is_some())
-        .collect(),
-        None => block_on(repo.get_workspace(&WorkspaceId(task_id.to_string())))
-            .ok()
-            .flatten()
-            .into_iter()
-            .collect::<Vec<_>>(),
-    };
-    deletion::remote_deletion_targets(&workspaces)
+    ask_machine(
+        &machine,
+        "/api/v1/workspaces/delete-targets",
+        &serde_json::json!({ "workspaceId": task_id, "bundleId": bundle_id }),
+    )
+    .unwrap_or_default()
 }
 
-/// Size and safety of completed tasks' worktrees (read only).
+/// Size and safety of completed tasks' worktrees (read only), each measured
+/// on its own computer. A machine that does not answer leaves its tasks out.
 pub fn cleanup_scan(
     db_path: &Path,
     task_ids: Vec<String>,
 ) -> Result<WorkspaceCleanupScanOutput, String> {
-    let targets = block_on(workspace_cleanup::cleanup_targets(db_path, task_ids))?;
-    workspace_cleanup::measure_cleanup(targets)
+    let mut here = Vec::new();
+    let mut away = std::collections::BTreeMap::<String, Vec<String>>::new();
+    for id in task_ids {
+        match task_machine(db_path, &id) {
+            Some(machine) => away.entry(machine).or_default().push(id),
+            None => here.push(id),
+        }
+    }
+    let targets = block_on(workspace_cleanup::cleanup_targets(db_path, here))?;
+    let mut output = workspace_cleanup::measure_cleanup(targets)?;
+    for (machine, ids) in away {
+        let measured: Option<WorkspaceCleanupScanOutput> = ask_machine(
+            &machine,
+            "/api/v1/workspaces/cleanup-scan",
+            &serde_json::json!({ "workspaceIds": ids }),
+        );
+        if let Some(measured) = measured {
+            output.workspaces.extend(measured.workspaces);
+            output.total_bytes += measured.total_bytes;
+        }
+    }
+    Ok(output)
+}
+
+/// What a machine answers about its tasks; none when it does not.
+fn ask_machine<T: serde::de::DeserializeOwned>(
+    machine: &str,
+    path: &str,
+    body: &serde_json::Value,
+) -> Option<T> {
+    crate::data::desktop_api::DesktopApi::load()?
+        .on_machine(machine)
+        .request_waiting("POST", path, Some(body), std::time::Duration::from_secs(60))
+        .inspect_err(|error| eprintln!("[dcc-native] {path} on the machine: {error}"))
+        .ok()
+        .and_then(|answer| serde_json::from_value(answer).ok())
 }
 
 #[cfg(test)]

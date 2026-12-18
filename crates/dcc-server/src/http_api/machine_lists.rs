@@ -32,7 +32,10 @@ const MACHINES_EVERY: Duration = Duration::from_secs(30);
 /// One read of a machine's list.
 const READ_DEADLINE: Duration = Duration::from_secs(15);
 /// The machine's own lifecycle stream.
-const LIFECYCLE_STREAM: &str = "/api/v1/events/stream?kinds=lifecycle";
+/// With the moments that notify phones (`machine_alerts`).
+const LIFECYCLE_STREAM: &str = "/api/v1/events/stream?kinds=lifecycle&alerts=live";
+/// The same when coming back: first the moments missed meanwhile.
+const LIFECYCLE_STREAM_AGAIN: &str = "/api/v1/events/stream?kinds=lifecycle&alerts=replay";
 
 /// Whether a machine answers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -233,13 +236,19 @@ async fn follow(backend: Arc<HttpBackend>, machine: String) {
     let lists = lists();
     // Away stays away while it is tried again (T3's "Environment
     // disconnected" until it answers); connecting is only the first contact.
+    let mut listened = false;
     while lists.paired(&machine) {
         if !read_list(&backend, &machine).await {
             mark_away(&backend, &machine);
             tokio::time::sleep(RETRY).await;
             continue;
         }
-        listen(&backend, &machine).await;
+        let stream = if listened {
+            LIFECYCLE_STREAM_AGAIN
+        } else {
+            LIFECYCLE_STREAM
+        };
+        listened |= listen(&backend, &machine, stream).await;
     }
 }
 
@@ -290,33 +299,38 @@ fn mark_away(backend: &Arc<HttpBackend>, machine: &str) {
 }
 
 /// Reads the list again on each lifecycle event, and every 30 s; returns
-/// when the stream ends or the machine stops answering.
-async fn listen(backend: &Arc<HttpBackend>, machine: &str) {
+/// when the stream ends or the machine stops answering, saying whether there
+/// was a stream.
+async fn listen(backend: &Arc<HttpBackend>, machine: &str, stream: &str) -> bool {
     let Ok(mut events) = backend
         .machines()
-        .subscribe(machine, LIFECYCLE_STREAM)
+        .subscribe(machine, stream)
         .await
     else {
         // No stream: read again in a while all the same.
         tokio::time::sleep(EVERY).await;
-        return;
+        return false;
     };
     loop {
         if !lists().paired(machine) {
-            return;
+            return true;
         }
         let changed = match tokio::time::timeout(EVERY, events.recv()).await {
+            Ok(Some(StreamItem::Event(event))) if event.event == machine_alerts::EVENT => {
+                machine_alerts::receive(&backend.attention, machine, event.data);
+                false
+            }
             Ok(Some(StreamItem::Event(_))) => true,
             Ok(Some(StreamItem::End(_)) | None) => {
                 mark_away(backend, machine);
-                return;
+                return true;
             }
             // Quiet for 30 s: read again all the same.
             Err(_) => true,
         };
         if changed && !read_list(backend, machine).await {
             mark_away(backend, machine);
-            return;
+            return true;
         }
     }
 }

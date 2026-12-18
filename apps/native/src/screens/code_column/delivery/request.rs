@@ -53,7 +53,7 @@ impl CodeColumn {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(root) = self.root.clone() else {
+        let Some(root) = self.checkout() else {
             return;
         };
         let default_title = self

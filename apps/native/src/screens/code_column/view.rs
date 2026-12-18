@@ -155,10 +155,7 @@ impl Render for CodeColumn {
         self.settle_empty_task(cx);
         let shown = self.shown_tab();
         let body = match shown {
-            // The same tree for a task on another machine, from its listing.
             CodeColumnTab::Files => tree::files_tree(self, cx).into_any_element(),
-            // Its changes are read on the machine.
-            CodeColumnTab::Changes if self.on_machine => super::remote::remote_changes(self, cx),
             CodeColumnTab::Changes => changes::changes(self, window, cx),
             CodeColumnTab::History => history::history(self, window, cx),
         };
@@ -176,7 +173,7 @@ impl Render for CodeColumn {
             .bg(colors.sidebar)
             .child(header)
             .children(super::machine_band::machine_band(
-                self.machine_root.as_deref(),
+                self.root.as_deref(),
                 cx,
             ))
             .child(body)

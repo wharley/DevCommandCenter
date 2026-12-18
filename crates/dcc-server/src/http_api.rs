@@ -105,6 +105,7 @@ mod machines;
 mod screen_only;
 mod servers;
 mod mcp;
+mod git_checkout;
 mod git_history_place;
 mod lsp_remote;
 mod task_conversation;
@@ -112,6 +113,7 @@ mod task_list;
 mod task_action;
 pub(crate) mod machine_lists;
 mod machine_join;
+mod machine_alerts;
 mod machine_attachments;
 mod mcp_own_client;
 mod rules_checkout;
@@ -269,6 +271,9 @@ enum HttpStreamPayload {
     /// `event: machine-lists`: a paired machine's tasks or reach changed
     /// (`machine_lists`); the readers read `/api/v1/machine-lists` again.
     MachineLists,
+    /// `event: attention`: a moment that notifies phones, for the computer
+    /// that asked for them (`machine_alerts`).
+    Attention(Value),
 }
 
 impl HttpStreamItem {
@@ -325,6 +330,8 @@ pub struct HttpBackend {
     workspace: dcc_tauri::state::WorkspaceCommandState,
     events: tokio::sync::broadcast::Sender<HttpStreamItem>,
     attention: tokio::sync::broadcast::Sender<crate::remote_push::Attention>,
+    /// The last of them, for a computer that comes back (`machine_alerts`).
+    recent_alerts: Arc<machine_alerts::RecentAlerts>,
     /// Browser and computer-use requests from agents (`agent_requests`).
     agent_requests: OnceLock<Arc<dyn crate::agent_requests::AgentRequestSource>>,
     /// The agents' clock (`agent_clock`), for "Rodar agora" and "Ler agora".
@@ -378,6 +385,7 @@ impl HttpBackend {
             sessions,
             events,
             attention,
+            recent_alerts: Arc::default(),
             _bus: bus,
             terminals: false,
             desktop_terminals: OnceLock::new(),
@@ -411,6 +419,7 @@ impl HttpBackend {
             sessions,
             events,
             attention,
+            recent_alerts: Arc::default(),
             _bus: bus,
             terminals: true,
             desktop_terminals: OnceLock::new(),
@@ -499,6 +508,12 @@ impl HttpBackend {
             self.workspace.clone(),
             self.attention.clone(),
             Arc::downgrade(hub),
+        );
+        machine_alerts::relay(
+            self.workspace.db_path.clone(),
+            self.attention.subscribe(),
+            self.events.clone(),
+            self.recent_alerts.clone(),
         );
     }
 
@@ -1393,6 +1408,7 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .merge(machines::routes())
         .merge(cli_updates::routes())
         .merge(cli_upkeep::routes())
+        .merge(git_checkout::routes())
         .merge(git_history_place::routes())
         .merge(lsp_remote::routes())
         .merge(task_conversation::routes())
@@ -2372,6 +2388,9 @@ struct EventsStreamQuery {
     kinds: Option<String>,
     /// The phone's cursor, passed on to a machine's session stream.
     after: Option<String>,
+    /// `live` or `replay`: also the moments that notify phones, the last
+    /// ones first with `replay` (`machine_alerts`).
+    alerts: Option<String>,
 }
 
 /// The events `kinds=lifecycle` keeps: those that move a task between
@@ -2411,6 +2430,7 @@ fn events_stream_frame(
     message: Result<HttpStreamItem, BroadcastStreamRecvError>,
     session_filter: Option<&str>,
     lifecycle_only: bool,
+    alerts: bool,
 ) -> Option<Event> {
     match message {
         Ok(item) => {
@@ -2429,6 +2449,10 @@ fn events_stream_frame(
                     return session_filter
                         .is_none()
                         .then(|| Event::default().event("machine-lists").data("{}"));
+                }
+                // Only for who asked.
+                HttpStreamPayload::Attention(alert) => {
+                    return alerts.then(|| machine_alerts::frame(alert));
                 }
             };
             if session_filter.is_some() && event.session_id() != session_filter {
@@ -2459,6 +2483,11 @@ async fn events_stream_handler(
     let receiver = backend.events.subscribe();
     let session_filter = query.session_id.filter(|id| !id.is_empty());
     let lifecycle_only = query.kinds.as_deref() == Some("lifecycle");
+    let alerts = query.alerts.is_some();
+    let missed = match query.alerts.as_deref() {
+        Some("replay") => backend.recent_alerts.missed(),
+        _ => Vec::new(),
+    };
     // A machine's task: its machine's own stream.
     if let Some(session) = session_filter.as_deref() {
         if let Some(stream) =
@@ -2472,9 +2501,19 @@ async fn events_stream_handler(
         }
     }
     let stream: machine_forward::EventStream =
-        Box::pin(BroadcastStream::new(receiver).filter_map(move |message| {
-            events_stream_frame(message, session_filter.as_deref(), lifecycle_only).map(Ok)
-        }));
+        Box::pin(
+            tokio_stream::iter(missed)
+                .map(|alert| Ok(machine_alerts::frame(&alert)))
+                .chain(BroadcastStream::new(receiver).filter_map(move |message| {
+                    events_stream_frame(
+                        message,
+                        session_filter.as_deref(),
+                        lifecycle_only,
+                        alerts,
+                    )
+                    .map(Ok)
+                })),
+        );
 
     Ok(Sse::new(stream).keep_alive(
         KeepAlive::new()
@@ -4747,6 +4786,31 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
+    async fn only_who_asked_hears_the_moments_that_notify_phones() {
+        let fixture = embedded_fixture().await;
+        let uri = "/api/v1/events/stream?kinds=lifecycle";
+        let mut phone = open_stream(&fixture.app, uri).await;
+        let mut computer = open_stream(&fixture.app, &format!("{uri}&alerts=live")).await;
+        let events = &fixture.backend.events;
+        let alert = json!({ "key": "turn:s:t" });
+        events
+            .send(HttpStreamItem {
+                payload: HttpStreamPayload::Attention(alert),
+                durable: None,
+            })
+            .unwrap();
+        let turn = CoreEvent::SessionTurnCompleted {
+            session_id: "s".into(),
+            turn_id: "t".into(),
+        };
+        events.send(HttpStreamItem::core(turn, None)).unwrap();
+        let seen = read_until(&mut computer, "sessionTurnCompleted").await;
+        assert!(seen.contains("event: attention"), "{seen}");
+        let seen = read_until(&mut phone, "sessionTurnCompleted").await;
+        assert!(!seen.contains("event: attention"), "{seen}");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
     async fn falling_behind_the_stream_sends_resync_instead_of_dropping() {
         let fixture = embedded_fixture().await;
         let mut body = open_stream(&fixture.app, "/api/v1/events/stream").await;
@@ -6598,6 +6662,51 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK, "{read}");
         assert_eq!(read, json!({ "rules": [], "present": [] }));
+        // What a paired desktop's code column shows of it.
+        std::fs::write(repo.join("novo.txt"), "oi\n").unwrap();
+        let ask = |read: &'static str, body: Value| {
+            let app = &fixture.app;
+            async move {
+                let (status, answer) =
+                    post_json(app, &format!("/api/v1/git/checkout/{read}"), body).await;
+                assert_eq!(status, StatusCode::OK, "{read}: {answer}");
+                answer
+            }
+        };
+        let read = ask("status", json!({ "workspaceRoot": root })).await;
+        assert_eq!(read["unstaged"][0]["path"], "novo.txt");
+        assert_eq!(read["currentBranch"], "feat");
+        let read = ask("files", json!({ "workspaceRoot": root })).await;
+        assert!(read["tracked"].as_array().unwrap().contains(&json!("novo.txt")));
+        let read = ask("branch-diff", json!({ "workspaceRoot": root })).await;
+        assert_eq!(read["baseBranch"], "main", "{read}");
+        let read = ask(
+            "preview",
+            json!({ "workspaceRoot": root, "path": "novo.txt", "status": "?", "scope": "unstaged" }),
+        )
+        .await;
+        assert_eq!((&read["original"], &read["modified"]), (&json!(""), &json!("b2kK")));
+        let read = ask("delivery", json!({ "workspaceRoot": root, "branch": "feat" })).await;
+        assert_eq!(read["task"]["rootPath"], json!(root), "{read}");
+        let id = read["task"]["id"].clone();
+        let read = ask("projects", json!({ "workspaceId": id })).await;
+        assert_eq!(read, json!([]), "a task with one project");
+        // What the delete dialog says of it: its disk and its remote branches.
+        let (status, read) = post_json(
+            &fixture.app,
+            "/api/v1/workspaces/cleanup-scan",
+            json!({ "workspaceIds": [id] }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{read}");
+        assert_eq!(read["workspaces"][0]["workspaceId"], id, "{read}");
+        let (status, read) = post_json(
+            &fixture.app,
+            "/api/v1/workspaces/delete-targets",
+            json!({ "workspaceId": id, "bundleId": null }),
+        )
+        .await;
+        assert_eq!((status, read), (StatusCode::OK, json!([])), "no remote");
         // A folder that is no task's checkout is refused.
         let other = tempfile::tempdir().expect("other");
         let (status, _) = post_json(

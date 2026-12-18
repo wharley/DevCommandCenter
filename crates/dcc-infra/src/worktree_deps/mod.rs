@@ -1,16 +1,20 @@
 //! A3: a new worktree starts with the source checkout's `node_modules`.
 //!
 //! From the project's checkout, else from another worktree of the project
-//! (`sources`). Only when every lockfile matches byte for byte, and only as a
+//! (`sources`). Only when every lockfile matches byte for byte, as a
 //! copy-on-write clone (APFS `clonefile` on macOS, `cp --reflink=always` on
-//! Linux): a clone costs no disk until a file changes. With no clone
-//! support nothing is copied, never a full copy.
+//! Linux): a clone costs no disk until a file changes. A Linux disk that
+//! cannot clone (ext4, the usual one on a server) gets a full copy (`copy`);
+//! a Mac volume that cannot gets nothing.
 //!
 //! Runs after the task exists and never fails it. The tree is cloned into a
 //! staging folder next to the worktree, checked (no link may point outside
 //! the worktree), and published with an exclusive rename: whatever the
 //! agent installed meanwhile wins, nothing is ever replaced.
 
+#[cfg(any(target_os = "linux", all(unix, test)))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod copy;
 mod links;
 mod lockfiles;
 mod platform;
@@ -24,9 +28,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use dcc_core::domain::dependency_clone::SkipReason;
+use dcc_core::domain::dependency_clone::{CloneKind, SkipReason};
 
-/// The whole clone, check and publish.
+/// The whole clone, check and publish; a full copy has its own (`copy`).
 pub const DEADLINE: Duration = Duration::from_secs(30);
 const NODE_MODULES: &str = "node_modules";
 const STAGING_PREFIX: &str = ".dcc-deps-";
@@ -57,7 +61,11 @@ pub struct ClonePlan {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Cloned {
-    Ready { folders: usize, millis: u64 },
+    Ready {
+        folders: usize,
+        millis: u64,
+        kind: CloneKind,
+    },
     Skip(SkipReason),
     Nothing,
 }
@@ -133,6 +141,16 @@ pub fn clone(plan: &ClonePlan, deadline: Duration) -> Cloned {
 
 fn clone_into(plan: &ClonePlan, staging: &Path, started: Instant, until: Instant) -> Cloned {
     let mut staged = Vec::new();
+    #[cfg(target_os = "linux")]
+    let mut until = until;
+    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+    let mut kind = if cfg!(target_os = "macos") {
+        CloneKind::Apfs
+    } else {
+        CloneKind::Reflink
+    };
+    #[cfg(target_os = "linux")]
+    let mut turn = None;
     for (index, folder) in plan.folders.iter().enumerate() {
         if Instant::now() > until {
             return Cloned::Skip(SkipReason::TooSlow);
@@ -142,6 +160,24 @@ fn clone_into(plan: &ClonePlan, staging: &Path, started: Instant, until: Instant
         match platform::clone_tree(&from, &copy) {
             Ok(()) => {}
             Err(platform::CloneError::OtherDisk) => return Cloned::Skip(SkipReason::OtherDisk),
+            #[cfg(target_os = "linux")]
+            Err(platform::CloneError::Unsupported) => {
+                if turn.is_none() {
+                    kind = CloneKind::Copy;
+                    until = started + copy::DEADLINE;
+                    turn = Some(copy::turn());
+                }
+                match copy::tree(&from, &copy, until) {
+                    Ok(()) => {}
+                    Err(copy::Problem::NoSpace) => return Cloned::Skip(SkipReason::NoSpace),
+                    Err(copy::Problem::TooSlow) => return Cloned::Skip(SkipReason::TooSlow),
+                    Err(copy::Problem::Failed(error)) => {
+                        eprintln!("[dcc] dependencies: {} not copied: {error}", from.display());
+                        return Cloned::Nothing;
+                    }
+                }
+            }
+            #[cfg(not(target_os = "linux"))]
             Err(platform::CloneError::Unsupported) => return Cloned::Nothing,
             Err(platform::CloneError::Failed(error)) => {
                 eprintln!("[dcc] dependencies: {} not cloned: {error}", from.display());
@@ -190,6 +226,7 @@ fn clone_into(plan: &ClonePlan, staging: &Path, started: Instant, until: Instant
     Cloned::Ready {
         folders: published,
         millis: started.elapsed().as_millis() as u64,
+        kind,
     }
 }
 

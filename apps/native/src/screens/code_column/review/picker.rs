@@ -59,10 +59,10 @@ impl CodeColumn {
 
     /// The candidates for `query`, after the debounce while typing.
     fn search_reviewers(&mut self, query: String, debounce: bool, cx: &mut Context<Self>) {
-        let (Some(root), Some(number)) = (self.root.clone(), self.reviewed_number()) else {
+        let (Some(root), Some(number)) = (self.checkout(), self.reviewed_number()) else {
             return;
         };
-        let api = self.review_api();
+        let api = self.api();
         let login = self.review.login();
         let Some(picker) = self.review.picker.as_mut() else {
             return;

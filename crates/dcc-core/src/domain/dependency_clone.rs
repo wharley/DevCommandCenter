@@ -1,6 +1,6 @@
 //! A3: a new worktree gets the project's `node_modules` (from its checkout,
-//! else from another of its worktrees) as a copy-on-write clone when the
-//! lockfiles match. The clone runs after the task is created; its progress
+//! else from another of its worktrees) when the lockfiles match: a
+//! copy-on-write clone, or a full copy on a server whose disk cannot clone. The clone runs after the task is created; its progress
 //! and outcome live as one step of the task's setup report, read by the
 //! composer's rail ("Dependências prontas").
 
@@ -23,6 +23,18 @@ pub enum SkipReason {
     TooSlow,
     /// A link inside points outside the worktree.
     UnsafeLinks,
+    /// A full copy would leave the disk short.
+    NoSpace,
+}
+
+/// How the folder came.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CloneKind {
+    Apfs,
+    Reflink,
+    /// A copy that takes its whole size on disk.
+    Copy,
 }
 
 /// The step's state, kept as JSON in its `detail`.
@@ -40,6 +52,9 @@ pub enum DependencyClone {
         /// project's checkout could not serve.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from: Option<String>,
+        /// None in a step written before it was kept.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<CloneKind>,
         at: i64,
     },
     Skipped {
@@ -96,12 +111,14 @@ mod tests {
                 folders: 3,
                 millis: 2140,
                 from: None,
+                kind: None,
                 at: 12,
             },
             DependencyClone::Ready {
                 folders: 1,
                 millis: 900,
                 from: Some("/w/older".into()),
+                kind: Some(CloneKind::Copy),
                 at: 13,
             },
             DependencyClone::Skipped {

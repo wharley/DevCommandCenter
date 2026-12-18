@@ -3,7 +3,7 @@
 use std::path::Path;
 
 pub(super) enum CloneError {
-    /// The volume can't clone (not APFS, no reflink): no copy at all.
+    /// The volume can't clone (not APFS, no reflink).
     Unsupported,
     OtherDisk,
     Failed(String),

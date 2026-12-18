@@ -10,7 +10,7 @@ use gpui::{App, AppContext, Context, Focusable, SharedString, Window};
 
 use super::super::CodeColumn;
 use super::{Confirm, Preview, PreviewOrigin};
-use crate::data::desktop_api::{ApiError, DesktopApi};
+use crate::data::desktop_api::ApiError;
 use crate::i18n::{Args, Translate};
 use crate::ui::text_area::TextArea;
 use crate::ui::{ToastKind, Toaster};
@@ -55,13 +55,6 @@ fn checks_report(
 }
 
 impl CodeColumn {
-    pub(super) fn api(&self) -> Result<DesktopApi, ApiError> {
-        self.endpoint
-            .clone()
-            .or_else(DesktopApi::load)
-            .ok_or(ApiError::DesktopClosed)
-    }
-
     pub(super) fn task_id(&self) -> Option<String> {
         self.delivery.task.as_ref().map(|task| task.id.0.clone())
     }
@@ -503,7 +496,7 @@ impl CodeColumn {
                 crate::screens::sidebar::merged::MergedTask {
                     id: task.id.0.clone(),
                     name: task.name.clone().unwrap_or_default(),
-                    checkout: task.root_path.clone(),
+                    checkout: self.beside(&task.root_path),
                     number,
                 },
             ));
@@ -529,14 +522,13 @@ impl CodeColumn {
 
     /// The status, branch and pull request read again after a step.
     pub(crate) fn refresh_git(&mut self, cx: &mut Context<Self>) {
-        let Some(root) = self.root.clone() else {
+        let (Some(root), Some(Ok(reads))) = (self.root.clone(), self.reads()) else {
             return;
         };
         cx.spawn(async move |this, cx| {
-            let path = root.clone();
             let status = cx
                 .background_executor()
-                .spawn(async move { dcc_infra::workspace_git::read_workspace_git_status(&path) })
+                .spawn(async move { reads.status() })
                 .await;
             let _ = this.update(cx, |column, cx| {
                 if column.root.as_deref() != Some(root.as_str()) {

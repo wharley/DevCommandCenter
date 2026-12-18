@@ -10,9 +10,6 @@ pub(crate) mod history;
 mod machine_band;
 mod place;
 mod recap;
-mod remote;
-mod remote_delivery;
-mod remote_files;
 pub(crate) mod review;
 mod status_beat;
 mod tree;
@@ -23,6 +20,8 @@ pub use delegation::{Reviewable, reviewables};
 pub use tree::DraggedFile;
 #[cfg(test)]
 mod delegation_tests;
+#[cfg(test)]
+mod machine_tests;
 #[cfg(test)]
 mod recap_tests;
 #[cfg(test)]
@@ -116,13 +115,9 @@ pub(crate) enum Loaded<T> {
 }
 
 pub struct CodeColumn {
+    /// The task's checkout as this app keeps it: a folder of this Mac, or a
+    /// machine's marked with the machine (`place`).
     pub(crate) root: Option<String>,
-    /// The task on screen runs on another machine (`root` is then none).
-    pub(crate) on_machine: bool,
-    /// That task's folder on its machine, as the mirror stores it.
-    pub(crate) machine_root: Option<String>,
-    /// That task's changes, read on its machine.
-    pub(crate) remote: remote::Remote,
     pub(crate) tab: CodeColumnTab,
     /// This task has nothing to deliver and shows its files (`empty_task`).
     pub(crate) files_while_empty: Option<bool>,
@@ -198,9 +193,6 @@ impl CodeColumn {
     pub fn new(tab: CodeColumnTab, cx: &mut Context<Self>) -> Self {
         Self {
             root: None,
-            on_machine: false,
-            machine_root: None,
-            remote: remote::Remote::default(),
             tab,
             files: Loaded::Pending,
             tree: Arc::default(),
@@ -268,18 +260,9 @@ impl CodeColumn {
         let root = root
             .map(|root| root.trim().to_string())
             .filter(|root| !root.is_empty());
-        // A task on another machine has no folder here: nothing is read,
-        // and the column says where its files are.
-        let on_machine = root
-            .as_deref()
-            .is_some_and(|root| crate::data::task_place::TaskPlace::machine_of(root).is_some());
-        let machine_root = root.clone().filter(|_| on_machine);
-        let root = root.filter(|_| !on_machine);
-        if root == self.root && machine_root == self.machine_root {
+        if root == self.root {
             return;
         }
-        self.on_machine = on_machine;
-        self.machine_root = machine_root;
         self.root = root;
         self.files = Loaded::Pending;
         self.tree = Arc::default();
@@ -330,7 +313,7 @@ impl CodeColumn {
             return;
         }
         self.selected = path.clone();
-        if let (Some(path), Some(root)) = (path, self.tree_root()) {
+        if let (Some(path), Some(root)) = (path, self.root.clone()) {
             let open = self.expanded.entry(root).or_default();
             open.extend(ancestor_folder_paths(&path));
             self.sync_rows();
@@ -341,29 +324,20 @@ impl CodeColumn {
         cx.notify();
     }
 
-    /// "Mudanças" carries the count of changed files.
-    /// Files with uncommitted work: this Mac's status, or what the task's
-    /// machine last said.
+    /// "Mudanças" carries the count of changed files: those with
+    /// uncommitted work.
     pub fn change_count(&self) -> usize {
-        let files: HashSet<&str> = match (&self.status, &self.remote.changes) {
-            (Some(status), _) => status
-                .staged
-                .iter()
-                .chain(&status.unstaged)
-                .map(|entry| entry.path.as_str())
-                .collect(),
-            (None, Some(Ok(changes))) => changes
-                .changes
-                .iter()
-                .map(|change| change.path.as_str())
-                .collect(),
-            _ => HashSet::new(),
-        };
+        let files: HashSet<&str> = self
+            .status
+            .iter()
+            .flat_map(|status| status.staged.iter().chain(&status.unstaged))
+            .map(|entry| entry.path.as_str())
+            .collect();
         files.len()
     }
 
     fn open_folders(&self) -> HashSet<String> {
-        self.tree_root()
+        self.root.clone()
             .as_ref()
             .and_then(|root| self.expanded.get(root))
             .cloned()
@@ -395,7 +369,7 @@ impl CodeColumn {
     }
 
     pub(crate) fn toggle_folder(&mut self, path: &str, cx: &mut Context<Self>) {
-        let Some(root) = self.tree_root() else {
+        let Some(root) = self.root.clone() else {
             return;
         };
         let open = self.expanded.entry(root).or_default();
@@ -407,7 +381,7 @@ impl CodeColumn {
     }
 
     pub(crate) fn set_folder_open(&mut self, path: &str, open: bool, cx: &mut Context<Self>) {
-        let Some(root) = self.tree_root() else {
+        let Some(root) = self.root.clone() else {
             return;
         };
         let folders = self.expanded.entry(root).or_default();
@@ -433,35 +407,32 @@ impl CodeColumn {
     }
 
     fn load_files(&mut self, cx: &mut Context<Self>) {
-        let Some(root) = self.root.clone() else {
+        let (Some(root), Some(reads)) = (self.root.clone(), self.reads()) else {
             return;
         };
         self._files = Some(cx.spawn(async move |this, cx| {
-            let path = root.clone();
             let listed = cx
                 .background_executor()
-                .spawn(async move {
-                    let tracked = dcc_infra::workspace_git::git_tracked_files(&path)?;
-                    let ignored = dcc_infra::workspace_git::git_ignored_files(&path)?;
-                    Ok::<_, String>((tracked, ignored))
-                })
+                .spawn(async move { reads.map_err(|error| error.to_string())?.files() })
                 .await;
             let _ = this.update(cx, |column, cx| {
                 if column.root.as_deref() != Some(root.as_str()) {
                     return;
                 }
                 column.files = match listed {
-                    Ok((tracked, ignored)) => {
+                    Ok(listed) => {
                         // Ignored files (`.env`) show too, dimmed, as editors do.
-                        let ignored_set: HashSet<String> = ignored.iter().cloned().collect();
-                        let mut paths = tracked;
-                        paths.extend(ignored);
+                        let ignored_set: HashSet<String> = listed.ignored.iter().cloned().collect();
+                        let mut paths = listed.tracked;
+                        paths.extend(listed.ignored);
                         column.tree = Arc::new(build_code_tree(&paths));
                         Loaded::Ready(Files {
                             paths,
                             ignored: ignored_set,
                         })
                     }
+                    // What was read before stays when a later read fails.
+                    Err(_) if matches!(column.files, Loaded::Ready(_)) => return,
                     Err(error) => Loaded::Failed(error),
                 };
                 column.sync_rows();
@@ -481,9 +452,9 @@ impl CodeColumn {
     /// Git status every ten seconds; when a file appears or goes away the
     /// file list is read again (an agent created or deleted something).
     fn status_loop(&self, cx: &mut Context<Self>) -> Task<()> {
-        let root = self.root.clone();
+        let (root, reads) = (self.root.clone(), self.reads());
         cx.spawn(async move |this, cx| {
-            let Some(root) = root else {
+            let (Some(root), Some(Ok(reads))) = (root, reads) else {
                 return;
             };
             loop {
@@ -495,7 +466,7 @@ impl CodeColumn {
                     cx.background_executor().timer(GIT_EVERY).await;
                     continue;
                 }
-                let path = root.clone();
+                let reads = reads.clone();
                 // A read after the first one runs the header's line (`isFetching`).
                 let _ = this.update(cx, |column, cx| {
                     if column.status.is_some() && column.tab == CodeColumnTab::Changes {
@@ -505,9 +476,7 @@ impl CodeColumn {
                 });
                 let status = cx
                     .background_executor()
-                    .spawn(
-                        async move { dcc_infra::workspace_git::read_workspace_git_status(&path) },
-                    )
+                    .spawn(async move { reads.status() })
                     .await;
                 let alive = this.update(cx, |column, cx| {
                     column.delivery.reading = false;

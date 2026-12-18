@@ -6,11 +6,14 @@
 //! local reads the worktree, a remote one calls `git.history` on its
 //! runtime). No screen picks the path itself.
 
+use std::path::PathBuf;
+
 use dcc_core::domain::git_history::{Blame, CommitDetail, CommitFileTexts, LogPage, LogQuery};
 use dcc_core::domain::project_rules::ProjectRule;
 use serde::Deserialize;
 use serde_json::json;
 
+use super::checkout_reads::CheckoutReads;
 use super::desktop_api::{ApiError, DesktopApi};
 use super::task_place::TaskPlace;
 
@@ -81,13 +84,9 @@ pub fn commit(place: &TaskPlace, sha: &str) -> Result<(CommitDetail, Option<Stri
 pub fn tracked_files(place: &TaskPlace) -> Result<Vec<String>, String> {
     match place.local_root() {
         Some(root) => dcc_infra::workspace_git::git_tracked_files(root),
-        None => {
-            let task = place.task.as_deref().ok_or("sem a tarefa para perguntar")?;
-            machine(place)?
-                .remote_tree(task)
-                .map(|tree| tree.tracked)
-                .map_err(said)
-        }
+        None => CheckoutReads::at(place, PathBuf::new())?
+            .files()
+            .map(|files| files.tracked),
     }
 }
 
@@ -125,40 +124,6 @@ pub fn rules_inputs(
     Some((rules, present))
 }
 
-/// The base and each file of the branch with its status.
-pub type BranchDiff = (Option<String>, Vec<(String, String)>);
-
-/// What the task's branch has over its base, as
-/// `workspace_git_branch_diff` reads it here.
-pub fn branch_diff(place: &TaskPlace, db_path: &std::path::Path) -> Result<BranchDiff, String> {
-    match place.local_root() {
-        Some(root) => {
-            let diff = futures::executor::block_on(
-                dcc_infra::workspace_git::workspace_git_branch_diff(db_path, root),
-            )?;
-            let files = diff
-                .changes
-                .into_iter()
-                .map(|entry| (entry.path, entry.status))
-                .collect();
-            Ok((diff.base_branch, files))
-        }
-        None => {
-            let task = place.task.as_deref().ok_or("sem a tarefa para perguntar")?;
-            let read = machine(place)?.remote_changes(task).map_err(said)?;
-            let files = read
-                .branch_changes
-                .into_iter()
-                .map(|change| (change.path, change.status))
-                .collect();
-            Ok((
-                Some(read.base_branch).filter(|base| !base.is_empty()),
-                files,
-            ))
-        }
-    }
-}
-
 /// Authors' pictures by commit (GitHub only; none elsewhere).
 pub fn avatars(place: &TaskPlace, shas: &[String]) -> std::collections::HashMap<String, String> {
     match place.local_root() {
@@ -179,24 +144,17 @@ pub fn avatars(place: &TaskPlace, shas: &[String]) -> std::collections::HashMap<
 
 /// Files with uncommitted work ("há N mudanças não commitadas").
 pub fn uncommitted_count(place: &TaskPlace) -> usize {
-    match place.local_root() {
-        Some(root) => dcc_infra::workspace_git::read_workspace_git_status(root)
-            .map(|status| {
-                status
-                    .staged
-                    .iter()
-                    .chain(&status.unstaged)
-                    .map(|entry| entry.path.clone())
-                    .collect::<std::collections::HashSet<_>>()
-                    .len()
-            })
-            .unwrap_or(0),
-        None => place
-            .task
-            .as_deref()
-            .and_then(|task| machine(place).ok()?.remote_changes(task).ok())
-            .map_or(0, |changes| changes.changes.len()),
-    }
+    CheckoutReads::at(place, PathBuf::new())
+        .and_then(|reads| reads.status())
+        .map_or(0, |status| {
+            status
+                .staged
+                .iter()
+                .chain(&status.unstaged)
+                .map(|entry| &entry.path)
+                .collect::<std::collections::HashSet<_>>()
+                .len()
+        })
 }
 
 pub fn commit_file(

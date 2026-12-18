@@ -189,7 +189,8 @@ impl RecapPipeline {
 }
 
 /// The `[delivery]` table of `.dcc.toml`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct RecapDeliveryPolicy {
     pub minimum_approvals: i64,
     pub require_pipeline: bool,

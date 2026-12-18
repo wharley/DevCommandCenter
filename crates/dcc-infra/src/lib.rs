@@ -49,6 +49,7 @@ pub mod project_rules;
 pub mod prompt_attachments;
 pub mod runtime_owner;
 pub mod skills;
+pub mod task_checkout;
 pub mod skills_context;
 pub mod usage_limit_settings;
 pub mod usage_logs;

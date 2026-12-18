@@ -3078,18 +3078,21 @@
         "readyHintFrom_other": "node_modules cloned from another worktree of the project ({{folder}}) in {{seconds}} s · {{count}} folders: the project's checkout has another lockfile.",
         "readyNoteApfs": "APFS clone: it only takes disk space when a file changes.",
         "readyNoteReflink": "Reflink copy: it only takes disk space when a file changes.",
+        "readyNoteCopy": "Full copy: this machine's disk cannot clone. The space comes back when the task is deleted.",
         "skipped": "Dependencies not copied · {{reason}}",
         "reason": {
           "lockfileChanged": "no copy with the same lockfile",
           "otherDisk": "another disk",
           "tooSlow": "took too long",
-          "unsafeLinks": "links outside the folder"
+          "unsafeLinks": "links outside the folder",
+          "noSpace": "low disk space"
         },
         "why": {
           "lockfileChanged": "This task's {{file}} differs from the project's checkout and its other worktrees. A task from the same branch, once installed, becomes the source for the next ones.",
           "otherDisk": "The worktree is on another disk, where a copy would take real space.",
-          "tooSlow": "The copy took over 30 s and was dropped.",
-          "unsafeLinks": "A link inside node_modules points outside the worktree; copying it would let the task touch the project."
+          "tooSlow": "The copy took too long and was dropped.",
+          "unsafeLinks": "A link inside node_modules points outside the worktree; copying it would let the task touch the project.",
+          "noSpace": "The copy would leave this machine's disk with less than 10 GB free."
         },
         "installLater": "Run the install when you need it.",
         "popoverReady": "Dependencies ready · cloned in {{seconds}} s",
@@ -5090,6 +5093,8 @@
       },
       "status": {
         "idle": "Nothing to deliver yet",
+        "reading": "Reading the changes…",
+        "unread": "Couldn't read the changes",
         "toCommit_one": "{{count}} file to commit",
         "toCommit_other": "{{count}} files to commit",
         "toPush_one": "{{count}} commit to push",
@@ -6312,50 +6317,6 @@
     "open": "Session activity, context and spec"
   },
   "codeColumn": {
-    "remote": {
-      "steps": {
-        "commit": "Commit and push",
-        "push": "Push",
-        "request": "Create PR",
-        "merge": "Merge"
-      },
-      "confirm": {
-        "commit": {
-          "title": "Commit and push on the machine?",
-          "description_one": "{{count}} file goes into the commit, with the message \"{{message}}\", and the branch {{branch}} is pushed. It all runs on the machine, with its git.",
-          "description_other": "{{count}} files go into the commit, with the message \"{{message}}\", and the branch {{branch}} is pushed. It all runs on the machine, with its git."
-        },
-        "push": {
-          "title": "Push the machine's branch?",
-          "description": "The commits of {{branch}} are pushed to the remote, from the machine."
-        },
-        "request": {
-          "title": "Create the PR from the machine?",
-          "description": "Opens the pull request of {{branch}} into {{base}} titled \"{{title}}\", with the forge account on the machine."
-        },
-        "merge": {
-          "title": "Merge from the machine?",
-          "description": "The pull request of {{branch}} is merged into {{base}} with the forge account on the machine. This cannot be undone from here."
-        }
-      },
-      "done": {
-        "commit": "Committed and pushed on the machine",
-        "push": "Branch pushed by the machine",
-        "request": "PR created by the machine",
-        "merge": "PR merged by the machine"
-      },
-      "failed": {
-        "commit": "The machine could not commit and push",
-        "push": "The machine could not push",
-        "request": "The machine could not create the PR",
-        "merge": "The machine could not merge"
-      },
-      "title": "Changes on the machine",
-      "reading": "Reading the changes on the machine…",
-      "none": "This task has not changed any file yet.",
-      "uncommitted": "Not committed yet",
-      "onBranch": "On the branch"
-    },
     "ariaLabel": "Project code",
     "files": "Files",
     "changes": "Changes",

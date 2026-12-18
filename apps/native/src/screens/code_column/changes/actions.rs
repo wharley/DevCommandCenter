@@ -7,14 +7,16 @@ use gpui::{App, Context};
 
 use super::super::CodeColumn;
 use super::Scope;
-use crate::data::desktop_api::{ApiError, DesktopApi, GitAction};
+use crate::data::desktop_api::{ApiError, GitAction};
 use crate::i18n::Translate;
 use crate::ui::Toaster;
 
 impl CodeColumn {
     /// Runs the steps in order, stopping at the first failure.
     pub(crate) fn run_git(&mut self, steps: Vec<(GitAction, String)>, cx: &mut Context<Self>) {
-        let Some(root) = self.root.clone() else {
+        let (Some(root), Some(checkout), Some(reads)) =
+            (self.root.clone(), self.checkout(), self.reads())
+        else {
             return;
         };
         if self.changes.busy || steps.is_empty() {
@@ -22,21 +24,19 @@ impl CodeColumn {
         }
         self.changes.busy = true;
         cx.notify();
-        let endpoint = self.endpoint.clone();
+        let api = self.api();
         self._git = Some(cx.spawn(async move |this, cx| {
-            let path = root.clone();
             let (result, status) = cx
                 .background_executor()
                 .spawn(async move {
-                    let result = endpoint
-                        .or_else(DesktopApi::load)
-                        .ok_or(ApiError::DesktopClosed)
-                        .and_then(|api| {
-                            steps
-                                .iter()
-                                .try_for_each(|(action, file)| api.git_action(*action, &path, file))
-                        });
-                    let status = dcc_infra::workspace_git::read_workspace_git_status(&path);
+                    let result = api.and_then(|api| {
+                        steps
+                            .iter()
+                            .try_for_each(|(action, file)| api.git_action(*action, &checkout, file))
+                    });
+                    let status = reads
+                        .map_err(|error| error.to_string())
+                        .and_then(|reads| reads.status());
                     (result, status)
                 })
                 .await;

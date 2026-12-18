@@ -3,6 +3,7 @@
 //! the line under them saying where things stand.
 
 use dcc_core::domain::commit_mode::CommitMode;
+use dcc_core::domain::execution_dock::DockGitState;
 use gpui::{AnyElement, Context, SharedString};
 
 use super::super::CodeColumn;
@@ -77,6 +78,16 @@ pub(super) fn rail_strip(
     delivery_rail("delivery-rail", steps, cx)
 }
 
+/// "Nothing to deliver" is only true of a checkout that was read: a machine
+/// takes a moment to answer, or does not answer at all.
+fn unread_key(column: &CodeColumn) -> Option<&'static str> {
+    match column.dock_git_state() {
+        DockGitState::Loading => Some("commit.rail.status.reading"),
+        DockGitState::Error if column.status.is_none() => Some("commit.rail.status.unread"),
+        _ => None,
+    }
+}
+
 /// Where things stand, and the approvals beside it when the forge counts
 /// them and the merge still waits.
 pub(super) fn standing_text(
@@ -84,6 +95,11 @@ pub(super) fn standing_text(
     rail: &Rail,
     cx: &gpui::App,
 ) -> (SharedString, Option<SharedString>) {
+    if rail.standing == Standing::Idle
+        && let Some(key) = unread_key(column)
+    {
+        return (cx.t(key), None);
+    }
     let status = column.status.as_ref();
     let key = format!("commit.rail.status.{}", rail.standing.key());
     let label = column.delivery.request_label();

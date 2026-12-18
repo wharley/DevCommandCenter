@@ -38,6 +38,7 @@ use dcc_core::domain::merge_conflict::{
 use gpui::{AppContext, Context, Entity, EventEmitter, Subscription, Task};
 
 use crate::data::desktop_api::DesktopApi;
+use crate::data::task_place::TaskPlace;
 use crate::i18n::{Args, Translate};
 use crate::screens::diff_view::DiffView;
 use crate::screens::file_view::{FileView, FileViewEvent};
@@ -192,11 +193,15 @@ impl MergeResolver {
         self
     }
 
+    /// The checkout as the computer that has it names it.
+    pub(crate) fn checkout(&self) -> String {
+        TaskPlace::of(&self.request.root, None)
+            .map_or_else(|| self.request.root.clone(), |place| place.root)
+    }
+
+    /// The API of the computer that has the checkout.
     pub(crate) fn api(&self) -> Result<DesktopApi, crate::data::desktop_api::ApiError> {
-        self.endpoint
-            .clone()
-            .or_else(DesktopApi::load)
-            .ok_or(crate::data::desktop_api::ApiError::DesktopClosed)
+        TaskPlace::reach(&self.request.root, self.endpoint.clone()).map(|(api, _)| api)
     }
 
     pub(crate) fn conflicts(&self) -> &[WorkspaceGitConflictEntry] {

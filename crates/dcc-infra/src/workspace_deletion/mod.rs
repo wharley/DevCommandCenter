@@ -85,6 +85,36 @@ pub fn parse_unapplied_delegation_edits(message: &str) -> Option<Vec<UnappliedDe
     serde_json::from_str(json).ok()
 }
 
+/// The same for a task by its id; a multi-project task's are those of the
+/// worktrees it created.
+pub async fn task_remote_targets(
+    db_path: &Path,
+    task_id: &str,
+    bundle_id: Option<&str>,
+) -> Vec<WorkspaceRemoteBranchDeletionTarget> {
+    let Ok(repo) = SqliteWorkspaceRepo::open(db_path) else {
+        return Vec::new();
+    };
+    let workspaces = match bundle_id {
+        Some(bundle_id) => {
+            bundle_created_workspaces(&repo, &WorkspaceBundleId(bundle_id.to_string()))
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|workspace| workspace.worktree_path.is_some())
+                .collect()
+        }
+        None => repo
+            .get_workspace(&WorkspaceId(task_id.to_string()))
+            .await
+            .ok()
+            .flatten()
+            .into_iter()
+            .collect::<Vec<_>>(),
+    };
+    remote_deletion_targets(&workspaces)
+}
+
 /// How a person confirmed deleting one task.
 #[derive(Clone, Debug, Default)]
 pub struct DeleteTaskRequest {

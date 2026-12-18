@@ -92,7 +92,7 @@ impl CodeColumn {
     }
 
     /// `gitStatusState`: loading until the status and the branch are read.
-    fn dock_git_state(&self) -> DockGitState {
+    pub(super) fn dock_git_state(&self) -> DockGitState {
         let branch_pending = matches!(self.changes.branch, Loaded::Pending);
         if (self.status.is_none() && self.status_error.is_none()) || branch_pending {
             DockGitState::Loading

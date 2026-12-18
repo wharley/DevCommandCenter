@@ -29,8 +29,8 @@ impl CodeColumn {
         });
         let (true, Some(root), Ok(api)) = (
             github && checks_failing,
-            self.root.clone(),
-            self.review_api(),
+            self.checkout(),
+            self.api(),
         ) else {
             return self.open_request(CommitMode::Fix, cx);
         };

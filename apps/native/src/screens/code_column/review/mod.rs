@@ -33,7 +33,6 @@ use dcc_core::domain::review_threads::WorkspacePrReviewCommentsOutput;
 use gpui::{Context, Entity, SharedString, Task};
 
 use super::CodeColumn;
-use crate::data::desktop_api::{ApiError, DesktopApi};
 use crate::data::forge::{
     DeliveryFailure, ForgeAccount, ForgeContext, JobLog, Pipeline, ReviewState, ReviewerAction,
     ReviewerCandidate,
@@ -177,18 +176,11 @@ impl Review {
 }
 
 impl CodeColumn {
-    fn review_api(&self) -> Result<DesktopApi, ApiError> {
-        self.endpoint
-            .clone()
-            .or_else(DesktopApi::load)
-            .ok_or(ApiError::DesktopClosed)
-    }
-
     /// The forge, the failure and the review state, read while "Mudanças"
     /// shows: the forge once per checkout, the rest every 15 seconds (or
     /// right after an action, with `force`).
     pub(crate) fn read_review(&mut self, force: bool, cx: &mut Context<Self>) {
-        let Some(root) = self.root.clone() else {
+        let (Some(root), Some(checkout)) = (self.root.clone(), self.checkout()) else {
             return;
         };
         if self.tab != super::CodeColumnTab::Changes {
@@ -198,7 +190,7 @@ impl CodeColumn {
             return;
         }
         self.review.read_at = Some(Instant::now());
-        let api = self.review_api();
+        let api = self.api();
         let known_forge = self.review.forge.clone();
         let known_account = self.review.account.clone();
         let accounts_read = self.review.accounts_read;
@@ -238,7 +230,7 @@ impl CodeColumn {
             self.review.checks_at = Some(Instant::now());
         }
         self._review = Some(cx.spawn(async move |this, cx| {
-            let path = root.clone();
+            let path = checkout;
             let read = cx
                 .background_executor()
                 .spawn(async move {
@@ -363,7 +355,7 @@ impl CodeColumn {
         self.review.confirm_recovery = None;
         self.review.recovering = Some(action.to_string());
         cx.notify();
-        let api = self.review_api();
+        let api = self.api();
         let login = self.review.login();
         let action = action.to_string();
         self._recovery = Some(cx.spawn(async move |this, cx| {
@@ -426,7 +418,7 @@ impl CodeColumn {
         action: ReviewerAction,
         cx: &mut Context<Self>,
     ) {
-        let Some(root) = self.root.clone() else {
+        let Some(root) = self.checkout() else {
             return;
         };
         let Some(number) = self.reviewed_number() else {
@@ -438,7 +430,7 @@ impl CodeColumn {
         self.review.changing = Some((login.clone(), action));
         self.review.picker = None;
         cx.notify();
-        let api = self.review_api();
+        let api = self.api();
         let forge_login = self.review.login();
         self._reviewers = Some(cx.spawn(async move |this, cx| {
             let who = login.clone();

@@ -174,19 +174,12 @@ impl CodeColumn {
         }
     }
 
-    /// The task's base branch, once the task is read (on a machine, once
-    /// its changes are).
+    /// The task's base branch, once the task is read.
     pub(super) fn history_base(&self) -> Option<String> {
-        let machine = || match &self.remote.changes {
-            Some(Ok(changes)) => Some(changes.base_branch.clone()),
-            _ => None,
-        };
         self.delivery
             .task
             .as_ref()
-            .map(|task| task.base_branch.clone())
-            .or_else(machine)
-            .map(|base| base.trim().to_string())
+            .map(|task| task.base_branch.trim().to_string())
             .filter(|base| !base.is_empty())
     }
 
@@ -401,7 +394,7 @@ impl CodeColumn {
         };
         self.history.selected = Some(row.commit.as_ref().map(|c| c.sha.clone()));
         // The task's folder where it lives: the stage reads the commit there.
-        match (&row.commit, self.tree_root()) {
+        match (&row.commit, self.root.clone()) {
             (Some(commit), Some(root)) => cx.emit(CodeColumnEvent::OpenCommit {
                 root,
                 sha: commit.sha.clone(),

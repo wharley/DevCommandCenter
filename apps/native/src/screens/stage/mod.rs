@@ -46,6 +46,9 @@ use gpui::{
     actions,
 };
 
+use crate::data::checkout_reads::CheckoutReads;
+use crate::data::desktop_api::DesktopApi;
+use crate::data::task_place::TaskPlace;
 use crate::screens::annotation::AnnotationRequest;
 use crate::screens::diff_view::{DiffView, DiffViewEvent};
 use crate::ui::tab_strip::TabStripState;
@@ -310,39 +313,24 @@ impl Stage {
             return;
         };
         let read = request;
-        // A task on another machine: its git reads the two versions.
-        let remote = remote_file::RemoteSource::of(
-            &read.root,
-            self.remote_task.as_deref(),
-            self.endpoint.clone(),
-            cx,
-        );
+        // Read by the git of the computer that has the checkout.
+        let endpoint = self.endpoint.clone().or_else(DesktopApi::load);
+        let reads = TaskPlace::of(&read.root, None)
+            .map(|place| CheckoutReads::of(&place, endpoint, self.db_path.clone()));
         let task = cx.spawn(async move |this, cx| {
             let path = read.path.clone();
             let root = read.root.clone();
             let content = cx
                 .background_executor()
                 .spawn(async move {
-                    use crate::screens::file_preview::{ChangePreview, classify};
-                    if let Some(remote) = remote {
-                        return remote
-                            .preview(&read.path, &status, &scope, base.as_deref())
-                            .map(|(original, modified, inline)| ChangePreview::Text {
-                                original,
-                                modified,
-                                inline,
-                            });
-                    }
-                    dcc_infra::workspace_file_preview::file_preview_bytes(
-                        &read.root,
-                        &read.path,
-                        &status,
-                        &scope,
-                        base.as_deref(),
-                    )
-                    .map(|(original, modified, inline)| {
-                        classify(&read.path, original, modified, inline)
-                    })
+                    use crate::screens::file_preview::classify;
+                    reads
+                        .ok_or("workspace_root is empty")?
+                        .map_err(|error| error.to_string())?
+                        .versions(&read.path, &status, &scope, base.as_deref())
+                        .map(|(original, modified, inline)| {
+                            classify(&read.path, original, modified, inline)
+                        })
                 })
                 .await;
             let _ = this.update(cx, |stage, cx| {

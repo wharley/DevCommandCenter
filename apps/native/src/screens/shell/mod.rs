@@ -417,14 +417,8 @@ impl Shell {
             this.device_task_changed(cx);
             this.terminal
                 .update(cx, |dock, cx| dock.set_place(place, cx));
-            // A task on another machine: its changes are read there.
-            let machine = root
-                .as_deref()
-                .and_then(crate::data::task_place::TaskPlace::machine_of);
             this.code_column.update(cx, |column, cx| {
                 column.set_root(root, cx);
-                column.set_remote_task(machine, remote_task, cx);
-                column.remote_turn_state(running, cx);
                 column.set_reviews(session, waiting, cx);
                 column.set_conversation_state(running, pending, cx);
             });
@@ -721,7 +715,7 @@ impl Shell {
                     column.set_open_diff(None, cx);
                     column.reveal(Some(path.clone()), cx);
                 });
-                if let Some(root) = self.code_column.read(cx).tree_root() {
+                if let Some(root) = self.code_column.read(cx).root.clone() {
                     self.stage.update(cx, |stage, cx| {
                         stage.open_file(root, path, None, window, cx)
                     });
@@ -890,7 +884,7 @@ impl Shell {
             && self.merge.is_none()
             && self.surface == Surface::Conversation
             // Also a task on another machine: its tree is read there.
-            && self.code_column.read(cx).tree_root().is_some()
+            && self.code_column.read(cx).root.is_some()
     }
 
     /// A task the desktop just created opens once the list has it.

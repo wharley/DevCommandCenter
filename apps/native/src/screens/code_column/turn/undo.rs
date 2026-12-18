@@ -11,16 +11,9 @@ use gpui::Context;
 
 use super::super::CodeColumn;
 use super::ProjectsUndo;
-use crate::data::desktop_api::{ApiError, DesktopApi};
+use crate::data::desktop_api::ApiError;
 
 impl CodeColumn {
-    fn turn_api(&self) -> Result<DesktopApi, ApiError> {
-        self.endpoint
-            .clone()
-            .or_else(DesktopApi::load)
-            .ok_or(ApiError::DesktopClosed)
-    }
-
     /// The projects `TurnUndoAcrossProjects` covers, with their reviews.
     pub(crate) fn turn_projects(&self) -> Vec<TurnUndoProject> {
         self.turn
@@ -44,7 +37,7 @@ impl CodeColumn {
             return;
         }
         self.turn.single.preparing = true;
-        let api = self.turn_api();
+        let api = self.api();
         cx.notify();
         self.turn._undo = Some(cx.spawn(async move |this, cx| {
             let result = cx
@@ -116,7 +109,7 @@ impl CodeColumn {
             return;
         }
         single.executing = true;
-        let api = self.turn_api();
+        let api = self.api();
         cx.notify();
         self.turn._undo = Some(cx.spawn(async move |this, cx| {
             let result = cx
@@ -167,7 +160,7 @@ impl CodeColumn {
             return;
         }
         self.turn.projects.preparing = true;
-        let api = self.turn_api();
+        let api = self.api();
         cx.notify();
         self.turn._undo = Some(cx.spawn(async move |this, cx| {
             let result = cx
@@ -226,7 +219,7 @@ impl CodeColumn {
             return;
         }
         projects.executing = true;
-        let api = self.turn_api();
+        let api = self.api();
         cx.notify();
         self.turn._undo = Some(cx.spawn(async move |this, cx| {
             let results = cx

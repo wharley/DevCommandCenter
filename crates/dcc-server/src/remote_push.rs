@@ -20,6 +20,10 @@
 //! once per appearance. Delegated edits to review, a snooze that ended and a
 //! pending setup do not notify: they are not urgent.
 //!
+//! A paired machine's sessions notify the same way: the machine hands its
+//! moments over (`http_api::machine_alerts`) and this computer, which has
+//! the phones, sends them.
+//!
 //! The text is generic on purpose — "DCC" and "<project> precisa de você" —
 //! because it travels in the clear through Expo, Apple and Google. Never the
 //! conversation, a command or a path: the phone fetches the rest over the
@@ -128,7 +132,7 @@ pub fn valid_push_token(token: &str) -> bool {
         && inner.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AttentionKind {
     Permission,
@@ -151,12 +155,17 @@ pub enum AttentionKind {
 }
 
 /// One "needs you" moment, from the event that starts it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Attention {
     pub kind: AttentionKind,
     pub session_id: String,
     /// Same request or same turn → same key: notified once.
     pub key: String,
+    /// What the machine that runs the session says of it (`relayed`); none
+    /// for a session of this computer, looked up in its own database.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<SessionInfo>,
 }
 
 impl Attention {
@@ -165,6 +174,7 @@ impl Attention {
             kind: AttentionKind::AgentRequest,
             session_id: session_id.to_string(),
             key: format!("agent:{request_id}"),
+            about: None,
         }
     }
 }
@@ -238,6 +248,7 @@ impl Attention {
             kind,
             session_id: session_id.clone(),
             key,
+            about: None,
         })
     }
 }
@@ -447,7 +458,9 @@ impl PushNotifier {
 
         let mut messages = Vec::new();
         for attention in attentions {
+            // A machine only relays a proposal that waits.
             if attention.kind == AttentionKind::TaskProposed
+                && attention.about.is_none()
                 && !attention
                     .key
                     .strip_prefix(PROPOSAL_KEY_PREFIX)
@@ -455,7 +468,10 @@ impl PushNotifier {
             {
                 continue;
             }
-            let info = sessions.get(&attention.session_id);
+            let info = attention
+                .about
+                .as_ref()
+                .or_else(|| sessions.get(&attention.session_id));
             let delegated = info.is_some_and(|info| info.delegated);
             if info.is_some_and(|info| info.side_question) {
                 continue;
@@ -693,13 +709,44 @@ impl PushNotifier {
     }
 }
 
-struct SessionInfo {
+/// What the text and the rules of a notification need of its session.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SessionInfo {
     project: Option<String>,
     delegated: bool,
     /// A side question ("À parte"): its answer shows in the panel.
     side_question: bool,
     /// The resident agent whose own conversation this is.
     agent: Option<String>,
+}
+
+impl SessionInfo {
+    fn read(conn: &Connection, session: &str) -> Self {
+        Self {
+            project: project_name(conn, session),
+            delegated: is_delegated(conn, session),
+            side_question: is_side_question(conn, session),
+            agent: conversation_agent(conn, session),
+        }
+    }
+}
+
+/// The moment with what this computer knows of its session, for the paired
+/// computer whose phones it goes to (`http_api::machine_alerts`). None for
+/// a delegation that is no waiting proposal.
+pub fn relayed(db_path: &std::path::Path, mut attention: Attention) -> Option<Attention> {
+    let conn = open(db_path).ok()?;
+    if attention.kind == AttentionKind::TaskProposed
+        && !attention
+            .key
+            .strip_prefix(PROPOSAL_KEY_PREFIX)
+            .is_some_and(|id| is_pending_task_proposal(&conn, id))
+    {
+        return None;
+    }
+    attention.about = Some(SessionInfo::read(&conn, &attention.session_id));
+    Some(attention)
 }
 
 fn open(db_path: &std::path::Path) -> Result<Connection, String> {
@@ -730,15 +777,7 @@ fn lookup(
         }
     }
     for session in sessions {
-        info.insert(
-            session.clone(),
-            SessionInfo {
-                project: project_name(&conn, session),
-                delegated: is_delegated(&conn, session),
-                side_question: is_side_question(&conn, session),
-                agent: conversation_agent(&conn, session),
-            },
-        );
+        info.insert(session.clone(), SessionInfo::read(&conn, session));
     }
     Ok((targets, info, pending_proposals))
 }
@@ -1437,6 +1476,33 @@ mod tests {
             .await;
         assert_eq!(messages.len(), 1);
         assert_eq!(messages[0].data["kind"], "permission");
+    }
+
+    #[tokio::test]
+    async fn a_machines_session_notifies_with_what_the_machine_says_of_it() {
+        // The machine knows the session; this computer does not.
+        let machine = desk().await;
+        let moment = |event: &CoreEvent| {
+            relayed(&machine.db, Attention::from_event(event).unwrap()).unwrap()
+        };
+        let done = moment(&completed("s1", "t1"));
+        let child = moment(&completed("child", "t2"));
+        assert!(relayed(
+            &machine.db,
+            Attention::from_event(&requested("s1", "no-such")).unwrap()
+        )
+        .is_none());
+
+        let here = desk().await;
+        here.phone(1, "ExponentPushToken[aaa]");
+        here.conn().execute_batch("DELETE FROM dcc_sessions").unwrap();
+        let messages = here
+            .notifier
+            .plan_attentions(vec![done.clone(), done.clone(), child])
+            .await;
+        let bodies: Vec<&str> = messages.iter().map(|m| m.body.as_str()).collect();
+        assert_eq!(bodies, ["Projeto Ácido: tarefa concluída"]);
+        assert!(here.notifier.plan_attentions(vec![done]).await.is_empty());
     }
 
     #[tokio::test]

@@ -20,7 +20,6 @@ use gpui::{AppContext, Context, Entity, Task};
 
 use super::CodeColumn;
 use super::changes::{CARDS_OPEN_LIMIT, Scope};
-use crate::data::desktop_api::{ApiError, DesktopApi};
 use crate::screens::diff_view::DiffView;
 
 /// `turnReviewQueryOptions`' polling while a project's capture finishes.
@@ -150,14 +149,14 @@ impl CodeColumn {
             };
             self.read_members(&task, cx);
         }
-        let api = self.endpoint.clone().or_else(DesktopApi::load);
+        let api = self.api();
         self.turn.fetching = true;
         self.turn._read = Some(cx.spawn(async move |this, cx| {
             let (read_session, read_task) = (session.clone(), task.clone());
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    api.ok_or(ApiError::DesktopClosed)?.last_turn_review(
+                    api?.last_turn_review(
                         &read_session,
                         &read_task,
                         None,
@@ -218,12 +217,15 @@ impl CodeColumn {
 
     /// The task's projects, when it has more than one (`turnUndoWorkspaces`).
     fn read_members(&mut self, task: &str, cx: &mut Context<Self>) {
-        let (db_path, task) = (self.db_path.clone(), task.to_string());
+        let Some(Ok(reads)) = self.reads() else {
+            return;
+        };
+        let task = task.to_string();
         self.turn._members = Some(cx.spawn(async move |this, cx| {
             let read_task = task.clone();
             let members = cx
                 .background_executor()
-                .spawn(async move { bundle_members(&db_path, &read_task) })
+                .spawn(async move { reads.projects(&read_task).await })
                 .await;
             let _ = this.update(cx, |column, cx| {
                 if column.turn.read_for.as_ref().map(|(_, task)| task) != Some(&task) {
@@ -244,7 +246,7 @@ impl CodeColumn {
         };
         let (session, turn) = (review.session_id.clone(), review.turn_id.clone());
         let members: Vec<String> = self.turn.members.iter().map(|(id, _)| id.clone()).collect();
-        let api = self.endpoint.clone().or_else(DesktopApi::load);
+        let api = self.api();
         self.turn._member_reviews = Some(cx.spawn(async move |this, cx| {
             for poll in 0..MEMBER_POLLS {
                 if poll > 0 {
@@ -258,7 +260,8 @@ impl CodeColumn {
                         members
                             .iter()
                             .map(|id| {
-                                api.as_ref()?
+                                api.as_ref()
+                                    .ok()?
                                     .last_turn_review(&read_session, id, Some(&read_turn))
                                     .ok()
                                     .flatten()
@@ -309,14 +312,14 @@ impl CodeColumn {
             self.turn.cards[at].diff = TurnDiff::Unavailable;
             return;
         }
-        let api = self.endpoint.clone().or_else(DesktopApi::load);
+        let api = self.api();
         let dark = self.changes.dark();
         let read_path = path.clone();
         let task = cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    api.ok_or(ApiError::DesktopClosed)?
+                    api?
                         .turn_review_file_diff(&snapshot, &read_path)
                 })
                 .await;
@@ -363,52 +366,4 @@ impl CodeColumn {
         }
         cx.notify();
     }
-}
-
-/// `selectedBundleMembers` with `repositoryDisplayName`: every project of a
-/// multi-project task, in the bundle's order; empty for a single project.
-fn bundle_members(db_path: &std::path::Path, task: &str) -> Vec<(String, String)> {
-    use dcc_core::domain::workspace::WorkspaceId;
-    use dcc_core::ports::{RepositoryRepo, WorkspaceBundleRepo, WorkspaceRepo};
-    use futures::executor::block_on;
-    let Ok(repo) = dcc_infra::db::SqliteWorkspaceRepo::open(db_path) else {
-        return Vec::new();
-    };
-    let Ok(Some(mut bundle)) =
-        block_on(repo.get_workspace_bundle_for_workspace(&WorkspaceId(task.to_string())))
-    else {
-        return Vec::new();
-    };
-    bundle.members.sort_by_key(|member| member.position);
-    let repositories = block_on(repo.list_repositories()).unwrap_or_default();
-    bundle
-        .members
-        .iter()
-        .filter_map(|member| {
-            let workspace = block_on(repo.get_workspace(&member.workspace_id)).ok()??;
-            let root = workspace.root_path.trim();
-            let name = repositories
-                .iter()
-                .find(|repository| repository.root_path.trim() == root)
-                .map(|repository| {
-                    repository
-                        .display_name
-                        .as_deref()
-                        .map(str::trim)
-                        .filter(|name| !name.is_empty())
-                        .map(str::to_string)
-                        .or_else(|| {
-                            Some(repository.name.trim().to_string()).filter(|name| !name.is_empty())
-                        })
-                        .unwrap_or_else(|| {
-                            std::path::Path::new(root)
-                                .file_name()
-                                .map(|leaf| leaf.to_string_lossy().into_owned())
-                                .unwrap_or_else(|| "Project".to_string())
-                        })
-                })
-                .unwrap_or_else(|| workspace.name.clone().unwrap_or_default());
-            Some((member.workspace_id.0.clone(), name))
-        })
-        .collect()
 }

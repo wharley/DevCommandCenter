@@ -26,6 +26,7 @@ use super::Shell;
 use crate::data::agent_triggers::AgentTriggers;
 use crate::data::desktop_api::DesktopApi;
 use crate::data::shipped::{Entry, Kept, Next, ShippedStore, next};
+use crate::data::task_place::TaskPlace;
 use crate::screens::sidebar::merged::MergedTask;
 
 /// What the shell keeps for it.
@@ -146,8 +147,9 @@ impl Shell {
                 let read = cx
                     .background_executor()
                     .spawn(async move {
-                        let api =
-                            DesktopApi::load().ok_or_else(|| "DCC is not running".to_string())?;
+                        // On the computer that has the checkout.
+                        let (api, checkout) =
+                            TaskPlace::reach(&checkout, None).map_err(|error| error.to_string())?;
                         let shipped = api
                             .pull_request_shipped(&checkout, number)
                             .map_err(|error| error.to_string())?;

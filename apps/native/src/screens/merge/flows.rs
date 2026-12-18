@@ -22,7 +22,7 @@ fn message(error: ApiError, cx: &gpui::App) -> String {
 impl MergeResolver {
     /// The conflict state (`query.refetch()`), and the checks with a merge.
     pub(crate) fn read(&mut self, cx: &mut Context<Self>) {
-        let root = self.request.root.clone();
+        let root = self.checkout();
         let api = self.api();
         self._read = Some(cx.spawn(async move |this, cx| {
             let read = cx
@@ -73,7 +73,7 @@ impl MergeResolver {
         let Some(task) = self.request.task_id.clone() else {
             return;
         };
-        let (root, base) = (self.request.root.clone(), self.request.base_branch.clone());
+        let (root, base) = (self.checkout(), self.request.base_branch.clone());
         let api = self.api();
         self.busy = Some(Busy::Start);
         cx.notify();
@@ -164,7 +164,7 @@ impl MergeResolver {
             );
             return;
         }
-        let (root, path) = (self.request.root.clone(), open.entry.path.clone());
+        let (root, path) = (self.checkout(), open.entry.path.clone());
         let api = self.api();
         self.busy = Some(match side {
             WorkspaceGitConflictSide::Current => Busy::Current,
@@ -217,7 +217,7 @@ impl MergeResolver {
             cx.notify();
             return;
         }
-        let (root, path) = (self.request.root.clone(), open.entry.path.clone());
+        let (root, path) = (self.checkout(), open.entry.path.clone());
         let exists = open.entry.result.exists;
         let initial = open.initial_result.clone();
         let write = content != initial.clone().unwrap_or_default() || !exists;
@@ -262,7 +262,7 @@ impl MergeResolver {
         let Some(open) = self.open.as_ref() else {
             return;
         };
-        let (root, path) = (self.request.root.clone(), open.entry.path.clone());
+        let (root, path) = (self.checkout(), open.entry.path.clone());
         let api = self.api();
         let done = cx.t_with(
             "mergeConflict.toast.removedResolved",
@@ -301,7 +301,7 @@ impl MergeResolver {
     /// `abortMerge`, once confirmed: the resolver closes, or with `restart`
     /// merges the current base in and stays on what that leaves.
     fn abort(&mut self, restart: bool, cx: &mut Context<Self>) {
-        let root = self.request.root.clone();
+        let root = self.checkout();
         let api = self.api();
         self.busy = Some(Busy::Abort);
         cx.notify();
@@ -349,7 +349,7 @@ impl MergeResolver {
         let Some(Load::Ready(config)) = self.validation.clone() else {
             return;
         };
-        let (root, login) = (self.request.root.clone(), self.request.forge_login.clone());
+        let (root, login) = (self.checkout(), self.request.forge_login.clone());
         let api = self.api();
         self.busy = Some(Busy::Complete);
         self.report = None;

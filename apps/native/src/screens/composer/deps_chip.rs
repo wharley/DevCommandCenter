@@ -3,7 +3,7 @@
 //! after ("Dependências prontas", or why not); the outcome stays as a line
 //! in the "Worktree protegido" popover.
 
-use dcc_core::domain::dependency_clone::{DependencyClone, SkipReason};
+use dcc_core::domain::dependency_clone::{CloneKind, DependencyClone, SkipReason};
 use gpui::{AnyElement, App, Context, SharedString, div, prelude::*, px};
 
 use super::Composer;
@@ -16,7 +16,8 @@ use crate::ui::Icon;
 /// How long the outcome stays on the rail.
 const SHOWN_FOR: i64 = 10 * 60;
 /// A copy still "running" after this died with the app: say nothing.
-const COPYING_GIVES_UP: i64 = 2 * 60;
+/// (a full copy on a server has four minutes).
+const COPYING_GIVES_UP: i64 = 5 * 60;
 
 /// The step, when it is worth reading at all.
 fn state(context: &ExecutionContext, now: i64) -> Option<DependencyClone> {
@@ -61,6 +62,7 @@ fn reason_key(reason: &SkipReason) -> &'static str {
         SkipReason::OtherDisk => "otherDisk",
         SkipReason::TooSlow => "tooSlow",
         SkipReason::UnsafeLinks => "unsafeLinks",
+        SkipReason::NoSpace => "noSpace",
     }
 }
 
@@ -83,6 +85,7 @@ fn hint(state: &DependencyClone, cx: &App) -> (SharedString, Option<SharedString
             folders,
             millis,
             from,
+            kind,
             ..
         } => {
             let locale = cx.global::<I18n>().locale();
@@ -95,10 +98,12 @@ fn hint(state: &DependencyClone, cx: &App) -> (SharedString, Option<SharedString
                 ),
                 None => ("composer.executionDock.deps.readyHint", args),
             };
-            let note = if cfg!(target_os = "macos") {
-                "composer.executionDock.deps.readyNoteApfs"
-            } else {
-                "composer.executionDock.deps.readyNoteReflink"
+            let note = match kind {
+                Some(CloneKind::Copy) => "composer.executionDock.deps.readyNoteCopy",
+                Some(CloneKind::Reflink) => "composer.executionDock.deps.readyNoteReflink",
+                Some(CloneKind::Apfs) => "composer.executionDock.deps.readyNoteApfs",
+                None if cfg!(target_os = "macos") => "composer.executionDock.deps.readyNoteApfs",
+                None => "composer.executionDock.deps.readyNoteReflink",
             };
             (cx.t_with(key, &args), Some(cx.t(note)))
         }
@@ -244,6 +249,7 @@ mod tests {
             folders: 3,
             millis: 2140,
             from: None,
+            kind: None,
             at: 1_000,
         };
         let task = context(ready.clone(), true);

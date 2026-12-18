@@ -14,7 +14,7 @@ use dcc_core::domain::turn_instructions::{
 };
 use dcc_core::domain::workspace_git::WorkspaceGitChangeEntry;
 
-use crate::data::machines::RemoteChange;
+use crate::data::checkout_reads::CheckoutReads;
 use crate::data::task_place::TaskPlace;
 
 /// What the send knows when it starts.
@@ -71,35 +71,9 @@ fn changes(entries: &[WorkspaceGitChangeEntry]) -> Vec<HandoffChange> {
 
 /// The checkout's branch and changes, read where the task lives.
 fn git_state(place: &TaskPlace, db_path: &std::path::Path) -> Option<HandoffGit> {
-    let Some(root) = place.local_root() else {
-        let task = place.task.as_deref()?;
-        let read = place.machine_api()?.remote_changes(task).ok()?;
-        let (staged, unstaged): (Vec<_>, Vec<_>) =
-            read.changes.iter().partition(|change| change.staged);
-        let remote = |list: &[&RemoteChange]| -> Vec<HandoffChange> {
-            list.iter()
-                .map(|change| HandoffChange {
-                    path: change.path.clone(),
-                    status: change.status.clone(),
-                    insertions: change.insertions,
-                    deletions: change.deletions,
-                })
-                .collect()
-        };
-        let branch_diff: Vec<&RemoteChange> = read.branch_changes.iter().collect();
-        return Some(HandoffGit {
-            current_branch: read.branch,
-            base_branch: Some(read.base_branch).filter(|base| !base.is_empty()),
-            staged: remote(&staged),
-            unstaged: remote(&unstaged),
-            branch_diff: remote(&branch_diff),
-        });
-    };
-    let status = dcc_infra::workspace_git::read_workspace_git_status(root).ok()?;
-    let diff = futures::executor::block_on(dcc_infra::workspace_git::workspace_git_branch_diff(
-        db_path, root,
-    ))
-    .ok()?;
+    let reads = CheckoutReads::at(place, db_path.to_path_buf()).ok()?;
+    let status = reads.status().ok()?;
+    let diff = futures::executor::block_on(reads.branch_diff()).ok()?;
     Some(HandoffGit {
         current_branch: status.current_branch,
         base_branch: diff.base_branch,

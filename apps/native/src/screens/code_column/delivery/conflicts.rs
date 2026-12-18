@@ -50,13 +50,13 @@ impl CodeColumn {
         if self.delivery._conflicts.is_some() {
             return;
         }
-        let Some(root) = self.root.clone() else {
+        let (Some(root), Some(checkout)) = (self.root.clone(), self.checkout()) else {
             return;
         };
         let api = self.api();
         self.delivery._conflicts = Some(cx.spawn(async move |this, cx| {
             loop {
-                let (path, api) = (root.clone(), api.clone());
+                let (path, api) = (checkout.clone(), api.clone());
                 let read = cx
                     .background_executor()
                     .spawn(async move { api?.conflict_state(&path) })
@@ -130,7 +130,7 @@ impl CodeColumn {
 
     /// `executeConfirmedCompleteMerge`
     pub(crate) fn complete_merge(&mut self, cx: &mut Context<Self>) {
-        let Some(root) = self.root.clone() else {
+        let Some(root) = self.checkout() else {
             return;
         };
         let toast = Toaster::loading(cx.t("inspector.gitConfirmation.completeMergeLoading"), cx);

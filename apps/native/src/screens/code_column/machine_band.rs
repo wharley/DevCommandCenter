@@ -17,8 +17,8 @@ fn shown_folder(path: &str) -> String {
     }
 }
 
-pub(super) fn machine_band(machine_root: Option<&str>, cx: &App) -> Option<AnyElement> {
-    let root = machine_root?;
+pub(super) fn machine_band(root: Option<&str>, cx: &App) -> Option<AnyElement> {
+    let root = root?;
     let (_, place) = crate::data::machine_places::of_path(root)?;
     let folder = crate::data::task_place::TaskPlace::of(root, None)
         .map(|place| shown_folder(&place.root))

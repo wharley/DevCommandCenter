@@ -90,6 +90,8 @@ fn preparing(cx: &Context<CodeColumn>) -> AnyElement {
         )
         .child(
             div()
+                .debug_selector(|| "commit-preview-preparing-text".into())
+                .min_w_0()
                 .child(
                     div()
                         .text_size(px(13.0))
@@ -320,6 +322,5 @@ pub(super) fn dialogs(
         .chain(confirm(column, cx))
         .chain(super::request::request_dialog(column, window, cx))
         .chain(super::blocked::blocked_dialog(column, window, cx))
-        .chain(crate::screens::code_column::remote_delivery::confirm_dialog(column, window, cx))
         .collect()
 }

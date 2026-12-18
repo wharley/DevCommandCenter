@@ -4,7 +4,7 @@
 //! path, as Orca's `RuntimeGitContext` carries its `RuntimeClientTarget`
 //! (`runtime-git-client-context.ts`) and T3 every call's `environmentId`.
 
-use super::desktop_api::DesktopApi;
+use super::desktop_api::{ApiError, DesktopApi};
 use super::machines::{machine_of_path, machine_path, remote_path};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,6 +77,25 @@ impl TaskPlace {
         self.is_local().then_some(self.root.as_str())
     }
 
+    /// The API of the computer that has `folder` (as this app keeps it) and
+    /// the folder's path there. `endpoint` is this Mac's API, when given.
+    pub fn reach(
+        folder: &str,
+        endpoint: Option<DesktopApi>,
+    ) -> Result<(DesktopApi, String), ApiError> {
+        let here = endpoint
+            .or_else(DesktopApi::load)
+            .ok_or(ApiError::DesktopClosed)?;
+        Ok(match Self::of(folder, None) {
+            Some(Self {
+                machine: Some(machine),
+                root,
+                ..
+            }) => (here.on_machine(&machine), root),
+            _ => (here, folder.to_string()),
+        })
+    }
+
     /// The API of the machine that owns the task; none for this Mac, whose
     /// reads stay on its own disk.
     pub fn machine_api(&self) -> Option<DesktopApi> {
@@ -125,6 +144,18 @@ mod tests {
         assert_eq!(place.machine.as_deref(), Some("m-1"));
         assert_eq!(place.root, "/home/dcc/app");
         assert_eq!(place.local_root(), None);
+    }
+
+    #[test]
+    fn a_folder_is_reached_on_the_computer_that_has_it() {
+        let here = crate::data::desktop_api::DesktopApi::new(1, "k");
+        let (api, root) = TaskPlace::reach("/Users/me/app", Some(here.clone())).unwrap();
+        assert_eq!((api.machine(), root.as_str()), (None, "/Users/me/app"));
+        let (api, root) = TaskPlace::reach("dcc-machine://m-1/home/dcc/app", Some(here)).unwrap();
+        assert_eq!(
+            (api.machine(), root.as_str()),
+            (Some("m-1"), "/home/dcc/app")
+        );
     }
 
     #[test]

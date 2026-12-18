@@ -63,7 +63,11 @@ impl DesktopApi {
         prompt: &str,
         run_id: &str,
     ) -> Result<String, ApiError> {
-        let runtime = crate::data::provider_runtime::for_provider(provider_id);
+        // This Mac's executable and homes are not the machine's.
+        let runtime = match self.machine() {
+            Some(_) => None,
+            None => crate::data::provider_runtime::for_provider(provider_id),
+        };
         let value = self.request_waiting(
             "POST",
             "/api/v1/git/conflict-agent",

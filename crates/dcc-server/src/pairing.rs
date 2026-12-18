@@ -521,6 +521,14 @@ pub fn push_targets(conn: &Connection, now: &str) -> Result<Vec<PushTarget>, Pai
         .map_err(|e| PairingError::Database(e.to_string()))
 }
 
+/// Whether another DCC on a computer is paired here (it runs tasks on this
+/// machine and has the phones).
+pub fn has_paired_computer(conn: &Connection) -> Result<bool, PairingError> {
+    Ok(list_paired_devices(conn, false)?
+        .iter()
+        .any(|device| !device.revoked && device.client == ClientKind::Desktop))
+}
+
 /// Read recent audit-log entries, newest first.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

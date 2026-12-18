@@ -47,7 +47,7 @@ impl CodeColumn {
 
     fn read_checks(&mut self, cx: &mut Context<Self>) {
         let number = self.delivery.pr.as_ref().and_then(|pr| pr.number);
-        let (Some(number), Some(root), Ok(api)) = (number, self.root.clone(), self.review_api())
+        let (Some(number), Some(root), Ok(api)) = (number, self.checkout(), self.api())
         else {
             self.review.checks.read = Some(Err(()));
             return;

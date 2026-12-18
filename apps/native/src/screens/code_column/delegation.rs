@@ -9,7 +9,8 @@ use gpui::{AnyElement, Context, FontWeight, Hsla, SharedString, div, prelude::*,
 
 use super::{CodeColumn, CodeColumnEvent};
 use crate::data::conversation::Conversation;
-use crate::data::desktop_api::{ApiError, DesktopApi};
+use crate::data::desktop_api::ApiError;
+use crate::data::task_place::TaskPlace;
 use crate::i18n::{Args, Translate};
 use crate::project::provider_label;
 use crate::theme::tailwind as tw;
@@ -126,7 +127,7 @@ impl CodeColumn {
             return None;
         }
         Some(crate::screens::stage::DiffRequest {
-            root: review.delegation.worktree.clone(),
+            root: self.beside(&review.delegation.worktree),
             path: path.to_string(),
             name: path.rsplit('/').next().unwrap_or(path).to_string(),
             status: "M".into(),
@@ -145,7 +146,7 @@ impl CodeColumn {
                 None => return,
             },
         };
-        let worktree = delegation.worktree.clone();
+        let worktree = self.beside(&delegation.worktree);
         self.delegation_review = Some(DelegationReview {
             delegation,
             parent_root,
@@ -179,12 +180,12 @@ impl CodeColumn {
             return;
         }
         review.busy = true;
-        let (id, root) = (review.delegation.id.clone(), review.parent_root.clone());
-        let api = self
-            .endpoint
-            .clone()
-            .or_else(DesktopApi::load)
-            .ok_or(ApiError::DesktopClosed);
+        let id = review.delegation.id.clone();
+        // The task's checkout as its own computer names it.
+        let Some(root) = TaskPlace::of(&review.parent_root, None).map(|place| place.root) else {
+            return;
+        };
+        let api = self.api();
         cx.notify();
         self._delegation = Some(cx.spawn(async move |this, cx| {
             let result = cx

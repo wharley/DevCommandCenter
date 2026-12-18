@@ -1330,6 +1330,11 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
         // Deleting a task is another DCC's "Excluir" (its list shows it).
         && (client == ClientKind::Desktop
             || !(route.starts_with("/api/v1/workspaces/") && route.ends_with("/delete")))
+        && (client == ClientKind::Desktop
+            || !matches!(
+                route,
+                "/api/v1/workspaces/delete-targets" | "/api/v1/workspaces/cleanup-scan"
+            ))
         // So is the list's own change to a task (rename, pin, complete…).
         && (client == ClientKind::Desktop
             || !(route.starts_with("/api/v1/workspaces/") && route.ends_with("/action")))
@@ -1362,7 +1367,10 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
         && (client == ClientKind::Desktop || !route.starts_with("/api/v1/mcp/"))
         && !route.starts_with(crate::http_api::MCP_OWN_CLIENT_PATH)
         && !route.starts_with("/api/v1/agents/")
-        && !route.starts_with("/api/v1/pull-request-hub/")
+        // Of the hub, a paired desktop reads one pull request's checks: a
+        // task here shows them under its delivery.
+        && (!route.starts_with("/api/v1/pull-request-hub/")
+            || (client == ClientKind::Desktop && route == "/api/v1/pull-request-hub/detail"))
         && !route.starts_with("/api/v1/issue-hub/")
         && !matches!(
             route,
@@ -1918,9 +1926,14 @@ mod tests {
         }
         assert!(!path_allowed_for("/api/v1/machines", ClientKind::Desktop));
         // Only another DCC deletes a task through here, never the phone.
-        let delete = "/api/v1/workspaces/w-1/delete";
-        assert!(path_allowed_for(delete, ClientKind::Desktop));
-        assert!(!path_allowed_for(delete, ClientKind::Phone));
+        for delete in [
+            "/api/v1/workspaces/w-1/delete",
+            "/api/v1/workspaces/delete-targets",
+            "/api/v1/workspaces/cleanup-scan",
+        ] {
+            assert!(path_allowed_for(delete, ClientKind::Desktop));
+            assert!(!path_allowed_for(delete, ClientKind::Phone));
+        }
         // Its list reads this machine's tasks and changes them.
         let action = "/api/v1/workspaces/w-1/action";
         assert!(path_allowed_for(action, ClientKind::Desktop));
@@ -1988,6 +2001,10 @@ mod tests {
         ));
         assert!(!remote_path_allowed("/api/v1/providers/codex/availability"));
         assert!(!remote_path_allowed("/api/v1/provider-accounts/usage"));
+        assert!(path_allowed_for("/api/v1/pull-request-hub/detail", ClientKind::Desktop));
+        assert!(!path_allowed_for("/api/v1/pull-request-hub/merge", ClientKind::Desktop));
+        assert!(!remote_path_allowed("/api/v1/pull-request-hub/detail"));
+        assert!(path_allowed_for("/api/v1/git/checkout/status", ClientKind::Desktop));
         assert!(path_allowed_for("/api/v1/cli-updates", ClientKind::Desktop));
         assert!(!remote_path_allowed("/api/v1/cli-updates"));
         assert!(!remote_path_allowed("/api/v1/provider-accounts/status"));
