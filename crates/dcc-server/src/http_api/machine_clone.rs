@@ -3,7 +3,7 @@
 //! screen 6: "só neste Mac · clonar na VPS"). The machine's own
 //! `POST /api/v1/workspaces/clone` does it in `~/projetos/<folder>`, with
 //! this computer's project id so both sides name the same project; the
-//! task is mirrored here like any other the machine runs.
+//! task is listed here like any other the machine runs.
 use super::machine_tasks::{created_there, machine_json, machine_json_within, operator};
 use super::*;
 

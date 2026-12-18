@@ -4,10 +4,12 @@
 
 use std::collections::HashMap;
 
-use dcc_core::domain::agent::{AgentAvatar, ReviewerPresetText};
+use dcc_core::domain::agent::{AgentAvatar, ResidentAgent, ReviewerPresetText};
+use dcc_core::domain::agent_conversation::home_agent_id;
 use dcc_core::domain::attention::SessionActivityInput;
 use dcc_core::domain::workspace::WorkspaceId;
-use dcc_infra::db::SqliteSessionRepo;
+use dcc_infra::db::{AgentSessionBinding, SqliteSessionRepo};
+use dcc_server::task_list::{TaskAgentSession, TaskList};
 
 pub const REVIEWER_PRESET: &str = "reviewer";
 
@@ -124,11 +126,15 @@ pub fn by_session(agents: &[AgentRecord]) -> HashMap<String, SessionAgent> {
 /// block (a question to the reviewer) does not replace the review before it.
 pub fn latest_review(
     db_path: &std::path::Path,
+    task: &str,
     session_id: &str,
 ) -> Option<Vec<dcc_core::domain::review_findings::ReviewFinding>> {
     use dcc_core::domain::session::AssistantMessagePhase;
     use dcc_core::domain::timeline::{Role, project_session};
-    let events = super::conversation::session_events(db_path, session_id).ok()?;
+    let events = super::conversation_source::Source::of(db_path, task)
+        .events_after(session_id, 0)
+        .ok()?
+        .events;
     project_session(&events, session_id)
         .iter()
         .rev()
@@ -223,11 +229,15 @@ fn latest<const N: usize>(moments: [Option<&str>; N]) -> String {
         .to_string()
 }
 
-/// The agents and their sessions' state, read only. The built-in agents are
-/// seeded by the desktop.
-pub fn load(sessions: &SqliteSessionRepo) -> anyhow::Result<Vec<AgentRecord>> {
+/// The agents and their sessions' state, read only: this Mac's
+/// conversations and the ones they have in the tasks of `machines`. The
+/// built-in agents are seeded by the desktop.
+pub fn load(
+    sessions: &SqliteSessionRepo,
+    machines: &[TaskList],
+) -> anyhow::Result<Vec<AgentRecord>> {
     let agents = sessions.list_stored_resident_agents(&ReviewerPresetText::default())?;
-    let bindings = sessions.list_agent_session_bindings()?;
+    let mut bindings = sessions.list_agent_session_bindings()?;
     let mut inputs: HashMap<String, (SessionActivityInput, Option<String>, String)> =
         HashMap::new();
     let mut workspaces: Vec<&str> = bindings
@@ -249,6 +259,23 @@ pub fn load(sessions: &SqliteSessionRepo) -> anyhow::Result<Vec<AgentRecord>> {
                 ),
             );
         }
+    }
+    for list in machines {
+        for summary in list.sessions.values().flatten() {
+            inputs.insert(
+                summary.session.id.0.clone(),
+                (
+                    SessionActivityInput::from_summary(summary),
+                    summary.last_turn_completed_at.clone(),
+                    changed_at(summary),
+                ),
+            );
+        }
+        bindings.extend(
+            list.agent_sessions
+                .iter()
+                .filter_map(|session| of_this_team(session, &agents)),
+        );
     }
     Ok(agents
         .into_iter()
@@ -299,6 +326,27 @@ pub fn load(sessions: &SqliteSessionRepo) -> anyhow::Result<Vec<AgentRecord>> {
         .collect())
 }
 
+/// A machine's agent conversation as one of this Mac's team: the same agent
+/// (called from here), else the one of the same preset (the machine's own
+/// Reviewer is the Reviewer). The machine's agents' own homes are its own.
+fn of_this_team(session: &TaskAgentSession, team: &[ResidentAgent]) -> Option<AgentSessionBinding> {
+    if home_agent_id(&session.binding.project_id).is_some() {
+        return None;
+    }
+    let agent = team
+        .iter()
+        .find(|agent| agent.id == session.binding.agent_id)
+        .or_else(|| {
+            let preset = session.preset.as_deref()?;
+            team.iter()
+                .find(|agent| agent.preset.as_deref() == Some(preset))
+        })?;
+    Some(AgentSessionBinding {
+        agent_id: agent.id.clone(),
+        ..session.binding.clone()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -326,6 +374,43 @@ mod tests {
             last_turn_awaiting_since: None,
             usage_limit: None,
         }
+    }
+
+    #[test]
+    fn a_machines_conversation_is_the_same_agents_or_the_same_presets() {
+        let agent = |id: &str, preset: Option<&str>| -> ResidentAgent {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "name": id, "role": "", "kickoffPrompt": "", "offerPrompt": "",
+                "extraInstructions": "", "preset": preset,
+                "avatar": { "color": "#000000", "arms": 2, "eyes": "open" },
+                "createdAt": "", "updatedAt": "",
+            }))
+            .unwrap()
+        };
+        let team = [agent("mac-rev", Some("reviewer")), agent("front", None)];
+        let session = |agent: &str, preset: Option<&str>, project: &str| TaskAgentSession {
+            binding: AgentSessionBinding {
+                session_id: "s".into(),
+                agent_id: agent.into(),
+                workspace_id: "w".into(),
+                project_id: project.into(),
+                title: None,
+                updated_at: String::new(),
+            },
+            preset: preset.map(str::to_string),
+        };
+        let whose = |session: &TaskAgentSession| of_this_team(session, &team).map(|it| it.agent_id);
+        assert_eq!(
+            whose(&session("front", None, "p")).as_deref(),
+            Some("front")
+        );
+        assert_eq!(
+            whose(&session("vps-rev", Some("reviewer"), "p")).as_deref(),
+            Some("mac-rev")
+        );
+        // An agent only the machine has, and a machine's agent's own home.
+        assert_eq!(whose(&session("vps-only", None, "p")), None);
+        assert_eq!(whose(&session("front", None, "dcc-agent-front")), None);
     }
 
     #[test]

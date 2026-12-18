@@ -42,6 +42,8 @@ mod side_questions;
 mod task_issues;
 mod setup_report_update;
 mod session_reads;
+mod machine_copies;
+mod called_agent;
 pub use session_reads::TaskNoteRow;
 mod task_origin;
 use agent_memory::AGENT_MEMORY_TABLE_SQL;
@@ -1072,7 +1074,7 @@ impl SqliteWorkspaceRepo {
     }
 
     fn ensure_schema(&self) -> Result<()> {
-        let conn = self
+        let mut conn = self
             .conn
             .lock()
             .map_err(|error| dcc_core::CoreError::Repository(error.to_string()))?;
@@ -1080,6 +1082,8 @@ impl SqliteWorkspaceRepo {
             "PRAGMA foreign_keys = ON;\n{WORKSPACE_TABLE_SQL}\n{REPOSITORY_TABLE_SQL}\n{WORKSPACE_BUNDLE_TABLE_SQL}\n{FORGE_LOGIN_PREFERENCE_TABLE_SQL}\n{PROVIDER_ACCOUNT_TABLE_SQL}\n{BROWSER_LOCATION_TABLE_SQL}\n{REPOSITORY_LINKED_FOLDER_TABLE_SQL}\n{WORKSPACE_CONTEXT_FOLDER_TABLE_SQL}\n{WORKSPACE_PORTS_TABLE_SQL}"
         ))
         .map_err(|error| dcc_core::CoreError::Repository(error.to_string()))?;
+        // The task list opens this one first: no copy is listed even once.
+        machine_copies::leave(&mut conn);
         Self::ensure_column(&conn, "dcc_workspaces", "setup_report_json", "TEXT NULL")?;
         Self::ensure_column(&conn, "dcc_workspaces", "source_json", "TEXT NULL")?;
         Self::ensure_column(&conn, "dcc_workspaces", "pinned_at", "TEXT NULL")?;
@@ -2695,6 +2699,7 @@ impl SqliteSessionRepo {
         .map_err(|error| dcc_core::CoreError::Repository(error.to_string()))?;
         conn.execute_batch(LEFT_WITH_SLICE_3_SQL)
             .map_err(|error| dcc_core::CoreError::Repository(error.to_string()))?;
+        machine_copies::leave(&mut conn);
         Self::drop_redundant_event_sequence_index(&conn)?;
         Self::migrate_ai_memory_export_history(&mut conn)?;
         agent_memory::migrate_agent_memory(&conn)?;
@@ -2726,6 +2731,8 @@ impl SqliteSessionRepo {
         SqliteWorkspaceRepo::ensure_column(&conn, "dcc_agents", "account_id", "TEXT NULL")?;
         SqliteWorkspaceRepo::ensure_column(&conn, "dcc_agents", "paths_json", "TEXT NULL")?;
         SqliteWorkspaceRepo::ensure_column(&conn, "dcc_agents", "skills_json", "TEXT NULL")?;
+        let (visiting, kind) = called_agent::VISITING_COLUMN;
+        SqliteWorkspaceRepo::ensure_column(&conn, "dcc_agents", visiting, kind)?;
         Self::retire_presets(&conn)?;
         Self::reviewer_without_tasks(&conn)?;
         SqliteWorkspaceRepo::ensure_column(
@@ -7878,7 +7885,7 @@ impl SqliteSessionRepo {
             .map_err(|error| dcc_core::CoreError::Repository(error.to_string()))?;
         let seeded: bool = conn
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM dcc_agents WHERE preset = ?1)",
+                "SELECT EXISTS(SELECT 1 FROM dcc_agents WHERE preset = ?1 AND visiting = 0)",
                 params![REVIEWER_PRESET],
                 |row| row.get(0),
             )
@@ -7934,7 +7941,7 @@ impl SqliteSessionRepo {
     ) -> Result<Vec<ResidentAgent>> {
         let mut statement = conn
             .prepare(&format!(
-                "SELECT {} FROM dcc_agents a WHERE a.deleted_at IS NULL ORDER BY CASE a.preset WHEN 'guide' THEN 0 WHEN 'reviewer' THEN 1 ELSE 2 END, a.created_at, a.id",
+                "SELECT {} FROM dcc_agents a WHERE a.deleted_at IS NULL AND a.visiting = 0 ORDER BY CASE a.preset WHEN 'guide' THEN 0 WHEN 'reviewer' THEN 1 ELSE 2 END, a.created_at, a.id",
                 Self::RESIDENT_AGENT_COLUMNS
             ))
             .map_err(|error| dcc_core::CoreError::Repository(error.to_string()))?;

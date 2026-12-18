@@ -1,10 +1,13 @@
 //! A task's origin as the app reads it (`dcc_core::domain::task_origin`):
-//! from DCC's database, read only, once when the task (or its pull request)
+//! from the computer the task lives on, once when the task (or its pull request)
 //! shows. A task the person made has none.
 
 use dcc_core::domain::slack_thread::SlackThread;
 use dcc_core::domain::task_origin::{Started, TaskOrigin};
-use dcc_infra::db::SqliteSessionRepo;
+use dcc_server::task_origin::TaskCameFrom;
+
+use super::conversation_source::Source;
+use super::desktop_api::encode;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OriginRead {
@@ -15,24 +18,19 @@ pub struct OriginRead {
     pub thread: Option<SlackThread>,
 }
 
-/// The origin of task `workspace_id`, when an agent opened it.
-pub fn read(workspace_id: &str) -> Option<OriginRead> {
-    let db = crate::data::loader::database_path();
-    let repo = SqliteSessionRepo::open_read_only(&db).ok()?;
-    let origin = repo.task_origin(workspace_id).ok()??;
-    Some(OriginRead {
+/// The origin of task `workspace_id`, when an agent opened it. An error is
+/// not "none": its machine did not answer.
+pub fn read(workspace_id: &str) -> anyhow::Result<Option<OriginRead>> {
+    Ok(came_from(workspace_id)?.origin.map(|origin| OriginRead {
         origin,
         thread: None,
-    })
+    }))
 }
 
 /// The origin and the Slack thread of task `workspace_id`; none when it
 /// has neither.
 pub fn read_task(workspace_id: &str) -> Option<OriginRead> {
-    let db = crate::data::loader::database_path();
-    let repo = SqliteSessionRepo::open_read_only(&db).ok()?;
-    let origin = repo.task_origin(workspace_id).ok().flatten();
-    let thread = repo.task_slack_thread(workspace_id).ok().flatten();
+    let TaskCameFrom { origin, thread } = came_from(workspace_id).ok()?;
     if origin.is_none() && thread.is_none() {
         return None;
     }
@@ -40,6 +38,18 @@ pub fn read_task(workspace_id: &str) -> Option<OriginRead> {
         origin: origin.unwrap_or_default(),
         thread,
     })
+}
+
+/// Asked of the computer the task lives on.
+fn came_from(task: &str) -> anyhow::Result<TaskCameFrom> {
+    let db = super::loader::database_path();
+    match Source::of(&db, task) {
+        Source::Here(db) => dcc_server::task_origin::read(&db, task).map_err(anyhow::Error::msg),
+        Source::Machine { ask, .. } => Ok(serde_json::from_value(ask(&format!(
+            "/api/v1/tasks/{}/origin",
+            encode(task)
+        ))?)?),
+    }
 }
 
 /// One row of the chain, as it is drawn.

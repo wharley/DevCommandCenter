@@ -46,6 +46,7 @@ pub(crate) fn follow(machine: &str, session: &str, wake: UnboundedSender<()>) ->
     if cfg!(test) {
         return follower;
     }
+    super::machine_lists::wake_on_change(Arc::downgrade(&stop), wake.clone());
     thread::spawn(move || {
         while !stop.load(Ordering::Relaxed) {
             if let Some(api) = DesktopApi::load() {

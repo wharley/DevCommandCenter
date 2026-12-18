@@ -12,6 +12,7 @@ use std::time::Duration;
 use gpui::{App, BorrowAppContext, Context, Entity, EventEmitter, Subscription, Task};
 
 use crate::data::check_ins::{CheckIn, Running, stalled};
+use crate::data::conversation_source::Source;
 use crate::data::desktop_api::DesktopApi;
 use crate::data::pr_hub::{Asked, Reviewed};
 use crate::data::pr_news::{PrNews, news_text};
@@ -36,15 +37,11 @@ pub struct PrNewsArrived {
     pub stalled: Vec<CheckIn>,
 }
 
-/// Each running turn's last sign of life, from DCC's database.
+/// Each running turn's last sign of life, from the computer it runs on.
 fn with_last_events(mut running: Vec<Running>) -> Vec<Running> {
     let db = crate::data::loader::database_path();
-    let Ok(repo) = dcc_infra::db::SqliteSessionRepo::open_read_only(&db) else {
-        return Vec::new();
-    };
     for turn in &mut running {
-        let id = dcc_core::domain::session::SessionId(turn.session_id.clone());
-        turn.last_event_at = repo.last_event_at_sync(&id).ok().flatten();
+        turn.last_event_at = Source::of(&db, &turn.workspace_id).last_event_at(&turn.session_id);
     }
     running
 }

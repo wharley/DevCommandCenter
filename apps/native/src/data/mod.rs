@@ -89,6 +89,8 @@ pub mod machine_places;
 pub mod task_branch;
 pub mod task_git;
 pub mod task_place;
+#[cfg(test)]
+mod task_place_guard;
 pub mod machine_ssh;
 pub mod machine_upkeep;
 pub mod screen_only;
@@ -163,6 +165,8 @@ pub mod setup_report;
 pub mod shortcuts;
 pub mod project_rules;
 pub mod skills;
+pub mod skills_checkout;
+pub mod called_agent;
 pub mod snooze;
 pub(crate) mod sse;
 pub mod system_terminal;

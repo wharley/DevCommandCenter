@@ -6,15 +6,14 @@
 //! talking to this computer, which is what it is paired with.
 //!
 //! The machine that owns a task is found by the task's or the session's id
-//! in the machines' lists followed here (`machine_lists`), whether or not a
-//! copy of the task sits here (`docs/PLANO_TAREFAS_NA_MAQUINA.md`, F4).
+//! in the machines' lists followed here (`machine_lists`).
 use std::pin::Pin;
 
 use axum::body::{to_bytes, Body};
 use axum::http::Request;
 use axum::middleware::Next;
 
-use super::machine_tasks::{follow_task, id};
+use super::machine_tasks::id;
 use super::*;
 use crate::machine_link::StreamItem;
 
@@ -54,37 +53,20 @@ fn target_of(path: &str) -> Option<Target> {
     (!action.is_empty() && id(workspace).is_ok()).then(|| Target::Workspace(workspace.to_string()))
 }
 
-/// A task on a machine: the machine and the task's id (none for a task
-/// still to be made there).
-struct Owned {
-    machine: String,
-    workspace: Option<String>,
-}
-
 /// The machine that owns the task behind a session or a workspace.
-fn owner(target: Target) -> Option<Owned> {
+fn owner(target: Target) -> Option<String> {
     let lists = super::machine_lists::lists();
-    let (machine, workspace) = match target {
-        Target::Workspace(workspace) => (lists.machine_of_task(&workspace)?, workspace),
-        Target::Session(session) => lists.machine_of_session(&session)?,
-    };
-    Some(Owned {
-        machine,
-        workspace: Some(workspace),
-    })
+    match target {
+        Target::Workspace(workspace) => lists.machine_of_task(&workspace),
+        Target::Session(session) => Some(lists.machine_of_session(&session)?.0),
+    }
 }
 
 /// A new task, its creation's progress or a file for it, the phone asks for
 /// on a machine (`?machineId=`): that machine's own route answers, with its
 /// own projects and folders.
-fn asked_of_machine(uri: &axum::http::Uri) -> Option<Owned> {
-    let machine = machine_asked(uri)?;
-    super::machine_lists::lists()
-        .is_paired(&machine)
-        .then_some(Owned {
-            machine,
-            workspace: None,
-        })
+fn asked_of_machine(uri: &axum::http::Uri) -> Option<String> {
+    machine_asked(uri).filter(|machine| super::machine_lists::lists().is_paired(machine))
 }
 
 /// The machine a phone's new task, creation or file names, if any.
@@ -113,34 +95,12 @@ pub(super) async fn middleware(
     request: Request<Body>,
     next: Next,
 ) -> Response {
-    let task = match asked_of_machine(request.uri()) {
-        Some(task) => task,
-        None => {
-            let Some(target) = target_of(request.uri().path()) else {
-                return next.run(request).await;
-            };
-            let Some(task) = owner(target) else {
-                return next.run(request).await;
-            };
-            task
-        }
+    let asked = asked_of_machine(request.uri()).or_else(|| owner(target_of(request.uri().path())?));
+    let Some(machine) = asked else {
+        return next.run(request).await;
     };
     let method = request.method().as_str().to_string();
     let carries = super::machine_attachments::carries_prompt(&method, request.uri().path());
-    // A read the copy here can answer too, when the machine cannot.
-    let fallback = (method == "GET").then(|| {
-        let mut again = Request::builder()
-            .method(request.method().clone())
-            .uri(request.uri().clone());
-        for (name, value) in request.headers() {
-            again = again.header(name, value);
-        }
-        let mut again = again.body(Body::empty()).ok();
-        if let Some(again) = again.as_mut() {
-            *again.extensions_mut() = request.extensions().clone();
-        }
-        again
-    });
     let path = request
         .uri()
         .path_and_query()
@@ -157,14 +117,14 @@ pub(super) async fn middleware(
     };
     // The files of this computer's a prompt names go with it.
     let body = if carries {
-        super::machine_attachments::carried(&backend, &task.machine, body.to_vec()).await
+        super::machine_attachments::carried(&backend, &machine, body.to_vec()).await
     } else {
         body.to_vec()
     };
     let answer = backend
         .machines()
         .request_within(
-            &task.machine,
+            &machine,
             &method,
             &path,
             headers,
@@ -175,19 +135,10 @@ pub(super) async fn middleware(
     let answer = match answer {
         Ok(answer) => answer,
         Err(error) => {
-            if let Some(Some(again)) = fallback {
-                return next.run(again).await;
-            }
             return HttpApiError::BadGateway(format!("a máquina da tarefa não respondeu: {error}"))
                 .into_response();
         }
     };
-    // A prompt there: this computer's copy follows it.
-    if method == "POST" && (200..300).contains(&answer.status) {
-        if let Some(workspace) = task.workspace.clone() {
-            follow_task(&backend, workspace).await;
-        }
-    }
     let mut response = Response::builder()
         .status(StatusCode::from_u16(answer.status).unwrap_or(StatusCode::BAD_GATEWAY));
     if let Some(kind) = answer.headers.get("content-type") {
@@ -211,12 +162,12 @@ pub(super) async fn machine_stream(
     after: Option<&str>,
 ) -> Option<Result<EventStream, HttpApiError>> {
     id(session).ok()?;
-    let task = owner(Target::Session(session.to_string()))?;
+    let machine = owner(Target::Session(session.to_string()))?;
     let mut path = format!("/api/v1/events/stream?sessionId={session}");
     if let Some(after) = after.filter(|after| after.chars().all(|c| c.is_ascii_digit())) {
         path.push_str(&format!("&after={after}"));
     }
-    let mut items = match backend.machines().subscribe(&task.machine, &path).await {
+    let mut items = match backend.machines().subscribe(&machine, &path).await {
         Ok(items) => items,
         Err(error) => {
             return Some(Err(HttpApiError::BadGateway(format!(

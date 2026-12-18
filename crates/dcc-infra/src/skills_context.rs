@@ -55,6 +55,22 @@ pub struct SkillContextDetection {
     pub has_dcc_block: bool,
 }
 
+/// What the Skills dialog reads of a checkout, wherever the checkout is.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CheckoutSkills {
+    pub skills: Vec<crate::skills::SkillRecord>,
+    pub detections: Vec<SkillContextDetection>,
+    pub rules: Vec<dcc_core::domain::project_rules::ProjectRule>,
+}
+
+pub fn read_checkout(root: &str) -> CheckoutSkills {
+    CheckoutSkills {
+        skills: crate::skills::load_skills(root),
+        detections: detect_context_sources(root, Some(root)),
+        rules: crate::project_rules::load_rules(root),
+    }
+}
+
 pub fn count_skill_md_dirs(root: &Path) -> usize {
     let Ok(entries) = fs::read_dir(root) else {
         return 0;

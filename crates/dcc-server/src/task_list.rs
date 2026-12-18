@@ -13,7 +13,7 @@ use dcc_core::domain::session::WorkspaceSessionSummary;
 use dcc_core::domain::workspace::Workspace;
 use dcc_core::domain::workspace_bundle::WorkspaceBundleSummary;
 use dcc_core::ports::{DelegationRepo, RepositoryRepo, WorkspaceBundleRepo, WorkspaceRepo};
-use dcc_infra::db::{SqliteSessionRepo, SqliteWorkspaceRepo, TaskIssue};
+use dcc_infra::db::{AgentSessionBinding, SqliteSessionRepo, SqliteWorkspaceRepo, TaskIssue};
 use futures::executor::block_on;
 use serde::{Deserialize, Serialize};
 
@@ -31,25 +31,35 @@ pub struct TaskList {
     pub sessions: HashMap<String, Vec<WorkspaceSessionSummary>>,
     pub delegations: Vec<Delegation>,
     pub issues: Vec<TaskIssue>,
+    /// Which agent runs each conversation that is one's (a DCC older than
+    /// this leaves it out).
+    #[serde(default)]
+    pub agent_sessions: Vec<TaskAgentSession>,
+}
+
+/// A conversation an agent runs, and what built-in agent it is, if one:
+/// another DCC's Reviewer is the Reviewer under another id.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskAgentSession {
+    #[serde(flatten)]
+    pub binding: AgentSessionBinding,
+    #[serde(default)]
+    pub preset: Option<String>,
 }
 
 fn text(error: impl ToString) -> String {
     error.to_string()
 }
 
-/// The list as the database at `db_path` has it. A task copied here from a
-/// machine is left out: its machine answers for it (until the copy goes, F6).
+/// The list as the database at `db_path` has it.
 pub fn read(db_path: &Path) -> Result<TaskList, String> {
     if !db_path.exists() {
         return Ok(TaskList::default());
     }
     let workspaces = SqliteWorkspaceRepo::open(db_path).map_err(text)?;
     let sessions = SqliteSessionRepo::open_read_only(db_path).map_err(text)?;
-    let tasks: Vec<Workspace> = block_on(workspaces.list_workspaces())
-        .map_err(text)?
-        .into_iter()
-        .filter(|workspace| !is_copied(&workspace.root_path))
-        .collect();
+    let tasks = block_on(workspaces.list_workspaces()).map_err(text)?;
     let mut by_task = HashMap::new();
     for task in &tasks {
         by_task.insert(
@@ -64,11 +74,7 @@ pub fn read(db_path: &Path) -> Result<TaskList, String> {
             .into_iter()
             .map(|(id, folders)| (id.0, folders))
             .collect(),
-        repositories: block_on(workspaces.list_repositories())
-            .map_err(text)?
-            .into_iter()
-            .filter(|repository| !is_copied(&repository.root_path))
-            .collect(),
+        repositories: block_on(workspaces.list_repositories()).map_err(text)?,
         linked_folders: workspaces
             .list_repository_linked_folders()
             .map_err(text)?
@@ -79,12 +85,32 @@ pub fn read(db_path: &Path) -> Result<TaskList, String> {
         sessions: by_task,
         delegations: block_on(sessions.list_delegations(None, None)).map_err(text)?,
         issues: sessions.task_issues().map_err(text)?,
+        agent_sessions: agent_sessions(&sessions)?,
         workspaces: tasks,
     })
 }
 
-fn is_copied(path: &str) -> bool {
-    path.starts_with(crate::machine_mirror::MACHINE_PATH_SCHEME)
+fn agent_sessions(sessions: &SqliteSessionRepo) -> Result<Vec<TaskAgentSession>, String> {
+    let mut presets: HashMap<String, Option<String>> = HashMap::new();
+    sessions
+        .list_agent_session_bindings()
+        .map_err(text)?
+        .into_iter()
+        .map(|binding| {
+            let preset = match presets.get(&binding.agent_id) {
+                Some(preset) => preset.clone(),
+                None => {
+                    let preset = sessions
+                        .load_resident_agent(&binding.agent_id)
+                        .map_err(text)?
+                        .and_then(|agent| agent.preset);
+                    presets.insert(binding.agent_id.clone(), preset.clone());
+                    preset
+                }
+            };
+            Ok(TaskAgentSession { binding, preset })
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -98,8 +124,14 @@ mod tests {
     }
 
     #[test]
-    fn a_task_copied_from_a_machine_is_its_machines_to_list() {
-        assert!(is_copied("dcc-machine://m-1/home/dcc/repo"));
-        assert!(!is_copied("/Users/me/repo"));
+    fn a_list_from_an_older_dcc_has_no_agent_conversations() {
+        let mut list = serde_json::to_value(TaskList::default()).unwrap();
+        assert!(list
+            .as_object_mut()
+            .unwrap()
+            .remove("agentSessions")
+            .is_some());
+        let list: TaskList = serde_json::from_value(list).unwrap();
+        assert!(list.agent_sessions.is_empty());
     }
 }

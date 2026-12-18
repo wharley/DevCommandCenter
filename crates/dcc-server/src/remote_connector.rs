@@ -1335,6 +1335,8 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
                 route,
                 "/api/v1/workspaces/delete-targets" | "/api/v1/workspaces/cleanup-scan"
             ))
+        // An agent of the person's team, called into a task here.
+        && (client == ClientKind::Desktop || route != "/api/v1/called-agents")
         // So is the list's own change to a task (rename, pin, complete…).
         && (client == ClientKind::Desktop
             || !(route.starts_with("/api/v1/workspaces/") && route.ends_with("/action")))
@@ -1372,14 +1374,19 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
         && (!route.starts_with("/api/v1/pull-request-hub/")
             || (client == ClientKind::Desktop && route == "/api/v1/pull-request-hub/detail"))
         && !route.starts_with("/api/v1/issue-hub/")
+        // A task's forge account here is picked and signed in from the paired
+        // desktop's "Contexto de forge".
+        && (client == ClientKind::Desktop
+            || !matches!(
+                route,
+                "/api/v1/forge/cli-status"
+                    | "/api/v1/forge/select-login"
+                    | "/api/v1/forge/retry-binding"
+                    | "/api/v1/forge/backfill-bindings"
+            ))
         && !matches!(
             route,
-            "/api/v1/forge/cli-status"
-                | "/api/v1/git/fetch-base"
-                | "/api/v1/forge/hosts"
-                | "/api/v1/forge/select-login"
-                | "/api/v1/forge/backfill-bindings"
-                | "/api/v1/forge/retry-binding"
+            "/api/v1/git/fetch-base" | "/api/v1/forge/hosts"
         )
 }
 
@@ -2006,6 +2013,17 @@ mod tests {
         assert!(!remote_path_allowed("/api/v1/pull-request-hub/detail"));
         assert!(path_allowed_for("/api/v1/git/checkout/status", ClientKind::Desktop));
         assert!(path_allowed_for("/api/v1/cli-updates", ClientKind::Desktop));
+        // What the paired desktop does in a task here, as in its own.
+        for path in [
+            "/api/v1/called-agents",
+            "/api/v1/forge/cli-status",
+            "/api/v1/forge/select-login",
+            "/api/v1/forge/retry-binding",
+            "/api/v1/forge/backfill-bindings",
+        ] {
+            assert!(path_allowed_for(path, ClientKind::Desktop), "{path}");
+            assert!(!remote_path_allowed(path), "{path}");
+        }
         assert!(!remote_path_allowed("/api/v1/cli-updates"));
         assert!(!remote_path_allowed("/api/v1/provider-accounts/status"));
         assert!(remote_path_allowed("/api/v1/sessions"));

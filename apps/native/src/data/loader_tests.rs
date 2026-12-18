@@ -38,13 +38,6 @@ fn the_list_joins_this_macs_tasks_with_each_machines_own() {
     let workspaces = SqliteWorkspaceRepo::open(&db).unwrap();
     block_on(workspaces.save_workspace(&task("local", "/Users/me/repo", "2026-12-17T01:00:00Z")))
         .unwrap();
-    // A copy of the machine's task, from before: the machine answers for it.
-    block_on(workspaces.save_workspace(&task(
-        "on-vps",
-        "dcc-machine://m-1/home/dcc/repo",
-        "2026-12-17T00:00:00Z",
-    )))
-    .unwrap();
     set_for_tests(vec![MachineTasks {
         machine: "m-1".into(),
         name: "VPS".into(),

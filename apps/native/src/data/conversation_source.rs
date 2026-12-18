@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use dcc_core::domain::session::SessionEventRecord;
+use dcc_core::domain::session::{SessionEventRecord, SessionId};
 use dcc_server::task_conversation::TaskConversation;
 use serde_json::Value;
 
@@ -34,7 +34,16 @@ pub(crate) struct Fresh {
 impl Source {
     /// The task's source, by where the task list says it lives.
     pub(crate) fn of(db_path: &Path, task: &str) -> Self {
-        let api = TaskPlace::machine_of_task(task).and_then(|machine| {
+        Self::on(db_path, TaskPlace::machine_of_task(task))
+    }
+
+    /// A conversation's source, known by its own id.
+    pub(crate) fn of_session(db_path: &Path, session: &str) -> Self {
+        Self::on(db_path, TaskPlace::machine_of_session(session))
+    }
+
+    fn on(db_path: &Path, machine: Option<String>) -> Self {
+        let api = machine.and_then(|machine| {
             // Tests never reach this computer's running DCC.
             let api = (!cfg!(test)).then(DesktopApi::load).flatten()?;
             Some((api.on_machine(&machine), machine))
@@ -59,8 +68,7 @@ impl Source {
     }
 
     /// Everything the conversation reads besides its events. A machine's
-    /// folders come marked with the machine, as the task's other screens
-    /// find it (until F6 gives them the place itself).
+    /// folders come marked with the machine (`TaskPlace::of`).
     pub(crate) fn read(
         &self,
         task: &str,
@@ -77,6 +85,25 @@ impl Source {
                 let mut read: TaskConversation = serde_json::from_value(ask(&path)?)?;
                 mark(&mut read, machine);
                 Ok(read)
+            }
+        }
+    }
+
+    /// When the session last showed a sign of life.
+    pub(crate) fn last_event_at(&self, session: &str) -> Option<String> {
+        match self {
+            Self::Here(db_path) => dcc_infra::db::SqliteSessionRepo::open_read_only(db_path)
+                .ok()?
+                .last_event_at_sync(&SessionId(session.to_string()))
+                .ok()?,
+            Self::Machine { ask, .. } => {
+                // A page past the end says where the end is.
+                let path = format!("/api/v1/sessions/{}/events", encode(session));
+                let end = ask(&format!("{path}?after={}&limit=1", u32::MAX)).ok()?;
+                let last = end.get("lastSeq")?.as_u64()?.checked_sub(1)?;
+                let page = ask(&format!("{path}?after={last}&limit=1")).ok()?;
+                let at = page.pointer("/events/0/occurredAt")?.as_str()?;
+                Some(at.to_string())
             }
         }
     }

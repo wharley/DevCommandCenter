@@ -1,17 +1,21 @@
 //! Side questions ("À parte", `/btw`): read-only conversations about a
 //! task's conversation, kept out of its history. The desktop opens and asks
 //! them (`/api/v1/sessions/:id/side-questions`, `/api/v1/side-questions/…`);
-//! the app reads them back from the database, as it reads the conversation.
+//! the app reads them back where it reads the conversation: the database, or
+//! the machine it runs on.
 //! Blocking reads: call them off the UI thread.
 
+use std::collections::HashMap;
 use std::path::Path;
 
-use dcc_core::domain::session::AssistantMessagePhase;
+use dcc_core::domain::session::{AssistantMessagePhase, SessionEventRecord, SessionId};
 use dcc_core::domain::team_room_live::{TurnNow, turn_now};
 use dcc_core::domain::timeline::{Role, TimelineMessage, project_session};
 use dcc_infra::db::SqliteSessionRepo;
+use serde::Deserialize;
 use serde_json::json;
 
+use crate::data::conversation_source::Source;
 use crate::data::desktop_api::{ApiError, DesktopApi, encode};
 
 /// A tab's title: the first question's first line, this many characters.
@@ -51,24 +55,100 @@ impl SideQuestion {
     }
 }
 
-/// The side questions about `parent`, oldest first.
-pub fn load(db_path: &Path, parent: &str) -> anyhow::Result<Vec<SideQuestion>> {
-    let sessions = SqliteSessionRepo::open_read_only(db_path)?;
-    let rows = sessions.list_side_questions(parent)?;
-    let mut list = Vec::with_capacity(rows.len());
-    for row in rows {
-        let events = super::conversation::events_after(&sessions, &row.session_id, 0)?;
-        let messages = project_session(&events, &row.session_id);
-        list.push(side_question(row.session_id, row.created_at, &messages));
-    }
-    Ok(list)
+/// Reads the side questions of one conversation from the computer it runs
+/// on, keeping what it read: a question that said nothing new is not read
+/// again (on a machine, one small request a beat).
+pub struct Reader {
+    source: Source,
+    parent: String,
+    kept: HashMap<String, Kept>,
 }
 
-/// How many side questions `parent` has (the header's pill), without
-/// reading their histories.
-pub fn count(db_path: &Path, parent: &str) -> anyhow::Result<usize> {
-    let sessions = SqliteSessionRepo::open_read_only(db_path)?;
-    Ok(sessions.list_side_questions(parent)?.len())
+struct Kept {
+    events: Vec<SessionEventRecord>,
+    question: SideQuestion,
+}
+
+/// A row of the machine's `GET …/side-questions`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Row {
+    session_id: String,
+    created_at: String,
+    last_seq: u64,
+}
+
+impl Reader {
+    pub fn new(db_path: &Path, parent: &str) -> Self {
+        Self {
+            source: Source::of_session(db_path, parent),
+            parent: parent.to_string(),
+            kept: HashMap::new(),
+        }
+    }
+
+    fn rows(&self) -> anyhow::Result<Vec<Row>> {
+        match &self.source {
+            Source::Here(db_path) => {
+                let sessions = SqliteSessionRepo::open_read_only(db_path)?;
+                sessions
+                    .list_side_questions(&self.parent)?
+                    .into_iter()
+                    .map(|row| {
+                        let id = SessionId(row.session_id.clone());
+                        Ok(Row {
+                            last_seq: sessions.last_event_sequence_sync(&id)?,
+                            session_id: row.session_id,
+                            created_at: row.created_at,
+                        })
+                    })
+                    .collect()
+            }
+            Source::Machine { ask, .. } => {
+                #[derive(Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct Answer {
+                    side_questions: Vec<Row>,
+                }
+                let path = format!("/api/v1/sessions/{}/side-questions", encode(&self.parent));
+                let answer: Answer = serde_json::from_value(ask(&path)?)?;
+                Ok(answer.side_questions)
+            }
+        }
+    }
+
+    /// The conversation's side questions, oldest first.
+    pub fn read(&mut self) -> anyhow::Result<Vec<SideQuestion>> {
+        let rows = self.rows()?;
+        self.kept
+            .retain(|id, _| rows.iter().any(|row| row.session_id == *id));
+        let mut list = Vec::with_capacity(rows.len());
+        for row in rows {
+            let mut events = match self.kept.remove(&row.session_id) {
+                Some(kept) if end_of(&kept.events) == row.last_seq => {
+                    list.push(kept.question.clone());
+                    self.kept.insert(row.session_id, kept);
+                    continue;
+                }
+                Some(kept) => kept.events,
+                None => Vec::new(),
+            };
+            let fresh = self.source.events_after(&row.session_id, end_of(&events))?;
+            if fresh.reset {
+                events.clear();
+            }
+            events.extend(fresh.events);
+            let messages = project_session(&events, &row.session_id);
+            let question = side_question(row.session_id.clone(), row.created_at, &messages);
+            list.push(question.clone());
+            self.kept.insert(row.session_id, Kept { events, question });
+        }
+        Ok(list)
+    }
+}
+
+fn end_of(events: &[SessionEventRecord]) -> u64 {
+    events.last().map_or(0, |event| event.sequence)
 }
 
 fn side_question(
@@ -204,6 +284,55 @@ mod tests {
             "> linha um\n>\n> linha dois\n\npor quê?"
         );
         assert_eq!(with_quote("por quê?", Some("  ")), "por quê?");
+    }
+
+    #[test]
+    fn a_machines_questions_are_read_again_only_when_they_said_more() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+        let (end, reads) = (Arc::new(AtomicU64::new(1)), Arc::new(AtomicUsize::new(0)));
+        let (end_there, reads_there) = (end.clone(), reads.clone());
+        let ask = move |path: &str| -> anyhow::Result<serde_json::Value> {
+            let end = end_there.load(Ordering::SeqCst);
+            if path == "/api/v1/sessions/parent/side-questions" {
+                return Ok(json!({ "sideQuestions": [
+                    { "sessionId": "side", "createdAt": "2026-12-18T10:00:00Z", "lastSeq": end }
+                ] }));
+            }
+            reads_there.fetch_add(1, Ordering::SeqCst);
+            let after: u64 = path
+                .split("after=")
+                .nth(1)
+                .and_then(|rest| rest.split('&').next())
+                .unwrap()
+                .parse()
+                .unwrap();
+            let events: Vec<_> = (after + 1..=end)
+                .map(|sequence| {
+                    json!({
+                        "eventId": format!("e-{sequence}"), "sessionId": "side",
+                        "sequence": sequence, "occurredAt": "2026-12-18T10:00:00Z",
+                        "kind": { "type": "queued_turn_removed", "queuedTurnId": "q" },
+                    })
+                })
+                .collect();
+            Ok(json!({ "events": events, "lastSeq": end, "hasMore": false }))
+        };
+        let mut reader = Reader {
+            source: Source::Machine {
+                machine: "m-1".into(),
+                ask: Box::new(ask),
+            },
+            parent: "parent".into(),
+            kept: HashMap::new(),
+        };
+        assert_eq!(reader.read().unwrap().len(), 1);
+        reader.read().unwrap();
+        assert_eq!(reads.load(Ordering::SeqCst), 1, "nothing new, nothing read");
+        end.store(3, Ordering::SeqCst);
+        reader.read().unwrap();
+        assert_eq!(reads.load(Ordering::SeqCst), 2);
+        assert_eq!(end_of(&reader.kept["side"].events), 3);
     }
 
     #[test]

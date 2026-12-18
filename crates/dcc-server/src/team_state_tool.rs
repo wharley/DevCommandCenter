@@ -81,7 +81,7 @@ fn agents(conn: &Connection) -> Result<Vec<Agent>, rusqlite::Error> {
     let mut statement = conn.prepare(
         "SELECT id, name, role, provider_id, model, effort, projects_json, may_call_json,
                 auto_start_tasks, paths_json, skills_json
-         FROM dcc_agents WHERE deleted_at IS NULL ORDER BY created_at",
+         FROM dcc_agents WHERE deleted_at IS NULL AND visiting = 0 ORDER BY created_at",
     )?;
     let agents = statement
         .query_map([], |row| {
@@ -267,13 +267,13 @@ mod tests {
         let conn = Connection::open(&db).unwrap();
         conn.execute_batch(
             "CREATE TABLE dcc_repositories (project_id TEXT, display_name TEXT, name TEXT);
-            CREATE TABLE dcc_agents (id TEXT, name TEXT, role TEXT, provider_id TEXT, model TEXT, effort TEXT, projects_json TEXT, may_call_json TEXT, auto_start_tasks INTEGER, paths_json TEXT, skills_json TEXT, deleted_at TEXT, created_at TEXT);
+            CREATE TABLE dcc_agents (id TEXT, name TEXT, role TEXT, provider_id TEXT, model TEXT, effort TEXT, projects_json TEXT, may_call_json TEXT, auto_start_tasks INTEGER, paths_json TEXT, skills_json TEXT, deleted_at TEXT, created_at TEXT, visiting INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE dcc_agent_routines (agent_id TEXT, days TEXT, hour INTEGER, minute INTEGER, enabled INTEGER, proposed INTEGER, last_run_at TEXT);
             INSERT INTO dcc_repositories VALUES ('app', 'Checkout', 'vendeagora-app');
             INSERT INTO dcc_repositories VALUES ('dcc-agent-sup', NULL, 'sup');
-            INSERT INTO dcc_agents VALUES ('sup', 'Suporte', 'Suporte', 'codex', 'gpt', 'medium', NULL, '[\"dev\"]', 0, NULL, NULL, NULL, '1');
-            INSERT INTO dcc_agents VALUES ('dev', 'Dev', 'Dev', NULL, NULL, NULL, '[\"app\"]', NULL, 1, '[\"apps/web/**\"]', '[\"tailwind\"]', NULL, '2');
-            INSERT INTO dcc_agents VALUES ('old', 'Repórter', 'x', NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL, '2026-01-01', '3');
+            INSERT INTO dcc_agents VALUES ('sup', 'Suporte', 'Suporte', 'codex', 'gpt', 'medium', NULL, '[\"dev\"]', 0, NULL, NULL, NULL, '1', 0);
+            INSERT INTO dcc_agents VALUES ('dev', 'Dev', 'Dev', NULL, NULL, NULL, '[\"app\"]', NULL, 1, '[\"apps/web/**\"]', '[\"tailwind\"]', NULL, '2', 0);
+            INSERT INTO dcc_agents VALUES ('old', 'Repórter', 'x', NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL, '2026-01-01', '3', 0);
             INSERT INTO dcc_agent_routines VALUES ('dev', 'mon,tue', 9, 5, 1, 0, NULL);",
         )
         .unwrap();

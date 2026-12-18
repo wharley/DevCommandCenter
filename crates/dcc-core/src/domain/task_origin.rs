@@ -7,6 +7,8 @@
 //! routine, or another event DCC woke the agent with. The
 //! steps come out oldest first, ending at the agent that opened the task.
 
+use serde::{Deserialize, Serialize};
+
 use super::agent_routine::routine_request;
 use super::team_room::{handoff_heading, HANDOFF_MARK};
 
@@ -15,7 +17,8 @@ pub const MAX_PASSES: usize = 5;
 const EXCERPT_CHARS: usize = 160;
 
 /// What started a turn, as its prompt reads.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum Started {
     Routine {
         request: String,
@@ -37,7 +40,8 @@ pub enum Started {
 }
 
 /// One step of a task's origin, oldest first.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct OriginStep {
     pub started: Started,
     /// The agent whose turn it was, and where.
@@ -49,7 +53,8 @@ pub struct OriginStep {
 
 /// A task's origin: the turns that led to it, and the agent that opened it
 /// (the last step's).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TaskOrigin {
     pub steps: Vec<OriginStep>,
     /// When the task was opened.

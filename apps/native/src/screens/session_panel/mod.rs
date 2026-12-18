@@ -19,6 +19,7 @@ use gpui::{
 
 use crate::data::conversation::{Conversation, DelegationRecord};
 use crate::data::desktop_api::{ApiError, DesktopApi};
+use crate::data::task_place::TaskPlace;
 use crate::i18n::{Args, Translate};
 use crate::screens::conversation::ConversationView;
 use crate::screens::stage::DiffRequest;
@@ -175,20 +176,25 @@ impl SessionPanel {
     fn run<T: Send + 'static>(
         &mut self,
         busy: String,
-        action: impl FnOnce(DesktopApi) -> Result<T, ApiError> + Send + 'static,
+        action: impl FnOnce(DesktopApi, &str) -> Result<T, ApiError> + Send + 'static,
         done: impl FnOnce(T, &gpui::App) -> gpui::SharedString + 'static,
         cx: &mut Context<Self>,
     ) {
-        let Some(api) = self.api.clone() else {
-            Toaster::error(cx.t("native.desktopClosed"), cx);
+        // The task's checkout, on the computer that has it.
+        let Some(root) = self.data(cx).and_then(|data| data.workspace_path.clone()) else {
+            Toaster::error(cx.t("inspector.delegations.applyMissingWorkspace"), cx);
             return;
         };
+        let api = self.api.clone();
         self.busy = Some(busy);
         cx.notify();
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { action(api) })
+                .spawn(async move {
+                    let (api, root) = TaskPlace::reach(&root, api)?;
+                    action(api, &root)
+                })
                 .await;
             let _ = this.update(cx, |panel, cx| {
                 panel.busy = None;
@@ -196,6 +202,9 @@ impl SessionPanel {
                     Ok(value) => {
                         let text = done(value, cx);
                         Toaster::success(text, cx)
+                    }
+                    Err(ApiError::DesktopClosed) => {
+                        Toaster::error(cx.t("native.desktopClosed"), cx)
                     }
                     Err(error) => Toaster::error(error.to_string(), cx),
                 }
@@ -209,14 +218,10 @@ impl SessionPanel {
 
     /// `handleApplyDelegation`: onto the task's checkout, then approved.
     pub(crate) fn apply(&mut self, delegation: &DelegationRecord, cx: &mut Context<Self>) {
-        let Some(root) = self.data(cx).and_then(|data| data.workspace_path.clone()) else {
-            Toaster::error(cx.t("inspector.delegations.applyMissingWorkspace"), cx);
-            return;
-        };
         let id = delegation.id.clone();
         self.run(
             format!("apply:{id}"),
-            move |api| api.apply_delegation(&id, &root),
+            move |api, root| api.apply_delegation(&id, root),
             |count, cx| cx.t_with("inspector.delegations.applied", &Args::count(count as i64)),
             cx,
         );
@@ -224,14 +229,10 @@ impl SessionPanel {
 
     /// `handleDiscardDelegation`: the worktree thrown away, cancelled.
     pub(crate) fn discard(&mut self, delegation: &DelegationRecord, cx: &mut Context<Self>) {
-        let Some(root) = self.data(cx).and_then(|data| data.workspace_path.clone()) else {
-            Toaster::error(cx.t("inspector.delegations.applyMissingWorkspace"), cx);
-            return;
-        };
         let id = delegation.id.clone();
         self.run(
             format!("discard:{id}"),
-            move |api| api.discard_delegation(&id, &root),
+            move |api, root| api.discard_delegation(&id, root),
             |(), cx| cx.t("inspector.delegations.discarded"),
             cx,
         );
@@ -242,7 +243,7 @@ impl SessionPanel {
         let id = delegation.id.clone();
         self.run(
             format!("approve:{id}"),
-            move |api| api.approve_delegation(&id),
+            move |api, _| api.approve_delegation(&id),
             |(), cx| cx.t("inspector.delegations.reviewed"),
             cx,
         );

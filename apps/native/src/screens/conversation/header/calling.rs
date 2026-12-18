@@ -181,8 +181,10 @@ impl ConversationView {
                     let api = api.ok_or(ApiError::DesktopClosed)?;
                     let kickoff = agent.kickoff_prompt.trim().to_string();
                     if let Some(session) = review {
+                        // As it is set now, where the task runs.
+                        api.send_called_agent(&agent)?;
                         // No review there yet (its first run failed): start over.
-                        let prompt = match latest_review(&db, &session) {
+                        let prompt = match latest_review(&db, &start.workspace_id, &session) {
                             Some(previous) => build_follow_up_kickoff(
                                 &previous,
                                 &intro,
@@ -207,7 +209,7 @@ impl ConversationView {
                         model.as_deref(),
                         Some(&agent.name),
                     )?;
-                    if let Err(error) = api.bind_session_agent(&session, &agent.id) {
+                    if let Err(error) = api.bind_called_agent(&session, &agent) {
                         // Without the binding it is a plain session named after
                         // the agent, with no role: it goes rather than stays.
                         let _ = api.close_session(&session, true);

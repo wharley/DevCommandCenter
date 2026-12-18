@@ -29,7 +29,7 @@ pub enum MachineError {
     #[error("no such machine")]
     Unknown,
     /// The link is this DCC's own: a task "on the machine" would be a task
-    /// here, and its mirror would write over the task itself.
+    /// here, listed twice.
     #[error("that link is this computer's own")]
     Itself,
     #[error(transparent)]
@@ -201,9 +201,6 @@ pub fn this_platform() -> &'static str {
 pub struct MachineRegistry {
     db_path: PathBuf,
     links: tokio::sync::Mutex<HashMap<String, MachineLink>>,
-    /// The mirrored tasks being followed now, by workspace id: one
-    /// follower each.
-    following: std::sync::Mutex<std::collections::HashSet<String>>,
 }
 
 impl MachineRegistry {
@@ -211,26 +208,11 @@ impl MachineRegistry {
         Self {
             db_path,
             links: tokio::sync::Mutex::new(HashMap::new()),
-            following: std::sync::Mutex::new(std::collections::HashSet::new()),
         }
     }
 
     pub fn db_path(&self) -> &Path {
         &self.db_path
-    }
-
-    /// Takes the task to follow; false when it is already followed.
-    pub fn start_following(&self, workspace_id: &str) -> bool {
-        self.following
-            .lock()
-            .map(|mut following| following.insert(workspace_id.to_string()))
-            .unwrap_or(false)
-    }
-
-    pub fn stop_following(&self, workspace_id: &str) {
-        if let Ok(mut following) = self.following.lock() {
-            following.remove(workspace_id);
-        }
     }
 
     async fn with_db<T: Send + 'static>(

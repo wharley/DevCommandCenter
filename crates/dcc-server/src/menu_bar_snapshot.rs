@@ -77,8 +77,8 @@ pub(crate) fn read_tasks_with(
 }
 
 /// This computer's own tasks, one per workspace, in no order. The agents'
-/// own conversations (their homes), side questions ("À parte") and the
-/// copies of a machine's tasks (its machine lists them) are not tasks.
+/// own conversations (their homes) and side questions ("À parte") are not
+/// tasks.
 pub(crate) fn read_local_tasks(conn: &mut Connection) -> Result<Vec<Task>, rusqlite::Error> {
     let tx = conn.transaction()?;
     let mut tasks = HashMap::<String, Task>::new();
@@ -90,7 +90,6 @@ pub(crate) fn read_local_tasks(conn: &mut Connection) -> Result<Vec<Task>, rusql
          LEFT JOIN dcc_repositories r ON r.project_id = w.project_id
          WHERE t.archived_at IS NULL AND w.state NOT IN ('archived','completed')
          AND w.project_id NOT LIKE 'dcc-agent-%'
-         AND w.root_path NOT LIKE 'dcc-machine://%'
          AND s.id NOT IN (SELECT session_id FROM dcc_side_questions)",
     )?;
     let candidates = sessions

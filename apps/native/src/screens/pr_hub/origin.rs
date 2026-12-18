@@ -43,7 +43,7 @@ impl PrHub {
             let wanted = task.clone();
             let read = cx
                 .background_executor()
-                .spawn(async move { crate::data::task_origin::read(&wanted) })
+                .spawn(async move { crate::data::task_origin::read(&wanted).ok().flatten() })
                 .await;
             let _ = hub.update(cx, |hub, cx| {
                 if hub.origin.task.as_deref() == Some(task.as_str()) && read.is_some() {

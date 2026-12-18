@@ -40,17 +40,8 @@ impl super::Composer {
             .is_none_or(|picker| picker.read(cx).task_id() != task_id)
         {
             // A task of a machine has its checkout there: its branches are
-            // the machine's (`TaskPlace`), copy here or not.
-            let api = if cfg!(test) {
-                None
-            } else {
-                DesktopApi::load().map(|api| {
-                    match crate::data::task_place::TaskPlace::machine_of_task(&task_id) {
-                        Some(machine) => api.on_machine(&machine),
-                        None => api,
-                    }
-                })
-            };
+            // the machine's (`TaskPlace`).
+            let api = crate::data::task_place::TaskPlace::api_of_task(&task_id).ok();
             self.local_branch = Some(cx.new(|cx| LocalBranchPicker::new(task_id, api, cx)));
         }
         if let Some(picker) = &self.local_branch {

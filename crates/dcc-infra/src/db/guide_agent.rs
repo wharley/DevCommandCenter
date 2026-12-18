@@ -21,7 +21,7 @@ fn seed_guide(conn: &rusqlite::Connection) -> Result<()> {
     let now = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
     let seeded: bool = conn
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM dcc_agents WHERE preset = ?1)",
+            "SELECT EXISTS(SELECT 1 FROM dcc_agents WHERE preset = ?1 AND visiting = 0)",
             params![GUIDE_PRESET],
             |row| row.get(0),
         )

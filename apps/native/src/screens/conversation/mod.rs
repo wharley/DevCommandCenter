@@ -63,6 +63,7 @@ use gpui::{
 };
 
 use crate::data::conversation::{self, Conversation, EventCache};
+use crate::data::task_place::TaskPlace;
 use crate::data::{loader, time};
 use crate::i18n::{I18n, Locale, Translate};
 use crate::markdown::{Block, parse};
@@ -494,14 +495,13 @@ impl ConversationView {
     }
 
     /// A task that runs on a machine talks to that machine: its prompts,
-    /// approvals and answers go through this computer's server to it, and
-    /// its mirror is followed again (a follower ends when the machine
-    /// leaves). A local task goes back to this computer's API.
+    /// approvals and answers go through this computer's server to it. A
+    /// local task goes back to this computer's API.
     fn route_to_machine(&mut self, next: &Conversation, cx: &mut Context<Self>) {
         let place = next
             .root_path
             .as_deref()
-            .and_then(|root| crate::data::task_place::TaskPlace::of(root, Some(&next.task_id)));
+            .and_then(|root| TaskPlace::of(root, Some(&next.task_id)));
         let machine = place.as_ref().and_then(|place| place.machine.clone());
         if machine == self.machine {
             return;
@@ -512,15 +512,6 @@ impl ConversationView {
         self.requests.endpoint = api.clone();
         self.composer
             .update(cx, |composer, cx| composer.set_endpoint(api, cx));
-        if self.machine.is_some() {
-            cx.background_executor()
-                .spawn(async {
-                    if let Some(local) = crate::data::desktop_api::DesktopApi::load() {
-                        let _ = local.follow_machine_tasks();
-                    }
-                })
-                .detach();
-        }
     }
 
     fn apply(&mut self, next: Rc<Conversation>, cx: &mut Context<Self>) {
@@ -588,12 +579,15 @@ impl ConversationView {
             composer.set_session(session, cx)
         });
         let shown = next.session_id.clone();
-        // A task on another machine keeps its conversations there.
-        let side_parent = shown.clone().filter(|_| self.machine.is_none());
-        self.side
-            .update(cx, |side, cx| side.set_parent(side_parent, cx));
+        let (side_parent, side_api) = (shown.clone(), self.requests.endpoint.clone());
+        self.side.update(cx, |side, cx| {
+            // Asked on the computer that has the conversation.
+            side.endpoint = side_api;
+            side.set_parent(side_parent, cx)
+        });
         let busy = next.sessions.iter().any(|row| row.running);
-        let project = next.project_id.clone();
+        // The agents' projects are this Mac's.
+        let project = TaskPlace::project_here(&next.task_id).or_else(|| next.project_id.clone());
         self.team.update(cx, |team, cx| {
             team.set_busy(busy, cx);
             team.set_project(project, cx);

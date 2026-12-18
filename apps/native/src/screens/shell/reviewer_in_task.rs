@@ -20,8 +20,7 @@ pub(super) fn conversation_in(reviewer: &AgentRecord, task: &str) -> Option<Stri
 
 /// Everything `ask` needs, taken on the UI thread.
 pub(super) struct TaskAsk {
-    pub agent_id: String,
-    pub agent_name: String,
+    pub agent: AgentRecord,
     /// Its conversation in the task, when it has one.
     pub existing: Option<String>,
     pub start: ThreadStart,
@@ -31,8 +30,7 @@ pub(super) struct TaskAsk {
 impl TaskAsk {
     pub(super) fn new(reviewer: &AgentRecord, task: &str, project: &str, run: AgentRun) -> Self {
         Self {
-            agent_id: reviewer.id.clone(),
-            agent_name: reviewer.name.clone(),
+            agent: reviewer.clone(),
             existing: conversation_in(reviewer, task),
             start: ThreadStart {
                 workspace_id: task.to_string(),
@@ -61,17 +59,22 @@ impl TaskAsk {
     /// Sends `prompt` as a read-only turn of the Reviewer's conversation.
     pub(super) fn ask(&self, api: &DesktopApi, prompt: &str) -> Result<(), String> {
         let session = match &self.existing {
-            Some(session) => session.clone(),
+            Some(session) => {
+                // As it is set now, where the task runs.
+                api.send_called_agent(&self.agent)
+                    .map_err(|error| error.to_string())?;
+                session.clone()
+            }
             None => {
                 let session = api
                     .start_thread(
                         &self.start,
                         &self.run.provider_id,
                         self.run.model.as_deref(),
-                        Some(&self.agent_name),
+                        Some(&self.agent.name),
                     )
                     .map_err(|error| error.to_string())?;
-                if let Err(error) = api.bind_session_agent(&session, &self.agent_id) {
+                if let Err(error) = api.bind_called_agent(&session, &self.agent) {
                     // Unbound it is a plain conversation with no role.
                     let _ = api.close_session(&session, true);
                     return Err(error.to_string());

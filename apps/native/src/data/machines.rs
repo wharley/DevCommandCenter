@@ -61,7 +61,8 @@ impl MachineCard {
     }
 }
 
-/// How a mirrored task's paths start (`dcc_server::machine_mirror`).
+/// How this app names, in memory, a folder that is on a machine. Never
+/// stored nor sent: `TaskPlace` takes it apart.
 const MACHINE_PATH_SCHEME: &str = "dcc-machine://";
 
 /// The machine a task's path is on; none for a task of this computer.
@@ -76,8 +77,7 @@ pub(super) fn machine_path(machine: &str, path: &str) -> String {
     format!("{MACHINE_PATH_SCHEME}{machine}/{}", path.trim_start_matches('/'))
 }
 
-/// The machine's own path of a mirrored task's path (a shell's folder
-/// there); none for a path of this computer.
+/// The machine's own path of a marked folder; none for a path of this computer.
 pub(super) fn remote_path(path: &str) -> Option<String> {
     let rest = path.strip_prefix(MACHINE_PATH_SCHEME)?;
     let (_, on_machine) = rest.split_once('/')?;
@@ -151,7 +151,7 @@ impl DesktopApi {
     }
 
     /// "Nova tarefa" on a machine: created there, and in this app's list
-    /// when this answers (its copy here serves the phone until F6).
+    /// when this answers.
     pub fn create_machine_task(
         &self,
         id: &str,
@@ -164,13 +164,6 @@ impl DesktopApi {
         // The list shows the machine's own tasks: it reads them now.
         super::machine_lists::read_now(id);
         decode(value)
-    }
-
-    /// Follows the mirrored tasks again (their machines' streams); cheap
-    /// when there is none or they are already followed.
-    pub fn follow_machine_tasks(&self) -> Result<(), ApiError> {
-        self.post("/api/v1/machines/tasks/follow", &json!({}))
-            .map(|_| ())
     }
 
     /// The machine's card, through its channel: an answer means it is on.

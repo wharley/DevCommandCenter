@@ -3,6 +3,7 @@ pub mod agent_access;
 pub mod agent_reply;
 pub mod agent_budget;
 pub mod agent_call;
+pub mod called_agent;
 pub mod agent_chain;
 pub mod agent_chain_parallel;
 pub mod agent_chain_tasks;

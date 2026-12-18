@@ -9,11 +9,13 @@
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::AtomicBool;
+use std::sync::{Mutex, OnceLock, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use dcc_server::task_list::TaskList;
+use futures::channel::mpsc::UnboundedSender;
 use serde::Deserialize;
 
 use super::desktop_api::{DesktopApi, LIFECYCLE_STREAM};
@@ -60,6 +62,29 @@ struct Lists {
 fn state() -> &'static Mutex<HashMap<String, MachineTasks>> {
     static STATE: OnceLock<Mutex<HashMap<String, MachineTasks>>> = OnceLock::new();
     STATE.get_or_init(Default::default)
+}
+
+/// Who is woken when the lists change, while its mark lives.
+type Waiting = Vec<(Weak<AtomicBool>, UnboundedSender<()>)>;
+
+fn waiting() -> &'static Mutex<Waiting> {
+    static WAITING: OnceLock<Mutex<Waiting>> = OnceLock::new();
+    WAITING.get_or_init(Default::default)
+}
+
+/// Wakes `wake` each time a machine says its tasks changed, while `alive`
+/// is kept: an open conversation also shows its task's other ones (whether
+/// one runs), which its own stream says nothing of.
+pub(crate) fn wake_on_change(alive: Weak<AtomicBool>, wake: UnboundedSender<()>) {
+    if let Ok(mut waiting) = waiting().lock() {
+        waiting.push((alive, wake));
+    }
+}
+
+fn say_changed() {
+    if let Ok(mut waiting) = waiting().lock() {
+        waiting.retain(|(alive, wake)| alive.strong_count() > 0 && wake.unbounded_send(()).is_ok());
+    }
 }
 
 /// The machines' lists as last read; the followers start on the first call.
@@ -210,6 +235,9 @@ fn listen(api: &DesktopApi) {
             if !read_all(api) {
                 return;
             }
+            if changed {
+                say_changed();
+            }
             read_at = Instant::now();
         }
         match body.read(&mut buffer) {
@@ -233,4 +261,27 @@ pub fn read_now(machine: &str) {
         &serde_json::json!({}),
     );
     read_all(&api);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+
+    #[test]
+    fn a_change_wakes_only_who_still_follows() {
+        let (kept, mut woken) = futures::channel::mpsc::unbounded();
+        let (gone, mut quiet) = futures::channel::mpsc::unbounded();
+        let (here, left) = (
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicBool::new(false)),
+        );
+        wake_on_change(Arc::downgrade(&here), kept);
+        wake_on_change(Arc::downgrade(&left), gone);
+        drop(left);
+        say_changed();
+        assert!(woken.try_recv().is_ok());
+        assert!(quiet.try_recv().is_err());
+    }
 }

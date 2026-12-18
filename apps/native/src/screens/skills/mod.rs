@@ -17,6 +17,7 @@ use gpui::{AppContext, Context, Entity, EventEmitter, Subscription, Task, Window
 
 use crate::data::desktop_api::{ApiError, DesktopApi};
 use crate::data::skills::valid_name;
+use crate::data::task_place::TaskPlace;
 use crate::i18n::{Args, Translate};
 use crate::ui::Toaster;
 use crate::ui::text_area::TextArea;
@@ -162,17 +163,18 @@ impl Skills {
         self._work = Some(cx.spawn(async move |this, cx| {
             let read = cx
                 .background_executor()
-                .spawn(async move {
-                    (
-                        dcc_infra::skills::load_skills(&root),
-                        dcc_infra::skills_context::detect_context_sources(&root, Some(&root)),
-                        dcc_infra::project_rules::load_rules(&root),
-                    )
-                })
+                .spawn(async move { crate::data::skills_checkout::read(&root) })
                 .await;
             let _ = this.update(cx, |skills, cx| {
                 skills.loading = false;
-                (skills.skills, skills.detections, skills.rules) = read;
+                match read {
+                    Ok(read) => {
+                        skills.skills = read.skills;
+                        skills.detections = read.detections;
+                        skills.rules = read.rules;
+                    }
+                    Err(error) => Toaster::error(error, cx),
+                }
                 cx.notify();
             });
         }));
@@ -209,7 +211,8 @@ impl Skills {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    let api = api.ok_or(ApiError::DesktopClosed)?;
+                    // On the computer that has the checkout.
+                    let (api, root) = TaskPlace::reach(&root, api)?;
                     write(&api, &root, &task)?;
                     api.skills_compile(&root, &task)
                 })

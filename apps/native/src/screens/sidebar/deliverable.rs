@@ -6,6 +6,7 @@ use dcc_core::domain::task_report::ReportState;
 
 use super::Sidebar;
 use crate::data::git_watch::GitSnapshot;
+use crate::data::task_place::TaskPlace;
 
 /// A task of an agent's with local changes and no turn at work.
 #[derive(Clone, Debug, PartialEq)]
@@ -89,7 +90,9 @@ impl Sidebar {
                     name: task.name.clone(),
                     agent_id: opened.agent_id.clone(),
                     session_id: opened.session_id.clone(),
-                    project_id: task.project_id.clone(),
+                    // The agents' projects are this Mac's.
+                    project_id: TaskPlace::project_here(&task.id)
+                        .unwrap_or_else(|| task.project_id.clone()),
                     has_request,
                     ended_at,
                     key: format!(

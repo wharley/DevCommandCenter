@@ -7,7 +7,7 @@
 //! card the person sends.
 
 /// The thread a link points to.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SlackThread {
     /// The link as it was pasted.
     pub url: String,

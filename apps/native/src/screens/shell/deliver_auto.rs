@@ -29,6 +29,7 @@ use gpui::Context;
 use super::Shell;
 use crate::data::agent_triggers::AgentTriggers;
 use crate::data::desktop_api::{DesktopApi, RequestInput};
+use crate::data::task_place::TaskPlace;
 use crate::i18n::{Args, Translate};
 use crate::screens::sidebar::deliverable::DeliverableTask;
 use crate::ui::Toaster;
@@ -123,8 +124,8 @@ impl Shell {
                     let task = task.clone();
                     cx.background_executor()
                         .spawn(async move {
-                            DesktopApi::load()
-                                .ok_or_else(|| "DCC is not running".to_string())
+                            TaskPlace::api_of_task(&task.id)
+                                .map_err(|error| error.to_string())
                                 .and_then(|api| send(&api, &task))
                         })
                         .await

@@ -5,12 +5,12 @@
 //! owner lock, and with the desktop open it is refused. Blocking: run off the
 //! UI thread.
 
+use crate::data::task_place::TaskPlace;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 
 use dcc_core::domain::repository::RepositoryId;
 use dcc_core::domain::workspace::WorkspaceId;
-use dcc_core::ports::WorkspaceRepo;
 use dcc_infra::db::{SqliteSessionRepo, SqliteWorkspaceRepo};
 use dcc_infra::runtime_owner::RuntimeOwner;
 use dcc_infra::workspace_cleanup::{self, WorkspaceCleanupScanOutput};
@@ -189,15 +189,11 @@ pub struct DeleteTask {
 }
 
 pub fn delete_task(db_path: &Path, task: &DeleteTask) -> Result<(), DeleteError> {
-    // A task that runs on a machine goes there first: deleting only the
-    // copy here would leave it running and listed on the machine.
-    if let Some(machine) = task_machine(db_path, &task.task_id) {
+    // A task that runs on a machine is deleted there.
+    if let Some(machine) = TaskPlace::machine_of_task(&task.task_id) {
         delete_on_machine(&machine, task)?;
-        // Its copy here (until F6) goes too; without one, nothing is left.
-        if !has_copy(db_path, &task.task_id) {
-            crate::data::machine_lists::read_now(&machine);
-            return Ok(());
-        }
+        crate::data::machine_lists::read_now(&machine);
+        return Ok(());
     }
     // Hosting the backend, this process owns the checkouts: the host's own
     // runtime deletes, as the desktop's commands do.
@@ -207,28 +203,6 @@ pub fn delete_task(db_path: &Path, task: &DeleteTask) -> Result<(), DeleteError>
             .map_err(classify);
     }
     exclusive(db_path, |runtime| block_on(delete_task_with(runtime, task)))
-}
-
-/// The machine a task runs on: as the list read it from the machine, or
-/// from its copy's folder here (`dcc-machine://<id>/…`).
-fn task_machine(db_path: &Path, task_id: &str) -> Option<String> {
-    use crate::data::task_place::TaskPlace;
-    TaskPlace::machine_of_task(task_id).or_else(|| {
-        let repo = SqliteWorkspaceRepo::open(db_path).ok()?;
-        let workspace = block_on(repo.get_workspace(&WorkspaceId(task_id.to_string())))
-            .ok()
-            .flatten()?;
-        TaskPlace::machine_of(&workspace.root_path)
-    })
-}
-
-/// Whether this Mac keeps a copy of the task (one created from here).
-fn has_copy(db_path: &Path, task_id: &str) -> bool {
-    SqliteWorkspaceRepo::open(db_path)
-        .ok()
-        .and_then(|repo| block_on(repo.get_workspace(&WorkspaceId(task_id.to_string()))).ok())
-        .flatten()
-        .is_some()
 }
 
 fn delete_on_machine(machine: &str, task: &DeleteTask) -> Result<(), DeleteError> {
@@ -254,20 +228,22 @@ fn delete_on_machine(machine: &str, task: &DeleteTask) -> Result<(), DeleteError
 const MACHINE_AWAY: &str =
     "A máquina da tarefa não respondeu; nada foi apagado. Tente de novo com ela conectada.";
 
-/// What the machine's answer means for the copy here.
+/// A DCC there from before 0.3.26 has no route to delete for another.
+const MACHINE_OLD: &str =
+    "O DCC da máquina é antigo demais para excluir a tarefa daqui; atualize a máquina em Máquinas.";
+
+/// What the machine's answer means here.
 fn machine_answer(
     answer: Result<serde_json::Value, crate::data::desktop_api::ApiError>,
 ) -> Result<(), DeleteError> {
     use crate::data::desktop_api::ApiError;
     match answer {
         Ok(_) => Ok(()),
-        // Already gone there, or a DCC there too old to delete for us
-        // (before 0.3.26): only the copy here goes.
-        Err(ApiError::Failed(message))
-            if message == "HTTP 404" || message.contains("not found") =>
-        {
-            Ok(())
+        Err(ApiError::Failed(message)) if message == "HTTP 404" => {
+            Err(DeleteError::Failed(MACHINE_OLD.into()))
         }
+        // Already gone there: its list says so on the next read.
+        Err(ApiError::Failed(message)) if message.contains("workspace not found") => Ok(()),
         Err(ApiError::Refused { message, .. }) if message.starts_with("workspace not found") => {
             Ok(())
         }
@@ -353,7 +329,7 @@ pub fn remote_targets(
     task_id: &str,
     bundle_id: Option<&str>,
 ) -> Vec<WorkspaceRemoteBranchDeletionTarget> {
-    let Some(machine) = task_machine(db_path, task_id) else {
+    let Some(machine) = TaskPlace::machine_of_task(task_id) else {
         return block_on(deletion::task_remote_targets(db_path, task_id, bundle_id));
     };
     ask_machine(
@@ -373,7 +349,7 @@ pub fn cleanup_scan(
     let mut here = Vec::new();
     let mut away = std::collections::BTreeMap::<String, Vec<String>>::new();
     for id in task_ids {
-        match task_machine(db_path, &id) {
+        match TaskPlace::machine_of_task(&id) {
             Some(machine) => away.entry(machine).or_default().push(id),
             None => here.push(id),
         }
@@ -423,16 +399,16 @@ mod machine_tests {
     }
 
     #[test]
-    fn the_machines_answer_decides_whether_the_copy_here_goes() {
+    fn the_machines_answer_says_whether_the_task_went() {
         assert_eq!(machine_answer(Ok(serde_json::Value::Null)), Ok(()));
-        // Gone there already, or a DCC there that cannot delete for us yet.
+        // Gone there already; a DCC there that cannot delete for us says so.
         assert_eq!(
             machine_answer(Err(refused("workspace not found: w-1"))),
             Ok(())
         );
         assert_eq!(
             machine_answer(Err(ApiError::Failed("HTTP 404".into()))),
-            Ok(())
+            Err(DeleteError::Failed(MACHINE_OLD.into()))
         );
         // The machine away: nothing is deleted here either.
         assert_eq!(

@@ -150,12 +150,7 @@ pub fn load(db_path: &Path, untitled: &str) -> anyhow::Result<SidebarData> {
     tasks.sort_by(|left, right| {
         (&right.updated_at, &right.created_at).cmp(&(&left.updated_at, &left.created_at))
     });
-    super::task_place::TaskPlace::remember_machines(tasks.iter().filter_map(|task| {
-        Some((
-            task.id.clone(),
-            super::task_place::TaskPlace::machine_of(&task.root_path)?,
-        ))
-    }));
+    remember_machines(&lists, &machine_projects, &projects);
     let agent_homes: HashMap<String, String> = tasks
         .iter()
         .filter(|task| task.status.is_selectable())
@@ -222,7 +217,7 @@ pub fn load(db_path: &Path, untitled: &str) -> anyhow::Result<SidebarData> {
         .filter(|note| note.status == "open")
         .count();
 
-    let agents = super::agents::load(&sessions)?;
+    let agents = super::agents::load(&sessions, &lists[1..])?;
     let task_agents = super::task_agents::by_task(&agents, &delegations);
     let opened_tasks = super::task_agents::opened_tasks(&agents, &delegations);
     let task_reports = super::task_reports::by_delegation(&delegations, &agents);
@@ -268,6 +263,41 @@ pub fn load(db_path: &Path, untitled: &str) -> anyhow::Result<SidebarData> {
         task_reports,
         issue_numbers,
     })
+}
+
+/// Whose each machine's task and conversation is, for every later call
+/// about it (`TaskPlace`).
+fn remember_machines(
+    lists: &[dcc_server::task_list::TaskList],
+    machine_projects: &HashMap<String, Project>,
+    projects: &[Project],
+) {
+    use super::task_place::{MachineTask, Machines, TaskPlace};
+    let mut machines = Machines::default();
+    for list in &lists[1..] {
+        for workspace in &list.workspaces {
+            let Some(machine) = TaskPlace::machine_of(&workspace.root_path) else {
+                continue;
+            };
+            let project_here = machine_projects
+                .get(&workspace.root_path)
+                .filter(|project| projects.iter().any(|here| here.id == project.id))
+                .map(|project| project.project_id.clone());
+            for summary in list.sessions.get(&workspace.id.0).into_iter().flatten() {
+                machines
+                    .sessions
+                    .insert(summary.session.id.0.clone(), machine.clone());
+            }
+            machines.tasks.insert(
+                workspace.id.0.clone(),
+                MachineTask {
+                    machine,
+                    project_here,
+                },
+            );
+        }
+    }
+    TaskPlace::remember_machines(machines);
 }
 
 /// Each machine project's look, by its folder: a project cloned on this
@@ -322,8 +352,8 @@ fn machine_origins(
         .collect()
 }
 
-/// A machine's list with its folders marked with the machine, as the task's
-/// screens find it (until F6 gives them the place itself).
+/// A machine's list with its folders marked with the machine: how the app
+/// tells, in memory, whose a folder is (`TaskPlace::of`).
 fn mark(list: &mut dcc_server::task_list::TaskList, machine: &str) {
     let here = |path: &mut String| *path = super::machines::machine_path(machine, path);
     for workspace in &mut list.workspaces {

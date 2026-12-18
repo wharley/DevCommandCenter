@@ -28,7 +28,8 @@ END;
 "#;
 
 /// One side question of a conversation, oldest first in a list.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SideQuestion {
     pub session_id: String,
     pub parent_session_id: String,

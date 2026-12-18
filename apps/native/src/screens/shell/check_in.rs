@@ -25,6 +25,7 @@ use crate::data::agents::{AgentRecord, REVIEWER_PRESET};
 use crate::data::check_ins::{CheckIn, CheckInKind, CheckIns, asked};
 use crate::data::desktop_api::{DesktopApi, TurnOptions};
 use crate::data::pr_hub::Reviewed;
+use crate::data::task_place::TaskPlace;
 use crate::i18n::{Args, Translate};
 
 /// What an agent is asked about an issue assigned to the person.
@@ -264,7 +265,9 @@ impl Shell {
         else {
             return;
         };
-        if !self.allow(&agent, Trigger::TaskStalled, &workspace, Some(&project), cx) {
+        // The agents' projects are this Mac's; the task's own starts the turn.
+        let here = TaskPlace::project_here(&workspace).unwrap_or_else(|| project.clone());
+        if !self.allow(&agent, Trigger::TaskStalled, &workspace, Some(&here), cx) {
             return;
         }
         let path = self
@@ -289,7 +292,8 @@ impl Shell {
             let done = cx
                 .background_executor()
                 .spawn(async move {
-                    let api = DesktopApi::load().ok_or_else(|| "DCC is not running".to_string())?;
+                    let api =
+                        TaskPlace::api_of_task(&workspace).map_err(|error| error.to_string())?;
                     ask.ask(&api, &prompt)
                 })
                 .await;

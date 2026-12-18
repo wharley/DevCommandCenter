@@ -5,7 +5,7 @@
 use gpui::Context;
 
 use super::Sidebar;
-use dcc_infra::skills_context::{detect_context_sources, total_skill_context_count};
+use dcc_infra::skills_context::total_skill_context_count;
 
 impl Sidebar {
     pub fn refresh_skill_count(&mut self, cx: &mut Context<Self>) {
@@ -33,9 +33,15 @@ impl Sidebar {
             let count = cx
                 .background_executor()
                 .spawn(async move {
-                    total_skill_context_count(&detect_context_sources(&root, Some(&root)))
+                    crate::data::skills_checkout::read(&root)
+                        .ok()
+                        .map(|read| total_skill_context_count(&read.detections))
                 })
                 .await;
+            // A machine that does not answer leaves the count as it was.
+            let Some(count) = count else {
+                return;
+            };
             let _ = this.update(cx, |sidebar, cx| {
                 if sidebar.skill_count != count {
                     sidebar.skill_count = count;

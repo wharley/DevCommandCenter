@@ -14,6 +14,7 @@ use dcc_core::domain::session::{SessionEventKind, SessionEventRecord};
 use dcc_core::domain::team_room_live::{TurnNow, moves_only_the_turn, turn_now_of_events};
 use dcc_infra::db::SqliteSessionRepo;
 
+use super::conversation_source::Source;
 use super::team_room::{HomeFeed, RoomLine};
 
 /// What a poll found.
@@ -124,11 +125,15 @@ impl LiveProbe {
             lines: None,
             polled: Polled::Same,
         };
-        let Ok(sessions) = SqliteSessionRepo::open_read_only(db) else {
-            return same(self);
-        };
-        let fresh = match super::conversation::events_after(&sessions, &self.session_id, base) {
-            Ok(fresh) if !fresh.is_empty() => fresh,
+        // A task's conversation may run on a machine: read there.
+        let read = Source::of_session(db, &self.session_id).events_after(&self.session_id, base);
+        let fresh = match read {
+            Ok(fresh) if fresh.reset || !fresh.events.is_empty() => {
+                if fresh.reset {
+                    self.events = Arc::default();
+                }
+                fresh.events
+            }
             _ => return same(self),
         };
         let whole = fresh.iter().any(|event| !moves_only_the_turn(&event.kind));
@@ -150,7 +155,10 @@ impl LiveProbe {
                 events: self.events.clone(),
                 ..HomeFeed::new(&self.agent_id, &self.session_id)
             };
-            if feed.read_all(&sessions).is_ok() {
+            let read = SqliteSessionRepo::open_read_only(db)
+                .map_err(anyhow::Error::from)
+                .and_then(|sessions| feed.read_all(&sessions));
+            if read.is_ok() {
                 return LivePoll {
                     session_id: self.session_id,
                     base,

@@ -101,7 +101,9 @@ impl Shell {
                     merged
                         .into_iter()
                         .map(|task| {
-                            let origin = crate::data::task_origin::read(&task.id).is_some();
+                            // A machine that does not answer: asked again later.
+                            let origin =
+                                !matches!(crate::data::task_origin::read(&task.id), Ok(None));
                             (task.id, origin)
                         })
                         .collect::<Vec<_>>()
@@ -153,7 +155,9 @@ impl Shell {
                         let shipped = api
                             .pull_request_shipped(&checkout, number)
                             .map_err(|error| error.to_string())?;
-                        Ok::<_, String>((shipped, crate::data::task_origin::read(&id)))
+                        let origin = crate::data::task_origin::read(&id)
+                            .map_err(|error| error.to_string())?;
+                        Ok::<_, String>((shipped, origin))
                     })
                     .await;
                 let _ = shell.update(cx, |shell, cx| {

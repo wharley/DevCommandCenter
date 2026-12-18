@@ -4,6 +4,9 @@
 //! path, as Orca's `RuntimeGitContext` carries its `RuntimeClientTarget`
 //! (`runtime-git-client-context.ts`) and T3 every call's `environmentId`.
 
+use std::collections::HashMap;
+use std::sync::{OnceLock, RwLock};
+
 use super::desktop_api::{ApiError, DesktopApi};
 use super::machines::{machine_of_path, machine_path, remote_path};
 
@@ -18,8 +21,8 @@ pub struct TaskPlace {
 }
 
 impl TaskPlace {
-    /// The place of a task by its stored folder. While machine tasks are
-    /// still copied here (until F6), their folder says the machine.
+    /// The place of a task by its folder as this app names it: a machine's
+    /// comes marked with the machine (`data::machines`), only in memory.
     pub fn of(root_path: &str, task: Option<&str>) -> Option<Self> {
         let root_path = root_path.trim();
         if root_path.is_empty() {
@@ -48,14 +51,49 @@ impl TaskPlace {
     /// The machine that owns a task, by its id, as the task list last
     /// said; none for this Mac's own tasks.
     pub fn machine_of_task(task: &str) -> Option<String> {
-        known().read().ok()?.get(task).cloned()
+        Some(known().read().ok()?.tasks.get(task)?.machine.clone())
     }
 
-    /// The task list says which tasks are on which machine; every list
-    /// read replaces what it said before.
-    pub fn remember_machines(tasks: impl IntoIterator<Item = (String, String)>) {
+    /// The machine a conversation runs on, as the task list last said;
+    /// none for this Mac's own.
+    pub fn machine_of_session(session: &str) -> Option<String> {
+        known().read().ok()?.sessions.get(session).cloned()
+    }
+
+    /// This Mac's project of a machine's task (the same remote): what an
+    /// agent's projects name. None for a task of this Mac, or of a project
+    /// only the machine has.
+    pub fn project_here(task: &str) -> Option<String> {
+        known().read().ok()?.tasks.get(task)?.project_here.clone()
+    }
+
+    /// The API of the computer a task lives on.
+    pub fn api_of_task(task: &str) -> Result<DesktopApi, ApiError> {
+        Self::api_of(Self::machine_of_task(task))
+    }
+
+    /// The API of the computer a conversation runs on.
+    pub fn api_of_session(session: &str) -> Result<DesktopApi, ApiError> {
+        Self::api_of(Self::machine_of_session(session))
+    }
+
+    fn api_of(machine: Option<String>) -> Result<DesktopApi, ApiError> {
+        // Tests never reach this computer's running DCC.
+        let here = (!cfg!(test))
+            .then(DesktopApi::load)
+            .flatten()
+            .ok_or(ApiError::DesktopClosed)?;
+        Ok(match machine {
+            Some(machine) => here.on_machine(&machine),
+            None => here,
+        })
+    }
+
+    /// Which tasks and conversations are whose, as the task list read them
+    /// now; each read replaces what it said before.
+    pub fn remember_machines(machines: Machines) {
         if let Ok(mut known) = known().write() {
-            *known = tasks.into_iter().collect();
+            *known = machines;
         }
     }
 
@@ -108,11 +146,23 @@ impl TaskPlace {
     }
 }
 
-/// Task id → its machine, from the task list.
-fn known() -> &'static std::sync::RwLock<std::collections::HashMap<String, String>> {
-    static KNOWN: std::sync::OnceLock<
-        std::sync::RwLock<std::collections::HashMap<String, String>>,
-    > = std::sync::OnceLock::new();
+/// What the task list says of the machines' tasks.
+#[derive(Debug, Default)]
+pub struct Machines {
+    /// By task id.
+    pub tasks: HashMap<String, MachineTask>,
+    /// Conversation id → its machine.
+    pub sessions: HashMap<String, String>,
+}
+
+#[derive(Debug, Default)]
+pub struct MachineTask {
+    pub machine: String,
+    pub project_here: Option<String>,
+}
+
+fn known() -> &'static RwLock<Machines> {
+    static KNOWN: OnceLock<RwLock<Machines>> = OnceLock::new();
     KNOWN.get_or_init(Default::default)
 }
 

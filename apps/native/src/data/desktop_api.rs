@@ -136,7 +136,8 @@ pub struct TurnOptions {
 }
 
 impl TurnOptions {
-    fn write_into(&self, body: &mut Value) {
+    /// As `api`'s computer takes it.
+    fn write_into(&self, api: &DesktopApi, body: &mut Value) {
         let Some(map) = body.as_object_mut() else {
             return;
         };
@@ -150,7 +151,7 @@ impl TurnOptions {
         set("effort", self.effort.as_ref());
         set("approvalPolicy", self.approval_policy.as_ref());
         set("toolInstructions", self.tool_instructions.as_ref());
-        if let Some(runtime) = &self.provider_runtime {
+        if let Some(runtime) = api.runtime_there(self.provider_runtime.clone()) {
             map.insert("providerRuntime".into(), json!(runtime));
         }
         map.insert("planMode".into(), Value::Bool(self.plan_mode));
@@ -515,7 +516,7 @@ impl DesktopApi {
     ) -> Result<(), ApiError> {
         let mut body =
             json!({ "sessionId": session_id, "prompt": prompt, "retryOfTurnId": retry_of_turn_id });
-        options.write_into(&mut body);
+        options.write_into(self, &mut body);
         self.request_waiting(
             "POST",
             &format!("/api/v1/sessions/{}/turns", encode(session_id)),
@@ -533,7 +534,7 @@ impl DesktopApi {
         options: &TurnOptions,
     ) -> Result<String, ApiError> {
         let mut body = json!({ "sessionId": session_id, "prompt": prompt, "retryOfTurnId": null });
-        options.write_into(&mut body);
+        options.write_into(self, &mut body);
         let value = self.request_waiting(
             "POST",
             &format!("/api/v1/sessions/{}/turns", encode(session_id)),
@@ -631,7 +632,7 @@ impl DesktopApi {
             model: None,
             ..options.clone()
         }
-        .write_into(&mut body);
+        .write_into(self, &mut body);
         self.post(
             &format!("/api/v1/sessions/{}/queue", encode(session_id)),
             &body,
@@ -652,7 +653,7 @@ impl DesktopApi {
             model: None,
             ..options.clone()
         }
-        .write_into(&mut body);
+        .write_into(self, &mut body);
         let value = self.post(
             &format!("/api/v1/sessions/{}/queue", encode(session_id)),
             &body,
@@ -729,6 +730,22 @@ impl DesktopApi {
         self.start_thread_with(start, provider_id, model, title, runtime)
     }
 
+    /// What a provider's advanced settings here mean on the computer this
+    /// API is of: this Mac's executable, homes and accounts are not a
+    /// machine's, which runs its own.
+    fn runtime_there(
+        &self,
+        runtime: Option<ProviderRuntimeConfig>,
+    ) -> Option<ProviderRuntimeConfig> {
+        if self.machine.is_none() {
+            return runtime;
+        }
+        runtime.map(|runtime| ProviderRuntimeConfig {
+            max_concurrent_subagents: runtime.max_concurrent_subagents,
+            ..Default::default()
+        })
+    }
+
     /// `start_thread` with the runtime given (an agent's own account).
     pub fn start_thread_with(
         &self,
@@ -747,7 +764,7 @@ impl DesktopApi {
                 "providerId": provider_id,
                 "model": model,
                 "title": title,
-                "providerRuntime": runtime,
+                "providerRuntime": self.runtime_there(runtime),
             }),
         )?;
         value

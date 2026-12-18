@@ -11,6 +11,9 @@ use std::path::{Path, PathBuf};
 
 use dcc_core::domain::workspace_git::WorkspaceGitChangeEntry;
 
+use super::checkout_reads::CheckoutReads;
+use super::task_place::TaskPlace;
+
 /// Files listed before "mais N arquivos".
 pub const SHOWN: usize = 3;
 /// Files listed once opened; the rest is in "Mudanças".
@@ -112,20 +115,31 @@ pub fn entries_fingerprint<'a>(
 /// The read itself. Blocking: git runs for a checkout that is there, the
 /// database for one that is gone; nothing without either.
 pub fn read(request: &ChangesRequest) -> ChangesRead {
-    if let Some(root) = request
+    let checkout = request
         .root
         .as_deref()
-        .filter(|root| Path::new(root).is_dir())
-    {
-        let committed = crate::data::git_watch::run_blocking(
-            dcc_infra::workspace_git::workspace_git_branch_diff(&request.db_path, root),
-        )
-        .map(|diff| from_entries(&diff.changes))
-        .unwrap_or_default();
+        .and_then(|root| TaskPlace::of(root, None))
+        .filter(|place| {
+            place
+                .local_root()
+                .is_none_or(|root| Path::new(root).is_dir())
+        });
+    if let Some(place) = checkout {
+        // On the computer that has it; a machine whose checkout is gone, or
+        // that is away, has no files to show.
+        let Ok(reads) = CheckoutReads::at(&place, request.db_path.clone()) else {
+            return ChangesRead::default();
+        };
+        let committed = crate::data::git_watch::run_blocking(reads.branch_diff())
+            .map(|diff| from_entries(&diff.changes))
+            .unwrap_or_default();
         let uncommitted = if request.needs_status {
-            dcc_infra::workspace_git::read_rail_git_status(root)
-                .map(|status| from_entries(status.staged.iter().chain(&status.unstaged)))
-                .unwrap_or_default()
+            match place.local_root() {
+                Some(root) => dcc_infra::workspace_git::read_rail_git_status(root),
+                None => reads.status(),
+            }
+            .map(|status| from_entries(status.staged.iter().chain(&status.unstaged)))
+            .unwrap_or_default()
         } else {
             Vec::new()
         };

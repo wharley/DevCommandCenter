@@ -9,8 +9,10 @@ use gpui::{
 
 use super::SessionPanel;
 use super::details::{row, text_row};
+use crate::data::desktop_api::DesktopApi;
 use crate::data::forge::ForgeContext;
 use crate::data::forge_cli::{CliAccounts, Forge};
+use crate::data::task_place::TaskPlace;
 use crate::i18n::Translate;
 use crate::screens::settings::account::connect::{ConnectEvent, ForgeConnect, connected_message};
 use crate::theme::ActiveTheme;
@@ -67,6 +69,16 @@ fn avatar(url: Option<&str>, label: &str, size: f32, cx: &mut Context<SessionPan
 }
 
 impl SessionPanel {
+    /// The computer that has the checkout, and its folder there: the forge's
+    /// CLI and its accounts are that computer's.
+    fn forge_place(&self, root: &str) -> Option<(DesktopApi, String)> {
+        TaskPlace::reach(root, Some(self.api.clone()?)).ok()
+    }
+
+    fn forge_api(&self) -> Option<DesktopApi> {
+        Some(self.forge_place(self.forge.root.as_deref()?)?.0)
+    }
+
     /// The forge group's reads, once per checkout (and after a change).
     pub(super) fn ensure_forge(&mut self, force: bool, cx: &mut Context<Self>) {
         let Some(root) = self.data(cx).and_then(|data| data.workspace_path.clone()) else {
@@ -75,10 +87,10 @@ impl SessionPanel {
         if !force && self.forge.root.as_deref() == Some(root.as_str()) {
             return;
         }
-        let Some(api) = self.api.clone() else {
+        let Some((api, there)) = self.forge_place(&root) else {
             return;
         };
-        self.forge.root = Some(root.clone());
+        self.forge.root = Some(root);
         if force {
             self.forge.accounts = None;
         } else {
@@ -89,7 +101,7 @@ impl SessionPanel {
             let read = cx
                 .background_executor()
                 .spawn(async move {
-                    let context = api.forge_context(&root).ok();
+                    let context = api.forge_context(&there).ok();
                     let accounts = context
                         .as_ref()
                         .filter(|context| context.provider.is_some() && context.host.is_some());
@@ -111,7 +123,7 @@ impl SessionPanel {
 
     /// `handleSelectForgeLogin`
     pub(super) fn select_login(&mut self, login: String, cx: &mut Context<Self>) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.forge_api() else {
             return;
         };
         let (forge, host) = forge_of(self.forge.context.as_ref());
@@ -134,7 +146,7 @@ impl SessionPanel {
     /// binds the task's repository again.
     fn open_connect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (forge, host) = forge_of(self.forge.context.as_ref());
-        let api = self.api.clone();
+        let api = self.forge_api();
         let repository = self.data(cx).and_then(|data| data.repository_id.clone());
         let connect = cx.new(|cx| ForgeConnect::new(forge, host, api, window, cx));
         let events = cx.subscribe(&connect, move |panel, _, event, cx| match event {
@@ -143,7 +155,7 @@ impl SessionPanel {
                 panel.forge.connect = None;
                 if let Some(login) = login {
                     Toaster::success(connected_message(forge, login), cx);
-                    if let (Some(api), Some(repository)) = (panel.api.clone(), repository.clone()) {
+                    if let (Some(api), Some(repository)) = (panel.forge_api(), repository.clone()) {
                         cx.background_executor()
                             .spawn(async move {
                                 let _ = api.retry_forge_binding(&repository);

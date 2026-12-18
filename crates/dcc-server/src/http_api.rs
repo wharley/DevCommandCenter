@@ -110,6 +110,10 @@ mod git_history_place;
 mod lsp_remote;
 mod task_conversation;
 mod task_list;
+mod task_origin;
+mod session_text_search;
+mod called_agents;
+mod skills_checkout;
 mod task_action;
 pub(crate) mod machine_lists;
 mod machine_join;
@@ -925,7 +929,7 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         )
         .route(
             "/api/v1/sessions/:session_id/side-questions",
-            post(side_questions::start),
+            get(side_questions::list).post(side_questions::start),
         )
         .route(
             "/api/v1/side-questions/:session_id/turns",
@@ -1413,6 +1417,10 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .merge(lsp_remote::routes())
         .merge(task_conversation::routes())
         .merge(task_list::routes())
+        .merge(task_origin::routes())
+        .merge(session_text_search::routes())
+        .merge(called_agents::routes())
+        .merge(skills_checkout::routes())
         .merge(task_action::routes())
         .merge(machine_lists::routes())
         .merge(mcp_own_client::routes())
@@ -1708,23 +1716,9 @@ fn live_sessions(conn: &rusqlite::Connection, limit: i64) -> Result<Value, Strin
             "projectName": root_path_basename(root_path.as_deref()),
             "updatedAt": row.get::<_, Option<String>>(9).map_err(|e| e.to_string())?,
             "archivedAt": row.get::<_, Option<String>>(10).map_err(|e| e.to_string())?,
-            "machine": root_path.as_deref().and_then(|path| machine_name_of(conn, path)),
         }));
     }
     Ok(Value::Array(out))
-}
-
-/// The name of the machine a mirrored task runs on (the phone shows it on
-/// the task); none for this computer's own.
-fn machine_name_of(conn: &rusqlite::Connection, root_path: &str) -> Option<String> {
-    let rest = root_path.strip_prefix(crate::machine_mirror::MACHINE_PATH_SCHEME)?;
-    let id = rest.split('/').next()?;
-    conn.query_row(
-        "SELECT name FROM linked_machines WHERE id = ?1",
-        [id],
-        |row| row.get::<_, String>(0),
-    )
-    .ok()
 }
 
 fn resolve_worktree_paths(

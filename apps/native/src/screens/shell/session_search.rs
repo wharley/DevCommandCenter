@@ -6,7 +6,7 @@ use dcc_core::domain::session::SessionSearchResult;
 use gpui::{AppContext, Context, Entity, Subscription, Window};
 
 use super::{Shell, Surface};
-use crate::data::desktop_api::{ApiError, DesktopApi};
+use crate::data::task_place::TaskPlace;
 use crate::screens::session_search::{SessionSearch, SessionSearchEvent};
 use crate::ui::Toaster;
 
@@ -70,14 +70,10 @@ impl Shell {
     ) {
         cx.spawn(async move |this, cx| {
             if archived {
-                let id = session.clone();
+                let (id, of) = (session.clone(), task.clone());
                 let restored = cx
                     .background_executor()
-                    .spawn(async move {
-                        DesktopApi::load()
-                            .ok_or(ApiError::DesktopClosed)?
-                            .restore_session(&id)
-                    })
+                    .spawn(async move { TaskPlace::api_of_task(&of)?.restore_session(&id) })
                     .await;
                 if let Err(error) = restored {
                     let _ = this.update(cx, |_, cx| Toaster::error(error.to_string(), cx));

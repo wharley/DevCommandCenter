@@ -2,7 +2,7 @@
 //! side while the agent keeps working. Each is a read-only conversation of
 //! its own, a tab here; the task's conversation never sees it unless the
 //! person brings an answer in ("Trazer para a conversa"). The desktop opens
-//! and asks them; this panel reads them back from the database.
+//! and asks them; this panel reads them back (`side_questions::Reader`).
 
 mod host;
 pub(crate) use host::CMD;
@@ -89,7 +89,8 @@ pub struct SidePanel {
     fresh: Option<String>,
     /// The first read for this conversation has not come back yet.
     pub(crate) loading: bool,
-    /// Where the calls go instead of the desktop's own endpoint (tests).
+    /// Where the calls go instead of this Mac's own API: the machine the
+    /// conversation runs on.
     pub(crate) endpoint: Option<DesktopApi>,
     focus: FocusHandle,
     pub(crate) scroll: gpui::ScrollHandle,
@@ -454,15 +455,18 @@ impl SidePanel {
     }
 
     fn refresh_loop(&self, mut woken: UnboundedReceiver<()>, cx: &mut Context<Self>) -> Task<()> {
-        let db_path = loader::database_path();
         let parent = self.parent.clone().unwrap_or_default();
+        let mut reader = side_questions::Reader::new(&loader::database_path(), &parent);
         cx.spawn(async move |this, cx| {
             loop {
-                let (path, id) = (db_path.clone(), parent.clone());
-                let loaded = cx
+                let (back, loaded) = cx
                     .background_executor()
-                    .spawn(async move { side_questions::load(&path, &id) })
+                    .spawn(async move {
+                        let loaded = reader.read();
+                        (reader, loaded)
+                    })
                     .await;
+                reader = back;
                 let Ok(beat) = this.update(cx, |panel, cx| {
                     match loaded {
                         Ok(list) => panel.apply(list, cx),

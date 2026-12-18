@@ -11,6 +11,7 @@ use gpui::{Context, SharedString};
 use super::{Sidebar, SidebarEvent};
 use crate::agent::AgentAvatarView;
 use crate::data::agents::AgentRecord;
+use crate::data::task_place::TaskPlace;
 use crate::data::tasks::TaskSummary;
 use crate::i18n::Translate;
 use crate::ui::{Icon, MenuEntry, MenuItem};
@@ -35,7 +36,9 @@ pub(super) fn hand_entry(
     cx: &mut Context<Sidebar>,
 ) -> Option<MenuEntry> {
     let entity = cx.entity().downgrade();
-    let entries: Vec<MenuEntry> = colleagues(sidebar.agents(), &task.project_id)
+    // The agents' projects are this Mac's.
+    let project = TaskPlace::project_here(&task.id).unwrap_or_else(|| task.project_id.clone());
+    let entries: Vec<MenuEntry> = colleagues(sidebar.agents(), &project)
         .map(|agent| {
             let (entity, task_id, agent_id) = (entity.clone(), task.id.clone(), agent.id.clone());
             MenuItem::new(agent.name.clone(), move |_, cx| {

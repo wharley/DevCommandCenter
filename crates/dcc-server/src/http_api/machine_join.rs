@@ -163,24 +163,13 @@ pub(super) fn stamp(row: &mut Value, answer: &Answer) {
     }
 }
 
-/// Whether a row of this computer's answer is a copy of a machine's task
-/// (by its task's or its session's id).
-pub(super) fn is_copy(row: &Value) -> bool {
-    let lists = lists();
-    let field = |name: &str| row.get(name).and_then(Value::as_str);
-    field("workspaceId").is_some_and(|id| lists.machine_of_task(id).is_some())
-        || field("sessionId").is_some_and(|id| lists.machine_of_session(id).is_some())
-}
-
-/// This computer's rows in `array` without the copies, then each machine's,
-/// stamped.
+/// This computer's rows in `array`, then each machine's, stamped.
 pub(super) fn join_rows(
     mine: Vec<Value>,
     answers: &[Answer],
     rows_of: impl Fn(&Value) -> Vec<Value>,
-    is_copy: impl Fn(&Value) -> bool,
 ) -> Vec<Value> {
-    let mut rows: Vec<Value> = mine.into_iter().filter(|row| !is_copy(row)).collect();
+    let mut rows = mine;
     for answer in answers {
         for mut row in rows_of(&answer.value) {
             stamp(&mut row, answer);
@@ -216,12 +205,9 @@ impl OwnQuery {
 pub(super) async fn join_attention(backend: &HttpBackend, mut value: Value) -> Value {
     let answers = ask_all(backend, "/api/v1/mobile/attention", DEADLINE).await;
     for key in ["items", "running", "requests"] {
-        let joined = join_rows(
-            array_at(&value, Some(key)),
-            &answers,
-            |answer| array_at(answer, Some(key)),
-            is_copy,
-        );
+        let joined = join_rows(array_at(&value, Some(key)), &answers, |answer| {
+            array_at(answer, Some(key))
+        });
         value[key] = Value::Array(joined);
     }
     // Running: newest start first, wherever it runs.
@@ -243,12 +229,9 @@ pub(super) async fn join_sessions(backend: &HttpBackend, mine: Value, limit: usi
         DEADLINE,
     )
     .await;
-    let mut rows = join_rows(
-        array_at(&mine, None),
-        &answers,
-        |answer| array_at(answer, None),
-        is_copy,
-    );
+    let mut rows = join_rows(array_at(&mine, None), &answers, |answer| {
+        array_at(answer, None)
+    });
     rows.sort_by(|left, right| {
         let at = |row: &Value| row["updatedAt"].as_str().unwrap_or_default().to_string();
         at(right).cmp(&at(left))
@@ -260,16 +243,9 @@ pub(super) async fn join_sessions(backend: &HttpBackend, mine: Value, limit: usi
 /// The tasks' worktrees (`/api/v1/combs`) with each machine's.
 pub(super) async fn join_combs(backend: &HttpBackend, mine: Value) -> Value {
     let answers = ask_all(backend, "/api/v1/combs", DEADLINE).await;
-    Value::Array(join_rows(
-        array_at(&mine, None),
-        &answers,
-        |answer| array_at(answer, None),
-        |row| {
-            row["id"]
-                .as_str()
-                .is_some_and(|id| lists().machine_of_task(id).is_some())
-        },
-    ))
+    Value::Array(join_rows(array_at(&mine, None), &answers, |answer| {
+        array_at(answer, None)
+    }))
 }
 
 /// Each machine's own catalog (its agents, projects and tasks), for a new
@@ -278,19 +254,8 @@ pub(super) async fn machine_catalogs(backend: &HttpBackend) -> Vec<Answer> {
     ask_all(backend, "/api/v1/mobile/catalog", CATALOG_DEADLINE).await
 }
 
-/// This computer's catalog with each machine's, its tasks without the copies.
+/// This computer's catalog with each machine's.
 pub(super) fn join_catalog(mut mine: Value, answers: &[Answer]) -> Value {
-    let workspaces: Vec<Value> = array_at(&mine, Some("workspaces"))
-        .into_iter()
-        .filter(|workspace| {
-            let id = workspace["id"].as_str().unwrap_or_default();
-            let copied = workspace["rootPath"]
-                .as_str()
-                .is_some_and(|root| root.starts_with(crate::machine_mirror::MACHINE_PATH_SCHEME));
-            !copied && lists().machine_of_task(id).is_none()
-        })
-        .collect();
-    mine["workspaces"] = Value::Array(workspaces);
     mine["machines"] = Value::Array(
         answers
             .iter()
@@ -332,25 +297,17 @@ mod tests {
     }
 
     #[test]
-    fn each_machines_rows_join_this_computers_stamped_without_the_copies() {
-        let mine = vec![
-            json!({"workspaceId": "here"}),
-            json!({"workspaceId": "copied"}),
-        ];
+    fn each_machines_rows_join_this_computers_stamped() {
+        let mine = vec![json!({"workspaceId": "here"})];
         let answers = [vps(
-            json!({"items": [{"workspaceId": "copied"}, {"workspaceId": "there"}]}),
+            json!({"items": [{"workspaceId": "there"}, {"workspaceId": "too"}]}),
             Reach::Away,
         )];
-        let rows = join_rows(
-            mine,
-            &answers,
-            |value| array_at(value, Some("items")),
-            |row| row["workspaceId"] == "copied",
-        );
+        let rows = join_rows(mine, &answers, |value| array_at(value, Some("items")));
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[0]["workspaceId"], "here");
         assert!(rows[0].get("machine").is_none());
-        assert_eq!(rows[1]["workspaceId"], "copied");
+        assert_eq!(rows[1]["workspaceId"], "there");
         assert_eq!(rows[1]["machine"], "VPS");
         assert_eq!(rows[2]["machineId"], "m-1");
         assert_eq!(rows[2]["machineReach"], "away");

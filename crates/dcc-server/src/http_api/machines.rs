@@ -126,20 +126,14 @@ async fn remove(
     Ok(Json(json!({ "removed": removed })))
 }
 
-/// The machine leaves this computer: its channel, routes and tunnels; its
-/// tasks stay as history, no longer followed.
+/// The machine leaves this computer: its channel, routes and tunnels. Its
+/// tasks stay on it.
 pub(super) async fn forget_machine(backend: &HttpBackend, id: &str) -> Result<bool, HttpApiError> {
     let id = id.to_string();
     let removed = backend.machines().remove(&id).await.map_err(failed)?;
     let _ = crate::machine_ssh::forget(&crate::server_install::ssh::ssh_dir(), &id);
     crate::machine_ports::close_all(&id);
     crate::machine_direct::forget(&id);
-    let path = backend.workspace.db_path.clone();
-    let _ = tokio::task::spawn_blocking(move || {
-        crate::machine_mirror::open(&path)
-            .and_then(|conn| crate::machine_mirror::forget_machine(&conn, &id))
-    })
-    .await;
     Ok(removed)
 }
 
@@ -244,7 +238,7 @@ struct EventsStreamQuery {
 }
 
 /// One of the machine's conversations as it happens, asked by the machine
-/// itself (not by a copied task), for the app to read it again on each
+/// itself, for the app to read it again on each
 /// event. The task list is followed by the server (`machine_lists`).
 async fn events_stream(
     State(backend): State<Arc<HttpBackend>>,

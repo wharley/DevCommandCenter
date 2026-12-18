@@ -5,7 +5,7 @@
 use gpui::{AnyElement, Context, Window, prelude::*};
 
 use super::SidebarDialog;
-use crate::data::desktop_api::DesktopApi;
+use crate::data::task_place::TaskPlace;
 use crate::i18n::{Args, Translate};
 use crate::screens::sidebar::Sidebar;
 use crate::screens::sidebar::actions::PendingAction;
@@ -73,7 +73,11 @@ impl Sidebar {
                     .cloned(),
             );
         }
-        let api = self.terminal_api.clone().or_else(DesktopApi::load);
+        // The task's shells are on the computer it lives on.
+        let api = self
+            .terminal_api
+            .clone()
+            .or_else(|| TaskPlace::api_of_task(&task_id).ok());
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let ended = cx
