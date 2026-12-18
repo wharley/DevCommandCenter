@@ -1321,6 +1321,8 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
         // Never a hop to another machine.
         && !route.starts_with("/api/v1/machines")
         && (client == ClientKind::Desktop || !route.starts_with("/api/v1/terminals/"))
+        // The editor's language servers run for a paired desktop only.
+        && (client == ClientKind::Desktop || !route.starts_with("/api/v1/lsp/"))
         // Each check runs the CLIs and asks their registries: the desktop's.
         && (client == ClientKind::Desktop || route != "/api/v1/cli-updates")
         // Deleting a task is another DCC's "Excluir" (its list shows it).
@@ -1576,12 +1578,18 @@ fn dispatch(
             // Another DCC's terminals here: their output, its own only.
             let terminals = context.client == ClientKind::Desktop
                 && subscribe.path == crate::remote_terminals::STREAM_PATH;
+            // Another DCC's editor: its language servers here.
+            let lsp_client = (context.client == ClientKind::Desktop)
+                .then(|| crate::lsp_host::client_of(&subscribe.path))
+                .flatten();
             let task = if terminals {
                 tokio::spawn(crate::remote_terminals::stream(
                     context.terminals.clone(),
                     id,
                     tx.clone(),
                 ))
+            } else if let Some(client) = lsp_client {
+                tokio::spawn(crate::lsp_host::stream(client, id, tx.clone()))
             } else {
                 tokio::spawn(handle_subscription(context.clone(), subscribe, tx.clone()))
             };
@@ -2010,6 +2018,10 @@ mod tests {
         ));
         assert!(!remote_path_allowed("/api/v1/terminals/activity"));
         assert!(!remote_path_allowed("/api/v1/terminals/events/stream"));
+        // The editor's language servers: a paired desktop's only.
+        assert!(!remote_path_allowed("/api/v1/lsp/spawn"));
+        assert!(!remote_path_allowed("/api/v1/lsp/lsp-1/write"));
+        assert!(path_allowed_for("/api/v1/lsp/spawn", ClientKind::Desktop));
         assert!(!remote_path_allowed("/rpc"));
         assert!(!remote_path_allowed("/api/v1/../auth/devices"));
         assert!(!remote_path_allowed("http://elsewhere/api/v1/sessions"));

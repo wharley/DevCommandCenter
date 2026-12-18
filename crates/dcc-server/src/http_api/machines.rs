@@ -35,6 +35,7 @@ pub(super) fn routes() -> Router<HttpState> {
             "/api/v1/machines/:id/terminals/events/stream",
             get(terminal_stream),
         )
+        .route("/api/v1/machines/:id/lsp/events/stream", get(lsp_stream))
 }
 
 fn operator(device: &Option<axum::Extension<PairedDeviceIdentity>>) -> Result<(), HttpApiError> {
@@ -193,6 +194,12 @@ async fn proxy(
     Ok((status, [(header::CONTENT_TYPE, content_type)], answer.body).into_response())
 }
 
+type MachineEvents = Sse<
+    std::pin::Pin<
+        Box<dyn tokio_stream::Stream<Item = Result<Event, std::convert::Infallible>> + Send>,
+    >,
+>;
+
 /// What the machine's terminals print, as the app's dock reads its own
 /// (`/api/v1/terminals/events/stream`): the channel's subscription, event by
 /// event. It ends when the machine leaves; the dock opens it again.
@@ -200,17 +207,47 @@ async fn terminal_stream(
     State(backend): State<Arc<HttpBackend>>,
     device: Option<axum::Extension<PairedDeviceIdentity>>,
     Path(id): Path<String>,
-) -> Result<
-    Sse<impl tokio_stream::Stream<Item = Result<Event, std::convert::Infallible>>>,
-    HttpApiError,
-> {
+) -> Result<MachineEvents, HttpApiError> {
+    operator(&device)?;
+    follow(
+        &backend,
+        &id,
+        crate::remote_terminals::STREAM_PATH.to_string(),
+    )
+    .await
+}
+
+#[derive(Debug, Deserialize)]
+struct LspStreamQuery {
+    client: String,
+}
+
+/// What this app's language servers on the machine say (`lsp_host`). When
+/// it ends, the machine stops them; the editor starts them again.
+async fn lsp_stream(
+    State(backend): State<Arc<HttpBackend>>,
+    device: Option<axum::Extension<PairedDeviceIdentity>>,
+    Path(id): Path<String>,
+    axum::extract::Query(query): axum::extract::Query<LspStreamQuery>,
+) -> Result<MachineEvents, HttpApiError> {
+    operator(&device)?;
+    let client = url::form_urlencoded::byte_serialize(query.client.as_bytes()).collect::<String>();
+    let path = format!("{}?client={client}", crate::lsp_host::STREAM_PATH);
+    follow(&backend, &id, path).await
+}
+
+/// One of the machine's event streams, as server-sent events.
+async fn follow(
+    backend: &HttpBackend,
+    id: &str,
+    path: String,
+) -> Result<MachineEvents, HttpApiError> {
     use tokio_stream::wrappers::UnboundedReceiverStream;
     use tokio_stream::StreamExt as _;
 
-    operator(&device)?;
     let events = backend
         .machines()
-        .subscribe(&id, crate::remote_terminals::STREAM_PATH)
+        .subscribe(id, &path)
         .await
         .map_err(failed)?;
     let stream = UnboundedReceiverStream::new(events)
@@ -223,7 +260,7 @@ async fn terminal_stream(
                 .event(event.event)
                 .data(event.data.to_string()))
         });
-    Ok(Sse::new(stream).keep_alive(
+    Ok(Sse::new(Box::pin(stream) as _).keep_alive(
         KeepAlive::new()
             .interval(Duration::from_secs(15))
             .text("keep-alive"),

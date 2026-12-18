@@ -5,7 +5,7 @@
 //! (`runtime-git-client-context.ts`) and T3 every call's `environmentId`.
 
 use super::desktop_api::DesktopApi;
-use super::machines::{machine_of_path, remote_path};
+use super::machines::{machine_of_path, machine_path, remote_path};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TaskPlace {
@@ -45,6 +45,15 @@ impl TaskPlace {
         Self::of(root_path, None)?.machine
     }
 
+    /// The folder as this app keeps it: the machine's path marked with the
+    /// machine, or this Mac's own.
+    pub fn path_here(&self) -> String {
+        match &self.machine {
+            Some(machine) => machine_path(machine, &self.root),
+            None => self.root.clone(),
+        }
+    }
+
     pub fn is_local(&self) -> bool {
         self.machine.is_none()
     }
@@ -69,6 +78,16 @@ impl TaskPlace {
 #[cfg(test)]
 mod tests {
     use super::TaskPlace;
+
+    #[test]
+    fn a_machines_folder_is_kept_here_as_it_came() {
+        let here = "dcc-machine://m-1/home/dcc/app";
+        assert_eq!(TaskPlace::of(here, None).unwrap().path_here(), here);
+        assert_eq!(
+            TaskPlace::of("/Users/me/app", None).unwrap().path_here(),
+            "/Users/me/app"
+        );
+    }
 
     #[test]
     fn a_task_of_this_mac_reads_its_own_folder() {

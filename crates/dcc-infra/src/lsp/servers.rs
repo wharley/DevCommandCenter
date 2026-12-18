@@ -56,6 +56,11 @@ impl Language {
         }
     }
 
+    /// The language a `key` names (`typescript`).
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|language| language.key() == key)
+    }
+
     pub fn key(self) -> &'static str {
         match self {
             Self::TypeScript => "typescript",

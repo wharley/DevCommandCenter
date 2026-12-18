@@ -4,12 +4,13 @@
 //! to settle before reading them (the turn's recap, `dcc_diagnostics`).
 //! Nothing here starts a server: only the editor does.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
 
 use gpui::{AsyncApp, Context, WeakEntity};
 
-use super::{LspHub, MAX_TEXT, Problem, ServerState, uri};
+use super::{LspHub, MAX_TEXT, Problem, ServerState, TaskPlace, uri};
 
 /// No new word from the servers for this long: settled.
 const QUIET: Duration = Duration::from_millis(400);
@@ -42,24 +43,49 @@ impl LspHub {
         roots
     }
 
-    /// Re-reads from disk the checkout's open files that have no unsaved
-    /// edit; the ones that changed go to their server. Returns those.
-    pub fn sync_from_disk(&mut self, root: &str, cx: &mut Context<Self>) -> Vec<String> {
+    /// The checkout's open files with no unsaved edit (what a re-read may
+    /// change).
+    fn clean_open(&self, root: &str) -> Vec<String> {
+        let mut paths: Vec<String> = self
+            .servers
+            .iter()
+            .filter(|((at, _), _)| at == root)
+            .flat_map(|(_, server)| {
+                server
+                    .docs
+                    .iter()
+                    .filter(|(_, doc)| doc.text == doc.base)
+                    .map(|(path, _)| path.clone())
+            })
+            .collect();
+        paths.sort();
+        paths.dedup();
+        paths
+    }
+
+    /// The re-read texts of the checkout's clean open files; the ones that
+    /// changed go to their server. Returns those.
+    fn apply_disk(
+        &mut self,
+        root: &str,
+        texts: &HashMap<String, String>,
+        cx: &mut Context<Self>,
+    ) -> Vec<String> {
         let mut changed = Vec::new();
         for ((at, _), server) in self.servers.iter_mut().filter(|((at, _), _)| at == root) {
             for (path, doc) in server.docs.iter_mut() {
                 if doc.text != doc.base {
                     continue;
                 }
-                let Ok(disk) = std::fs::read_to_string(Path::new(at).join(path)) else {
+                let Some(disk) = texts.get(path) else {
                     continue;
                 };
-                if disk == doc.text || disk.len() > MAX_TEXT {
+                if *disk == doc.text || disk.len() > MAX_TEXT {
                     continue;
                 }
                 doc.version += 1;
                 doc.text = disk.clone();
-                doc.base = disk;
+                doc.base = disk.clone();
                 if let Some(connection) = &server.connection {
                     connection.did_change(&uri(at, path), doc.version, &doc.text);
                 }
@@ -140,6 +166,21 @@ async fn settle(
     }
 }
 
+/// The files as they are where the checkout lives: this Mac's disk, or the
+/// task's machine (F1b).
+fn read_disk(root: &str, paths: &[String]) -> HashMap<String, String> {
+    if let Some(place) = TaskPlace::of(root, None).filter(|place| !place.is_local()) {
+        return super::remote::read_files(&place, paths);
+    }
+    paths
+        .iter()
+        .filter_map(|path| {
+            let text = std::fs::read_to_string(Path::new(root).join(path)).ok()?;
+            Some((path.clone(), text))
+        })
+        .collect()
+}
+
 /// The checkout's problems as the disk is now: clean open files re-read,
 /// then the servers' settled word. `None` once the hub is gone.
 pub async fn fresh_problems(
@@ -147,8 +188,14 @@ pub async fn fresh_problems(
     root: String,
     cx: &mut AsyncApp,
 ) -> Option<Vec<Problem>> {
+    let paths = hub.update(cx, |hub, _| hub.clean_open(&root)).ok()?;
+    let at = root.clone();
+    let texts = cx
+        .background_executor()
+        .spawn(async move { read_disk(&at, &paths) })
+        .await;
     let (since, changed) = hub
-        .update(cx, |hub, cx| (hub.stamp, hub.sync_from_disk(&root, cx)))
+        .update(cx, |hub, cx| (hub.stamp, hub.apply_disk(&root, &texts, cx)))
         .ok()?;
     settle(&hub, &root, since, &changed, cx).await;
     hub.update(cx, |hub, _| hub.problems(&root)).ok()

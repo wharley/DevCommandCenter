@@ -232,7 +232,8 @@ impl Connection {
         }
     }
 
-    fn push_log(&self, line: String) {
+    /// A line for "Ver log" (a server elsewhere sends its own here).
+    pub fn push_log(&self, line: String) {
         let mut log = self.log.lock().unwrap();
         log.push_back(line);
         while log.len() > LOG_LINES {
@@ -295,8 +296,11 @@ impl Connection {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
+        // Servers quit when this process dies: only one started here can
+        // watch it (one on another machine would see no such process).
+        let process_id = self.child.lock().unwrap().is_some().then(std::process::id);
         let params = json!({
-            "processId": std::process::id(),
+            "processId": process_id,
             "clientInfo": {"name": "Dev Command Center"},
             "rootUri": uri,
             "rootPath": root.to_string_lossy(),

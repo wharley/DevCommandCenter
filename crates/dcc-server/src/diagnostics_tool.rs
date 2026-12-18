@@ -46,9 +46,10 @@ pub fn rpc_timeout(request: &Value) -> Option<Duration> {
     .then_some(RPC_TIMEOUT)
 }
 
-/// Listed only where the app has an editor.
+/// Listed only where the app has an editor, or a desktop's editor follows
+/// this machine (`lsp_host`).
 pub fn tools() -> Vec<Value> {
-    if HOST.get().is_none() {
+    if HOST.get().is_none() && !crate::lsp_host::has_editor() {
         return Vec::new();
     }
     vec![definition()]
@@ -115,6 +116,11 @@ pub async fn dispatch(
     session_id: &str,
     arguments: Option<Value>,
 ) -> Value {
+    // A machine: the editor of the desktop that follows it.
+    if HOST.get().is_none() && crate::lsp_host::has_editor() {
+        let host = crate::lsp_host::MachineEditor;
+        return answer(&host, sessions, session_id, arguments).await;
+    }
     let Some(host) = HOST.get() else {
         return text("The DCC editor is not available here.".into(), true);
     };

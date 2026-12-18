@@ -207,3 +207,32 @@ fn a_failed_install_says_why(cx: &mut TestAppContext) {
         hub.install_state(Language::Python) == Some(&Install::Failed("npm not found".into()))
     });
 }
+
+#[gpui::test]
+fn a_machines_file_is_checked_by_a_server_there_at_its_own_path(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    const ROOT: &str = "dcc-machine://m-1/home/dcc/app";
+    // The server sees the machine's own folder; the hub keeps the task's.
+    assert_eq!(uri(ROOT, "src/a.rs"), "file:///home/dcc/app/src/a.rs");
+    assert_eq!(
+        relative(ROOT, "file:///home/dcc/app/src/a.rs").as_deref(),
+        Some("src/a.rs")
+    );
+    assert_eq!(relative(ROOT, "file:///Users/me/src/a.rs"), None);
+
+    // The launcher is told the task's place, so the real one starts it on
+    // the machine and never on this Mac.
+    let roots = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = roots.clone();
+    let launcher: Launcher = Arc::new(move |_, root, on_event| {
+        seen.lock()
+            .unwrap()
+            .push(root.to_string_lossy().to_string());
+        let (connection, _) = dcc_infra::lsp::fake::connect(on_event);
+        Ok(Some((connection, "fake-ls".to_string())))
+    });
+    let hub = cx.update(|cx| install_hub(launcher, IDLE, cx));
+    hub.update(cx, |hub, cx| hub.open(ROOT, "src/a.rs", "let x = 1;\n", cx));
+    settle(cx, &hub, |hub| errors(hub, ROOT, "src/a.rs") == Some(1));
+    assert_eq!(*roots.lock().unwrap(), [ROOT]);
+}

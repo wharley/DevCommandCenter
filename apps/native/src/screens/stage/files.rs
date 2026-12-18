@@ -296,17 +296,16 @@ impl Stage {
                         let line = file.focus_line.take();
                         let column = file.focus_column.take();
                         let name = file.path.clone();
-                        let lsp_root = (!read_only).then(|| page_root.clone());
+                        // A machine's file: its server runs there (F1b).
+                        let lsp_root = page_root.clone();
                         let blame_root = page_root.clone();
                         let view = cx.new(|cx| {
                             let mut view =
                                 FileView::new(name, text, indentation, dark, cx).annotatable();
                             // Who wrote each line, read where the task lives.
                             view = view.with_blame(blame_root, remote_task.clone(), cx);
-                            // Its language's server, once a file of this Mac opens.
-                            if let Some(root) = lsp_root {
-                                view = view.with_lsp(root, cx);
-                            }
+                            // Its language's server, where the task lives.
+                            view = view.with_lsp(lsp_root, cx);
                             view.focus(line, cx);
                             if let Some((column, encoding)) = column {
                                 view.caret_to_column(column, encoding, cx);

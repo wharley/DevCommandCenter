@@ -16,6 +16,8 @@ use dcc_infra::lsp::{
 use futures::StreamExt;
 use gpui::{App, AppContext, Context, Entity, Global, Task};
 
+use super::task_place::TaskPlace;
+
 /// A bigger file is not sent (the editor's color limit).
 pub const MAX_TEXT: usize = 250_000;
 const IDLE: Duration = Duration::from_secs(180);
@@ -45,6 +47,12 @@ fn real_launcher() -> Launcher {
 #[cfg(not(test))]
 fn real_launcher() -> Launcher {
     Arc::new(|language, root, on_event| {
+        // A task of a machine: its server runs there (F1b).
+        if let Some(place) =
+            TaskPlace::of(&root.to_string_lossy(), None).filter(|place| !place.is_local())
+        {
+            return remote::launch(&place, language, on_event);
+        }
         let Some(command) = dcc_infra::lsp::find_server(language, root) else {
             return Ok(None);
         };
@@ -145,8 +153,9 @@ pub struct LspHub {
     idle_after: Duration,
     /// "Agora não" on a missing server, for the session.
     dismissed: HashSet<Language>,
-    /// "Ativar TypeScript/Python" running or failed.
-    installs: HashMap<Language, admin::Install>,
+    /// "Ativar TypeScript/Python" running or failed, on this Mac (`None`)
+    /// or a machine.
+    installs: HashMap<(Option<String>, Language), admin::Install>,
     installer: admin::Installer,
     /// Counts diagnostics as they come (settling waits on it).
     stamp: u64,
@@ -174,8 +183,14 @@ pub fn install_hub(launcher: Launcher, idle_after: Duration, cx: &mut App) -> En
     hub
 }
 
+/// The checkout's folder as its server sees it: a machine's own path for a
+/// task of a machine, the folder itself here.
+fn server_root(root: &str) -> String {
+    TaskPlace::of(root, None).map_or_else(|| root.to_string(), |place| place.root)
+}
+
 fn uri(root: &str, path: &str) -> String {
-    path_to_uri(&Path::new(root).join(path))
+    path_to_uri(&Path::new(&server_root(root)).join(path))
 }
 
 impl LspHub {
@@ -416,6 +431,7 @@ impl LspHub {
         }));
         let launcher = self.launcher.clone();
         let (root, language) = (PathBuf::from(&key.0), key.1);
+        let server_root = PathBuf::from(server_root(&key.0));
         let start_key = key.clone();
         server._start = Some(cx.spawn(async move |hub, cx| {
             let launched = cx
@@ -427,7 +443,7 @@ impl LspHub {
                     let Some((connection, name)) = launcher(language, &root, on_event)? else {
                         return Ok(None);
                     };
-                    match connection.initialize(&root) {
+                    match connection.initialize(&server_root) {
                         Ok(encoding) => Ok(Some((connection, name, encoding))),
                         Err(error) => {
                             let log = connection.log();
@@ -563,7 +579,8 @@ impl LspHub {
 /// symlinks, e.g. `/tmp` → `/private/tmp`).
 fn relative(root: &str, uri: &str) -> Option<String> {
     let path = uri_to_path(uri)?;
-    let root = Path::new(root);
+    let root = server_root(root);
+    let root = Path::new(&root);
     let inside = path
         .strip_prefix(root)
         .ok()
@@ -585,6 +602,8 @@ pub use disk::fresh_problems;
 pub mod mcp;
 #[path = "lsp_query.rs"]
 mod query;
+#[path = "lsp_remote.rs"]
+mod remote;
 #[path = "lsp_turns.rs"]
 pub mod turns;
 pub use query::{Asking, Problem, path_in};

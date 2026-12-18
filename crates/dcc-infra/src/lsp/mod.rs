@@ -22,3 +22,4 @@ pub use navigate::{parse_hover, parse_locations, Hover, Location, ASK_TIMEOUT};
 pub use install::{child_path, install, installed_version, memory_of, npm_package};
 pub use position::{byte_of, column_of, path_to_uri, uri_to_path, Encoding};
 pub use servers::{dcc_lsp_dir, find_server, Language, ServerCommand};
+pub use transport::{read_message, write_message};

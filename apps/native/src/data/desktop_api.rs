@@ -161,6 +161,11 @@ impl TurnOptions {
 /// Every terminal's output, and where a machine's comes from here.
 pub(crate) const TERMINAL_STREAM: &str = "/api/v1/terminals/events/stream";
 const TERMINAL_STREAM_OF_MACHINE: &str = "/terminals/events/stream";
+/// A machine's language servers (`lsp_remote`), with `?client=`; through
+/// `/api/v1/machines/<id>/lsp/events/stream`.
+pub(crate) const LSP_STREAM: &str = "/api/v1/lsp/events/stream";
+/// Where the machine route's own part of `LSP_STREAM` starts (`/lsp/...`).
+const LSP_STREAM_OF_MACHINE_AT: usize = "/api/v1".len();
 
 /// The field that carries this computer's account for a provider.
 const PROVIDER_RUNTIME: &str = "providerRuntime";
@@ -278,6 +283,15 @@ impl DesktopApi {
                 machine_stream = format!(
                     "/api/v1/machines/{}{TERMINAL_STREAM_OF_MACHINE}",
                     encode(id)
+                );
+                &machine_stream
+            }
+            // Its language servers' word, for this app's own client.
+            Some(id) if path.starts_with(LSP_STREAM) => {
+                machine_stream = format!(
+                    "/api/v1/machines/{}{}",
+                    encode(id),
+                    &path[LSP_STREAM_OF_MACHINE_AT..]
                 );
                 &machine_stream
             }

@@ -106,6 +106,7 @@ mod screen_only;
 mod servers;
 mod mcp;
 mod git_history_place;
+mod lsp_remote;
 mod mcp_own_client;
 mod rules_checkout;
 /// Refused to every remote client (`remote_connector::path_allowed_for`).
@@ -1380,6 +1381,7 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .merge(cli_updates::routes())
         .merge(cli_upkeep::routes())
         .merge(git_history_place::routes())
+        .merge(lsp_remote::routes())
         .merge(mcp_own_client::routes())
         .merge(rules_checkout::routes())
         .merge(machine_health::routes())

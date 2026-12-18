@@ -34,13 +34,25 @@ impl DiagnosticsHost for Host {
     }
 }
 
+/// The hub's door for agents: this Mac's (registered with the server) and
+/// a machine's, whose questions come on its stream (`remote`).
+static AGENTS: std::sync::OnceLock<Arc<Host>> = std::sync::OnceLock::new();
+
+/// The report for a checkout, from any thread (a machine's agent asking).
+pub(super) fn ask_blocking(dir: String, path: Option<String>) -> Result<String, String> {
+    let host = AGENTS.get().ok_or("The DCC editor is not ready.")?;
+    futures::executor::block_on(host.diagnostics(dir, path))
+}
+
 /// The agents' `dcc_diagnostics` reaches the hub from here on.
 pub fn serve_agents(cx: &mut App) {
     if cfg!(test) {
         return;
     }
     let (requests, mut received) = mpsc::unbounded();
-    dcc_server::diagnostics_tool::register_diagnostics_host(Arc::new(Host(requests)));
+    let host = Arc::new(Host(requests));
+    let _ = AGENTS.set(host.clone());
+    dcc_server::diagnostics_tool::register_diagnostics_host(host);
     cx.spawn(async move |cx| {
         while let Some(request) = received.next().await {
             let hub = cx.update(|cx| hub(cx).downgrade());

@@ -16,7 +16,8 @@ pub fn npm_package(language: Language) -> Option<&'static str> {
     }
 }
 
-/// The places Node lives besides PATH: nvm's versions, newest first, and
+/// The places Node lives besides PATH: nvm's versions, newest first, the
+/// `~/.local/bin` a machine's "Preparar a máquina" links it into, and
 /// Homebrew.
 fn node_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
@@ -30,6 +31,7 @@ fn node_dirs() -> Vec<PathBuf> {
             found.sort_by(|a, b| b.cmp(a));
             dirs.extend(found);
         }
+        dirs.push(home.join(".local/bin"));
     }
     dirs.push(PathBuf::from("/opt/homebrew/bin"));
     dirs.push(PathBuf::from("/usr/local/bin"));

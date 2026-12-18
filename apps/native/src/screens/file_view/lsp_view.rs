@@ -318,7 +318,7 @@ impl FileView {
                 right = right.child(name.clone());
             }
             ServerState::Missing => {
-                let install = hub.install_state(language).cloned();
+                let install = hub.install_state_at(&layer.root, language).cloned();
                 match (dcc_infra::lsp::npm_package(language), install) {
                     (Some(package), Some(Install::Running)) => {
                         left = left
@@ -358,7 +358,10 @@ impl FileView {
                             .on_click(cx.listener(
                                 move |view, _, _, cx| {
                                     if let Some(layer) = view.lsp.as_ref() {
-                                        layer.hub.update(cx, |hub, cx| hub.install(language, cx));
+                                        let root = layer.root.clone();
+                                        layer.hub.update(cx, |hub, cx| {
+                                            hub.install_at(&root, language, cx)
+                                        });
                                     }
                                 },
                             )),
@@ -388,7 +391,8 @@ impl FileView {
                         }
                     }
                 }
-                let installing = hub.install_state(language) == Some(&Install::Running);
+                let installing =
+                    hub.install_state_at(&layer.root, language) == Some(&Install::Running);
                 right = right.when(!installing, |right| {
                     right.child(
                         small("lsp-dismiss", cx.t("fileView.lsp.notNow"), false)

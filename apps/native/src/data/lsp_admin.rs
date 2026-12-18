@@ -6,7 +6,7 @@ use std::sync::Arc;
 use dcc_infra::lsp::Language;
 use gpui::Context;
 
-use super::{LspHub, ServerState};
+use super::{LspHub, ServerState, TaskPlace};
 
 /// Installs a language's server; the version on success.
 pub type Installer = Arc<dyn Fn(Language) -> Result<String, String> + Send + Sync>;
@@ -44,23 +44,53 @@ impl LspHub {
     }
 
     pub fn install_state(&self, language: Language) -> Option<&Install> {
-        self.installs.get(&language)
+        self.installs.get(&(None, language))
     }
 
-    /// "Ativar"/"Atualizar": npm in the background; once it is there, the
-    /// checkouts that wanted it start their server.
+    /// The install for the computer a checkout lives on.
+    pub fn install_state_at(&self, root: &str, language: Language) -> Option<&Install> {
+        self.installs.get(&(TaskPlace::machine_of(root), language))
+    }
+
+    /// "Ativar"/"Atualizar" on this Mac (Settings).
     pub fn install(&mut self, language: Language, cx: &mut Context<Self>) {
-        if self.installs.get(&language) == Some(&Install::Running) {
+        let installer = self.installer.clone();
+        self.run_install(None, language, move || installer(language), cx);
+    }
+
+    /// "Ativar" for a checkout: on this Mac, or on the task's machine,
+    /// where its server runs (F1b).
+    pub fn install_at(&mut self, root: &str, language: Language, cx: &mut Context<Self>) {
+        let Some(place) = TaskPlace::of(root, None).filter(|place| !place.is_local()) else {
+            self.install(language, cx);
+            return;
+        };
+        let machine = place.machine.clone();
+        self.run_install(
+            machine,
+            language,
+            move || super::remote::install(&place, language),
+            cx,
+        );
+    }
+
+    /// npm in the background; once it is there, the checkouts of that
+    /// computer that wanted it start their server.
+    fn run_install(
+        &mut self,
+        machine: Option<String>,
+        language: Language,
+        run: impl FnOnce() -> Result<String, String> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let key = (machine, language);
+        if self.installs.get(&key) == Some(&Install::Running) {
             return;
         }
-        self.installs.insert(language, Install::Running);
-        let installer = self.installer.clone();
+        self.installs.insert(key.clone(), Install::Running);
         cx.spawn(async move |hub, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move { installer(language) })
-                .await;
-            let _ = hub.update(cx, |hub, cx| hub.installed(language, result, cx));
+            let result = cx.background_executor().spawn(async move { run() }).await;
+            let _ = hub.update(cx, |hub, cx| hub.installed(key, result, cx));
         })
         .detach();
         cx.notify();
@@ -68,32 +98,34 @@ impl LspHub {
 
     fn installed(
         &mut self,
-        language: Language,
+        key: (Option<String>, Language),
         result: Result<String, String>,
         cx: &mut Context<Self>,
     ) {
+        let language = key.1;
         match result {
             Ok(_) => {
-                self.installs.remove(&language);
+                self.installs.remove(&key);
                 self.dismissed.remove(&language);
                 let waiting: Vec<_> = self
                     .servers
                     .iter()
-                    .filter(|(key, server)| {
-                        key.1 == language
+                    .filter(|(server_key, server)| {
+                        server_key.1 == language
+                            && TaskPlace::machine_of(&server_key.0) == key.0
                             && matches!(server.state, ServerState::Missing | ServerState::Crashed)
                     })
-                    .map(|(key, _)| key.clone())
+                    .map(|(server_key, _)| server_key.clone())
                     .collect();
-                for key in waiting {
-                    if let Some(server) = self.servers.get_mut(&key) {
+                for waiting_key in waiting {
+                    if let Some(server) = self.servers.get_mut(&waiting_key) {
                         server.crashes = 0;
                     }
-                    self.start(&key, cx);
+                    self.start(&waiting_key, cx);
                 }
             }
             Err(error) => {
-                self.installs.insert(language, Install::Failed(error));
+                self.installs.insert(key, Install::Failed(error));
             }
         }
         cx.notify();

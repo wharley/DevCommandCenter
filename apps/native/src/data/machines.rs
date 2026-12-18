@@ -116,6 +116,11 @@ pub(super) fn machine_of_path(path: &str) -> Option<String> {
     Some(id.to_string())
 }
 
+/// A machine's own path as this app names it (the inverse of the two above).
+pub(super) fn machine_path(machine: &str, path: &str) -> String {
+    format!("{MACHINE_PATH_SCHEME}{machine}/{}", path.trim_start_matches('/'))
+}
+
 /// The machine's own path of a mirrored task's path (a shell's folder
 /// there); none for a path of this computer.
 pub(super) fn remote_path(path: &str) -> Option<String> {

@@ -181,10 +181,12 @@ fn activate_in_the_strip_installs_and_starts_typescript(cx: &mut TestAppContext)
     cx.run_until_parked();
     let activate = cx.debug_bounds("lsp-activate").expect("Ativar TypeScript");
     cx.simulate_click(activate.center(), gpui::Modifiers::none());
+    // Ready, and its first word on the file arrived (the counts show it).
     wait(cx, |cx| {
         hub.read_with(cx, |hub, _| {
-            hub.state("/w", Language::TypeScript).map(|s| s.0)
-        }) == Some(ServerState::Ready)
+            hub.state("/w", Language::TypeScript).map(|s| s.0) == Some(ServerState::Ready)
+                && hub.diagnostics("/w", "a.ts").is_some()
+        })
     });
     cx.run_until_parked();
     assert!(cx.debug_bounds("lsp-activate").is_none());
