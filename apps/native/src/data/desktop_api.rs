@@ -164,8 +164,11 @@ const TERMINAL_STREAM_OF_MACHINE: &str = "/terminals/events/stream";
 /// A machine's language servers (`lsp_remote`), with `?client=`; through
 /// `/api/v1/machines/<id>/lsp/events/stream`.
 pub(crate) const LSP_STREAM: &str = "/api/v1/lsp/events/stream";
-/// Where the machine route's own part of `LSP_STREAM` starts (`/lsp/...`).
-const LSP_STREAM_OF_MACHINE_AT: usize = "/api/v1".len();
+/// Where the machine route's own part of a stream starts (`/lsp/...`, `/events/...`).
+const MACHINE_ROUTE_AT: usize = "/api/v1".len();
+/// One conversation's events, with `?sessionId=`; a machine's through
+/// `/api/v1/machines/<id>/events/stream`.
+pub(crate) const SESSION_STREAM: &str = "/api/v1/events/stream?sessionId=";
 
 /// The field that carries this computer's account for a provider.
 const PROVIDER_RUNTIME: &str = "providerRuntime";
@@ -291,7 +294,16 @@ impl DesktopApi {
                 machine_stream = format!(
                     "/api/v1/machines/{}{}",
                     encode(id),
-                    &path[LSP_STREAM_OF_MACHINE_AT..]
+                    &path[MACHINE_ROUTE_AT..]
+                );
+                &machine_stream
+            }
+            // One of its conversations, as it happens.
+            Some(id) if path.starts_with(SESSION_STREAM) => {
+                machine_stream = format!(
+                    "/api/v1/machines/{}{}",
+                    encode(id),
+                    &path[MACHINE_ROUTE_AT..]
                 );
                 &machine_stream
             }

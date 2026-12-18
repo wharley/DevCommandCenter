@@ -333,12 +333,22 @@ mod tests {
         let _ = machine.terminal_events();
         let (request, _) = server.join().unwrap();
         assert_eq!(request, "GET /api/v1/machines/m-1/terminals/events/stream");
-        // No other stream of a machine is read from here yet.
+        // Its whole event stream is not read from here: one conversation's is.
         assert!(
             machine
                 .open_stream("/api/v1/events/stream", std::time::Duration::from_secs(1))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn a_machines_conversation_is_heard_on_this_computers_route_for_it() {
+        let (port, server) = crate::test_support::fake_desktop(String::new());
+        let machine = DesktopApi::new(port, "k").on_machine("m-1");
+        let path = format!("{}s-1", crate::data::desktop_api::SESSION_STREAM);
+        let _ = machine.open_stream(&path, std::time::Duration::from_secs(1));
+        let (request, _) = server.join().unwrap();
+        assert_eq!(request, "GET /api/v1/machines/m-1/events/stream?sessionId=s-1");
     }
 
     #[test]

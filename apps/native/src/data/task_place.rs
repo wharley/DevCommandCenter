@@ -45,6 +45,20 @@ impl TaskPlace {
         Self::of(root_path, None)?.machine
     }
 
+    /// The machine that owns a task, by its id, as the task list last
+    /// said; none for this Mac's own tasks.
+    pub fn machine_of_task(task: &str) -> Option<String> {
+        known().read().ok()?.get(task).cloned()
+    }
+
+    /// The task list says which tasks are on which machine; every list
+    /// read replaces what it said before.
+    pub fn remember_machines(tasks: impl IntoIterator<Item = (String, String)>) {
+        if let Ok(mut known) = known().write() {
+            *known = tasks.into_iter().collect();
+        }
+    }
+
     /// The folder as this app keeps it: the machine's path marked with the
     /// machine, or this Mac's own.
     pub fn path_here(&self) -> String {
@@ -73,6 +87,14 @@ impl TaskPlace {
         }
         DesktopApi::load().map(|api| api.on_machine(machine))
     }
+}
+
+/// Task id → its machine, from the task list.
+fn known() -> &'static std::sync::RwLock<std::collections::HashMap<String, String>> {
+    static KNOWN: std::sync::OnceLock<
+        std::sync::RwLock<std::collections::HashMap<String, String>>,
+    > = std::sync::OnceLock::new();
+    KNOWN.get_or_init(Default::default)
 }
 
 #[cfg(test)]

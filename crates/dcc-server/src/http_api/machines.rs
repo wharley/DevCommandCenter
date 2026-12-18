@@ -36,6 +36,7 @@ pub(super) fn routes() -> Router<HttpState> {
             get(terminal_stream),
         )
         .route("/api/v1/machines/:id/lsp/events/stream", get(lsp_stream))
+        .route("/api/v1/machines/:id/events/stream", get(session_stream))
 }
 
 fn operator(device: &Option<axum::Extension<PairedDeviceIdentity>>) -> Result<(), HttpApiError> {
@@ -234,6 +235,32 @@ async fn lsp_stream(
     let client = url::form_urlencoded::byte_serialize(query.client.as_bytes()).collect::<String>();
     let path = format!("{}?client={client}", crate::lsp_host::STREAM_PATH);
     follow(&backend, &id, path).await
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionStreamQuery {
+    session_id: String,
+}
+
+/// What one of the machine's conversations does, as it happens: the app
+/// reads the conversation again on each event (`/api/v1/events/stream`
+/// there, asked by the machine itself, not by a copied task).
+async fn session_stream(
+    State(backend): State<Arc<HttpBackend>>,
+    device: Option<axum::Extension<PairedDeviceIdentity>>,
+    Path(id): Path<String>,
+    axum::extract::Query(query): axum::extract::Query<SessionStreamQuery>,
+) -> Result<MachineEvents, HttpApiError> {
+    operator(&device)?;
+    let session =
+        url::form_urlencoded::byte_serialize(query.session_id.as_bytes()).collect::<String>();
+    follow(
+        &backend,
+        &id,
+        format!("/api/v1/events/stream?sessionId={session}"),
+    )
+    .await
 }
 
 /// One of the machine's event streams, as server-sent events.

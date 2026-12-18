@@ -73,6 +73,8 @@ use crate::ui::ListScrollbar;
 /// How often an open conversation looks for new events.
 const REFRESH_LIVE: Duration = Duration::from_millis(800);
 const REFRESH_IDLE: Duration = Duration::from_secs(3);
+/// A machine's conversation without word from its stream.
+const REFRESH_MACHINE: Duration = Duration::from_secs(15);
 /// Mascot step and live clock while a turn runs.
 const LIVE_STEP: Duration = Duration::from_millis(450);
 /// The thread list starts its trail gutter at this width (`@container 54rem`).
@@ -430,8 +432,11 @@ impl ConversationView {
         let db_path = loader::database_path();
         let task_id = self.task_id.clone().unwrap_or_default();
         let wanted = self.wanted_session.clone();
+        let wake = self.refresh_wake.clone();
         cx.spawn(async move |this, cx| {
             let mut cache = EventCache::default();
+            // A machine's conversation wakes this loop as it happens.
+            let mut follower: Option<crate::data::conversation_live::Follower> = None;
             loop {
                 let (path, task, session) = (db_path.clone(), task_id.clone(), wanted.clone());
                 let (loaded, kept) = cx
@@ -451,16 +456,23 @@ impl ConversationView {
                         continue;
                     }
                 };
+                crate::data::conversation_live::keep_following(&next, &mut follower, wake.as_ref());
                 let running = next.running;
                 if this.update(cx, |view, cx| view.apply(next, cx)).is_err() {
                     return;
                 }
-                let beat = cx.background_executor().timer(if running {
+                // A machine's conversation is woken by its stream; the beat
+                // only covers a stream that went quiet.
+                let beat = cx.background_executor().timer(if follower.is_some() {
+                    REFRESH_MACHINE
+                } else if running {
                     REFRESH_LIVE
                 } else {
                     REFRESH_IDLE
                 });
                 futures::future::select(Box::pin(beat), futures::StreamExt::next(&mut woken)).await;
+                // Many events at once are read in one go.
+                while woken.try_recv().is_ok() {}
             }
         })
     }

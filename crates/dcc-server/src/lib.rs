@@ -83,6 +83,7 @@ pub mod remote_connector;
 pub mod remote_push;
 pub(crate) mod remote_terminals;
 pub(crate) mod lsp_host;
+pub mod task_conversation;
 pub mod review_tools;
 pub mod github_tool;
 pub mod github_tool_repo;

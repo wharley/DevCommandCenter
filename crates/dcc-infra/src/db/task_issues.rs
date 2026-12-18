@@ -21,7 +21,8 @@ CREATE INDEX IF NOT EXISTS idx_dcc_task_issues_url ON dcc_task_issues(url);
 "#;
 
 /// A task's issue, with the text the agent reads about it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TaskIssue {
     pub workspace_id: String,
     pub link: IssueLink,

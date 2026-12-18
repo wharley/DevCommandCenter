@@ -74,6 +74,7 @@ pub mod room_question;
 pub mod recent_work;
 pub mod issue_task;
 pub mod session;
+pub mod session_choice;
 pub mod side_question;
 pub mod slack_thread;
 pub mod task_report;

@@ -2,14 +2,9 @@
 //! left it, and "Descartar" (`/api/v1/task-proposals/:id/...`). Blocking:
 //! call it off the UI thread.
 
-use dcc_core::domain::attention::SessionActivityInput;
-use dcc_core::domain::delegation::Delegation;
-use dcc_core::domain::workspace::WorkspaceId;
-use dcc_infra::db::SqliteSessionRepo;
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::data::delegation_record::ChildSession;
 use crate::data::desktop_api::{ApiError, DesktopApi, encode};
 
 /// Where the started task lives: the parent's task for a conversation of
@@ -41,32 +36,4 @@ impl DesktopApi {
         )
         .map(|_| ())
     }
-}
-
-/// The conversations of the tasks an agent opened in other projects, read
-/// from those tasks, so their cards here know when they work or wait.
-pub fn own_task_children(
-    sessions: &SqliteSessionRepo,
-    delegations: &[Delegation],
-) -> Vec<(String, ChildSession)> {
-    delegations
-        .iter()
-        .filter_map(|delegation| {
-            let task = delegation.budget.new_task.as_ref()?.workspace_id.clone()?;
-            let child = delegation.child_session_id.as_ref()?;
-            let summaries = sessions.list_workspace_sessions(&WorkspaceId(task)).ok()?;
-            let summary = summaries
-                .iter()
-                .find(|summary| summary.session.id == *child)?;
-            let activity = SessionActivityInput::from_summary(summary);
-            Some((
-                child.0.clone(),
-                ChildSession {
-                    title: summary.thread.title.clone(),
-                    busy: activity.is_running(),
-                    waiting: activity.waiting_reason().is_some(),
-                },
-            ))
-        })
-        .collect()
 }

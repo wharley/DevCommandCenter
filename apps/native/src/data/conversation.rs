@@ -12,8 +12,7 @@ use dcc_core::domain::session::{
 };
 use dcc_core::domain::timeline::activity::{TurnTokenTotals, total_turn_tokens};
 use dcc_core::domain::timeline::{TimelineMessage, project_session};
-use dcc_core::domain::workspace::WorkspaceId;
-use dcc_core::ports::{DelegationRepo, RepositoryRepo, SessionRepo, UsageRepo, WorkspaceRepo};
+use dcc_core::ports::WorkspaceRepo;
 use dcc_infra::db::{SqliteSessionRepo, SqliteWorkspaceRepo};
 use futures::executor::block_on;
 
@@ -110,6 +109,8 @@ pub struct SessionFacts {
 #[derive(Debug, Default)]
 pub struct EventCache {
     session_id: Option<String>,
+    /// The machine the events came from; none for this Mac.
+    machine: Option<String>,
     events: Vec<SessionEventRecord>,
     last_sequence: u64,
     rows: Arc<Vec<TimelineMessage>>,
@@ -169,50 +170,16 @@ impl PartialEq for ExecutionContext {
 
 impl Eq for ExecutionContext {}
 
-/// `effectiveSelectedSessionId` with nothing picked yet: the first open
-/// session that is not a delegated child, else the first open one.
-/// The task's port block, taken now if it has none: what its terminals and
-/// agents get anyway. A finished task takes none.
-fn task_port(
-    workspaces: &SqliteWorkspaceRepo,
-    record: &dcc_core::domain::workspace::Workspace,
-) -> Option<u16> {
-    use dcc_core::domain::workspace::WorkspaceState;
-    if matches!(
-        record.state,
-        WorkspaceState::Completed | WorkspaceState::Archived
-    ) {
-        return None;
-    }
-    workspaces.workspace_port_base(&record.id).ok()
-}
+pub use dcc_core::domain::session_choice::choose_session;
 
-/// The conversation a task opens on: its own agent's, newest first — not a
-/// delegated child's, and not the Reviewer's (`reviewing`) nor one that only
-/// suggested a merge conflict's resolution to the resolver: those open when
-/// asked for, or when they are all the task has.
-pub fn choose_session<'a>(
-    summaries: &'a [WorkspaceSessionSummary],
-    delegated: &HashSet<String>,
-    reviewing: impl Fn(&str) -> bool,
-) -> Option<&'a WorkspaceSessionSummary> {
-    let visible = summaries
-        .iter()
-        .filter(|summary| summary.thread.archived_at.is_none());
-    let first = visible.clone().next();
-    let own = visible
-        .clone()
-        .filter(|summary| !delegated.contains(&summary.session.id.0));
-    let resolver = |summary: &WorkspaceSessionSummary| {
-        summary
-            .last_turn_prompt
-            .as_deref()
-            .is_some_and(dcc_core::domain::merge_conflict::agent::is_agent_resolution_prompt)
-    };
-    own.clone()
-        .find(|summary| !reviewing(&summary.session.id.0) && !resolver(summary))
-        .or_else(|| own.clone().next())
-        .or(first)
+/// A delegated conversation's state and title, for its card.
+fn child_session(summary: &WorkspaceSessionSummary) -> ChildSession {
+    let activity = SessionActivityInput::from_summary(summary);
+    ChildSession {
+        title: summary.thread.title.clone(),
+        busy: activity.is_running(),
+        waiting: activity.waiting_reason().is_some(),
+    }
 }
 
 /// The events of `session_id` after `after` (the team room reads its
@@ -251,8 +218,20 @@ pub fn session_events(
     db_path: &std::path::Path,
     session_id: &str,
 ) -> anyhow::Result<Vec<SessionEventRecord>> {
+    session_events_after(db_path, session_id, 0)
+}
+
+/// A session's events after `after`, from this Mac's database.
+pub(crate) fn session_events_after(
+    db_path: &std::path::Path,
+    session_id: &str,
+    after: u64,
+) -> anyhow::Result<Vec<SessionEventRecord>> {
+    if !db_path.exists() {
+        return Ok(Vec::new());
+    }
     let sessions = SqliteSessionRepo::open_read_only(db_path)?;
-    read_events(&sessions, &SessionId(session_id.to_string()), 0)
+    read_events(&sessions, &SessionId(session_id.to_string()), after)
 }
 
 /// A task's `ThreadStart` read again (the quick composer's new task: its
@@ -262,18 +241,20 @@ pub fn thread_start_for(db_path: &Path, workspace_id: &str) -> anyhow::Result<Th
     let id = dcc_core::domain::workspace::WorkspaceId(workspace_id.to_string());
     let record = block_on(workspaces.get_workspace(&id))?
         .ok_or_else(|| anyhow::anyhow!("the task {workspace_id} is gone"))?;
-    thread_start(&workspaces, &record)
+    let bundle = {
+        use dcc_core::ports::WorkspaceBundleRepo;
+        block_on(workspaces.get_workspace_bundle_for_workspace(&record.id))?
+    };
+    Ok(thread_start(&record, bundle.as_ref()))
 }
 
 /// What the first prompt of a task with no conversation starts it with.
 fn thread_start(
-    workspaces: &SqliteWorkspaceRepo,
     record: &dcc_core::domain::workspace::Workspace,
-) -> anyhow::Result<ThreadStart> {
+    bundle: Option<&dcc_core::domain::workspace_bundle::WorkspaceBundleSummary>,
+) -> ThreadStart {
     use dcc_core::domain::task_title::is_automatic_task_title;
-    use dcc_core::ports::WorkspaceBundleRepo;
-    let bundle = block_on(workspaces.get_workspace_bundle_for_workspace(&record.id))?
-        .filter(|bundle| bundle.bundle.primary_workspace_id == record.id);
+    let bundle = bundle.filter(|bundle| bundle.bundle.primary_workspace_id == record.id);
     let explicit = record
         .name
         .as_deref()
@@ -295,7 +276,7 @@ fn thread_start(
                 || explicit.is_some_and(|name| is_automatic_task_title(Some(name)))
         }
     };
-    Ok(ThreadStart {
+    ThreadStart {
         workspace_id: record.id.0.clone(),
         project_id: record.project_id.0.clone(),
         additional_workspace_ids: bundle
@@ -310,16 +291,27 @@ fn thread_start(
             })
             .unwrap_or_default(),
         name: bundle
-            .map(|bundle| bundle.bundle.name)
+            .map(|bundle| bundle.bundle.name.clone())
             .or_else(|| explicit.or(source).map(str::to_string)),
         auto_named,
-    })
+    }
 }
 
-/// Reads the task's conversation. Only the events after those in `cache`
-/// are read; the rows are projected again from all of them when any arrive.
+/// Reads the task's conversation where the task lives. Only the events
+/// after those in `cache` are read; the rows are projected again from all
+/// of them when any arrive.
 pub fn load(
     db_path: &Path,
+    task_id: &str,
+    wanted_session: Option<&str>,
+    cache: &mut EventCache,
+) -> anyhow::Result<Conversation> {
+    let source = super::conversation_source::Source::of(db_path, task_id);
+    load_from(&source, task_id, wanted_session, cache)
+}
+
+pub(crate) fn load_from(
+    source: &super::conversation_source::Source,
     task_id: &str,
     wanted_session: Option<&str>,
     cache: &mut EventCache,
@@ -328,33 +320,16 @@ pub fn load(
         task_id: task_id.to_string(),
         ..Conversation::default()
     };
-    if !db_path.exists() {
-        return Ok(conversation);
-    }
-    let sessions = SqliteSessionRepo::open_read_only(db_path)?;
-    conversation.issue = sessions
-        .task_issue(task_id)
-        .ok()
-        .flatten()
-        .map(super::issue_hub::TaskIssue::from);
-    let mut workspace = WorkspaceId(task_id.to_string());
-    let mut summaries = sessions.list_workspace_sessions(&workspace)?;
-    // A child's conversation can live in its own worktree's workspace.
-    if let Some(wanted) = wanted_session
-        && !summaries
-            .iter()
-            .any(|summary| summary.session.id.0 == wanted)
-        && let Some(session) = block_on(sessions.get_session(&SessionId(wanted.to_string())))?
-    {
-        workspace = session.workspace_id;
-        summaries = sessions.list_workspace_sessions(&workspace)?;
-    }
-    let delegations = block_on(sessions.list_delegations(Some(&workspace), None))?;
-    let delegated: HashSet<String> = delegations
+    let read = source.read(task_id, wanted_session)?;
+    conversation.issue = read.issue.clone().map(super::issue_hub::TaskIssue::from);
+    let summaries = &read.summaries;
+    let delegated: HashSet<String> = read
+        .delegations
         .iter()
         .filter_map(|delegation| delegation.child_session_id.as_ref().map(|id| id.0.clone()))
         .collect();
-    conversation.delegations = delegations
+    conversation.delegations = read
+        .delegations
         .iter()
         .map(|delegation| {
             (
@@ -363,7 +338,8 @@ pub fn load(
             )
         })
         .collect();
-    let lineage: HashMap<String, String> = delegations
+    let lineage: HashMap<String, String> = read
+        .delegations
         .iter()
         .filter_map(|delegation| {
             delegation
@@ -372,28 +348,13 @@ pub fn load(
                 .map(|child| (child.0.clone(), delegation.parent_session_id.0.clone()))
         })
         .collect();
-    conversation.sessions = Arc::new(crate::data::session_list::rows(&summaries, &lineage));
+    conversation.sessions = Arc::new(crate::data::session_list::rows(summaries, &lineage));
     conversation.children = summaries
         .iter()
         .filter(|summary| delegated.contains(&summary.session.id.0))
-        .map(|summary| {
-            let activity = SessionActivityInput::from_summary(summary);
-            (
-                summary.session.id.0.clone(),
-                ChildSession {
-                    title: summary.thread.title.clone(),
-                    busy: activity.is_running(),
-                    waiting: activity.waiting_reason().is_some(),
-                },
-            )
-        })
+        .chain(&read.new_task_children)
+        .map(|summary| (summary.session.id.0.clone(), child_session(summary)))
         .collect();
-    conversation
-        .children
-        .extend(super::task_proposal::own_task_children(
-            &sessions,
-            &delegations,
-        ));
     for record in conversation.delegations.values_mut() {
         record.worktree = record.child_session_id.as_ref().and_then(|child| {
             summaries
@@ -403,25 +364,11 @@ pub fn load(
                 .filter(|path| !path.trim().is_empty())
         });
     }
-    let wanted = wanted_session.and_then(|id| {
-        summaries
-            .iter()
-            .find(|summary| summary.session.id.0 == id && summary.thread.archived_at.is_none())
-    });
-    let summary = wanted.or_else(|| {
-        choose_session(&summaries, &delegated, |id| {
-            sessions
-                .load_session_agent(&SessionId(id.to_string()))
-                .ok()
-                .flatten()
-                .is_some_and(|agent| {
-                    agent.preset.as_deref() == Some(dcc_core::domain::agent::REVIEWER_PRESET)
-                })
-        })
-    });
-    let workspaces = SqliteWorkspaceRepo::open(db_path)?;
-    let record = block_on(workspaces.get_workspace(&workspace))?;
-    if let Some(record) = &record {
+    let summary = read
+        .session
+        .as_deref()
+        .and_then(|id| summaries.iter().find(|summary| summary.session.id.0 == id));
+    if let Some(record) = &read.workspace {
         // `source.headBranch ?? baseBranch`
         let branch = record
             .source
@@ -432,12 +379,14 @@ pub fn load(
             .worktree_path
             .clone()
             .unwrap_or_else(|| record.root_path.clone());
-        let repositories = block_on(workspaces.list_repositories())?;
-        let repository = repositories
-            .iter()
-            .find(|repository| repository.root_path == record.root_path);
-        conversation.repository_id = repository.map(|repository| repository.id.0.clone());
-        let project = repository.map(crate::data::tasks::Project::from_repository);
+        conversation.repository_id = read
+            .repository
+            .as_ref()
+            .map(|repository| repository.id.0.clone());
+        let project = read
+            .repository
+            .as_ref()
+            .map(crate::data::tasks::Project::from_repository);
         conversation.context = Some(ExecutionContext {
             project_label: project.as_ref().map(|project| project.display_name.clone()),
             project_icon: project.as_ref().and_then(|project| project.icon.clone()),
@@ -447,7 +396,7 @@ pub fn load(
             current_branch: None,
             isolated: record.worktree_path.is_some(),
             setup_report: record.setup_report.clone(),
-            port: task_port(&workspaces, record),
+            port: read.port,
         });
         conversation.workspace_name = record.name.clone();
         conversation.project_id = Some(record.project_id.0.clone());
@@ -457,10 +406,10 @@ pub fn load(
         conversation.worktree_path = record.worktree_path.clone();
         conversation.base_branch = Some(record.base_branch.clone());
     }
-    conversation.new_thread = record
+    conversation.new_thread = read
+        .workspace
         .as_ref()
-        .map(|record| thread_start(&workspaces, record))
-        .transpose()?;
+        .map(|record| thread_start(record, read.bundle.as_ref()));
     let Some(summary) = summary else {
         conversation.start = conversation.new_thread.clone();
         return Ok(conversation);
@@ -490,26 +439,33 @@ pub fn load(
     conversation.usage_limit = summary.usage_limit.clone();
     conversation.goal = summary.goal.clone();
 
-    if cache.session_id.as_deref() != Some(session_id.as_str()) {
+    let machine = source.machine().map(str::to_string);
+    if cache.session_id.as_deref() != Some(session_id.as_str()) || cache.machine != machine {
         *cache = EventCache {
             session_id: Some(session_id.clone()),
+            machine,
             live_from: std::mem::take(&mut cache.live_from),
             ..EventCache::default()
         };
     }
-    let fresh = read_events(&sessions, &summary.session.id, cache.last_sequence)?;
+    let fresh = source.events_after(&session_id, cache.last_sequence)?;
+    if fresh.reset {
+        cache.events.clear();
+        cache.last_sequence = 0;
+    }
     let first_read = !cache.live_from.contains_key(&session_id);
-    if let Some(last) = fresh.last() {
-        cache.last_sequence = last.sequence;
-        cache.events.extend(fresh);
+    if fresh.reset || !fresh.events.is_empty() {
+        if let Some(last) = fresh.events.last() {
+            cache.last_sequence = last.sequence;
+        }
+        cache.events.extend(fresh.events);
         cache.rows = Arc::new(project_session(&cache.events, &session_id));
         let queue = dcc_core::application::project_turn_queue(&cache.events);
         if *cache.queue != queue {
             cache.queue = Arc::new(queue);
         }
     }
-    if !conversation.running {
-        let usage = block_on(sessions.list_session_turn_usage(&summary.session.id))?;
+    if let Some(usage) = &read.turn_usage {
         let tokens: HashMap<String, TurnTokenTotals> = usage
             .iter()
             .filter_map(|turn| {
@@ -521,14 +477,9 @@ pub fn load(
         }
     }
     // The session's own choice, else the global preference.
-    conversation.auto_resume = dcc_core::domain::usage_limit::session_auto_resume_choice(
-        &cache.events,
-    )
-    .unwrap_or_else(|| {
-        db_path
-            .parent()
-            .is_some_and(|dir| dcc_infra::usage_limit_settings::load_settings(dir).auto_resume)
-    });
+    conversation.auto_resume =
+        dcc_core::domain::usage_limit::session_auto_resume_choice(&cache.events)
+            .unwrap_or(read.auto_resume);
     if let (Some(context), Some(root)) = (
         conversation.context.as_mut(),
         conversation.workspace_path.as_deref(),

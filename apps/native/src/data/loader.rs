@@ -131,6 +131,12 @@ pub fn load(db_path: &Path, untitled: &str) -> anyhow::Result<SidebarData> {
             TaskSummary::from_workspace(workspace, folders, untitled)
         })
         .collect();
+    super::task_place::TaskPlace::remember_machines(tasks.iter().filter_map(|task| {
+        Some((
+            task.id.clone(),
+            super::task_place::TaskPlace::machine_of(&task.root_path)?,
+        ))
+    }));
     let agent_homes: HashMap<String, String> = tasks
         .iter()
         .filter(|task| task.status.is_selectable())
