@@ -145,6 +145,30 @@ pub fn audio_media_type(path: &Path) -> Option<&'static str> {
     }
 }
 
+pub fn video_media_type(path: &Path) -> Option<&'static str> {
+    match path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("mp4") | Some("m4v") => Some("video/mp4"),
+        Some("mov") => Some("video/quicktime"),
+        Some("webm") => Some("video/webm"),
+        Some("mkv") => Some("video/x-matroska"),
+        Some("avi") => Some("video/x-msvideo"),
+        _ => None,
+    }
+}
+
+/// What a message shows in place of the file's name: an image, an audio or
+/// a video.
+pub fn shown_media_type(path: &Path) -> Option<&'static str> {
+    image_media_type(path)
+        .or_else(|| audio_media_type(path))
+        .or_else(|| video_media_type(path))
+}
+
 /// The bytes of an absolute audio path, for the player in the person's
 /// message. `None` when it is not audio, too large or gone.
 pub fn read_audio_bytes(path: &Path, max_bytes: u64) -> Option<Vec<u8>> {
@@ -163,11 +187,17 @@ pub fn read_audio_bytes(path: &Path, max_bytes: u64) -> Option<Vec<u8>> {
 /// message. `None` when it is not an image, too large or gone (the OS cleans
 /// the temp dir): a normal outcome.
 pub fn read_image_data_url(path: &Path, max_bytes: u64) -> Option<String> {
+    image_media_type(path)?;
+    read_shown_data_url(path, max_bytes)
+}
+
+/// The same of anything a message shows (`shown_media_type`).
+pub fn read_shown_data_url(path: &Path, max_bytes: u64) -> Option<String> {
     use base64::Engine as _;
     if !path.is_absolute() {
         return None;
     }
-    let media_type = image_media_type(path)?;
+    let media_type = shown_media_type(path)?;
     let metadata = std::fs::metadata(path).ok()?;
     if !metadata.is_file() || metadata.len() > max_bytes {
         return None;

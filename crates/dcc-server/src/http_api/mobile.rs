@@ -820,10 +820,10 @@ pub(super) struct AttachmentQuery {
 /// Largest image the phone pulls a thumbnail for over the relay.
 const PHONE_PREVIEW_MAX_BYTES: u64 = 8 * 1024 * 1024;
 
-/// Thumbnail of an image a prompt of this session attached or one of its
-/// answers cites, like the desktop's `read_image_preview` — but only those
-/// (`reply_image_access`), so a phone cannot read arbitrary images off the
-/// Mac.
+/// An image a prompt of this session attached or one of its answers cites,
+/// like the desktop's `read_image_preview` (an audio or a video too, for a
+/// paired desktop's message) — but only those (`reply_image_access`), so a
+/// phone cannot read arbitrary files off the Mac.
 pub(super) async fn attachment_preview(
     State(config): State<Arc<RwLock<HttpConfig>>>,
     Path(session_id): Path<String>,
@@ -834,7 +834,7 @@ pub(super) async fn attachment_preview(
     let path = PathBuf::from(&full);
     if !path.is_absolute()
         || full.contains('\0')
-        || crate::prompt_attachments::image_media_type(&path).is_none()
+        || crate::prompt_attachments::shown_media_type(&path).is_none()
     {
         return Err(HttpApiError::NotFound("Prévia indisponível.".into()));
     }
@@ -847,7 +847,12 @@ pub(super) async fn attachment_preview(
         return Err(HttpApiError::NotFound("Prévia indisponível.".into()));
     }
     let data_url = tokio::task::spawn_blocking(move || {
-        crate::prompt_attachments::read_image_data_url(&path, PHONE_PREVIEW_MAX_BYTES)
+        // What came attached is never larger than an attachment may be.
+        let limit = match crate::prompt_attachments::image_media_type(&path) {
+            Some(_) => PHONE_PREVIEW_MAX_BYTES,
+            None => crate::prompt_attachments::MAX_PHONE_ATTACHMENT_BYTES as u64,
+        };
+        crate::prompt_attachments::read_shown_data_url(&path, limit)
     })
     .await
     .map_err(|e| HttpApiError::internal(e.to_string()))?

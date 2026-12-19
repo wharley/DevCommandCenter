@@ -45,6 +45,7 @@ pub mod connectors;
 pub mod conversation;
 pub(crate) mod conversation_live;
 pub(crate) mod conversation_source;
+pub mod machine_attachment;
 pub mod machine_lists;
 pub mod reply_images;
 pub mod turn_access;

@@ -123,6 +123,13 @@ pub(super) fn user_row(
             .gap(px(6.0))
             .mb(px(8.0))
             .children(attachments.iter().map(|path| {
+                let shown = is_audio_path(path) || is_video_path(path) || is_image_path(path);
+                let here = shown
+                    .then(|| super::attached::here(view, path, cx))
+                    .flatten();
+                let Some(path) = here.as_deref() else {
+                    return attachment_chip(path, cx);
+                };
                 if is_audio_path(path) {
                     super::audio::card(path, cx).into_any_element()
                 } else if is_video_path(path) {

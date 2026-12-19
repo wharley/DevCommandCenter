@@ -117,7 +117,10 @@ pub(super) async fn middleware(
     };
     // The files of this computer's a prompt names go with it.
     let body = if carries {
-        super::machine_attachments::carried(&backend, &machine, body.to_vec()).await
+        match super::machine_attachments::carried(&backend, &machine, body.to_vec()).await {
+            Ok(body) => body,
+            Err(error) => return error.into_response(),
+        }
     } else {
         body.to_vec()
     };

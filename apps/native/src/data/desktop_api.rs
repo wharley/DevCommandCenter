@@ -27,6 +27,10 @@ const DELIVERY_WAIT: Duration = Duration::from_secs(300);
 /// servers and their sign-in check), which outlasts `IO_TIMEOUT` on a cold
 /// start; giving up early drops the request and the turn never starts.
 const TURN_START_WAIT: Duration = Duration::from_secs(120);
+/// A prompt to a machine takes its attached files along first (the server's
+/// `machine_attachments`), then starts its turn. Giving up sooner would
+/// offer to send again what is still on its way.
+const FILES_WAIT: Duration = Duration::from_secs(360);
 
 /// The changes list's git actions (`workspaceGitStageFile`…), run by the
 /// desktop so they wait for an agent's edit to the same checkout.
@@ -392,6 +396,11 @@ impl DesktopApi {
             }
             _ => body,
         };
+        let takes_files = self.machine.is_some()
+            && body
+                .and_then(|body| body.get("prompt")?.as_str())
+                .is_some_and(|prompt| prompt.contains("@/"));
+        let wait = if takes_files { wait.max(FILES_WAIT) } else { wait };
         let address = SocketAddr::from(([127, 0, 0, 1], self.port));
         let mut stream = TcpStream::connect_timeout(&address, CONNECT_TIMEOUT)
             .map_err(|_| ApiError::DesktopClosed)?;

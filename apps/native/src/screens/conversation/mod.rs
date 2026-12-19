@@ -7,6 +7,7 @@
 mod activity;
 pub(crate) mod approval_reason;
 mod assistant_row;
+mod attached;
 mod audio;
 mod cards;
 mod delegation_card;

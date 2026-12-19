@@ -165,6 +165,13 @@ async fn proxy(
             forwarded.insert(name.as_str().to_string(), value.to_string());
         }
     }
+    // The files of this computer's a prompt names go with it.
+    let route = path.split('?').next().unwrap_or_default();
+    let body = if super::machine_attachments::carries_prompt(method.as_str(), route) {
+        super::machine_attachments::carried(&backend, &id, body.to_vec()).await?
+    } else {
+        body.to_vec()
+    };
     let answer = backend
         .machines()
         // The app's own timeout decides: it waits up to minutes for some
@@ -175,7 +182,7 @@ async fn proxy(
             method.as_str(),
             path,
             forwarded,
-            body.to_vec(),
+            body,
             std::time::Duration::from_secs(600),
         )
         .await
