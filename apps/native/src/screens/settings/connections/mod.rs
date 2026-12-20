@@ -5,6 +5,7 @@
 //! phones waiting are read every 2s (the desktop hears them as events).
 //! The desktop writes this screen's text in Portuguese, so does this.
 
+mod machine_audio;
 mod machine_health;
 mod machine_health_view;
 mod machine_page;

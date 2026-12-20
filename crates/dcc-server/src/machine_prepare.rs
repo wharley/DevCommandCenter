@@ -14,6 +14,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 
+use crate::machine_audio::{self, AudioStep};
+
 /// How long one installer may run before it counts as failed.
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// How much of a failed installer's output the desktop shows.
@@ -106,6 +108,15 @@ pub struct Snapshot {
     /// Agent id → its step, for every agent asked so far.
     pub agents: BTreeMap<String, Step>,
     pub git: Option<GitStep>,
+    /// Understanding an attached audio (`machine_audio`); `None` where this
+    /// machine's engine cannot.
+    pub audio: Option<AudioStep>,
+}
+
+/// What the queue installs next: the agents first, the audio after them.
+enum Job {
+    Agent(String),
+    Audio,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -124,6 +135,8 @@ pub struct Request {
     pub agents: Vec<String>,
     #[serde(default)]
     pub git: Option<GitIdentity>,
+    #[serde(default)]
+    pub audio: bool,
 }
 
 /// What this machine was asked to prepare and how far it got.
@@ -140,6 +153,15 @@ struct Inner {
     running: bool,
 }
 
+impl Inner {
+    fn shown(&self) -> Snapshot {
+        Snapshot {
+            audio: machine_audio::shown(self.snapshot.audio.as_ref()),
+            ..self.snapshot.clone()
+        }
+    }
+}
+
 pub fn shared() -> Arc<Prepare> {
     static SHARED: OnceLock<Arc<Prepare>> = OnceLock::new();
     SHARED.get_or_init(|| Arc::new(Prepare::default())).clone()
@@ -149,14 +171,20 @@ impl Prepare {
     pub fn snapshot(&self) -> Snapshot {
         self.inner
             .lock()
-            .map(|inner| inner.snapshot.clone())
+            .map(|inner| inner.shown())
             .unwrap_or_default()
     }
 
     /// Queues the agents not already waiting, installing or installed, and
-    /// starts the queue unless it runs. `install_antigravity` is DCC's own
+    /// starts the queue unless it runs; `audio` goes after them all.
+    /// `install_antigravity` is DCC's own
     /// installer of Antigravity's verified runtime.
-    pub fn ask<F, Fut>(self: &Arc<Self>, agents: &[String], install_antigravity: F) -> Snapshot
+    pub fn ask<F, Fut>(
+        self: &Arc<Self>,
+        agents: &[String],
+        audio: bool,
+        install_antigravity: F,
+    ) -> Snapshot
     where
         F: Fn() -> Fut + Send + Sync + 'static,
         Fut: std::future::Future<Output = Result<(), String>> + Send,
@@ -174,16 +202,25 @@ impl Prepare {
                     inner.snapshot.agents.insert(id.clone(), Step::Waiting);
                 }
             }
-            let waiting = inner
-                .snapshot
-                .agents
-                .values()
-                .any(|step| *step == Step::Waiting);
+            if audio
+                && matches!(
+                    inner.shown().audio,
+                    Some(AudioStep::Missing | AudioStep::Failed { .. })
+                )
+            {
+                inner.snapshot.audio = Some(AudioStep::Waiting);
+            }
+            let waiting = inner.snapshot.audio == Some(AudioStep::Waiting)
+                || inner
+                    .snapshot
+                    .agents
+                    .values()
+                    .any(|step| *step == Step::Waiting);
             let start = waiting && !inner.running;
             if start {
                 inner.running = true;
             }
-            (inner.snapshot.clone(), start)
+            (inner.shown(), start)
         };
         if start {
             let this = self.clone();
@@ -192,8 +229,8 @@ impl Prepare {
         snapshot
     }
 
-    /// The next waiting agent, now installing; `None` ends the queue.
-    fn next(&self) -> Option<String> {
+    /// What waits next, now installing; `None` ends the queue.
+    fn next(&self) -> Option<Job> {
         let mut inner = self.inner.lock().ok()?;
         let id = inner
             .snapshot
@@ -201,13 +238,16 @@ impl Prepare {
             .iter()
             .find(|(_, step)| **step == Step::Waiting)
             .map(|(id, _)| id.clone());
-        match &id {
-            Some(id) => {
-                inner.snapshot.agents.insert(id.clone(), Step::Installing);
-            }
-            None => inner.running = false,
+        if let Some(id) = id {
+            inner.snapshot.agents.insert(id.clone(), Step::Installing);
+            return Some(Job::Agent(id));
         }
-        id
+        if inner.snapshot.audio == Some(AudioStep::Waiting) {
+            inner.snapshot.audio = Some(AudioStep::Installing { percent: 0 });
+            return Some(Job::Audio);
+        }
+        inner.running = false;
+        None
     }
 
     fn set(&self, id: &str, step: Step) {
@@ -216,12 +256,28 @@ impl Prepare {
         }
     }
 
+    fn set_audio(&self, step: AudioStep) {
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.snapshot.audio = Some(step);
+        }
+    }
+
     async fn drain<F, Fut>(self: Arc<Self>, install_antigravity: F)
     where
         F: Fn() -> Fut + Send + Sync,
         Fut: std::future::Future<Output = Result<(), String>> + Send,
     {
-        while let Some(id) = self.next() {
+        while let Some(job) = self.next() {
+            let id = match job {
+                Job::Agent(id) => id,
+                Job::Audio => {
+                    self.set_audio(match run_installer(&machine_audio::installer()).await {
+                        Ok(()) => AudioStep::Installed,
+                        Err(message) => AudioStep::Failed { message },
+                    });
+                    continue;
+                }
+            };
             let done = if id == "antigravity" {
                 install_antigravity().await
             } else {
@@ -399,10 +455,14 @@ mod tests {
                 Ok(())
             }
         };
-        let first = prepare.ask(&["antigravity".into(), "nope".into()], install.clone());
+        let first = prepare.ask(
+            &["antigravity".into(), "nope".into()],
+            false,
+            install.clone(),
+        );
         assert!(!first.agents.contains_key("nope"));
         // Asked again while queued or done: not installed twice.
-        prepare.ask(&["antigravity".into()], install);
+        prepare.ask(&["antigravity".into()], false, install);
         for _ in 0..50 {
             if prepare.snapshot().agents.get("antigravity") == Some(&Step::Installed) {
                 break;
@@ -420,7 +480,7 @@ mod tests {
     async fn a_failed_install_can_be_asked_again() {
         let prepare = Arc::new(Prepare::default());
         let fail = || async { Err::<(), String>("sem rede".into()) };
-        prepare.ask(&["antigravity".into()], fail);
+        prepare.ask(&["antigravity".into()], false, fail);
         for _ in 0..50 {
             if matches!(
                 prepare.snapshot().agents.get("antigravity"),
@@ -430,7 +490,7 @@ mod tests {
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        let again = prepare.ask(&["antigravity".into()], || async { Ok(()) });
+        let again = prepare.ask(&["antigravity".into()], false, || async { Ok(()) });
         assert!(matches!(
             again.agents.get("antigravity"),
             Some(Step::Waiting | Step::Installing | Step::Installed)

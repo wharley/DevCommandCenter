@@ -23,7 +23,7 @@ async fn ask(
         prepare.set_git(machine_prepare::copy_git_identity(identity).await);
     }
     let sessions = backend.sessions.clone();
-    let snapshot = prepare.ask(&input.agents, move || {
+    let snapshot = prepare.ask(&input.agents, input.audio, move || {
         let sessions = sessions.clone();
         async move {
             dcc_tauri::commands::provider_commands::install_antigravity_for_state(&sessions)
@@ -61,6 +61,7 @@ mod tests {
                     "gemini": { "state": "failed", "message": "sem rede" },
                 },
                 "git": { "state": "copied", "name": "W", "email": "w@example.com" },
+                "audio": null,
             })
         );
     }

@@ -1,0 +1,97 @@
+#!/bin/sh
+# Prints what is said in an audio or video file, with the time of each line.
+#
+# Agents cut a command that takes more than a couple of minutes, each at its
+# own limit, and kill what it leaves running. So this one never takes long:
+# it stops after a minute or so, keeps what it has, and says to run the same
+# command again for the rest. Once it is all there, it prints at once.
+#
+# Goes in DCC's Linux engine (`whisper/transcribe`); the converter and the
+# model come from "Preparar a máquina" (crates/dcc-server/src/machine_audio.rs).
+set -eu
+PART=55000   # ms of audio at a time
+BUDGET=100   # s a run may take
+lang=auto
+if [ "${1:-}" = "-l" ] && [ $# -ge 2 ]; then
+  lang=$2
+  shift 2
+fi
+if [ $# -ne 1 ] || [ ! -f "$1" ]; then
+  echo "usage: transcribe [-l pt] FILE" >&2
+  exit 2
+fi
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+tools="$HOME/.dcc/tools/audio"
+
+# Processors of the last ten years have all of these; the rest run the other.
+whisper="$here/whisper-cli"
+case "$(uname -m)" in
+  x86_64) needs="avx2 fma f16c bmi2" ;;
+  *) needs="asimddp asimdhp" ;;
+esac
+for feature in $needs; do
+  grep -qw -- "$feature" /proc/cpuinfo || whisper="$here/whisper-cli-old"
+done
+
+# What is done of this very file, by its content. One run at a time. Kept for
+# a day: the temporary folder can be memory.
+kept="${TMPDIR:-/tmp}/dcc-transcribe-$(id -u)"
+find "${kept%/*}" -maxdepth 1 -type d -name "${kept##*/}-*" -mmin +1440 -exec rm -rf {} + 2>/dev/null || :
+work="$kept-$({ echo "$lang"; cat -- "$1"; } | sha256sum | cut -c1-32)"
+mkdir -p "$work"
+exec 9>"$work/lock"
+flock 9
+cd "$work"
+if [ -f done ]; then
+  cat text
+  exit 0
+fi
+trap 'exit 143' HUP INT TERM
+if [ ! -f audio.wav ]; then
+  case "$1" in /*) file=$1 ;; *) file=$OLDPWD/$1 ;; esac
+  "$tools/ffmpeg" -nostdin -y -v error -i "file:$file" -vn -ar 16000 -ac 1 -c:a pcm_s16le part.wav
+  mv part.wav audio.wav
+  : >text
+  echo 0 >next
+fi
+total=$(($(wc -c <audio.wav) / 32))
+from=$(cat next)
+shown=$(wc -l <text)
+began=$(date +%s)
+while :; do
+  start=$(date +%s)
+  last=0
+  [ $((from + PART)) -lt "$total" ] || last=1
+  # Behind the agents and DCC itself: it takes every core while it runs.
+  if ! nice -n 10 "$whisper" -m "$tools/model.bin" -l "$lang" -t "$(nproc)" -np \
+    -ot "$from" -d "$PART" -f audio.wav >out 2>log; then
+    tail -n 5 log >&2
+    exit 1
+  fi
+  grep '^\[' out >lines || : # nobody speaks in this part
+  # A part can end in the middle of a sentence: its last line is left for
+  # the next one, which starts where the line before it ended.
+  next=$((from + PART))
+  if [ "$last" = 0 ] && [ "$(wc -l <lines)" -gt 1 ]; then
+    sed -i '$d' lines
+    ended=$(tail -n 1 lines | sed 's/^\[[^>]*> *\([0-9:.]*\)\].*/\1/' |
+      awk -F: '{ printf "%d", ($1 * 3600 + $2 * 60 + $3) * 1000 }')
+    [ "$ended" -le "$from" ] || next=$ended
+  fi
+  from=$next
+  cat lines >>text
+  echo "$from" >next
+  if [ "$last" = 1 ]; then
+    touch done
+    rm -f audio.wav
+    break
+  fi
+  now=$(date +%s)
+  # Another part only if one as slow as this still fits.
+  [ $((now - began + now - start)) -lt $BUDGET ] || break
+done
+tail -n +$((shown + 1)) text
+if [ ! -f done ]; then
+  clock() { printf '%d:%02d' $(($1 / 60000)) $(($1 / 1000 % 60)); }
+  echo "--- up to $(clock "$from") of $(clock "$total"). There is more: run the same command again now for the next part."
+fi

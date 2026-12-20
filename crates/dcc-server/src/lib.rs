@@ -45,6 +45,7 @@ pub mod machines;
 pub mod machine_direct;
 pub mod machine_health;
 pub mod cli_upkeep;
+pub mod machine_audio;
 pub mod machine_prepare;
 pub mod machine_sign_in;
 pub mod machine_ports;

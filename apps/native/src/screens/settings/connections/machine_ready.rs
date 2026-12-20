@@ -510,6 +510,9 @@ impl Settings {
                 cx,
             ));
         }
+        if let Some(audio) = &list.alone.audio {
+            rows.push(self.audio_item(id, machine, audio, cx));
+        }
         if !list.alone.others.is_empty() {
             let (machine_id, others) = (id.to_string(), list.alone.others.clone());
             rows.push(item(
@@ -522,7 +525,7 @@ impl Settings {
                         .size(ButtonSize::Xs)
                         .text_size(11.5)
                         .on_click(cx.listener(move |settings, _, _, cx| {
-                            settings.ask_prepare(&machine_id, others.clone(), None, cx)
+                            settings.ask_prepare(&machine_id, others.clone(), None, false, cx)
                         }))
                         .child("Instalar também")
                         .into_any_element(),
@@ -722,7 +725,7 @@ impl Settings {
     }
 }
 
-enum Check {
+pub(super) enum Check {
     Done,
     Todo,
     Skip,
@@ -785,7 +788,7 @@ fn texts(title: String, detail: String, dim: bool, cx: &gpui::App) -> gpui::Div 
 }
 
 /// `.it`: a row of the sheet.
-fn item(
+pub(super) fn item(
     mark: Check,
     title: String,
     detail: String,

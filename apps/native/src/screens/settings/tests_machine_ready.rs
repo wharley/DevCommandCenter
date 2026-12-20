@@ -9,6 +9,7 @@ use serde_json::json;
 
 use super::SectionId;
 use super::tests::{click, open};
+use crate::data::machine_audio::AudioStep;
 
 fn provider(id: &str, label: &str, health: serde_json::Value) -> serde_json::Value {
     json!({
@@ -70,8 +71,24 @@ fn the_sheet_lists_what_is_left_and_entrar_signs_in_there(cx: &mut TestAppContex
         (
             "/api/v1/machines/m1/proxy/api/v1/machine/prepare",
             200,
-            json!({ "agents": {}, "git": { "state": "copied", "name": "W", "email": "w@x" } })
-                .to_string(),
+            json!({ "agents": {}, "git": { "state": "copied", "name": "W", "email": "w@x" },
+                "audio": { "state": "missing" } })
+            .to_string(),
+        ),
+        // "Instalar" on the audio: it downloads, then it is there.
+        (
+            "/api/v1/machines/m1/proxy/api/v1/machine/prepare",
+            200,
+            json!({ "agents": {}, "git": { "state": "copied", "name": "W", "email": "w@x" },
+                "audio": { "state": "installing", "percent": 42 } })
+            .to_string(),
+        ),
+        (
+            "/api/v1/machines/m1/proxy/api/v1/machine/prepare",
+            200,
+            json!({ "agents": {}, "git": { "state": "copied", "name": "W", "email": "w@x" },
+                "audio": { "state": "installed" } })
+            .to_string(),
         ),
         (
             "/api/v1/machines/m1/proxy/api/v1/machine/github",
@@ -102,17 +119,34 @@ fn the_sheet_lists_what_is_left_and_entrar_signs_in_there(cx: &mut TestAppContex
         })
     });
     cx.run_until_parked();
-    // Claude, Grok, GitHub and the git name: Grok is left.
+    // Claude, Grok, GitHub, the git name and the audio: Grok and the audio
+    // are left (this machine was already in use: nothing downloads alone).
     let list = cx
         .update(|_, cx| settings.read(cx).machine_checklist("m1"))
         .expect("the checklist");
-    assert_eq!((list.done, list.total), (3, 4));
+    assert_eq!((list.done, list.total), (3, 5));
+    assert_eq!(list.alone.audio, Some(AudioStep::Missing));
     assert!(cx.debug_bounds("machine-ready-pill").is_some());
 
     click(cx, "machine-ready-continue");
     assert!(cx.debug_bounds("machine-ready").is_some());
     assert!(cx.debug_bounds("machine-ready-row-grok").is_some());
     assert!(cx.debug_bounds("machine-ready-row-github").is_some());
+
+    // The audio's row: one click downloads it there, and it counts.
+    assert!(cx.debug_bounds("machine-ready-audio-row").is_some());
+    let audio = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|_, cx| settings.read(cx).prepare_snapshot("m1").audio)
+    };
+    click(cx, "machine-ready-audio");
+    assert_eq!(audio(cx), Some(AudioStep::Installing { percent: 42 }));
+    assert!(
+        cx.debug_bounds("machine-ready-audio").is_none(),
+        "no button while it installs"
+    );
+    cx.executor().advance_clock(Duration::from_secs(4));
+    cx.run_until_parked();
+    assert_eq!(audio(cx), Some(AudioStep::Installed));
 
     // "Entrar" shows the machine's login here, over the sheet.
     click(cx, "machine-ready-grok");

@@ -390,6 +390,14 @@ jobs:
       - name: Build the engine
         run: node scripts/build-sidecars.mjs
 
+      - name: Setup Zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Build the audio transcriber
+        run: node scripts/build-machine-audio.mjs "${{ matrix.arch }}"
+
       - name: Package and try the engine
         shell: bash
         env:
@@ -402,11 +410,14 @@ jobs:
           engine="${RUNNER_TEMP}/engine"
           rm -rf "${engine}" && mkdir -p "${engine}" "${out}"
           cp target/release/dcc target/release/ai-memory sidecar/dist/dcc-claude-sidecar "${engine}/"
+          # Lets an agent on a machine understand an attached audio.
+          cp -R "target/machine-audio/${ARCH}/whisper" "${engine}/"
           asset="dcc-engine_${VERSION}_linux_${ARCH}.tar.gz"
           tar -czf "${out}/${asset}" -C "${engine}" .
           (cd "${out}" && sha256sum "${asset}" > "${asset}.sha256")
           "${engine}/dcc" project --cwd "${GITHUB_WORKSPACE}"
           "${engine}/ai-memory" --version
+          "${engine}/whisper/whisper-cli" --help 2>&1 | grep -q -- --language
           tools="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | "${engine}/dcc" mcp)"
           echo "${tools}" | grep -q dcc_status
           # A session's first hook, with DCC's backend off so nothing starts.

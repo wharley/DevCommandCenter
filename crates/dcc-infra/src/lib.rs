@@ -19,6 +19,7 @@ pub mod forge;
 pub mod git;
 pub mod git_history;
 pub mod lsp;
+pub mod machine_audio;
 pub mod workspace_actions;
 pub mod workspace_cleanup;
 pub mod workspace_deletion;

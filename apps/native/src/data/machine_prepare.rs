@@ -11,6 +11,7 @@ use serde_json::json;
 
 use super::desktop_api::{ApiError, DesktopApi};
 use super::machine_agents::{AgentState, MachineAgent, agent_state};
+use super::machine_audio::AudioStep;
 
 /// The agents the machine installs itself (`crate::machine_prepare` there).
 const INSTALLABLE: [&str; 7] = [
@@ -52,10 +53,17 @@ pub struct Snapshot {
     pub agents: BTreeMap<String, Step>,
     #[serde(default)]
     pub git: Option<GitStep>,
+    /// Understanding an attached audio; `None` from a machine that cannot.
+    #[serde(default)]
+    pub audio: Option<AudioStep>,
 }
 
 impl Snapshot {
     pub fn running(&self) -> bool {
+        self.agents_running() || self.audio.as_ref().is_some_and(AudioStep::running)
+    }
+
+    pub fn agents_running(&self) -> bool {
         self.agents.values().any(Step::running)
     }
 }
@@ -108,16 +116,18 @@ pub fn installable(provider_id: &str) -> bool {
 
 impl DesktopApi {
     /// Asks this API's machine to install `agents` and take `git` as its
-    /// own when it has none (`self` is a machine's API).
+    /// own when it has none, and with `audio` to get what it needs to
+    /// understand an attached one (`self` is a machine's API).
     pub fn machine_prepare(
         &self,
         agents: &[String],
         git: Option<(String, String)>,
+        audio: bool,
     ) -> Result<Snapshot, ApiError> {
         let git = git.map(|(name, email)| json!({ "name": name, "email": email }));
         let value = self.post(
             "/api/v1/machine/prepare",
-            &json!({ "agents": agents, "git": git }),
+            &json!({ "agents": agents, "git": git, "audio": audio }),
         )?;
         serde_json::from_value(value).map_err(|error| ApiError::Failed(error.to_string()))
     }
@@ -200,8 +210,17 @@ mod tests {
                 message: "sem rede".into()
             }
         );
+        // The audio comes after the agents: they can be done while it runs.
+        let audio: Snapshot = serde_json::from_value(json!({
+            "agents": { "codex": { "state": "installed" } },
+            "git": null,
+            "audio": { "state": "installing", "percent": 42 },
+        }))
+        .unwrap();
+        assert_eq!(audio.audio, Some(AudioStep::Installing { percent: 42 }));
+        assert!(audio.running() && !audio.agents_running());
         // An older machine answers nothing of it.
         let empty: Snapshot = serde_json::from_value(json!({})).unwrap();
-        assert!(!empty.running());
+        assert!(!empty.running() && empty.audio.is_none());
     }
 }

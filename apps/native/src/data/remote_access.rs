@@ -66,7 +66,7 @@ pub struct Approval {
 
 /// RFC 3339, or SQLite's `datetime('now')` (UTC without a zone) that the
 /// pairing tables default to.
-fn parse_time(value: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+pub(super) fn parse_time(value: &str) -> Option<chrono::DateTime<chrono::Utc>> {
     chrono::DateTime::parse_from_rfc3339(value)
         .map(|at| at.with_timezone(&chrono::Utc))
         .ok()

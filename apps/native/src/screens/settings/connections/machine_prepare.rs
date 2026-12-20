@@ -12,6 +12,7 @@ use gpui::Context;
 
 use super::super::Settings;
 use crate::data::machine_agents::MachineAgent;
+use crate::data::machine_audio::{AudioStep, comes_with};
 use crate::data::machine_prepare::{Snapshot, Step, mac_git_identity, uses, wanted};
 
 const POLL: Duration = Duration::from_secs(3);
@@ -113,6 +114,14 @@ impl Settings {
         };
         // "Lista de conectores" comes with it.
         self.bring_mac_connectors(machine_id, cx);
+        // A machine that has just come in understands audio too; one already
+        // in use downloads nothing without a click.
+        let audio = self
+            .connections
+            .machines
+            .list
+            .iter()
+            .any(|machine| machine.id == machine_id && comes_with(machine, chrono::Utc::now()));
         let (id, agents) = (machine_id.to_string(), agents.to_vec());
         cx.spawn(async move |this, cx| {
             let ask = cx
@@ -134,7 +143,7 @@ impl Settings {
                 let prepare = &mut settings.connections.machines.prepare;
                 prepare.mac_uses = Some(mac_uses);
                 prepare.mac_git = git.clone();
-                settings.ask_prepare(&id, agents, git, cx);
+                settings.ask_prepare(&id, agents, git, audio, cx);
             });
         })
         .detach();
@@ -147,7 +156,7 @@ impl Settings {
         agent_id: &str,
         cx: &mut Context<Self>,
     ) {
-        self.ask_prepare(machine_id, vec![agent_id.to_string()], None, cx);
+        self.ask_prepare(machine_id, vec![agent_id.to_string()], None, false, cx);
     }
 
     pub(super) fn ask_prepare(
@@ -155,9 +164,10 @@ impl Settings {
         machine_id: &str,
         agents: Vec<String>,
         git: Option<(String, String)>,
+        audio: bool,
         cx: &mut Context<Self>,
     ) {
-        if agents.is_empty() && git.is_none() {
+        if agents.is_empty() && git.is_none() && !audio {
             return;
         }
         let Some(api) = self.general.api() else {
@@ -178,12 +188,16 @@ impl Settings {
                 .agents
                 .insert(agent.clone(), Step::Waiting);
         }
+        // Known to be able to, so it does not flash a row on one that is not.
+        if audio && prepared.snapshot.audio.is_some() {
+            prepared.snapshot.audio = Some(AudioStep::Waiting);
+        }
         cx.notify();
         let id = machine_id.to_string();
         cx.spawn(async move |this, cx| {
             let answer = cx
                 .background_executor()
-                .spawn(async move { api.machine_prepare(&agents, git) })
+                .spawn(async move { api.machine_prepare(&agents, git, audio) })
                 .await;
             let _ = this.update(cx, |settings, cx| {
                 let prepared = settings
@@ -227,8 +241,6 @@ impl Settings {
         };
         let api = api.on_machine(&machine_id);
         cx.spawn(async move |this, cx| {
-            // Nothing was installing when asked: nothing to read again.
-            let mut installed = false;
             loop {
                 let ended = this
                     .update(cx, |settings, _| {
@@ -242,22 +254,16 @@ impl Settings {
                     })
                     .unwrap_or(true);
                 if ended {
-                    let _ = this.update(cx, |settings, cx| {
+                    let _ = this.update(cx, |settings, _| {
                         settings
                             .connections
                             .machines
                             .prepare
                             .following
                             .remove(&machine_id);
-                        if installed {
-                            // "Abre sozinho quando a máquina termina de instalar".
-                            settings.installs_ended(&machine_id, cx);
-                            settings.load_machine_agents(machine_id.clone(), cx);
-                        }
                     });
                     return;
                 }
-                installed = true;
                 cx.background_executor().timer(POLL).await;
                 let api = api.clone();
                 let read = cx
@@ -278,8 +284,15 @@ impl Settings {
                     let finished = prepared.snapshot.agents.iter().any(|(id, step)| {
                         step.running() && snapshot.agents.get(id).is_some_and(|now| !now.running())
                     });
+                    // "Abre sozinho quando a máquina termina de instalar": the
+                    // agents, for the audio goes on downloading after them.
+                    let agents_ended =
+                        prepared.snapshot.agents_running() && !snapshot.agents_running();
                     prepared.snapshot = snapshot;
-                    if finished {
+                    if agents_ended {
+                        settings.installs_ended(&machine_id, cx);
+                    }
+                    if finished || agents_ended {
                         settings.load_machine_agents(machine_id.clone(), cx);
                     }
                     cx.notify();
