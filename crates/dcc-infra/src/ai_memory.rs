@@ -10,6 +10,7 @@ use dcc_core::domain::session::{Session, SessionEventKind, SessionEventRecord};
 use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_TYPE};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use url::form_urlencoded::Serializer;
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(3);
@@ -261,7 +262,7 @@ impl AiMemoryClient {
                 query.append_pair("session_id", &event.session_id);
                 query.append_pair("workspace", &self.config.workspace);
                 query.append_pair("project", &self.config.project);
-                query.append_pair("ingest_key", &event.ingest_key);
+                query.append_pair("ingest_key", &fit_ingest_key(&event.ingest_key));
                 if let Some(cwd) = event.cwd.as_deref() {
                     query.append_pair("cwd", cwd);
                 }
@@ -289,13 +290,26 @@ impl AiMemoryClient {
         query: &str,
         limit: usize,
     ) -> Result<Vec<AiMemoryHit>, AiMemoryError> {
+        self.query_kind(query, limit, None).await
+    }
+
+    /// `query`, over the pages of one `kind` only when it is given.
+    pub(crate) async fn query_kind(
+        &self,
+        query: &str,
+        limit: usize,
+        kind: Option<&str>,
+    ) -> Result<Vec<AiMemoryHit>, AiMemoryError> {
         let endpoint = self.endpoint("/mcp")?;
-        let args = json!({
+        let mut args = json!({
             "query": query,
             "limit": limit.clamp(1, 50),
             "workspace": self.config.workspace,
             "project": self.config.project,
         });
+        if let Some(kind) = kind {
+            args["kind"] = json!(kind);
+        }
         let response = self
             .request_builder(reqwest::Method::POST, endpoint)
             .json(&json!({
@@ -360,10 +374,17 @@ impl AiMemoryClient {
 
 /// Converts the DCC's durable session record into the small, replayable event
 /// vocabulary accepted by ai-memory. Tool calls and reasoning are intentionally
-/// omitted; they are noisy and may contain sensitive arguments.
+/// omitted; they are noisy and may contain sensitive arguments. Only what
+/// comes after the event `after` is sent; `events` is the whole conversation,
+/// so a message resent later is still told apart.
+///
+/// The end of a session is not sent: ai-memory answers it with a page that
+/// sums the conversation up, and a page hides the conversations from the
+/// search (`ai_memory_search`).
 pub fn build_hook_batch(
     session: &Session,
     events: &[SessionEventRecord],
+    after: u64,
 ) -> Vec<AiMemoryHookEvent> {
     let agent = if session.provider_id.trim().is_empty() {
         "dcc".to_string()
@@ -406,11 +427,11 @@ pub fn build_hook_batch(
                     Some("dcc-assistant-message"),
                 )
             }
-            SessionEventKind::SessionCompleted | SessionEventKind::SessionAborted { .. } => {
-                ("session-end", json!({"session_id": session_id}), None)
-            }
             _ => continue,
         };
+        if event.sequence <= after {
+            continue;
+        }
         let body = with_occurred_at(body, &event.occurred_at);
         result.push(AiMemoryHookEvent {
             event: kind.to_string(),
@@ -423,6 +444,23 @@ pub fn build_hook_batch(
         });
     }
     result
+}
+
+/// ai-memory tells a repeated event by its key, and silently ignores a key
+/// longer than 64 characters or with anything but letters, digits, `-` and
+/// `_`. One it would ignore becomes its digest.
+fn fit_ingest_key(key: &str) -> String {
+    let fits = !key.is_empty()
+        && key.len() <= 64
+        && key
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'));
+    if fits {
+        return key.to_string();
+    }
+    let digest = Sha256::digest(key.as_bytes());
+    let hex: String = digest[..20].iter().map(|b| format!("{b:02x}")).collect();
+    format!("dcc-{hex}")
 }
 
 fn parse_query_hits(value: Value) -> Result<Vec<AiMemoryHit>, AiMemoryError> {
@@ -617,7 +655,7 @@ mod tests {
                 },
             ),
         ];
-        let batch = build_hook_batch(&session, &events);
+        let batch = build_hook_batch(&session, &events, 0);
         assert_eq!(batch.len(), 2);
         assert_eq!(batch[0].event, "session-start");
         assert_eq!(batch[1].event, "user-prompt");
@@ -636,7 +674,7 @@ mod tests {
                 content: Some("A decisão validada foi usar Local.".into()),
             },
         );
-        let batch = build_hook_batch(&session, &[event]);
+        let batch = build_hook_batch(&session, &[event], 0);
         assert_eq!(batch[0].event, "notification");
         assert_eq!(
             batch[0].source_event.as_deref(),
@@ -672,8 +710,12 @@ mod tests {
                 turn("t2", "Revise o fluxo de convite "),
                 turn("t3", "Agora o CRM"),
             ],
+            0,
         );
-        let keys: Vec<_> = batch.iter().map(|event| event.ingest_key.as_str()).collect();
+        let keys: Vec<_> = batch
+            .iter()
+            .map(|event| event.ingest_key.as_str())
+            .collect();
         assert_eq!(keys, ["dcc-session-1-t1", "dcc-session-1-t3"]);
     }
 
@@ -689,8 +731,16 @@ mod tests {
             kind: Some("user-prompt".into()),
         };
         let hits = dedupe_hits(vec![
-            hit("Tem uma situacao do hosp", "…o <mark>convite</mark> para usuarios", -2.0),
-            hit("Tem uma situacao do hosp", "…o convite  para <mark>usuarios</mark>", -1.0),
+            hit(
+                "Tem uma situacao do hosp",
+                "…o <mark>convite</mark> para usuarios",
+                -2.0,
+            ),
+            hit(
+                "Tem uma situacao do hosp",
+                "…o convite  para <mark>usuarios</mark>",
+                -1.0,
+            ),
             hit("Outra coisa", "…o convite para usuarios", -0.5),
         ]);
         assert_eq!(hits.len(), 2);
@@ -702,9 +752,69 @@ mod tests {
         let session = session();
         let batch = build_hook_batch(
             &session,
-            &[event("end", SessionEventKind::SessionCompleted)],
+            &[
+                event(
+                    "turn",
+                    SessionEventKind::TurnStarted {
+                        turn_id: dcc_core::domain::session::TurnId("turn-1".into()),
+                        prompt: "Agora o CRM".into(),
+                        plan_mode: None,
+                        model: None,
+                        evidence: None,
+                        retry_of_turn_id: None,
+                        approval_policy: None,
+                    },
+                ),
+                event("end", SessionEventKind::SessionCompleted),
+            ],
+            0,
         );
         assert_eq!(batch[0].body["occurred_at"], "2026-01-01T00:00:00Z");
+        // The end is not sent: ai-memory would write a page about it.
+        assert_eq!(batch.len(), 1);
+    }
+
+    #[test]
+    fn only_what_comes_after_the_mark_is_sent() {
+        let session = session();
+        let turn = |id: &str, sequence: u64, prompt: &str| SessionEventRecord {
+            sequence,
+            ..event(
+                id,
+                SessionEventKind::TurnStarted {
+                    turn_id: dcc_core::domain::session::TurnId(id.into()),
+                    prompt: prompt.into(),
+                    plan_mode: None,
+                    model: None,
+                    evidence: None,
+                    retry_of_turn_id: None,
+                    approval_policy: None,
+                },
+            )
+        };
+        let events = [
+            turn("t1", 3, "Revise o convite"),
+            turn("t2", 9, "Revise o convite"),
+            turn("t3", 12, "Agora o CRM"),
+        ];
+        let batch = build_hook_batch(&session, &events, 3);
+        // t2 repeats a message that is already there.
+        let keys: Vec<_> = batch
+            .iter()
+            .map(|event| event.ingest_key.as_str())
+            .collect();
+        assert_eq!(keys, ["dcc-session-1-t3"]);
+    }
+
+    #[test]
+    fn a_key_ai_memory_would_ignore_becomes_one_it_keeps() {
+        assert_eq!(fit_ingest_key("s-1_start"), "s-1_start");
+        let long = |event: &str| format!("dcc-{}-{event}", "a".repeat(70));
+        let key = fit_ingest_key(&long("1"));
+        assert!(key.len() <= 64 && key.starts_with("dcc-"));
+        assert_eq!(key, fit_ingest_key(&long("1")));
+        assert_ne!(key, fit_ingest_key(&long("2")));
+        assert!(fit_ingest_key("a:b").starts_with("dcc-"));
     }
 
     #[test]
@@ -723,7 +833,7 @@ mod tests {
                 content: Some(content),
             },
         );
-        let batch = build_hook_batch(&session, &[event]);
+        let batch = build_hook_batch(&session, &[event], 0);
         let message = batch[0].body["message"].as_str().expect("message");
         assert!(message.len() <= MAX_ASSISTANT_BYTES);
         assert!(message.starts_with("Contexto ação"));

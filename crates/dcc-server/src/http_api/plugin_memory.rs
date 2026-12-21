@@ -21,6 +21,10 @@ pub(super) struct RecallInput {
     query: String,
     #[serde(default)]
     limit: Option<usize>,
+    /// The session whose prompt `query` is: only what is worth reading with
+    /// it comes back. A search the agent makes has none.
+    #[serde(default)]
+    session_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -73,7 +77,7 @@ pub(super) async fn recall(
     let limit = input.limit.unwrap_or(DEFAULT_HITS).clamp(1, MAX_HITS);
     let hits = backend
         .sessions
-        .query_ai_memory(config, query, limit)
+        .query_ai_memory(config, query, limit, input.session_id.as_deref())
         .await
         .map_err(|error| HttpApiError::service_unavailable(error.to_string()))?;
     let hits: Vec<Value> = dedupe_hits(hits)

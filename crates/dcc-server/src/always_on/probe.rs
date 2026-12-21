@@ -75,7 +75,10 @@ mod tests {
             stream.read_exact(&mut question).await.unwrap();
             assert_eq!(question, POSTGRES);
             stream.write_all(b"N").await.unwrap();
-            let _ = listener.accept().await;
+            // The port is gone by the time the second sees its end.
+            let second = listener.accept().await;
+            drop(listener);
+            drop(second);
         });
         assert_eq!(ask(port, Some(5432)).await, Answer::Up);
         assert_eq!(ask(port, Some(5432)).await, Answer::Silent);

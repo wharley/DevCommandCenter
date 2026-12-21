@@ -155,6 +155,7 @@ pub async fn remember_decisions(
     source: &str,
     record_dir: &Path,
 ) -> Result<usize, String> {
+    let config = config.for_decisions();
     let decisions = load_decisions(source);
     let project = config.project.clone();
     let record = record_path(record_dir, &project);

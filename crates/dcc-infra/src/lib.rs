@@ -1,6 +1,7 @@
 pub mod ai_memory;
 pub mod ai_memory_pages;
 pub mod ai_memory_relevance;
+pub mod ai_memory_search;
 pub mod always_on;
 pub mod connector_icon;
 pub mod consult_clone;

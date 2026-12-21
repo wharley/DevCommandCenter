@@ -32,7 +32,11 @@ impl AiMemoryClient {
 
     /// One of ai-memory's tools, scoped to this client's workspace and
     /// project; its result, or why it failed.
-    async fn call_tool(&self, name: &str, mut arguments: Value) -> Result<Value, AiMemoryError> {
+    pub(crate) async fn call_tool(
+        &self,
+        name: &str,
+        mut arguments: Value,
+    ) -> Result<Value, AiMemoryError> {
         arguments["workspace"] = json!(self.config().workspace);
         arguments["project"] = json!(self.config().project);
         let response = self

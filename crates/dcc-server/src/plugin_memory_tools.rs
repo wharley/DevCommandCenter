@@ -5,6 +5,7 @@
 
 use std::path::Path;
 
+use dcc_infra::ai_memory_relevance::said_by;
 use serde_json::{json, Value};
 
 use crate::plugin_project::folder_project;
@@ -145,15 +146,12 @@ pub fn hit_lines(answer: &Value) -> Vec<String> {
                     .as_str()
                     .or_else(|| hit["path"].as_str())
                     .unwrap_or("observation");
-                let when = hit["createdAt"]
-                    .as_str()
-                    .map(|at| format!(" ({at})"))
-                    .unwrap_or_default();
-                (label, when, snippet)
+                let said = said_by(hit["kind"].as_str(), hit["createdAt"].as_str());
+                (label, said, snippet)
             })
         })
         .enumerate()
-        .map(|(index, (label, when, snippet))| format!("[{}] {label}{when}\n{snippet}", index + 1))
+        .map(|(index, (label, said, snippet))| format!("[{}] {label}{said}\n{snippet}", index + 1))
         .collect()
 }
 

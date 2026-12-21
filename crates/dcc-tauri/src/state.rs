@@ -90,6 +90,7 @@ use dcc_infra::{
         build_hook_batch, AiMemoryBatchAck, AiMemoryClient, AiMemoryConfig, AiMemoryHit,
         MAX_BATCH_EVENTS,
     },
+    ai_memory_search::clear_hiding_pages_once,
     credential_store::SystemCredentialStore,
     db::{
         AiMemoryExportHistoryEntry, AiMemoryOutboxEntry, AiMemorySourceAction,
@@ -2454,58 +2455,6 @@ impl SessionCommandState {
         SessionRepo::get_session(&self.session_repo, session_id).await
     }
 
-    /// Exports one durable DCC session to the configured ai-memory instance.
-    /// The close-session path calls this on a best-effort basis when the pilot
-    /// environment variable is set; the explicit command remains useful for
-    /// diagnostics and reprocessing.
-    pub async fn export_session_to_ai_memory(
-        &self,
-        session_id: &SessionId,
-        config: AiMemoryConfig,
-    ) -> Result<AiMemoryBatchAck> {
-        let session = SessionRepo::get_session(&self.session_repo, session_id)
-            .await?
-            .ok_or_else(|| dcc_core::CoreError::Repository("session not found".to_string()))?;
-        let events =
-            SessionEventRepo::list_events_by_session(&self.session_repo, session_id).await?;
-        let batch = build_hook_batch(&session, &events);
-        let client = AiMemoryClient::new(config)
-            .map_err(|error| dcc_core::CoreError::Repository(error.to_string()))?;
-        let mut ack = AiMemoryBatchAck::default();
-        let mut accepted_indices = Vec::new();
-        let mut results = Vec::new();
-        for (chunk_index, chunk) in batch.chunks(MAX_BATCH_EVENTS).enumerate() {
-            let chunk_ack = client
-                .ingest_batch(chunk)
-                .await
-                .map_err(|error| dcc_core::CoreError::Repository(error.to_string()))?;
-            ack.accepted += chunk_ack.accepted;
-            if let Some(indices) = chunk_ack.accepted_indices {
-                accepted_indices.extend(
-                    indices
-                        .into_iter()
-                        .map(|index| chunk_index * MAX_BATCH_EVENTS + index),
-                );
-            }
-            if let Some(chunk_results) = chunk_ack.results {
-                results.extend(chunk_results.into_iter().map(|mut result| {
-                    result.index += chunk_index * MAX_BATCH_EVENTS;
-                    result
-                }));
-            }
-            if ack.failed_index.is_none() {
-                ack.failed_index = chunk_ack
-                    .failed_index
-                    .map(|index| chunk_index * MAX_BATCH_EVENTS + index);
-            }
-            ack.processed =
-                Some(ack.processed.unwrap_or(0) + chunk_ack.processed.unwrap_or(chunk.len()));
-        }
-        ack.accepted_indices = (!accepted_indices.is_empty()).then_some(accepted_indices);
-        ack.results = (!results.is_empty()).then_some(results);
-        Ok(ack)
-    }
-
     /// Persists a best-effort export request before attempting the network
     /// call. The DCC session remains authoritative; this outbox only makes a
     /// temporary ai-memory outage recoverable after a checkpoint or app restart.
@@ -2877,11 +2826,15 @@ impl SessionCommandState {
         config: AiMemoryConfig,
         query: &str,
         limit: usize,
+        asking: Option<&str>,
     ) -> Result<Vec<AiMemoryHit>> {
         let client = AiMemoryClient::new(config)
             .map_err(|error| dcc_core::CoreError::Repository(error.to_string()))?;
+        // `drain_ai_memory_outbox` does it for the projects with tasks here;
+        // this is for the ones only the plugin knows.
+        tokio::spawn(clear_hiding_pages_once(client.config().clone()));
         client
-            .query(query, limit)
+            .recall(query, limit, asking)
             .await
             .map_err(|error| dcc_core::CoreError::Repository(error.to_string()))
     }
