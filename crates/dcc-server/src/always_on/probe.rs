@@ -75,15 +75,25 @@ mod tests {
             stream.read_exact(&mut question).await.unwrap();
             assert_eq!(question, POSTGRES);
             stream.write_all(b"N").await.unwrap();
-            // The port is gone by the time the second sees its end.
-            let second = listener.accept().await;
-            drop(listener);
-            drop(second);
+            drop(listener.accept().await.unwrap());
         });
         assert_eq!(ask(port, Some(5432)).await, Answer::Up);
         assert_eq!(ask(port, Some(5432)).await, Answer::Silent);
+    }
+
+    #[tokio::test]
+    async fn a_port_nothing_listens_on_is_closed() {
+        // Held without listening, so no other test takes it meanwhile.
+        let held = tokio::net::TcpSocket::new_v4().unwrap();
+        held.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let port = held.local_addr().unwrap().port();
         assert_eq!(ask(port, Some(5432)).await, Answer::Closed);
-        assert!(free(port));
+        // One just let go is free, unless another program took it.
+        let mut let_go = Vec::new();
+        for _ in 0..10 {
+            let_go.push(listener().await.1);
+        }
+        assert!(let_go.into_iter().any(free));
     }
 
     #[tokio::test]
