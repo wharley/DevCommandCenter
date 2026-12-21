@@ -326,8 +326,8 @@ fn step_row(number: Option<&'static str>, text: &str, cx: &gpui::App) -> gpui::D
 /// The provider's mark in the 40px box of the sheet's header (`.pvbox.lg`).
 pub(in crate::screens::settings) fn mark_box(provider_id: &str, size: f32, cx: &gpui::App) -> AnyElement {
     let colors = &cx.theme().colors;
-    let mark = if provider_id == "github" {
-        Icon::new("github")
+    let mark = if matches!(provider_id, "github" | "aws") {
+        Icon::new(if provider_id == "aws" { "cloud" } else { "github" })
             .size(size * 0.5)
             .color(colors.foreground)
             .into_any_element()
@@ -642,6 +642,8 @@ impl Render for MachineSignIn {
         let adding = matches!(self.account, Some(ForAccount::New(_)));
         let title = if self.provider_id == "github" {
             format!("Entrar no GitHub na {}", self.machine)
+        } else if self.provider_id == "aws" {
+            format!("Entrar na AWS na {}", self.machine)
         } else if adding {
             format!("Adicionar conta do {} na {}", self.label, self.machine)
         } else {
@@ -730,6 +732,11 @@ impl super::super::Settings {
         }
         let machine = self.machine_display_name(machine_id);
         let api = api.on_machine(machine_id);
+        // The command kept on that this signs in to AWS.
+        let kept_on = match &account {
+            Some(ForAccount::Existing(item)) if provider_id == "aws" => Some(item.clone()),
+            _ => None,
+        };
         let dialog = cx.new(|cx| {
             MachineSignIn::new(
                 provider_id.to_string(),
@@ -764,6 +771,10 @@ impl super::super::Settings {
                 }
             }
             match event {
+                SignInEvent::SignedIn if kept_on.is_some() => {
+                    let item = kept_on.clone().unwrap_or_default();
+                    settings.turn_always_on(id.clone(), item, true, cx);
+                }
                 SignInEvent::SignedIn => {
                     let who = if provider == "github" {
                         "GitHub"

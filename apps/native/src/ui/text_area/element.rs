@@ -321,15 +321,23 @@ fn styled_runs(
         .collect()
 }
 
+/// The size and line height of the text around it. Only while its own layout
+/// or paint runs: a measure runs later, outside that style.
+fn text_metrics(window: &Window) -> (Pixels, Pixels) {
+    let style = window.text_style();
+    (
+        style.font_size.to_pixels(window.rem_size()),
+        window.line_height(),
+    )
+}
+
 fn shape(
     text: &SharedString,
     runs: &[TextRun],
     width: Pixels,
+    (font_size, line_height): (Pixels, Pixels),
     window: &Window,
 ) -> Vec<(usize, WrappedLine, Pixels)> {
-    let style = window.text_style();
-    let font_size = style.font_size.to_pixels(window.rem_size());
-    let line_height = window.line_height();
     let wrapped = window
         .text_system()
         .shape_text(text.clone(), font_size, runs, Some(width), None)
@@ -439,6 +447,7 @@ impl Element for TextAreaElement {
         );
         let (text, runs) = (state.text.clone(), state.runs.clone());
         let max_height = self.max_height;
+        let metrics = text_metrics(window);
         let mut style = Style::default();
         style.size.width = relative(1.).into();
         let layout = window.request_measured_layout(style, move |known, available, window, _cx| {
@@ -446,8 +455,8 @@ impl Element for TextAreaElement {
                 AvailableSpace::Definite(width) => width,
                 _ => px(10_000.0),
             });
-            let line_height = window.line_height();
-            let height = shape(&text, &runs, width, window)
+            let (_, line_height) = metrics;
+            let height = shape(&text, &runs, width, metrics, window)
                 .last()
                 .map(|(_, line, top)| *top + line.size(line_height).height.max(line_height))
                 .unwrap_or(line_height);
@@ -470,8 +479,9 @@ impl Element for TextAreaElement {
         let caret_color = theme.colors.foreground;
         let selection_color = theme.colors.sidebar_primary.opacity(0.26);
         let area = self.area.read(cx);
-        let lines = shape(&state.text, &state.runs, bounds.size.width, window);
-        let line_height = window.line_height();
+        let metrics = text_metrics(window);
+        let lines = shape(&state.text, &state.runs, bounds.size.width, metrics, window);
+        let (_, line_height) = metrics;
         let content_height = lines
             .last()
             .map(|(_, line, top)| *top + line.size(line_height).height.max(line_height))

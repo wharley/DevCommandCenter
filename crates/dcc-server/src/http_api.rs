@@ -92,6 +92,7 @@ mod keep_awake;
 mod local_branches;
 mod machine_tasks;
 mod cli_updates;
+mod always_on;
 mod cli_upkeep;
 mod machine_clone;
 mod machine_forward;
@@ -1411,6 +1412,7 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .merge(machine_tasks::routes())
         .merge(machines::routes())
         .merge(cli_updates::routes())
+        .merge(always_on::routes())
         .merge(cli_upkeep::routes())
         .merge(git_checkout::routes())
         .merge(git_history_place::routes())

@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 
+import { keptPorts, withKeptPorts } from "./always-on-ports.mjs";
+
 const USERNS_RESTRICTION = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns";
 
 /**
@@ -44,10 +46,18 @@ function socketFolders(env) {
  * Anywhere else it is left as it is, which is stricter.
  */
 export function runnableSandbox(
-	sandbox,
-	{ restricted = usernsRestricted(), env = process.env, exists = existsSync } = {},
+	asked,
+	{
+		restricted = usernsRestricted(),
+		env = process.env,
+		exists = existsSync,
+		ports = keptPorts(),
+		platform = process.platform,
+	} = {},
 ) {
-	if (!restricted) return sandbox;
+	const sandbox = withKeptPorts(asked, { ports, platform, exists });
+	// The ports kept on come in through sockets, which the filter would stop.
+	if (!restricted && !(platform === "linux" && ports.length > 0)) return sandbox;
 	// `/` or `/tmp` itself would hide the task along with the socket.
 	const hidden = socketFolders(env).filter(
 		(folder) => !["/", "/tmp", homedir()].includes(folder) && exists(folder),

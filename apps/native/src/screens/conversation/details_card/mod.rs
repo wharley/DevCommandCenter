@@ -6,6 +6,7 @@
 //! keeps `MIN_LANE` beside it; then those pieces leave the header and the
 //! footer, so nothing shows twice. Narrower, everything stays as it was.
 
+mod always_on;
 pub(crate) mod delivery;
 #[cfg(test)]
 mod tests;
@@ -313,6 +314,7 @@ impl ConversationView {
                 )
                 .children(machine_row)
                 .child(project_row)
+                .children(always_on::rows(&context.always_on, cx))
                 .when(!tunneled, |section| section.child(editor_row))
                 .into_any_element(),
         )

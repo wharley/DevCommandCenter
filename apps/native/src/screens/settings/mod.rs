@@ -41,6 +41,8 @@ mod tests_providers;
 #[cfg(test)]
 mod tests_servers;
 #[cfg(test)]
+mod tests_always_on;
+#[cfg(test)]
 mod tests_machine_page;
 #[cfg(test)]
 mod tests_machine_ready;

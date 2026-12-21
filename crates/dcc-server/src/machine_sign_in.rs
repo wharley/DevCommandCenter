@@ -8,6 +8,8 @@
 //! - one-time code: Codex (`codex login --device-auth`), GitHub (`gh auth
 //!   login --web`);
 //! - link and pasted code: Claude (`claude auth login --claudeai`);
+//! - also a one-time code: AWS (`aws sso login`), for one of the commands
+//!   this machine keeps on (`always_on`);
 //! - link only, the CLI waits for the browser: Grok, Cursor.
 
 use std::collections::HashMap;
@@ -42,7 +44,7 @@ pub enum Kind {
 
 pub fn kind(provider_id: &str) -> Option<Kind> {
     Some(match provider_id {
-        "codex" | "github" => Kind::OneTimeCode,
+        "codex" | "github" | "aws" => Kind::OneTimeCode,
         "claude_code" => Kind::PastedCode,
         "grok" | "cursor" => Kind::Link,
         _ => return None,
@@ -65,6 +67,11 @@ fn command(provider_id: &str, browser: &str) -> Option<Login> {
             "gh",
             vec!["auth", "login", "-h", "github.com", "-p", "https", "--web"],
             no_browser(&["GH_BROWSER", "BROWSER"]),
+        ),
+        "aws" => (
+            "aws",
+            vec!["sso", "login", "--no-browser", "--use-device-code"],
+            Vec::new(),
         ),
         "claude_code" => (
             "claude",
@@ -273,7 +280,7 @@ impl SignIns {
             .args(&args)
             .envs(own_env)
             .envs(env)
-            .env("PATH", dcc_providers::cli_search_path())
+            .env("PATH", crate::always_on::search_path())
             .current_dir(&home)
             .stdin(if kind == Kind::PastedCode {
                 Stdio::piped()
@@ -416,7 +423,7 @@ fn no_browser() -> Result<String, String> {
 }
 
 /// Text without terminal colors and cursor moves.
-fn plain(text: &str) -> String {
+pub(crate) fn plain(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
@@ -497,11 +504,16 @@ fn one_time_code(text: &str) -> Option<String> {
 fn prompt(kind: Kind, text: &str) -> Option<State> {
     match kind {
         Kind::OneTimeCode => {
-            let marker = text.to_lowercase().find("one-time code")?;
+            let lower = text.to_lowercase();
+            let marker = lower
+                .find("one-time code")
+                .or_else(|| lower.find("enter the code"))?;
             let code = one_time_code(&text[marker..])?;
-            let url = links(text)
-                .into_iter()
-                .find(|url| matches!(host(url), "auth.openai.com" | "github.com"))?;
+            let url = links(text).into_iter().find(|url| {
+                matches!(host(url), "auth.openai.com" | "github.com")
+                    || host(url).ends_with(".amazonaws.com")
+                    || host(url).ends_with(".awsapps.com")
+            })?;
             Some(State::Prompt {
                 url,
                 user_code: Some(code),
@@ -607,6 +619,8 @@ mod tests {
     // What each CLI printed on the VPS on 2026-12-17 (codes changed).
     const CODEX: &str = "\u{1b}[0mWelcome to Codex [v\u{1b}[90m0.178.0\u{1b}[0m]\n\nFollow these steps to sign in with ChatGPT using device code authorization:\n\n1. Open this link in your browser and sign in to your account\n   \u{1b}[94mhttps://auth.openai.com/codex/device\u{1b}[0m\n\n2. Enter this one-time code \u{1b}[90m(expires in 15 minutes)\u{1b}[0m\n   \u{1b}[94mAB12-CD34\u{1b}[0m\n\n";
     const GH: &str = "\n! First copy your one-time code: 1A2B-3C4D\nOpen this URL to continue in your web browser: https://github.com/login/device\n";
+    // As `aws sso login --no-browser --use-device-code` 2.35.1 writes it.
+    const AWS: &str = "Browser will not be automatically opened.\nPlease visit the following URL:\n\nhttps://device.sso.us-east-1.amazonaws.com/\n\nThen enter the code:\n\nABCD-EFGH\n\nAlternatively, you may visit the following URL which will autofill the code upon loading:\nhttps://device.sso.us-east-1.amazonaws.com/?user_code=ABCD-EFGH\n";
     const CLAUDE: &str = "Opening browser to sign in…\nIf the browser didn't open, visit:\nhttps://claude.ai/oauth/authorize?code=true&state=x\nPaste code here if prompted > ";
     const CURSOR: &str = "Starting login process...\nOpen a browser and navigate to this link: https://cursor.com/loginDeepControl?challenge=abc&uuid=1&mode=login\n";
 
@@ -625,6 +639,14 @@ mod tests {
             Some(State::Prompt {
                 url: "https://github.com/login/device".into(),
                 user_code: Some("1A2B-3C4D".into()),
+                needs_code: false,
+            })
+        );
+        assert_eq!(
+            prompt(Kind::OneTimeCode, AWS),
+            Some(State::Prompt {
+                url: "https://device.sso.us-east-1.amazonaws.com/".into(),
+                user_code: Some("ABCD-EFGH".into()),
                 needs_code: false,
             })
         );

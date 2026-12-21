@@ -193,6 +193,7 @@ fn only_a_local_task_picks_its_branch_under_the_composer(cx: &mut TestAppContext
         isolated,
         setup_report: None,
         port: None,
+        always_on: Vec::new(),
     };
     let task = |isolated| crate::screens::composer::ComposerSession {
         task_id: Some("w-1".into()),

@@ -122,10 +122,13 @@ pub fn serve(options: ServeOptions) -> Result<(), String> {
             crate::cli_upkeep::start(Arc::new(crate::cli_upkeep::Live {
                 sessions: host.sessions.clone(),
             }));
+            // The tunnels and services its tasks use, on again.
+            crate::always_on::start().await;
         }
         report(&host, port);
         wait_for_stop().await;
         eprintln!("[DCC] saindo…");
+        crate::always_on::end().await;
         host.shutdown();
         if let Ok(info) = &host.daemon {
             stop_daemon(info.pid);

@@ -1694,6 +1694,7 @@ dependencies = [
  "pbkdf2",
  "psl",
  "rand 0.8.8",
+ "regex",
  "reqwest",
  "rusqlite",
  "rusty-leveldb",

@@ -220,6 +220,10 @@ pub(crate) fn ephemeral_turn_mode(
 fn append_machine_audio_instructions(existing: Option<String>) -> Option<String> {
     let line = std::env::var_os("HOME")
         .and_then(|home| dcc_infra::machine_audio::instructions(std::path::Path::new(&home)));
+    append_instructions(existing, line)
+}
+
+fn append_instructions(existing: Option<String>, line: Option<String>) -> Option<String> {
     match (existing, line) {
         (Some(existing), Some(line)) if !existing.trim().is_empty() => {
             Some(format!("{}\n\n{line}", existing.trim_end()))
@@ -7287,6 +7291,11 @@ impl SessionCommandState {
                 turn.tool_instructions =
                     append_task_port_instructions(turn.tool_instructions, port, ios_app);
                 turn.tool_instructions = append_machine_audio_instructions(turn.tool_instructions);
+                // The tunnels and services this machine keeps up.
+                turn.tool_instructions = append_instructions(
+                    turn.tool_instructions,
+                    dcc_infra::always_on::instructions(),
+                );
                 // An agent's own conversation: the room's turns come one
                 // after the other, so its runtime may stay up between them.
                 turn.keep_warm = self.is_agent_conversation(session_id).unwrap_or(false);

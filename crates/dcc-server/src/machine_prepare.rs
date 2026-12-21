@@ -305,7 +305,7 @@ impl Prepare {
 
 /// A login shell from the home folder, so the installer sees the PATH the
 /// person's own terminal would; `~/.local/bin` first, where they all land.
-async fn run_installer(script: &str) -> Result<(), String> {
+pub(crate) async fn run_installer(script: &str) -> Result<(), String> {
     let home = std::env::var("HOME").map_err(|_| "HOME não está definido".to_string())?;
     let script = format!("export PATH=\"$HOME/.local/bin:$PATH\"\n{script}");
     let child = Command::new("bash")

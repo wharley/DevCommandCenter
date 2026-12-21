@@ -1349,6 +1349,9 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
         && (client == ClientKind::Desktop || route != "/api/v1/machine/cli-upkeep")
         // Signing this machine's CLIs in is the paired desktop's "Entrar".
         && (client == ClientKind::Desktop || !route.starts_with("/api/v1/machine/sign-in"))
+        // What a machine keeps on (commands, AWS access) is the paired
+        // desktop's "Sempre ligados".
+        && (client == ClientKind::Desktop || !route.starts_with("/api/v1/machine/always-on"))
         && !route.starts_with("/api/v1/browser/bridge/")
         && !route.starts_with("/api/v1/computer/bridge/")
         && !route.starts_with("/api/v1/quick-composer/")
@@ -1927,6 +1930,8 @@ mod tests {
         for route in [
             "/api/v1/machine/sign-in",
             "/api/v1/machine/sign-in/abc/code",
+            "/api/v1/machine/always-on",
+            "/api/v1/machine/always-on/abc/output",
         ] {
             assert!(path_allowed_for(route, ClientKind::Desktop));
             assert!(!path_allowed_for(route, ClientKind::Phone));

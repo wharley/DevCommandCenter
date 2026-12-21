@@ -58,3 +58,32 @@ fn a_chip_pushed_to_the_next_row_opens_it(cx: &mut TestAppContext) {
     }
     panic!("no length put the chip at the start of a row");
 }
+
+/// A field drawn with a small text inside a larger one takes the room its own
+/// rows need, not what they would need at the size around it.
+#[gpui::test]
+fn its_height_is_its_own_rows(cx: &mut TestAppContext) {
+    use gpui::{Context, Entity, IntoElement, Render, Window, div, prelude::*};
+    struct Small(Entity<TextArea>);
+    impl Render for Small {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .w(px(300.0))
+                .text_size(px(11.0))
+                .line_height(px(18.0))
+                .child(self.0.clone())
+        }
+    }
+    cx.update(|cx| {
+        cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
+        crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
+    });
+    let (small, cx) = cx.add_window_view(|window, cx| {
+        Small(cx.new(|cx| TextArea::new(window, cx).with_max_height(200.0)))
+    });
+    let area = small.read_with(cx, |small, _| small.0.clone());
+    area.update(cx, |area, cx| area.set_text("one\ntwo\nthree", cx));
+    cx.run_until_parked();
+    let height = area.read_with(cx, |area, _| area.layout.as_ref().unwrap().bounds.size.height);
+    assert_eq!(height, px(54.0));
+}

@@ -835,6 +835,7 @@ fn the_setup_warning_opens_the_terminal(cx: &mut TestAppContext) {
                         message: Some("yarn install failed".into()),
                     }),
                     port: None,
+                    always_on: Vec::new(),
                 }),
                 ..session("a")
             },

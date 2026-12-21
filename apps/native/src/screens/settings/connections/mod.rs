@@ -5,6 +5,7 @@
 //! phones waiting are read every 2s (the desktop hears them as events).
 //! The desktop writes this screen's text in Portuguese, so does this.
 
+mod always_on;
 mod machine_audio;
 mod machine_health;
 mod machine_health_view;
@@ -168,6 +169,7 @@ impl Settings {
                         settings.load_approvals(cx);
                     }
                     settings.poll_machine_health(cx);
+                    settings.poll_always_on(cx);
                     settings.load_ssh_routes(cx);
                     settings.load_missing_slots(cx);
                     // A server being added: its steps.

@@ -34,6 +34,13 @@ async fn start(
 ) -> Result<Json<Value>, HttpApiError> {
     let provider = input.provider_id.trim();
     let account = input.account_id.filter(|id| !id.trim().is_empty());
+    // One of the commands kept on here signs in to AWS (`crate::always_on`).
+    if let ("aws", Some(item)) = (provider, &account) {
+        return super::always_on::keeper()?
+            .sign_in(item)
+            .map(|flow| Json(json!(flow)))
+            .map_err(HttpApiError::bad_request);
+    }
     let env = match &account {
         Some(account_id) => {
             let account = backend

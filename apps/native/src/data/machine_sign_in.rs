@@ -12,7 +12,7 @@ use super::desktop_api::{ApiError, DesktopApi};
 /// on the machine).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// A code typed on the maker's page: Codex, GitHub.
+    /// A code typed on the maker's page: Codex, GitHub, AWS.
     OneTimeCode,
     /// A link whose page shows a code to paste back: Claude.
     PastedCode,
@@ -22,7 +22,7 @@ pub enum Kind {
 
 pub fn kind(provider_id: &str) -> Option<Kind> {
     Some(match provider_id {
-        "codex" | "github" => Kind::OneTimeCode,
+        "codex" | "github" | "aws" => Kind::OneTimeCode,
         "claude_code" => Kind::PastedCode,
         "grok" | "cursor" => Kind::Link,
         _ => return None,

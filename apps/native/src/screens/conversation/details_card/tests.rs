@@ -143,3 +143,34 @@ fn a_wide_window_gathers_the_task_in_one_card(cx: &mut TestAppContext) {
         assert!(!view.composer.read(cx).details_beside);
     });
 }
+
+#[gpui::test]
+fn what_the_machine_keeps_on_sits_under_the_port(cx: &mut TestAppContext) {
+    use dcc_infra::always_on::{Health, Shown};
+    let (view, cx, _, _server) = open(cx, vec![("/never", 200, "{}".into())]);
+    cx.simulate_resize(size(px(1400.0), px(900.0)));
+    let mut next = with_context(9);
+    if let Some(context) = &mut next.context {
+        context.always_on = [
+            ("Banco de produção", Health::Up),
+            (
+                "Um nome bem comprido para o banco de homologação da loja",
+                Health::NeedsPerson,
+            ),
+        ]
+        .map(|(name, health)| Shown {
+            name: name.into(),
+            port: 5544,
+            health,
+        })
+        .to_vec();
+    }
+    view.update(cx, |view, cx| view.apply(Rc::new(next), cx));
+    cx.run_until_parked();
+    let project = cx.debug_bounds("details-project").unwrap();
+    let first = cx.debug_bounds("details-always-on-0").unwrap();
+    let long = cx.debug_bounds("details-always-on-1").unwrap();
+    assert!(first.top() >= project.bottom() && long.top() >= first.bottom());
+    // A long name is cut, never pushing the card or a second line.
+    assert_eq!(long.size, first.size);
+}

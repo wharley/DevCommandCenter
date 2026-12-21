@@ -30,6 +30,7 @@ import { createDccMcpPermissionHooks } from "./mcp-permission-hook.mjs";
 import { createNativeSubagentHooks } from "./native-subagent-hook.mjs";
 import { finishTurn } from "./turn-lifecycle.mjs";
 import { createTurnInput, SESSION_STATE_ENV } from "./turn-input.mjs";
+import { alwaysOnEnv } from "./always-on-ports.mjs";
 import { DCC_AGENT_SESSION_ENV, DCC_SESSION_SETTINGS } from "./dcc-plugin.mjs";
 import { waitForPendingResponse } from "./pending-response.mjs";
 import { claudeCommand, resolveClaudeExecutable } from "./claude-executable.mjs";
@@ -303,7 +304,7 @@ async function runTurn(payload, state, trace = createTurnTrace()) {
 	// when this turn asks for the same options (`warm-query.mjs`).
 	const keepWarm = payload?.keepWarm === true;
 	const key = keepWarm
-		? warmKey(payload, state.mcpProjection, process.env)
+		? warmKey(payload, state.mcpProjection, process.env, approvalOptions.sandbox)
 		: null;
 	if (!keepWarm) {
 		state.warm.drop();
@@ -328,7 +329,7 @@ async function runTurn(payload, state, trace = createTurnTrace()) {
 		prompt: turnInput.stream,
 		options: {
 			cwd: process.cwd(),
-			env: { ...process.env, ...SESSION_STATE_ENV, ...DCC_AGENT_SESSION_ENV },
+			env: { ...process.env, ...SESSION_STATE_ENV, ...DCC_AGENT_SESSION_ENV, ...alwaysOnEnv() },
 			additionalDirectories,
 			pathToClaudeCodeExecutable: claudeBinPath,
 			executable: "node",

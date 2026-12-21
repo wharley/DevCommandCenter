@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use dcc_infra::machine_audio::{ready, tools_dir, transcriber};
 use serde::Serialize;
 
+use crate::machine_download::FETCH;
+
 /// Whisper large-v3-turbo (q5_0): the smaller ones get too many words wrong.
 const MODEL_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin";
 const MODEL_SHA256: &str = "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2";
@@ -113,22 +115,7 @@ rm -f ready
 case "$(uname -m)" in
 {arches}  *) echo "Processador sem suporte: $(uname -m)"; exit 1 ;;
 esac
-same() {{ [ -f "$1" ] && echo "$2  $1" | sha256sum -c - >/dev/null 2>&1; }}
-fetch() {{ # url, sha256, file
-  if same "$3" "$2"; then return; fi
-  if ! same "$3.part" "$2"; then
-    code=0
-    curl -fsSL --retry 3 --speed-time 60 --speed-limit 1024 -C - -o "$3.part" "$1" 2>/dev/null || code=$?
-    case "$code" in
-      0) ;;
-      23) echo "Faltou espaço em disco"; exit 1 ;;
-      *) echo "O download parou no meio"; exit 1 ;;
-    esac
-    same "$3.part" "$2" || {{ rm -f "$3.part"; echo "O arquivo baixado veio errado"; exit 1; }}
-  fi
-  mv -f "$3.part" "$3"
-}}
-if ! ./ffmpeg -version >/dev/null 2>&1; then
+{FETCH}if ! ./ffmpeg -version >/dev/null 2>&1; then
   fetch "{FFMPEG_URL}/$asset" "$sum" ffmpeg.gz
   gzip -dc ffmpeg.gz > ffmpeg.new || {{ rm -f ffmpeg.new; echo "Faltou espaço em disco"; exit 1; }}
   chmod 755 ffmpeg.new

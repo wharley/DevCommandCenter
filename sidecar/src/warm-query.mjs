@@ -116,7 +116,7 @@ export async function discardBuffered(
  * system prompt's parts, the approval mode, the effort, the MCP servers and
  * the model. Another key means another query.
  */
-export function warmKey(payload, mcpProjection, env = {}) {
+export function warmKey(payload, mcpProjection, env = {}, sandbox = null) {
 	return JSON.stringify([
 		typeof payload?.toolInstructions === "string" ? payload.toolInstructions : null,
 		payload?.fastMode === true,
@@ -126,6 +126,8 @@ export function warmKey(payload, mcpProjection, env = {}) {
 		mcpProjection ?? null,
 		env.DCC_MODEL ?? null,
 		env.DCC_ADDITIONAL_DIRECTORIES ?? null,
+		// The ports a machine keeps on are part of it on some systems.
+		sandbox,
 	]);
 }
 

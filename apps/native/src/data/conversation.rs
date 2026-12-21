@@ -153,6 +153,9 @@ pub struct ExecutionContext {
     pub setup_report: Option<dcc_core::domain::workspace::WorkspaceSetupReport>,
     /// The first of the task's ports (`DCC_PORT`); none once it is finished.
     pub port: Option<u16>,
+    /// The tunnels and services the task's machine keeps up; none for a
+    /// task of this computer.
+    pub always_on: Vec<dcc_infra::always_on::Shown>,
 }
 
 impl PartialEq for ExecutionContext {
@@ -164,6 +167,7 @@ impl PartialEq for ExecutionContext {
             && self.current_branch == other.current_branch
             && self.isolated == other.isolated
             && self.port == other.port
+            && self.always_on == other.always_on
             && format!("{:?}", self.setup_report) == format!("{:?}", other.setup_report)
     }
 }
@@ -397,6 +401,9 @@ pub(crate) fn load_from(
             isolated: record.worktree_path.is_some(),
             setup_report: record.setup_report.clone(),
             port: read.port,
+            always_on: crate::data::task_place::TaskPlace::machine_of(&record.root_path)
+                .map(|machine| crate::data::machine_lists::always_on(&machine))
+                .unwrap_or_default(),
         });
         conversation.workspace_name = record.name.clone();
         conversation.project_id = Some(record.project_id.0.clone());

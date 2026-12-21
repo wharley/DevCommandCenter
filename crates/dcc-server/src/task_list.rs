@@ -13,6 +13,7 @@ use dcc_core::domain::session::WorkspaceSessionSummary;
 use dcc_core::domain::workspace::Workspace;
 use dcc_core::domain::workspace_bundle::WorkspaceBundleSummary;
 use dcc_core::ports::{DelegationRepo, RepositoryRepo, WorkspaceBundleRepo, WorkspaceRepo};
+use dcc_infra::always_on::Shown;
 use dcc_infra::db::{AgentSessionBinding, SqliteSessionRepo, SqliteWorkspaceRepo, TaskIssue};
 use futures::executor::block_on;
 use serde::{Deserialize, Serialize};
@@ -35,6 +36,9 @@ pub struct TaskList {
     /// this leaves it out).
     #[serde(default)]
     pub agent_sessions: Vec<TaskAgentSession>,
+    /// The tunnels and services this machine keeps up for its tasks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub always_on: Vec<Shown>,
 }
 
 /// A conversation an agent runs, and what built-in agent it is, if one:
@@ -86,6 +90,7 @@ pub fn read(db_path: &Path) -> Result<TaskList, String> {
         delegations: block_on(sessions.list_delegations(None, None)).map_err(text)?,
         issues: sessions.task_issues().map_err(text)?,
         agent_sessions: agent_sessions(&sessions)?,
+        always_on: dcc_infra::always_on::shown(),
         workspaces: tasks,
     })
 }

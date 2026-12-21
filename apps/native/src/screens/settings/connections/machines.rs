@@ -91,6 +91,8 @@ pub(in crate::screens::settings) struct Machines {
     pub(in crate::screens::settings) routes: super::machine_route::Routes,
     /// "DCC nesta máquina": versions and what is being done to them.
     pub(in crate::screens::settings) upkeep: super::machine_upkeep::Upkeep,
+    /// "Sempre ligados": what each machine keeps up for its tasks.
+    pub(in crate::screens::settings) always_on: super::always_on::AlwaysOn,
     /// "Só como tela".
     pub(in crate::screens::settings) screen_only: crate::data::screen_only::ScreenOnly,
 }

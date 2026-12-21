@@ -103,6 +103,21 @@ pub fn reach(machine: &str) -> Option<Reach> {
     state().lock().ok()?.get(machine).map(|tasks| tasks.reach)
 }
 
+/// The tunnels and services a machine keeps up for its tasks, while it
+/// answers.
+pub fn always_on(machine: &str) -> Vec<dcc_infra::always_on::Shown> {
+    state()
+        .lock()
+        .ok()
+        .and_then(|state| {
+            state
+                .get(machine)
+                .filter(|tasks| tasks.reach == Reach::Online)
+                .map(|tasks| tasks.list.always_on.clone())
+        })
+        .unwrap_or_default()
+}
+
 /// The lists, as tests give them.
 #[cfg(test)]
 pub fn set_for_tests(lists: Vec<MachineTasks>) {
