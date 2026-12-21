@@ -264,6 +264,8 @@ impl MetricsSampler {
         let processes: Vec<_> = included
             .iter()
             .filter_map(|id| self.system.process(Pid::from_u32(*id)))
+            // Linux lists threads too, each with its process's whole memory.
+            .filter(|process| process.thread_kind().is_none())
             .collect();
         // A fresh/long-paused sampler needs two samples; never show a fake zero.
         let warm = self

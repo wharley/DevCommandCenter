@@ -341,24 +341,7 @@ impl Sampler {
         let (disk_free, disk_total) = home_disk(&self.disks);
         self.disk = disk_level(self.disk, disk_free, disk_total);
 
-        // DCC itself and the agents it runs are not a task's processes.
-        let processes: Vec<Measured> = self
-            .system
-            .processes()
-            .iter()
-            .filter(|(pid, process)| {
-                !own.contains(&pid.as_u32())
-                    && !process
-                        .parent()
-                        .is_some_and(|parent| own.contains(&parent.as_u32()))
-            })
-            .map(|(pid, process)| Measured {
-                pid: pid.as_u32(),
-                cwd: process.cwd().map(Path::to_path_buf),
-                memory: process.memory(),
-                command: command_label(process.name(), process.cmd()),
-            })
-            .collect();
+        let processes = measured(&self.system, &own);
 
         Health {
             cpu_percent: warm.then(|| f64::from(self.system.global_cpu_info().cpu_usage())),
@@ -373,6 +356,29 @@ impl Sampler {
             tasks: group(tasks, &processes),
         }
     }
+}
+
+/// What the tasks run: DCC itself and the agents it runs are left out, and
+/// so are threads. Linux lists each one with its process's whole memory, and
+/// a signal to one reaches the process.
+fn measured(system: &System, own: &[u32]) -> Vec<Measured> {
+    system
+        .processes()
+        .iter()
+        .filter(|(pid, process)| {
+            process.thread_kind().is_none()
+                && !own.contains(&pid.as_u32())
+                && !process
+                    .parent()
+                    .is_some_and(|parent| own.contains(&parent.as_u32()))
+        })
+        .map(|(pid, process)| Measured {
+            pid: pid.as_u32(),
+            cwd: process.cwd().map(Path::to_path_buf),
+            memory: process.memory(),
+            command: command_label(process.name(), process.cmd()),
+        })
+        .collect()
 }
 
 /// The disk holding the home: the deepest mount point above it.
@@ -594,6 +600,39 @@ mod tests {
             [("relay", 3100, "cargo test"), ("sms", 2400, "yarn test")]
         );
         assert_eq!(uses[1].pids.len(), 2);
+    }
+
+    /// Only Linux lists them.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_process_counts_once_whatever_its_threads() {
+        let (stop, wait) = std::sync::mpsc::channel::<()>();
+        let thread = std::thread::spawn(move || wait.recv());
+        let mut system = System::new();
+        system.refresh_processes_specifics(ProcessRefreshKind::new().with_memory());
+        let me = std::process::id();
+        let threads: Vec<u32> = std::fs::read_dir("/proc/self/task")
+            .unwrap()
+            .map(|entry| {
+                entry
+                    .unwrap()
+                    .file_name()
+                    .to_str()
+                    .unwrap()
+                    .parse()
+                    .unwrap()
+            })
+            .filter(|id| *id != me)
+            .collect();
+        assert!(threads
+            .iter()
+            .any(|id| system.process(Pid::from_u32(*id)).is_some()));
+
+        let pids: Vec<u32> = measured(&system, &[]).iter().map(|p| p.pid).collect();
+        assert!(pids.contains(&me));
+        assert!(!pids.iter().any(|pid| threads.contains(pid)));
+        drop(stop);
+        let _ = thread.join();
     }
 
     #[test]
