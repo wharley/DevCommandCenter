@@ -3,6 +3,7 @@
 //! Mac, checked, installed as a user service and paired, then used through
 //! the relay like any other machine.
 
+pub mod browser_sandbox;
 pub mod host_key;
 pub mod install;
 pub mod jobs;

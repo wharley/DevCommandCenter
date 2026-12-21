@@ -62,6 +62,7 @@ mod tests {
                 },
                 "git": { "state": "copied", "name": "W", "email": "w@example.com" },
                 "audio": null,
+                "browser": null,
             })
         );
     }

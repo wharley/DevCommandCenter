@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 
 use crate::machine_audio::{self, AudioStep};
+use crate::machine_browser::{self, BrowserStep};
 
 /// How long one installer may run before it counts as failed.
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
@@ -111,6 +112,9 @@ pub struct Snapshot {
     /// Understanding an attached audio (`machine_audio`); `None` where this
     /// machine's engine cannot.
     pub audio: Option<AudioStep>,
+    /// The machine's own browser and its sandbox (`machine_browser`);
+    /// `None` off Linux.
+    pub browser: Option<BrowserStep>,
 }
 
 /// What the queue installs next: the agents first, the audio after them.
@@ -157,6 +161,7 @@ impl Inner {
     fn shown(&self) -> Snapshot {
         Snapshot {
             audio: machine_audio::shown(self.snapshot.audio.as_ref()),
+            browser: machine_browser::step(),
             ..self.snapshot.clone()
         }
     }

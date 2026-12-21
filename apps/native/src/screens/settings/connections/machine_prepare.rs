@@ -81,6 +81,22 @@ impl Settings {
             .git = Some(git);
     }
 
+    /// "Liberar" ended: the row turns done without waiting for a read.
+    pub(super) fn set_prepare_browser(
+        &mut self,
+        machine_id: &str,
+        step: crate::data::machine_browser::BrowserStep,
+    ) {
+        self.connections
+            .machines
+            .prepare
+            .by_machine
+            .entry(machine_id.to_string())
+            .or_default()
+            .snapshot
+            .browser = Some(step);
+    }
+
     /// Whether this machine's DCC installs agents itself (unknown counts as
     /// yes until it fails to answer).
     pub(in crate::screens::settings) fn machine_installs_itself(&self, machine_id: &str) -> bool {

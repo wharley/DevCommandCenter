@@ -31,6 +31,8 @@ pub(in crate::screens::settings) struct Readiness {
     dismissed: HashSet<String>,
     /// "Mudar" on the git name.
     git_edit: Option<GitEdit>,
+    /// "Liberar" on "Navegador das tarefas".
+    pub(super) browser: super::machine_browser::BrowserAllows,
 }
 
 struct GitEdit {
@@ -683,7 +685,7 @@ impl Settings {
             .yours
             .iter()
             .position(|row| row.mark == Mark::Todo && row.action.is_some());
-        let rows = list
+        let mut rows: Vec<AnyElement> = list
             .yours
             .iter()
             .enumerate()
@@ -711,6 +713,9 @@ impl Settings {
                 provider_item(row, button, cx)
             })
             .collect();
+        if let Some(browser) = &list.browser {
+            rows.push(self.browser_item(id, &machine, browser, cx));
+        }
         div()
             .flex_1()
             .min_w_0()
@@ -733,7 +738,7 @@ pub(super) enum Check {
 }
 
 /// `.ck`: green check, dashed amber ring, plain ring, or a spinner.
-fn check(check: &Check, cx: &gpui::App) -> AnyElement {
+pub(super) fn check(check: &Check, cx: &gpui::App) -> AnyElement {
     let theme = cx.theme();
     let colors = &theme.colors;
     let base = div()

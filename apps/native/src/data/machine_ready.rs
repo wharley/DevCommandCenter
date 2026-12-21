@@ -5,6 +5,7 @@
 
 use super::machine_agents::{AgentState, MachineAgent, login_command};
 use super::machine_audio::AudioStep;
+use super::machine_browser::BrowserStep;
 use super::machine_prepare::{GitStep, Snapshot, Step, installable};
 use super::machine_sign_in::{GitHub, Kind, kind};
 
@@ -55,6 +56,8 @@ pub struct Checklist {
     pub alone: Alone,
     /// "Só você pode fazer".
     pub yours: Vec<Row>,
+    /// "Navegador das tarefas", last of "Só você pode fazer".
+    pub browser: Option<BrowserStep>,
     pub git_done: bool,
     pub done: usize,
     pub total: usize,
@@ -138,14 +141,17 @@ pub fn checklist(
         Some(GitStep::Copied { .. } | GitStep::Kept { .. })
     );
     let audio_done = snapshot.audio == Some(AudioStep::Installed);
+    let browser = snapshot.browser.clone();
     let done = yours.iter().filter(|row| row.mark == Mark::Done).count()
         + usize::from(git_done)
-        + usize::from(audio_done);
+        + usize::from(audio_done)
+        + usize::from(browser == Some(BrowserStep::Ready));
     let alone_audio = alone.audio.is_some();
     Checklist {
         alone,
-        total: yours.len() + 1 + usize::from(alone_audio),
+        total: yours.len() + 1 + usize::from(alone_audio) + usize::from(browser.is_some()),
         yours,
+        browser,
         git_done,
         done,
     }
@@ -335,5 +341,21 @@ mod tests {
         assert_eq!(count(Some(AudioStep::Missing)), (1, 3));
         assert_eq!(count(Some(AudioStep::Installing { percent: 9 })), (1, 3));
         assert_eq!(count(Some(AudioStep::Installed)), (2, 3));
+    }
+
+    #[test]
+    fn the_browser_is_one_more_step_where_the_machine_says() {
+        let agents = vec![agent("codex", AgentState::Ready)];
+        let count = |browser| {
+            let snapshot = Snapshot {
+                browser,
+                ..Snapshot::default()
+            };
+            let list = checklist("VPS", &agents, &snapshot, &["codex".to_string()], None);
+            (list.done, list.total)
+        };
+        assert_eq!(count(None), (1, 2));
+        assert_eq!(count(Some(BrowserStep::NeedsAdmin)), (1, 3));
+        assert_eq!(count(Some(BrowserStep::Ready)), (2, 3));
     }
 }

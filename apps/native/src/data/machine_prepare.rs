@@ -12,6 +12,7 @@ use serde_json::json;
 use super::desktop_api::{ApiError, DesktopApi};
 use super::machine_agents::{AgentState, MachineAgent, agent_state};
 use super::machine_audio::AudioStep;
+use super::machine_browser::BrowserStep;
 
 /// The agents the machine installs itself (`crate::machine_prepare` there).
 const INSTALLABLE: [&str; 7] = [
@@ -56,6 +57,9 @@ pub struct Snapshot {
     /// Understanding an attached audio; `None` from a machine that cannot.
     #[serde(default)]
     pub audio: Option<AudioStep>,
+    /// The machine's own browser; `None` from a machine that does not say.
+    #[serde(default)]
+    pub browser: Option<BrowserStep>,
 }
 
 impl Snapshot {

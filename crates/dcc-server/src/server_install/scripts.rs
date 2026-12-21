@@ -3,7 +3,8 @@
 //! stopped halfway is never taken for done.
 //!
 //! - [`user`]: as root, a user of its own (`dcc`) with this Mac's key and
-//!   linger; nothing runs as root after it (T3, Superset, Orca).
+//!   linger, and the browser's sandbox allowed (`browser_sandbox`); nothing
+//!   runs as root after it (T3, Superset, Orca).
 //! - [`engine`]: the engine of the app's version from the release, checked
 //!   by its sha256, in `~/.dcc/runtime/<version>/` with `current` switched
 //!   atomically (Zed, Emdash); never an older one over a newer.
@@ -27,6 +28,7 @@ pub fn quote(value: &str) -> String {
 pub fn user(public_key: &str) -> String {
     let user = SERVICE_USER;
     let key = quote(public_key);
+    let browser = super::browser_sandbox::during_install(user);
     format!(
         r#"set -e
 if ! id {user} >/dev/null 2>&1; then
@@ -40,7 +42,7 @@ grep -qxF {key} "$home/.ssh/authorized_keys" || echo {key} >> "$home/.ssh/author
 chown {user}:{user} "$home/.ssh/authorized_keys"
 chmod 600 "$home/.ssh/authorized_keys"
 loginctl enable-linger {user}
-echo {DONE}
+{browser}echo {DONE}
 "#
     )
 }
@@ -197,6 +199,8 @@ mod tests {
         assert!(script.contains("grep -qxF 'ssh-ed25519 AAAA dcc@mac'"));
         assert!(script.contains("loginctl enable-linger dcc"));
         assert!(script.trim_end().ends_with(DONE));
+        assert!(script.contains("dcc-chrome-headless-shell"));
+        assert!(script.contains("|| echo \"browser=0\""));
     }
 
     #[test]

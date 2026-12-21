@@ -98,6 +98,7 @@ mod machine_clone;
 mod machine_forward;
 mod task_delete;
 mod machine_health;
+mod machine_browser_allow;
 mod machine_prepare;
 mod machine_sign_in;
 mod machine_ssh;
@@ -1432,6 +1433,7 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .merge(mcp_own_client::routes())
         .merge(rules_checkout::routes())
         .merge(machine_health::routes())
+        .merge(machine_browser_allow::routes())
         .merge(machine_prepare::routes())
         .merge(machine_sign_in::routes())
         .merge(machine_clone::routes())

@@ -7,6 +7,7 @@
 
 mod always_on;
 mod machine_audio;
+mod machine_browser;
 mod machine_health;
 mod machine_health_view;
 mod machine_page;

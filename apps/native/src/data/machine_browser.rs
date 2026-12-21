@@ -1,0 +1,210 @@
+//! "Navegador das tarefas" in "Preparar a VPS" (`docs/mockups/
+//! navegador-liberar.html`, local): whether the machine's own browser can
+//! start sandboxed, as it answers in `/api/v1/machine/prepare`, and
+//! "Liberar", which this Mac does over SSH as the machine's administrator
+//! (`POST /api/v1/machines/:id/browser/allow`). A machine whose DCC says
+//! nothing of it shows no row.
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::desktop_api::{ApiError, DesktopApi, encode};
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", tag = "state")]
+pub enum BrowserStep {
+    Ready,
+    NeedsAdmin,
+}
+
+/// What this Mac is doing about it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Allow {
+    #[default]
+    Idle,
+    /// Entering as this administrator.
+    Allowing {
+        user: String,
+    },
+    /// The machine refused the login: this Mac's key, or the password typed.
+    AsksPassword {
+        user: String,
+        typed: bool,
+    },
+    Failed(String),
+}
+
+/// How the row looks, in the mockup's five states.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    Todo,
+    Running,
+    Done,
+}
+
+/// The row's mark, title and what is under it.
+pub fn words(machine: &str, step: &BrowserStep, allow: &Allow) -> (Look, &'static str, String) {
+    match (step, allow) {
+        (BrowserStep::Ready, _) => (
+            Look::Done,
+            "Navegador das tarefas",
+            format!("Abre sites e o localhost na {machine}"),
+        ),
+        (BrowserStep::NeedsAdmin, Allow::Allowing { user }) => (
+            Look::Running,
+            "Liberando o navegador",
+            format!("Entrando na {machine} como {user}…"),
+        ),
+        (BrowserStep::NeedsAdmin, Allow::AsksPassword { user, typed }) => (
+            Look::Todo,
+            "Navegador das tarefas",
+            if *typed {
+                format!("Não aceitou essa senha de {user}")
+            } else {
+                format!("Não aceitou a chave deste Mac como {user}")
+            },
+        ),
+        (BrowserStep::NeedsAdmin, Allow::Failed(why)) => {
+            (Look::Todo, "Navegador não liberado", why.clone())
+        }
+        (BrowserStep::NeedsAdmin, Allow::Idle) => (
+            Look::Todo,
+            "Navegador das tarefas",
+            "Liberar uma vez como administrador".to_string(),
+        ),
+    }
+}
+
+/// What a refused "Liberar" as `user` means for the row.
+pub fn after_refusal(error: &ApiError, user: &str, typed: bool) -> Allow {
+    match error {
+        ApiError::Refused { code, .. } if code == "admin_denied" => Allow::AsksPassword {
+            user: user.to_string(),
+            typed,
+        },
+        ApiError::Refused { message, .. } => Allow::Failed(message.clone()),
+        // Its reason is long ("a máquina não respondeu (…)"): the row says
+        // it in a line.
+        ApiError::TimedOut => Allow::Failed("A máquina demorou demais".into()),
+        _ => Allow::Failed("Não deu para entrar na máquina".into()),
+    }
+}
+
+fn body(user: Option<&str>, password: Option<&str>) -> Value {
+    let mut body = json!({});
+    if let Some(user) = user.map(str::trim).filter(|user| !user.is_empty()) {
+        body["user"] = json!(user);
+    }
+    if let Some(password) = password.filter(|secret| !secret.is_empty()) {
+        body["password"] = json!(password);
+    }
+    body
+}
+
+impl DesktopApi {
+    /// On this Mac's own API: it enters the machine as `user` (`root`
+    /// unless told), with its keys unless a password is given.
+    pub fn allow_machine_browser(
+        &self,
+        id: &str,
+        user: Option<&str>,
+        password: Option<&str>,
+    ) -> Result<(), ApiError> {
+        self.request_waiting(
+            "POST",
+            &format!("/api/v1/machines/{}/browser/allow", encode(id)),
+            Some(&body(user, password)),
+            std::time::Duration::from_secs(90),
+        )
+        .map(|_| ())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_row_says_what_the_mockup_says() {
+        let words = |step, allow: Allow| words("VPS", &step, &allow);
+        assert_eq!(
+            words(BrowserStep::NeedsAdmin, Allow::Idle),
+            (
+                Look::Todo,
+                "Navegador das tarefas",
+                "Liberar uma vez como administrador".into()
+            )
+        );
+        let root = || "root".to_string();
+        assert_eq!(
+            words(BrowserStep::NeedsAdmin, Allow::Allowing { user: root() }),
+            (
+                Look::Running,
+                "Liberando o navegador",
+                "Entrando na VPS como root…".into()
+            )
+        );
+        let asks = |typed| Allow::AsksPassword {
+            user: root(),
+            typed,
+        };
+        assert_eq!(
+            words(BrowserStep::NeedsAdmin, asks(false)).2,
+            "Não aceitou a chave deste Mac como root"
+        );
+        assert_eq!(
+            words(BrowserStep::NeedsAdmin, asks(true)).2,
+            "Não aceitou essa senha de root"
+        );
+        assert_eq!(
+            words(BrowserStep::Ready, Allow::Idle),
+            (
+                Look::Done,
+                "Navegador das tarefas",
+                "Abre sites e o localhost na VPS".into()
+            )
+        );
+        let failed = Allow::Failed("Esse usuário não é administrador da máquina.".into());
+        assert_eq!(
+            words(BrowserStep::NeedsAdmin, failed).1,
+            "Navegador não liberado"
+        );
+    }
+
+    #[test]
+    fn only_a_refused_login_asks_for_the_password() {
+        let refused = |code: &str| ApiError::Refused {
+            code: code.into(),
+            message: "não".into(),
+            target: None,
+            report: None,
+        };
+        assert_eq!(
+            after_refusal(&refused("admin_denied"), "root", false),
+            Allow::AsksPassword {
+                user: "root".into(),
+                typed: false
+            }
+        );
+        assert_eq!(
+            after_refusal(&refused("not_allowed"), "root", false),
+            Allow::Failed("não".into())
+        );
+    }
+
+    #[test]
+    fn an_empty_field_is_left_to_the_machine() {
+        assert_eq!(body(None, None), json!({}));
+        assert_eq!(body(Some(" "), Some("")), json!({}));
+        assert_eq!(
+            body(Some("ubuntu"), Some("s")),
+            json!({ "user": "ubuntu", "password": "s" })
+        );
+    }
+
+    #[test]
+    fn the_machine_says_it_by_its_state() {
+        let step: BrowserStep = serde_json::from_value(json!({ "state": "needsAdmin" })).unwrap();
+        assert_eq!(step, BrowserStep::NeedsAdmin);
+    }
+}
