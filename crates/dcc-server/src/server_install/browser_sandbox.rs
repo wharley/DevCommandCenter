@@ -17,9 +17,10 @@ pub const PROFILE_PATH: &str = "/etc/apparmor.d/dcc-chrome-headless-shell";
 /// The kernel switch Ubuntu turns on.
 pub const RESTRICTION: &str = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns";
 
-/// The browser DCC runs, under `home` (`machine_browser` downloads it there).
+/// The browser DCC runs, under `home` (`machine_browser_install` puts it
+/// there), on x86_64 (`linux64`) and arm64 (`linux-arm64`).
 pub fn binary_glob(home: &str) -> String {
-    format!("{home}/.dcc/browser/*/chrome-headless-shell-linux64/chrome-headless-shell")
+    format!("{home}/.dcc/browser/*/chrome-headless-shell-linux*/chrome-headless-shell")
 }
 
 /// The profile for the browser under `home`: `userns` only, like Ubuntu's
@@ -111,7 +112,7 @@ mod tests {
     fn the_profile_allows_only_our_browser_and_only_userns() {
         let text = profile("/home/dcc");
         assert!(text.contains(
-            "profile dcc-chrome-headless-shell /home/dcc/.dcc/browser/*/chrome-headless-shell-linux64/chrome-headless-shell flags=(unconfined) {"
+            "profile dcc-chrome-headless-shell /home/dcc/.dcc/browser/*/chrome-headless-shell-linux*/chrome-headless-shell flags=(unconfined) {"
         ));
         let rules: Vec<&str> = text
             .lines()

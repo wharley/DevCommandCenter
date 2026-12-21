@@ -16,6 +16,7 @@ use tokio::process::Command;
 
 use crate::machine_audio::{self, AudioStep};
 use crate::machine_browser::{self, BrowserStep};
+use crate::machine_browser_install;
 
 /// How long one installer may run before it counts as failed.
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
@@ -121,6 +122,7 @@ pub struct Snapshot {
 enum Job {
     Agent(String),
     Audio,
+    Browser,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -141,6 +143,9 @@ pub struct Request {
     pub git: Option<GitIdentity>,
     #[serde(default)]
     pub audio: bool,
+    /// "Navegador das tarefas": its download, once its sandbox is allowed.
+    #[serde(default)]
+    pub browser: bool,
 }
 
 /// What this machine was asked to prepare and how far it got.
@@ -161,7 +166,7 @@ impl Inner {
     fn shown(&self) -> Snapshot {
         Snapshot {
             audio: machine_audio::shown(self.snapshot.audio.as_ref()),
-            browser: machine_browser::step(),
+            browser: machine_browser::shown(self.snapshot.browser.as_ref()),
             ..self.snapshot.clone()
         }
     }
@@ -188,6 +193,7 @@ impl Prepare {
         self: &Arc<Self>,
         agents: &[String],
         audio: bool,
+        browser: bool,
         install_antigravity: F,
     ) -> Snapshot
     where
@@ -215,7 +221,16 @@ impl Prepare {
             {
                 inner.snapshot.audio = Some(AudioStep::Waiting);
             }
+            if browser
+                && matches!(
+                    inner.shown().browser,
+                    Some(BrowserStep::Missing | BrowserStep::Failed { .. })
+                )
+            {
+                inner.snapshot.browser = Some(BrowserStep::Waiting);
+            }
             let waiting = inner.snapshot.audio == Some(AudioStep::Waiting)
+                || inner.snapshot.browser == Some(BrowserStep::Waiting)
                 || inner
                     .snapshot
                     .agents
@@ -251,6 +266,10 @@ impl Prepare {
             inner.snapshot.audio = Some(AudioStep::Installing { percent: 0 });
             return Some(Job::Audio);
         }
+        if inner.snapshot.browser == Some(BrowserStep::Waiting) {
+            inner.snapshot.browser = Some(BrowserStep::Installing { percent: 0 });
+            return Some(Job::Browser);
+        }
         inner.running = false;
         None
     }
@@ -258,6 +277,12 @@ impl Prepare {
     fn set(&self, id: &str, step: Step) {
         if let Ok(mut inner) = self.inner.lock() {
             inner.snapshot.agents.insert(id.to_string(), step);
+        }
+    }
+
+    fn set_browser(&self, step: BrowserStep) {
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.snapshot.browser = Some(step);
         }
     }
 
@@ -279,6 +304,14 @@ impl Prepare {
                     self.set_audio(match run_installer(&machine_audio::installer()).await {
                         Ok(()) => AudioStep::Installed,
                         Err(message) => AudioStep::Failed { message },
+                    });
+                    continue;
+                }
+                Job::Browser => {
+                    self.set_browser(match machine_browser_install::install().await {
+                        // The disk says it is ready from now on.
+                        Ok(()) => BrowserStep::Missing,
+                        Err(message) => BrowserStep::Failed { message },
                     });
                     continue;
                 }
@@ -463,11 +496,12 @@ mod tests {
         let first = prepare.ask(
             &["antigravity".into(), "nope".into()],
             false,
+            false,
             install.clone(),
         );
         assert!(!first.agents.contains_key("nope"));
         // Asked again while queued or done: not installed twice.
-        prepare.ask(&["antigravity".into()], false, install);
+        prepare.ask(&["antigravity".into()], false, false, install);
         for _ in 0..50 {
             if prepare.snapshot().agents.get("antigravity") == Some(&Step::Installed) {
                 break;
@@ -485,7 +519,7 @@ mod tests {
     async fn a_failed_install_can_be_asked_again() {
         let prepare = Arc::new(Prepare::default());
         let fail = || async { Err::<(), String>("sem rede".into()) };
-        prepare.ask(&["antigravity".into()], false, fail);
+        prepare.ask(&["antigravity".into()], false, false, fail);
         for _ in 0..50 {
             if matches!(
                 prepare.snapshot().agents.get("antigravity"),
@@ -495,7 +529,7 @@ mod tests {
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        let again = prepare.ask(&["antigravity".into()], false, || async { Ok(()) });
+        let again = prepare.ask(&["antigravity".into()], false, false, || async { Ok(()) });
         assert!(matches!(
             again.agents.get("antigravity"),
             Some(Step::Waiting | Step::Installing | Step::Installed)

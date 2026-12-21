@@ -49,6 +49,7 @@ pub mod cli_upkeep;
 pub mod always_on;
 pub mod machine_audio;
 pub mod machine_browser;
+pub mod machine_browser_install;
 mod machine_download;
 pub mod machine_prepare;
 pub mod machine_sign_in;

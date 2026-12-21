@@ -1,6 +1,6 @@
 //! "Navegador das tarefas" in "Preparar a VPS" against a fake desktop and
 //! machine: it counts in the pill, "Liberar" tries this Mac's key, a refusal
-//! asks for the password, and once allowed the row is done.
+//! asks for the password, and once allowed the machine downloads it at once.
 
 use gpui::TestAppContext;
 use serde_json::json;
@@ -21,7 +21,9 @@ fn provider(id: &str, label: &str) -> serde_json::Value {
 }
 
 #[gpui::test]
-fn liberar_asks_for_the_password_only_when_the_key_is_refused(cx: &mut TestAppContext) {
+fn liberar_asks_for_the_password_only_when_the_key_is_refused_then_downloads(
+    cx: &mut TestAppContext,
+) {
     use crate::test_support::fake_desktop_routes;
     let (settings, cx, _) = open(Some(SectionId::Connections), cx);
     let catalog = json!({ "repositories": [], "workspaces": [],
@@ -75,6 +77,15 @@ fn liberar_asks_for_the_password_only_when_the_key_is_refused(cx: &mut TestAppCo
             200,
             json!({ "state": "allowed" }).to_string(),
         ),
+        // Then the machine is asked to download it: only that answer says
+        // it is installing.
+        (
+            "/api/v1/machines/m1/proxy/api/v1/machine/prepare",
+            200,
+            json!({ "agents": {}, "git": { "state": "copied", "name": "W", "email": "w@x" },
+                "browser": { "state": "installing", "percent": 42 } })
+            .to_string(),
+        ),
     ]);
     let dir = tempfile::tempdir().unwrap();
     cx.update(|_, cx| {
@@ -112,10 +123,13 @@ fn liberar_asks_for_the_password_only_when_the_key_is_refused(cx: &mut TestAppCo
     click(cx, "machine-ready-browser-password");
     cx.simulate_input("s3gredo");
     click(cx, "machine-ready-browser-password-allow");
+    cx.run_until_parked();
     assert_eq!(
         cx.update(|_, cx| settings.read(cx).prepare_snapshot("m1").browser),
-        Some(BrowserStep::Ready)
+        Some(BrowserStep::Installing { percent: 42 })
     );
     assert!(cx.debug_bounds("machine-ready-browser-password").is_none());
-    assert_eq!(count(cx), (4, 4));
+    assert!(cx.debug_bounds("machine-ready-browser").is_none());
+    // Green only once it is downloaded and tried out there.
+    assert_eq!(count(cx), (3, 4));
 }

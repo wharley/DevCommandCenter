@@ -13,7 +13,8 @@ use gpui::Context;
 use super::super::Settings;
 use crate::data::machine_agents::MachineAgent;
 use crate::data::machine_audio::{AudioStep, comes_with};
-use crate::data::machine_prepare::{Snapshot, Step, mac_git_identity, uses, wanted};
+use crate::data::machine_browser::BrowserStep;
+use crate::data::machine_prepare::{Extras, Snapshot, Step, mac_git_identity, uses, wanted};
 
 const POLL: Duration = Duration::from_secs(3);
 
@@ -130,9 +131,9 @@ impl Settings {
         };
         // "Lista de conectores" comes with it.
         self.bring_mac_connectors(machine_id, cx);
-        // A machine that has just come in understands audio too; one already
-        // in use downloads nothing without a click.
-        let audio = self
+        // A machine that has just come in understands audio and gets its
+        // browser too; one already in use downloads nothing without a click.
+        let new = self
             .connections
             .machines
             .list
@@ -159,7 +160,16 @@ impl Settings {
                 let prepare = &mut settings.connections.machines.prepare;
                 prepare.mac_uses = Some(mac_uses);
                 prepare.mac_git = git.clone();
-                settings.ask_prepare(&id, agents, git, audio, cx);
+                settings.ask_prepare(
+                    &id,
+                    agents,
+                    git,
+                    Extras {
+                        audio: new,
+                        browser: new,
+                    },
+                    cx,
+                );
             });
         })
         .detach();
@@ -172,7 +182,13 @@ impl Settings {
         agent_id: &str,
         cx: &mut Context<Self>,
     ) {
-        self.ask_prepare(machine_id, vec![agent_id.to_string()], None, false, cx);
+        self.ask_prepare(
+            machine_id,
+            vec![agent_id.to_string()],
+            None,
+            Extras::default(),
+            cx,
+        );
     }
 
     pub(super) fn ask_prepare(
@@ -180,10 +196,10 @@ impl Settings {
         machine_id: &str,
         agents: Vec<String>,
         git: Option<(String, String)>,
-        audio: bool,
+        extras: Extras,
         cx: &mut Context<Self>,
     ) {
-        if agents.is_empty() && git.is_none() && !audio {
+        if agents.is_empty() && git.is_none() && extras == Extras::default() {
             return;
         }
         let Some(api) = self.general.api() else {
@@ -205,15 +221,24 @@ impl Settings {
                 .insert(agent.clone(), Step::Waiting);
         }
         // Known to be able to, so it does not flash a row on one that is not.
-        if audio && prepared.snapshot.audio.is_some() {
+        if extras.audio && prepared.snapshot.audio.is_some() {
             prepared.snapshot.audio = Some(AudioStep::Waiting);
+        }
+        // Only one it can download: the machine still asks for "Liberar".
+        if extras.browser
+            && matches!(
+                prepared.snapshot.browser,
+                Some(BrowserStep::Missing | BrowserStep::Failed { .. })
+            )
+        {
+            prepared.snapshot.browser = Some(BrowserStep::Waiting);
         }
         cx.notify();
         let id = machine_id.to_string();
         cx.spawn(async move |this, cx| {
             let answer = cx
                 .background_executor()
-                .spawn(async move { api.machine_prepare(&agents, git, audio) })
+                .spawn(async move { api.machine_prepare(&agents, git, extras) })
                 .await;
             let _ = this.update(cx, |settings, cx| {
                 let prepared = settings

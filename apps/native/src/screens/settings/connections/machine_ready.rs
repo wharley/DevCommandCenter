@@ -527,7 +527,13 @@ impl Settings {
                         .size(ButtonSize::Xs)
                         .text_size(11.5)
                         .on_click(cx.listener(move |settings, _, _, cx| {
-                            settings.ask_prepare(&machine_id, others.clone(), None, false, cx)
+                            settings.ask_prepare(
+                                &machine_id,
+                                others.clone(),
+                                None,
+                                crate::data::machine_prepare::Extras::default(),
+                                cx,
+                            )
                         }))
                         .child("Instalar também")
                         .into_any_element(),

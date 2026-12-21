@@ -11,6 +11,7 @@ use gpui::{AnyElement, Context, Entity, FontWeight, Window, div, prelude::*, px}
 use super::super::Settings;
 use super::machine_ready::{Check, check};
 use crate::data::machine_browser::{Allow, BrowserStep, Look, after_refusal, words};
+use crate::data::machine_prepare::Extras;
 use crate::theme::ActiveTheme;
 use crate::ui::text_input::TextInput;
 use crate::ui::{Button, ButtonSize, ButtonVariant, Icon};
@@ -84,21 +85,31 @@ impl Settings {
         };
         let asking =
             *step == BrowserStep::NeedsAdmin && matches!(allow, Allow::AsksPassword { .. });
+        // Before it is allowed the button enters as administrator; after,
+        // it asks the machine to download it.
         let button = match (step, &allow) {
-            (BrowserStep::NeedsAdmin, Allow::Idle) => Some((ButtonVariant::Outline, "Liberar")),
-            (BrowserStep::NeedsAdmin, Allow::Failed(_)) => {
-                Some((ButtonVariant::Ghost, "Tentar de novo"))
+            (BrowserStep::NeedsAdmin, Allow::Idle) => {
+                Some((ButtonVariant::Outline, "Liberar", false))
             }
+            (BrowserStep::NeedsAdmin, Allow::Failed(_)) => {
+                Some((ButtonVariant::Ghost, "Tentar de novo", false))
+            }
+            (BrowserStep::Missing, _) => Some((ButtonVariant::Outline, "Instalar", true)),
+            (BrowserStep::Failed { .. }, _) => Some((ButtonVariant::Ghost, "Tentar de novo", true)),
             _ => None,
         };
-        let button = button.map(|(variant, label)| {
+        let button = button.map(|(variant, label, download)| {
             let id = machine_id.to_string();
             Button::new("machine-ready-browser")
                 .variant(variant)
                 .size(ButtonSize::Xs)
                 .text_size(11.5)
                 .on_click(cx.listener(move |settings, _, window, cx| {
-                    settings.allow_browser(&id, false, window, cx)
+                    if download {
+                        settings.download_browser(&id, cx);
+                    } else {
+                        settings.allow_browser(&id, false, window, cx);
+                    }
                 }))
                 .child(label)
                 .into_any_element()
@@ -291,7 +302,9 @@ impl Settings {
                         {
                             allows.form = None;
                         }
-                        settings.set_prepare_browser(&id, BrowserStep::Ready);
+                        // Allowed: the machine downloads it right away.
+                        settings.set_prepare_browser(&id, BrowserStep::Missing);
+                        settings.download_browser(&id, cx);
                     }
                     Err(error) => {
                         allows
@@ -308,5 +321,20 @@ impl Settings {
             });
         })
         .detach();
+    }
+
+    /// "Instalar", "Tentar de novo", and right after "Liberar": the machine
+    /// downloads its browser in the same queue as the agents.
+    fn download_browser(&mut self, machine_id: &str, cx: &mut Context<Self>) {
+        self.ask_prepare(
+            machine_id,
+            Vec::new(),
+            None,
+            Extras {
+                browser: true,
+                ..Extras::default()
+            },
+            cx,
+        );
     }
 }

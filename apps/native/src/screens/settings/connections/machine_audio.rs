@@ -6,6 +6,7 @@ use gpui::{AnyElement, Context, div, prelude::*};
 use super::super::Settings;
 use super::machine_ready::{Check, item};
 use crate::data::machine_audio::AudioStep;
+use crate::data::machine_prepare::Extras;
 use crate::ui::{Button, ButtonSize, ButtonVariant};
 
 impl Settings {
@@ -35,7 +36,16 @@ impl Settings {
                 .size(ButtonSize::Xs)
                 .text_size(11.5)
                 .on_click(cx.listener(move |settings, _, _, cx| {
-                    settings.ask_prepare(&id, Vec::new(), None, true, cx)
+                    settings.ask_prepare(
+                        &id,
+                        Vec::new(),
+                        None,
+                        Extras {
+                            audio: true,
+                            ..Extras::default()
+                        },
+                        cx,
+                    )
                 }))
                 .child(label)
                 .into_any_element()

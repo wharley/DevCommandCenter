@@ -13,9 +13,30 @@ use super::desktop_api::{ApiError, DesktopApi, encode};
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", tag = "state")]
 pub enum BrowserStep {
-    Ready,
+    /// The administrator must allow its sandbox once ("Liberar").
     NeedsAdmin,
+    /// Allowed, not downloaded yet.
+    Missing,
+    Waiting,
+    Installing {
+        /// Of the download; 100 while it is tried out.
+        percent: u8,
+    },
+    /// Downloaded and it opened a page inside its sandbox.
+    Ready,
+    Failed {
+        message: String,
+    },
 }
+
+impl BrowserStep {
+    pub fn running(&self) -> bool {
+        matches!(self, BrowserStep::Waiting | BrowserStep::Installing { .. })
+    }
+}
+
+/// The download, as the row says it (`machine_browser_install` there).
+const SIZE: &str = "132 MB";
 
 /// What this Mac is doing about it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -34,7 +55,8 @@ pub enum Allow {
     Failed(String),
 }
 
-/// How the row looks, in the mockup's five states.
+/// How the row looks, in the mockups' states (`navegador-liberar.html`,
+/// then `navegador-baixar.html`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Look {
     Todo,
@@ -72,6 +94,29 @@ pub fn words(machine: &str, step: &BrowserStep, allow: &Allow) -> (Look, &'stati
             "Navegador das tarefas",
             "Liberar uma vez como administrador".to_string(),
         ),
+        (BrowserStep::Missing, _) => (
+            Look::Todo,
+            "Navegador das tarefas",
+            format!("Falta instalar · {SIZE}"),
+        ),
+        (BrowserStep::Waiting, _) => (
+            Look::Running,
+            "Instalando o navegador",
+            "Na fila, depois dos agentes".to_string(),
+        ),
+        (BrowserStep::Installing { percent: 100.. }, _) => (
+            Look::Running,
+            "Instalando o navegador",
+            "Testando na máquina".to_string(),
+        ),
+        (BrowserStep::Installing { percent }, _) => (
+            Look::Running,
+            "Instalando o navegador",
+            format!("Baixando {SIZE} · {percent}%"),
+        ),
+        (BrowserStep::Failed { message }, _) => {
+            (Look::Todo, "O navegador não instalou", message.clone())
+        }
     }
 }
 
@@ -172,6 +217,47 @@ mod tests {
     }
 
     #[test]
+    fn the_download_says_what_its_mockup_says() {
+        let words = |step| words("VPS Hostinger", &step, &Allow::Idle);
+        assert_eq!(
+            words(BrowserStep::Installing { percent: 42 }),
+            (
+                Look::Running,
+                "Instalando o navegador",
+                "Baixando 132 MB · 42%".into()
+            )
+        );
+        assert_eq!(
+            words(BrowserStep::Installing { percent: 100 }).2,
+            "Testando na máquina"
+        );
+        assert_eq!(words(BrowserStep::Waiting).2, "Na fila, depois dos agentes");
+        assert_eq!(
+            words(BrowserStep::Missing),
+            (
+                Look::Todo,
+                "Navegador das tarefas",
+                "Falta instalar · 132 MB".into()
+            )
+        );
+        let failed = BrowserStep::Failed {
+            message: "A proteção do navegador não está liberada nesta máquina".into(),
+        };
+        assert_eq!(
+            words(failed),
+            (
+                Look::Todo,
+                "O navegador não instalou",
+                "A proteção do navegador não está liberada nesta máquina".into()
+            )
+        );
+        assert_eq!(
+            words(BrowserStep::Ready).2,
+            "Abre sites e o localhost na VPS Hostinger"
+        );
+    }
+
+    #[test]
     fn only_a_refused_login_asks_for_the_password() {
         let refused = |code: &str| ApiError::Refused {
             code: code.into(),
@@ -206,5 +292,13 @@ mod tests {
     fn the_machine_says_it_by_its_state() {
         let step: BrowserStep = serde_json::from_value(json!({ "state": "needsAdmin" })).unwrap();
         assert_eq!(step, BrowserStep::NeedsAdmin);
+        let step: BrowserStep =
+            serde_json::from_value(json!({ "state": "installing", "percent": 42 })).unwrap();
+        assert!(step.running());
+        let step: BrowserStep = serde_json::from_value(
+            json!({ "state": "failed", "message": "O download parou no meio" }),
+        )
+        .unwrap();
+        assert!(!step.running());
     }
 }

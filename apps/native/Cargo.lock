@@ -1849,6 +1849,7 @@ dependencies = [
  "uuid",
  "x11rb",
  "zbus",
+ "zip",
 ]
 
 [[package]]

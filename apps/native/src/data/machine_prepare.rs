@@ -64,7 +64,9 @@ pub struct Snapshot {
 
 impl Snapshot {
     pub fn running(&self) -> bool {
-        self.agents_running() || self.audio.as_ref().is_some_and(AudioStep::running)
+        self.agents_running()
+            || self.audio.as_ref().is_some_and(AudioStep::running)
+            || self.browser.as_ref().is_some_and(BrowserStep::running)
     }
 
     pub fn agents_running(&self) -> bool {
@@ -118,20 +120,33 @@ pub fn installable(provider_id: &str) -> bool {
     INSTALLABLE.contains(&provider_id)
 }
 
+/// What else the machine downloads, after the agents.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Extras {
+    /// What it needs to understand an attached audio.
+    pub audio: bool,
+    /// Its own browser, once its sandbox is allowed.
+    pub browser: bool,
+}
+
 impl DesktopApi {
     /// Asks this API's machine to install `agents` and take `git` as its
-    /// own when it has none, and with `audio` to get what it needs to
-    /// understand an attached one (`self` is a machine's API).
+    /// own when it has none, and `extras` (`self` is a machine's API).
     pub fn machine_prepare(
         &self,
         agents: &[String],
         git: Option<(String, String)>,
-        audio: bool,
+        extras: Extras,
     ) -> Result<Snapshot, ApiError> {
         let git = git.map(|(name, email)| json!({ "name": name, "email": email }));
         let value = self.post(
             "/api/v1/machine/prepare",
-            &json!({ "agents": agents, "git": git, "audio": audio }),
+            &json!({
+                "agents": agents,
+                "git": git,
+                "audio": extras.audio,
+                "browser": extras.browser,
+            }),
         )?;
         serde_json::from_value(value).map_err(|error| ApiError::Failed(error.to_string()))
     }
