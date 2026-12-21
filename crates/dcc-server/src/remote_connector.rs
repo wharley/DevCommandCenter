@@ -1352,6 +1352,8 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
         // What a machine keeps on (commands, AWS access) is the paired
         // desktop's "Sempre ligados".
         && (client == ClientKind::Desktop || !route.starts_with("/api/v1/machine/always-on"))
+        // The project's memory is shared between the person's computers.
+        && (client == ClientKind::Desktop || !route.starts_with("/api/v1/memory/exchange/"))
         && !route.starts_with("/api/v1/browser/bridge/")
         && !route.starts_with("/api/v1/computer/bridge/")
         && !route.starts_with("/api/v1/quick-composer/")
@@ -1932,6 +1934,8 @@ mod tests {
             "/api/v1/machine/sign-in/abc/code",
             "/api/v1/machine/always-on",
             "/api/v1/machine/always-on/abc/output",
+            "/api/v1/memory/exchange/read",
+            "/api/v1/memory/exchange/store",
         ] {
             assert!(path_allowed_for(route, ClientKind::Desktop));
             assert!(!path_allowed_for(route, ClientKind::Phone));

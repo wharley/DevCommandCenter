@@ -78,7 +78,7 @@ fn separators(locale: Locale) -> (char, char) {
 }
 
 /// The whole number with the language's grouping (`1.234` / `1,234`).
-fn grouped(value: u64, locale: Locale) -> String {
+pub fn grouped(value: u64, locale: Locale) -> String {
     let (group, _) = separators(locale);
     let digits = value.to_string();
     let mut out = String::new();

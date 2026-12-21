@@ -93,6 +93,8 @@ pub(in crate::screens::settings) struct Machines {
     pub(in crate::screens::settings) upkeep: super::machine_upkeep::Upkeep,
     /// "Sempre ligados": what each machine keeps up for its tasks.
     pub(in crate::screens::settings) always_on: super::always_on::AlwaysOn,
+    /// "Memória dos projetos": how the memory shared with each is.
+    pub(in crate::screens::settings) memory: super::memory::Memories,
     /// "Só como tela".
     pub(in crate::screens::settings) screen_only: crate::data::screen_only::ScreenOnly,
 }

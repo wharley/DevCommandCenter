@@ -106,6 +106,8 @@ mod machines;
 mod screen_only;
 mod servers;
 mod mcp;
+pub(crate) mod memory_exchange;
+mod memory_status;
 mod git_checkout;
 mod git_history_place;
 mod lsp_remote;
@@ -1413,6 +1415,8 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .merge(machines::routes())
         .merge(cli_updates::routes())
         .merge(always_on::routes())
+        .merge(memory_exchange::routes())
+        .merge(memory_status::routes())
         .merge(cli_upkeep::routes())
         .merge(git_checkout::routes())
         .merge(git_history_place::routes())

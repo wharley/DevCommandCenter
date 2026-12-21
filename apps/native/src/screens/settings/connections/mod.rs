@@ -21,6 +21,7 @@ pub(super) use machines::Reach;
 mod machine_route;
 mod machine_upkeep;
 mod machines;
+mod memory;
 mod relay;
 mod screen_only;
 mod servers;
@@ -170,6 +171,7 @@ impl Settings {
                     }
                     settings.poll_machine_health(cx);
                     settings.poll_always_on(cx);
+                    settings.poll_machine_memory(cx);
                     settings.load_ssh_routes(cx);
                     settings.load_missing_slots(cx);
                     // A server being added: its steps.

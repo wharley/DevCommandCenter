@@ -2,6 +2,7 @@ use dcc_core::domain::decision::DecisionEvaluation;
 
 mod agent_budget;
 mod ai_memory_export;
+mod memory_exchange;
 mod agent_conversation;
 mod agent_memory;
 mod agent_changes;

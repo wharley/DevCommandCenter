@@ -319,6 +319,7 @@ impl AiMemorySidecar {
             .arg(&data_dir)
             .args(["serve", "--transport", "http", "--bind"])
             .arg(format!("127.0.0.1:{port}"))
+            .envs(crate::ai_memory_secrets::setting(&data_dir))
             .stdin(Stdio::null())
             .stdout(Stdio::from(log_file))
             .stderr(Stdio::from(error_file))

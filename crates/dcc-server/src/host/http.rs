@@ -151,6 +151,8 @@ pub(crate) fn serve(
         crate::http_api::pr_watch::start(server.backend().clone());
         // Each paired machine's tasks, followed here for every reader.
         crate::http_api::machine_lists::start(server.backend().clone());
+        // The memory of the projects a machine also has.
+        crate::http_api::memory_exchange::start(server.backend().clone());
         remote
     };
     let listening = server.clone();

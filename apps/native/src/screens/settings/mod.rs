@@ -45,6 +45,8 @@ mod tests_always_on;
 #[cfg(test)]
 mod tests_machine_page;
 #[cfg(test)]
+mod tests_machine_memory;
+#[cfg(test)]
 mod tests_machine_ready;
 #[cfg(test)]
 mod tests_machine_health;
