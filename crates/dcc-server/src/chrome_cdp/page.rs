@@ -139,32 +139,11 @@ impl<'a> Page<'a> {
     }
 
     pub async fn press(&self, key: Key) -> Result<(), ChromeCdpError> {
-        let spec = key.spec();
         self.with_focus_emulation(async {
-            let mut down = json!({
-                "type": if spec.text.is_some() { "keyDown" } else { "rawKeyDown" },
-                "key": spec.key,
-                "code": spec.code,
-                "windowsVirtualKeyCode": spec.key_code,
-                "modifiers": spec.modifiers,
-            });
-            if let Some(text) = spec.text {
-                down["text"] = json!(text);
-                down["unmodifiedText"] = json!(text);
+            for event in key.events() {
+                self.call("Input.dispatchKeyEvent", event).await?;
             }
-            self.call("Input.dispatchKeyEvent", down).await?;
-            self.call(
-                "Input.dispatchKeyEvent",
-                json!({
-                    "type": "keyUp",
-                    "key": spec.key,
-                    "code": spec.code,
-                    "windowsVirtualKeyCode": spec.key_code,
-                    "modifiers": spec.modifiers,
-                }),
-            )
-            .await
-            .map(|_| ())
+            Ok(())
         })
         .await
     }
@@ -306,6 +285,30 @@ impl Key {
             text,
             modifiers,
         }
+    }
+
+    /// `Input.dispatchKeyEvent`'s down and up for this key.
+    pub(crate) fn events(self) -> [Value; 2] {
+        let spec = self.spec();
+        let mut down = json!({
+            "type": if spec.text.is_some() { "keyDown" } else { "rawKeyDown" },
+            "key": spec.key,
+            "code": spec.code,
+            "windowsVirtualKeyCode": spec.key_code,
+            "modifiers": spec.modifiers,
+        });
+        if let Some(text) = spec.text {
+            down["text"] = json!(text);
+            down["unmodifiedText"] = json!(text);
+        }
+        let up = json!({
+            "type": "keyUp",
+            "key": spec.key,
+            "code": spec.code,
+            "windowsVirtualKeyCode": spec.key_code,
+            "modifiers": spec.modifiers,
+        });
+        [down, up]
     }
 }
 

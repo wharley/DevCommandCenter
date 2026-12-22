@@ -31,6 +31,12 @@ impl NativeBrowserOpens {
         self.approved.receiver_count() > 0
     }
 
+    /// Listens as the Browser that opens them: the native app's stream, or
+    /// a machine's own browser (`machine_browser_host`).
+    pub fn subscribe(&self) -> broadcast::Receiver<Value> {
+        self.approved.subscribe()
+    }
+
     /// A request allowed elsewhere, for the native app to open; `false`
     /// when it is not listening.
     pub fn approved(&self, request: Value) -> bool {

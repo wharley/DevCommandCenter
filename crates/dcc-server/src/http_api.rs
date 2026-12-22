@@ -170,7 +170,8 @@ mod workspace_preview;
 mod workspace_tree;
 
 pub use browser_bridge::{
-    native_browser_bridge, BridgeOpKind, BridgeReply, BrowserFuture, DesktopBrowser, PageReport,
+    native_browser_bridge, BridgeOp, BridgeOpKind, BridgeReply, BrowserFuture, DesktopBrowser,
+    PageReport,
 };
 pub use browser_opens::native_browser_opens;
 pub use computer_bridge::{native_computer, DesktopComputer};

@@ -502,6 +502,12 @@ impl BrowserAgentRequestBroker {
         }
     }
 
+    /// The Browser meant to open it cannot (this machine's is not installed
+    /// or not allowed to run): the agent hears why at once, not in 5 minutes.
+    pub fn fail(&self, request_id: &str, message: &str) {
+        self.complete_if_pending(request_id, failed(message));
+    }
+
     fn lease_is_revoked(&self, session_id: &str, lease_id: &str) -> bool {
         self.revoked_leases
             .lock()
@@ -801,6 +807,27 @@ mod tests {
         assert_eq!(broker.pending_all().len(), 1);
         task.abort();
         let _ = task.await;
+        assert!(broker.pending_all().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_open_that_cannot_happen_tells_the_agent_why_at_once() {
+        let broker = BrowserAgentRequestBroker::default();
+        let waiting = broker.clone();
+        let task = tokio::spawn(async move {
+            waiting
+                .request_open(scope("lease"), "http://localhost:3000".into(), "ver".into())
+                .await
+        });
+        tokio::task::yield_now().await;
+        let id = broker.pending_all()[0].request_id.clone();
+        broker.fail(&id, "This machine's browser is not installed");
+        let result = tokio::time::timeout(Duration::from_secs(1), task)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(result.status, BrowserAgentOpenStatus::Failed);
+        assert_eq!(result.message.as_deref(), Some("This machine's browser is not installed"));
         assert!(broker.pending_all().is_empty());
     }
 

@@ -50,6 +50,8 @@ pub mod always_on;
 pub mod machine_audio;
 pub mod machine_browser;
 pub mod machine_browser_install;
+#[cfg(unix)]
+pub mod machine_browser_host;
 mod machine_download;
 pub mod machine_prepare;
 pub mod machine_sign_in;

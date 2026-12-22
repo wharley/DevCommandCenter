@@ -134,7 +134,7 @@ fn unpack(zip_path: &Path, into: &Path) -> Result<(), String> {
 }
 
 /// What a browser that did not open printed, as the person reads it.
-fn why_not(output: &str, root: bool) -> String {
+pub(crate) fn why_not(output: &str, root: bool) -> String {
     if root {
         return "O DCC desta máquina roda como root, e o navegador não abre protegido assim".into();
     }

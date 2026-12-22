@@ -7,7 +7,7 @@
 //! the menu bar and global shortcuts, and how it restarts.
 
 mod app;
-mod browser;
+pub(crate) mod browser;
 mod computer;
 mod http;
 pub mod keep_awake;
