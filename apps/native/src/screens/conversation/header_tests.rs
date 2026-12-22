@@ -602,6 +602,49 @@ fn a_narrow_header_shortens_the_title_instead_of_drawing_under_the_buttons(
 }
 
 #[gpui::test]
+fn a_narrow_header_shortens_the_machine_instead_of_drawing_it_under_the_buttons(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx, _events, _server) = open(cx, Vec::new());
+    view.update(cx, |view, cx| {
+        view.apply(
+            Rc::new(Conversation {
+                workspace_path: Some("dcc-machine://m-header/home/dcc/app".into()),
+                ..data()
+            }),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    let whole = cx.debug_bounds("header-machine").expect("the machine");
+    let buttons = |cx: &mut VisualTestContext| {
+        let first = cx.debug_bounds("header-resume").expect("the first button");
+        let bar = cx.debug_bounds("conversation-header").expect("the header");
+        bar.right() - first.left()
+    };
+    // Room for the buttons and little more than the machine's icon.
+    let room = buttons(cx) + gpui::px(16.0 + 12.0 + 50.0);
+    cx.simulate_resize(gpui::size(room, gpui::px(600.0)));
+    cx.run_until_parked();
+    let chip = cx.debug_bounds("header-machine").expect("the machine");
+    let resume = cx.debug_bounds("header-resume").expect("the first button");
+    assert!(
+        chip.right() <= resume.left(),
+        "the machine ends at {:?}, the buttons start at {:?}",
+        chip.right(),
+        resume.left()
+    );
+    assert!(
+        chip.size.width < whole.size.width && chip.size.width > gpui::px(30.0),
+        "whole {:?}, now {:?}, title {:?}",
+        whole.size.width,
+        chip.size.width,
+        cx.debug_bounds("header-title")
+            .map(|title| title.size.width)
+    );
+}
+
+#[gpui::test]
 fn away_from_the_end_a_button_takes_the_thread_back_down(cx: &mut TestAppContext) {
     let (view, cx, _events, _server) = open(cx, Vec::new());
     let prompts: Vec<String> = (0..40).map(|index| format!("Pergunta {index}")).collect();

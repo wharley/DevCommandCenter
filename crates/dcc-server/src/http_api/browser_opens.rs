@@ -16,12 +16,15 @@ const POLL: Duration = Duration::from_millis(500);
 
 pub struct NativeBrowserOpens {
     approved: broadcast::Sender<Value>,
+    /// Pages a machine's own browser opened for its agents.
+    shown: broadcast::Sender<Value>,
 }
 
 pub fn native_browser_opens() -> &'static NativeBrowserOpens {
     static OPENS: OnceLock<NativeBrowserOpens> = OnceLock::new();
     OPENS.get_or_init(|| NativeBrowserOpens {
         approved: broadcast::channel(16).0,
+        shown: broadcast::channel(16).0,
     })
 }
 
@@ -41,6 +44,16 @@ impl NativeBrowserOpens {
     /// when it is not listening.
     pub fn approved(&self, request: Value) -> bool {
         self.approved.send(request).is_ok()
+    }
+
+    /// A machine's own browser opened this page for an agent: said there by
+    /// that browser, and here once it arrives (with `machine`).
+    pub fn shown(&self, page: Value) {
+        let _ = self.shown.send(page);
+    }
+
+    pub fn subscribe_shown(&self) -> broadcast::Receiver<Value> {
+        self.shown.subscribe()
     }
 }
 
@@ -144,6 +157,8 @@ fn waiting(host: Option<&Arc<dyn DesktopBrowser>>) -> String {
             .into_iter()
             .filter_map(|click| serde_json::to_value(click).ok()),
     );
+    // Those of the paired machines' tasks, with the machine's name.
+    requests.extend(super::machine_requests::waiting_on_card());
     requests.sort_by_key(|request| request["expiresAtMs"].as_u64().unwrap_or(u64::MAX));
     Value::Array(requests).to_string()
 }
@@ -152,6 +167,7 @@ fn waiting(host: Option<&Arc<dyn DesktopBrowser>>) -> String {
 struct Watch {
     host: Option<Arc<dyn DesktopBrowser>>,
     approved: broadcast::Receiver<Value>,
+    shown: broadcast::Receiver<Value>,
     tick: tokio::time::Interval,
     last: Option<String>,
 }
@@ -165,6 +181,14 @@ async fn next_frame(mut watch: Watch) -> Option<(Result<Event, std::convert::Inf
                     return Some((Ok(event), watch));
                 }
                 Err(broadcast::error::RecvError::Lagged(_)) => {}
+                Err(broadcast::error::RecvError::Closed) => return None,
+            },
+            shown = watch.shown.recv() => match shown {
+                Ok(page) if page.get("machine").is_some() => {
+                    let event = Event::default().event("machine-opened").data(page.to_string());
+                    return Some((Ok(event), watch));
+                }
+                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
                 Err(broadcast::error::RecvError::Closed) => return None,
             },
             _ = watch.tick.tick() => {
@@ -187,6 +211,7 @@ async fn stream(
     let watch = Watch {
         host: backend.desktop_browser.get().cloned(),
         approved: native_browser_opens().approved.subscribe(),
+        shown: native_browser_opens().subscribe_shown(),
         tick,
         last: None,
     };
@@ -205,6 +230,7 @@ mod tests {
     async fn the_stream_owns_the_opens_while_it_listens() {
         let opens = NativeBrowserOpens {
             approved: broadcast::channel(4).0,
+            shown: broadcast::channel(4).0,
         };
         assert!(!opens.connected());
         assert!(
@@ -216,6 +242,7 @@ mod tests {
         let watch = Watch {
             host: None,
             approved: opens.approved.subscribe(),
+            shown: opens.subscribe_shown(),
             tick,
             last: None,
         };

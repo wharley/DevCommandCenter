@@ -214,6 +214,7 @@ async fn watch_machines(backend: Arc<HttpBackend>) {
                 for gone in known.iter().filter(|id| !paired.contains(*id)) {
                     following.remove(gone);
                     lists.forget(gone);
+                    machine_requests::gone(&backend, gone);
                     announce(&backend);
                 }
                 for machine in machines {
@@ -293,6 +294,7 @@ pub(crate) async fn read_list(backend: &Arc<HttpBackend>, machine: &str) -> bool
 }
 
 fn mark_away(backend: &Arc<HttpBackend>, machine: &str) {
+    machine_requests::gone(backend, machine);
     if lists().set(machine, |tasks| tasks.reach = Reach::Away) {
         announce(backend);
     }
@@ -311,6 +313,8 @@ async fn listen(backend: &Arc<HttpBackend>, machine: &str, stream: &str) -> bool
         tokio::time::sleep(EVERY).await;
         return false;
     };
+    // After listening, so nothing falls between the two.
+    machine_requests::read(backend, machine).await;
     loop {
         if !lists().paired(machine) {
             return true;
@@ -318,6 +322,14 @@ async fn listen(backend: &Arc<HttpBackend>, machine: &str, stream: &str) -> bool
         let changed = match tokio::time::timeout(EVERY, events.recv()).await {
             Ok(Some(StreamItem::Event(event))) if event.event == machine_alerts::EVENT => {
                 machine_alerts::receive(&backend.attention, machine, event.data);
+                false
+            }
+            Ok(Some(StreamItem::Event(event))) if event.event == "agent-requests" => {
+                machine_requests::receive(backend, machine, &event.data);
+                false
+            }
+            Ok(Some(StreamItem::Event(event))) if event.event == machine_requests::OPENED => {
+                machine_requests::opened(machine, event.data);
                 false
             }
             Ok(Some(StreamItem::Event(_))) => true,

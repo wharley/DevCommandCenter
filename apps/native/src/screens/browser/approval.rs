@@ -11,6 +11,8 @@
 //! A consequential click the agent wants on its task's page (`kind:
 //! "click"`) takes the same card, worded for the click: the button, the
 //! page, "Permitir clique"; it never answers itself.
+//! A paired machine's task asks here too: the card names the machine, whose
+//! own browser opens the page, and the shell only shows it.
 
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -37,6 +39,9 @@ pub type TitleOf = Rc<dyn Fn(&OpenRequest, &App) -> Option<String>>;
 pub enum ApprovalEvent {
     /// Allowed (here or elsewhere): open the task's Browser on it.
     Open(OpenRequest),
+    /// A machine's browser opened it by itself (allowed before, or on a
+    /// phone): its panel shows it if its conversation is on screen.
+    Show(OpenRequest),
 }
 
 pub struct BrowserApprovals {
@@ -144,6 +149,12 @@ impl BrowserApprovals {
                     cx.emit(ApprovalEvent::Open(request));
                 }
             }
+            // Once: the one allowed here is on its way to the screen.
+            OpensEvent::MachineOpened(request) => {
+                if self.opened.insert(request.request_id.clone()) {
+                    cx.emit(ApprovalEvent::Show(request));
+                }
+            }
         }
         cx.notify();
     }
@@ -226,7 +237,9 @@ impl BrowserApprovals {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    if answer.is_click() {
+                    if answer.on_machine() {
+                        api.machine_request_answer(&answer, allow)
+                    } else if answer.is_click() {
                         api.browser_click_answer(&answer, allow)
                     } else if allow {
                         api.browser_open_allow(&answer)
@@ -321,6 +334,7 @@ impl Render for BrowserApprovals {
         let conversation = (self.title_of)(&request, cx).unwrap_or(request.session_id.clone());
         let muted = colors.muted_foreground;
         let click = request.is_click();
+        let machine = request.on_machine().then(|| request.machine.clone());
         let text = |key: &str, cx: &App| {
             if click {
                 cx.t(&format!("browser.approval.click.{key}"))
@@ -343,7 +357,17 @@ impl Render for BrowserApprovals {
                     .child(Icon::new("shield-alert").size(16.0))
                     .child(text("title", cx)),
             )
-            .child(div().text_color(muted).child(text("description", cx)));
+            .child(
+                div()
+                    .text_color(muted)
+                    .child(match machine.clone().filter(|_| !click) {
+                        Some(machine) => cx.t_with(
+                            "browser.approval.descriptionMachine",
+                            &Args::default().with("machine", machine),
+                        ),
+                        None => text("description", cx),
+                    }),
+            );
         let destination = if click {
             Self::field(
                 cx.t("browser.approval.click.button"),
@@ -373,9 +397,13 @@ impl Render for BrowserApprovals {
                     .flex()
                     .flex_col()
                     .gap(px(4.0))
+                    .flex_shrink_0()
                     .text_color(muted)
                     .child(cx.t("browser.approval.conversation"))
-                    .child(cx.t("browser.approval.provider")),
+                    .child(cx.t("browser.approval.provider"))
+                    .when(machine.is_some(), |labels| {
+                        labels.child(cx.t("browser.approval.runsOn"))
+                    }),
             )
             .child(
                 div()
@@ -383,8 +411,24 @@ impl Render for BrowserApprovals {
                     .flex_col()
                     .gap(px(4.0))
                     .min_w_0()
-                    .child(div().font_weight(FontWeight::MEDIUM).child(conversation))
-                    .child(request.provider_id.clone()),
+                    .child(
+                        div()
+                            .font_weight(FontWeight::MEDIUM)
+                            .truncate()
+                            .child(conversation),
+                    )
+                    .child(request.provider_id.clone())
+                    .children(machine.map(|name| {
+                        div()
+                            .debug_selector(|| "browser-approval-machine".into())
+                            .flex()
+                            .items_center()
+                            .gap(px(5.0))
+                            .min_w_0()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(Icon::new("server").size(12.0))
+                            .child(div().min_w_0().truncate().child(name))
+                    })),
             );
         let reason = if click {
             Self::field(

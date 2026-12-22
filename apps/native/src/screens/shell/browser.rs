@@ -74,6 +74,17 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_browser_on(initial_url, false, window, cx);
+    }
+
+    /// `opened_there`: the task's machine is opening the page itself.
+    pub(super) fn open_browser_on(
+        &mut self,
+        initial_url: Option<String>,
+        opened_there: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let conversation = self.conversation.read(cx);
         let Some(task_id) = conversation.data().map(|data| data.task_id.clone()) else {
             return;
@@ -85,6 +96,7 @@ impl Shell {
             workspace_id: task_id,
             session_id,
             initial_url,
+            opened_there,
         };
         let pages = self.browser.pages.clone();
         let db_path = crate::data::loader::database_path();

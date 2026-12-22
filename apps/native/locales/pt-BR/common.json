@@ -6576,9 +6576,11 @@
     "approval": {
       "title": "Abrir uma página no navegador?",
       "description": "O agente solicitou esta página na conversa abaixo. Revise o destino exato antes de abri-la no navegador integrado do DCC. Faça login ali com sua própria sessão, se necessário.",
+      "descriptionMachine": "O agente solicitou esta página na conversa abaixo. Revise o destino exato antes de abri-la no navegador da {{machine}}. Os logins desse navegador ficam na máquina, separados dos deste Mac.",
       "destination": "Destino",
       "conversation": "Conversa",
       "provider": "Provedor",
+      "runsOn": "Roda em",
       "reason": "Motivo",
       "remaining": "A solicitação expira em {{time}}",
       "deny": "Negar",

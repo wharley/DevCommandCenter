@@ -8,8 +8,8 @@
 import {
 	agentRequestTitle,
 	allowBlocker,
+	browserOpenNotice,
 	BROWSER_CLICK_NOTICE,
-	BROWSER_HANDOFF_NOTICE,
 	COMPUTER_CONTROL_WARNING,
 	secondsLeft,
 	type AgentRequest,
@@ -86,7 +86,7 @@ export function AgentRequestCard({
 				</Text>
 			) : null}
 			{request.kind === "browserOpen" ? (
-				<Notice icon="monitor">{BROWSER_HANDOFF_NOTICE}</Notice>
+				<Notice icon={request.machine ? "server" : "monitor"}>{browserOpenNotice(request)}</Notice>
 			) : request.kind === "browserClick" ? (
 				<Notice icon="alert-triangle" strong>
 					{BROWSER_CLICK_NOTICE}
@@ -138,7 +138,7 @@ export function AgentRequestCard({
 	);
 }
 
-function Notice({ icon, strong, children }: { icon: "monitor" | "alert-triangle"; strong?: boolean; children: ReactNode }) {
+function Notice({ icon, strong, children }: { icon: "monitor" | "server" | "alert-triangle"; strong?: boolean; children: ReactNode }) {
 	const { color } = useTheme();
 	const styles = useStyles();
 	return (

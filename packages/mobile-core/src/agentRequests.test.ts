@@ -3,6 +3,8 @@ import {
 	agentRequestTitle,
 	agentRequestsForSession,
 	allowBlocker,
+	browserOpenNotice,
+	BROWSER_HANDOFF_NOTICE,
 	conflictOutcome,
 	outcomeText,
 	parseAgentRequests,
@@ -34,6 +36,13 @@ describe("agent requests", () => {
 		// An older desktop sends no apps to start checked.
 		expect(computer.kind === "computerControl" && computer.requestedBundleIds).toEqual([]);
 		expect(parseAgentRequests(null)).toEqual([]);
+	});
+
+	it("says where the page opens", () => {
+		const [here] = parseAgentRequests(wire);
+		expect(browserOpenNotice(here!)).toBe(BROWSER_HANDOFF_NOTICE);
+		const [there] = parseAgentRequests({ requests: [{ ...wire.requests[0], machine: "VPS", machineId: "m-1" }] });
+		expect(browserOpenNotice(there!)).toBe("A página abre no navegador da VPS.");
 	});
 
 	it("starts checked only at apps the request lists", () => {

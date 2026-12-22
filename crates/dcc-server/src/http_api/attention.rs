@@ -109,12 +109,28 @@ async fn watch_agent_requests(
 
 pub(super) async fn list_agent_requests(
     State(backend): State<Arc<HttpBackend>>,
+    Query(query): Query<super::machine_join::OwnQuery>,
 ) -> Json<Value> {
     let requests = match backend.agent_requests.get() {
         Some(source) => source.pending_detailed().await,
         None => Vec::new(),
     };
+    let mut requests: Vec<Value> = requests
+        .into_iter()
+        .filter_map(|request| serde_json::to_value(request).ok())
+        .collect();
+    // The paired machines' too, unless one of them is asking.
+    if !query.own() {
+        requests.extend(super::machine_requests::waiting());
+    }
     Json(json!({ "requests": requests }))
+}
+
+/// `by=desktop`: the person answered on the computer paired with this
+/// machine, not on a phone (what a late answer is told).
+#[derive(Debug, Default, Deserialize)]
+pub(super) struct AnsweredOn {
+    by: Option<String>,
 }
 
 fn valid_request_id(id: &str) -> bool {
@@ -129,21 +145,27 @@ pub(super) async fn respond_agent_request(
     State(backend): State<Arc<HttpBackend>>,
     device: Option<axum::Extension<PairedDeviceIdentity>>,
     Path(request_id): Path<String>,
+    Query(answered): Query<AnsweredOn>,
     Json(answer): Json<AgentRequestAnswer>,
-) -> Result<Json<Value>, HttpApiError> {
+) -> Result<Response, HttpApiError> {
     if !valid_request_id(&request_id) {
         return Err(HttpApiError::not_found("Esse pedido não está mais aberto."));
     }
-    let Some(source) = backend.agent_requests.get() else {
-        return Err(HttpApiError::not_found("Esse pedido não está mais aberto."));
-    };
-    let by = if device.is_some() {
+    let by = if device.is_some() && answered.by.as_deref() != Some("desktop") {
         AnswerOrigin::Phone
     } else {
         AnswerOrigin::Desktop
     };
+    if let Some(answered) =
+        super::machine_requests::answer(&backend, &request_id, &answer, by).await
+    {
+        return answered;
+    }
+    let Some(source) = backend.agent_requests.get() else {
+        return Err(HttpApiError::not_found("Esse pedido não está mais aberto."));
+    };
     match source.respond(&request_id, answer, by).await {
-        Ok(outcome) => Ok(Json(json!({ "ok": true, "outcome": outcome }))),
+        Ok(outcome) => Ok(Json(json!({ "ok": true, "outcome": outcome })).into_response()),
         Err(error) => Err(classify_agent_request_error(error)),
     }
 }

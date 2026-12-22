@@ -20,6 +20,8 @@ pub struct Tab {
     pub session: String,
     /// The desktop's lifecycle token, once the page is the task's Browser.
     pub token: Option<u64>,
+    /// Where an agent's open is taking it, until the page says something.
+    pub heading: Option<String>,
     pub used: Instant,
 }
 
@@ -117,6 +119,7 @@ mod tests {
             target_id: format!("T{n}"),
             session: format!("S{n}"),
             token: Some(n as u64),
+            heading: None,
             used,
         }
     }

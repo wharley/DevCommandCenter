@@ -18,6 +18,8 @@ type Base = {
 	providerId: string;
 	reason: string;
 	expiresAtMs: number;
+	/** The paired machine whose own browser it is about; null on the computer itself. */
+	machine: string | null;
 };
 
 export type AgentRequest =
@@ -40,6 +42,10 @@ export type AgentRequestOutcome = {
 
 export const BROWSER_HANDOFF_NOTICE =
 	"Login, MFA, CAPTCHA ou pagamento nessa página só podem ser feitos na tela do Mac.";
+/** Where the page opens: a machine's own browser, or the Mac's. */
+export function browserOpenNotice(request: AgentRequest): string {
+	return request.machine ? `A página abre no navegador da ${request.machine}.` : BROWSER_HANDOFF_NOTICE;
+}
 export const BROWSER_CLICK_NOTICE =
 	"O agente quer clicar num botão que pode enviar, pagar, publicar ou apagar algo. Vale só para este clique.";
 export const COMPUTER_CONTROL_WARNING =
@@ -62,6 +68,7 @@ function parseOne(raw: unknown): AgentRequest | null {
 		providerId: text(value.providerId) ?? "",
 		reason: text(value.reason) ?? "",
 		expiresAtMs: typeof value.expiresAtMs === "number" ? value.expiresAtMs : 0,
+		machine: text(value.machine),
 	};
 	if (value.kind === "browserOpen") {
 		const url = text(value.url);

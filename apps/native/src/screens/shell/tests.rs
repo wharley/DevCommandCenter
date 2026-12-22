@@ -634,6 +634,32 @@ fn an_allowed_open_goes_to_its_conversation_and_opens_the_browser_there(cx: &mut
     assert_eq!(url.as_deref(), Some("https://example.com/plans"));
     assert_eq!(approval.as_deref(), Some("r-1"));
     assert!(shell.read_with(cx, |shell, _| shell.browser.waiting.is_empty()));
+    // A page of a machine's task: only shown, never confirmed, and one
+    // already on screen stays as it is.
+    let before = shell.read_with(cx, |shell, _| {
+        shell.browser.open.as_ref().unwrap().surface.clone()
+    });
+    let opened = |session: &str| OpenRequest {
+        request_id: "r-9".into(),
+        workspace_id: "t".into(),
+        session_id: session.into(),
+        url: "http://localhost:3000/".into(),
+        machine: "Servidor".into(),
+        machine_id: "m-1".into(),
+        ..OpenRequest::default()
+    };
+    shell.update_in(cx, |shell, window, cx| {
+        shell.show_opened(opened("s-2"), window, cx);
+        assert!(shell.browser.open.as_ref().unwrap().surface == before);
+        let kept = shell.browser.open.take();
+        shell.show_opened(opened("s-1"), window, cx);
+        assert!(shell.browser.open.is_none(), "not the one on screen");
+        shell.show_opened(opened("s-2"), window, cx);
+        let shown = shell.browser.open.as_ref().expect("its panel");
+        assert!(shown.approval.is_none());
+        assert!(shown.surface.read(cx).request.opened_there);
+        shell.browser.open = kept;
+    });
     // The desktop knows that Browser: the open is confirmed once.
     let surface = shell.read_with(cx, |shell, _| {
         shell.browser.open.as_ref().unwrap().surface.clone()

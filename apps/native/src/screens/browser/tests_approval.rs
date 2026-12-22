@@ -52,8 +52,10 @@ fn host(
     let sink = opened.clone();
     cx.update(|_, cx| {
         cx.subscribe(&approvals, move |_, event: &ApprovalEvent, _| {
-            let ApprovalEvent::Open(request) = event;
-            sink.borrow_mut().push(request.request_id.clone());
+            sink.borrow_mut().push(match event {
+                ApprovalEvent::Open(request) => request.request_id.clone(),
+                ApprovalEvent::Show(request) => format!("show {}", request.request_id),
+            });
         })
         .detach();
     });
@@ -114,6 +116,77 @@ fn the_card_answers_and_the_shell_opens_what_was_allowed(cx: &mut TestAppContext
     assert_eq!(allow["sessionId"], "s-1");
     let ack: serde_json::Value = serde_json::from_str(&requests[2].1).unwrap();
     assert_eq!(ack["lifecycleToken"], 41);
+}
+
+#[gpui::test]
+fn a_machines_request_names_it_and_is_answered_there(cx: &mut TestAppContext) {
+    let (port, server) = fake_desktop_routes(vec![
+        (
+            "/api/v1/mobile/agent-requests/r-1/respond",
+            200,
+            "{}".into(),
+        ),
+        (
+            "/api/v1/mobile/agent-requests/bc-1/respond",
+            200,
+            "{}".into(),
+        ),
+    ]);
+    let (approvals, cx, opened) = host(cx, port);
+    let on_machine = |request: OpenRequest| OpenRequest {
+        machine: "Servidor de homologação do time de integrações".into(),
+        machine_id: "m-1".into(),
+        ..request
+    };
+    let apply = |cx: &mut VisualTestContext, event: OpensEvent| {
+        cx.update(|_, cx| approvals.update(cx, |approvals, cx| approvals.apply(event, cx)));
+        cx.run_until_parked();
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    };
+    let allow = |cx: &mut VisualTestContext| {
+        let button = cx
+            .debug_bounds("browser-approval-allow")
+            .expect("the button");
+        cx.simulate_click(button.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+    };
+    let asked = on_machine(request("r-1", "s-1", false));
+    apply(cx, OpensEvent::Waiting(vec![asked.clone()]));
+    let (card, name) = (
+        cx.debug_bounds("browser-approval").expect("the card"),
+        cx.debug_bounds("browser-approval-machine")
+            .expect("Roda em"),
+    );
+    assert!(name.right() <= card.right(), "a long name stays inside");
+    allow(cx);
+    // Allowed here: the shell goes to it, once, however the machine says so.
+    apply(cx, OpensEvent::Waiting(Vec::new()));
+    apply(cx, OpensEvent::MachineOpened(asked));
+    // One the machine opened by itself.
+    apply(
+        cx,
+        OpensEvent::MachineOpened(on_machine(request("r-2", "s-1", true))),
+    );
+    assert_eq!(*opened.borrow(), ["r-1", "show r-2"]);
+    // A consequential click there: answered there too, opening nothing.
+    apply(
+        cx,
+        OpensEvent::Waiting(vec![on_machine(OpenRequest {
+            kind: "click".into(),
+            label: "Finalizar compra".into(),
+            ..request("bc-1", "s-1", false)
+        })]),
+    );
+    assert!(cx.debug_bounds("browser-approval-machine").is_some());
+    allow(cx);
+    assert_eq!(opened.borrow().len(), 2);
+    let answers = server.join().unwrap();
+    assert_eq!(answers.len(), 2);
+    for (_, body) in answers {
+        let body: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(body["allow"], true);
+    }
 }
 
 #[gpui::test]

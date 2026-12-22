@@ -238,10 +238,28 @@ pub fn report(event: &Value, target: &str, url: &mut String) -> Option<PageRepor
 }
 
 /// A title worth reporting from `Target.targetInfoChanged` (Chrome names
-/// an untitled page by its address).
+/// a page still without a title by its address, whole or as its address bar
+/// shortens it).
 pub fn title(info: &Value) -> Option<String> {
+    fn short(address: &str) -> &str {
+        let address = address.split_once("://").map_or(address, |(_, rest)| rest);
+        address
+            .strip_prefix("www.")
+            .unwrap_or(address)
+            .trim_end_matches('/')
+    }
     let title = info["title"].as_str()?.trim();
-    (!title.is_empty() && Some(title) != info["url"].as_str()).then(|| title.to_string())
+    let address = info["url"].as_str().unwrap_or_default();
+    (!title.is_empty() && short(title) != short(address)).then(|| title.to_string())
+}
+
+/// The page's title as it is now, empty when it has none.
+pub async fn read_title(cdp: &PipeCdp, session: &str) -> Option<String> {
+    let script = "document.title".to_string();
+    let raw = run(cdp, session, BridgeOpKind::Eval { script })
+        .await?
+        .ok()?;
+    serde_json::from_str(&raw).ok()
 }
 
 /// `Page.handleJavaScriptDialog` for a dialog the page opened: nobody sees
@@ -327,6 +345,10 @@ mod tests {
         );
         assert_eq!(
             title(&json!({ "title": "https://ex.com/", "url": "https://ex.com/" })),
+            None
+        );
+        assert_eq!(
+            title(&json!({ "title": "ex.com", "url": "https://www.ex.com/" })),
             None
         );
         assert_eq!(title(&json!({ "title": " ", "url": "x" })), None);

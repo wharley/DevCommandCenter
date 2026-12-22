@@ -124,6 +124,7 @@ mod task_action;
 pub(crate) mod machine_lists;
 mod machine_join;
 mod machine_alerts;
+mod machine_requests;
 mod machine_attachments;
 mod mcp_own_client;
 mod rules_checkout;
@@ -285,6 +286,9 @@ enum HttpStreamPayload {
     /// `event: attention`: a moment that notifies phones, for the computer
     /// that asked for them (`machine_alerts`).
     Attention(Value),
+    /// `event: browser-opened`: this machine's own Browser opened a page
+    /// for an agent, for the computer paired with it (`machine_requests`).
+    BrowserOpened(Value),
 }
 
 impl HttpStreamItem {
@@ -526,6 +530,7 @@ impl HttpBackend {
             self.events.clone(),
             self.recent_alerts.clone(),
         );
+        machine_requests::relay_opened(self.events.clone());
     }
 
     fn remote(&self) -> Option<Arc<RemoteHub>> {
@@ -2459,6 +2464,13 @@ fn events_stream_frame(
                 // Only for who asked.
                 HttpStreamPayload::Attention(alert) => {
                     return alerts.then(|| machine_alerts::frame(alert));
+                }
+                HttpStreamPayload::BrowserOpened(page) => {
+                    return alerts.then(|| {
+                        Event::default()
+                            .event(machine_requests::OPENED)
+                            .data(page.to_string())
+                    });
                 }
             };
             if session_filter.is_some() && event.session_id() != session_filter {

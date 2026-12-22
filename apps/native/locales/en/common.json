@@ -6576,9 +6576,11 @@
     "approval": {
       "title": "Open a browser page?",
       "description": "The agent requested this page in the conversation below. Review the exact destination before opening it in the integrated DCC Browser. Sign in there with your own session if needed.",
+      "descriptionMachine": "The agent requested this page in the conversation below. Review the exact destination before opening it in the browser on {{machine}}. That browser's sign-ins stay on the machine, separate from this Mac's.",
       "destination": "Destination",
       "conversation": "Conversation",
       "provider": "Provider",
+      "runsOn": "Runs on",
       "reason": "Reason",
       "remaining": "Request expires in {{time}}",
       "deny": "Deny",

@@ -31,6 +31,9 @@ pub struct MachinePage {
     /// Opened on the first start only: the address asked for, and where a
     /// tab showing nothing yet goes.
     start: RefCell<Option<(Option<String>, Option<String>)>>,
+    /// The address it was opened for: where it goes if the machine was out
+    /// of reach before showing anything.
+    asked: Option<String>,
     /// The page's size, the panel's in logical pixels.
     size: Cell<Option<(u32, u32)>>,
     shown: Cell<bool>,
@@ -46,6 +49,7 @@ impl MachinePage {
     ) -> Self {
         let (jobs, queue) = mpsc::channel::<Job>();
         let sender = scope.clone();
+        let asked = url.clone().or_else(|| fallback.clone());
         std::thread::spawn(move || run_jobs(&sender, &queue));
         Self {
             scope,
@@ -53,6 +57,7 @@ impl MachinePage {
             events,
             url: RefCell::new(None),
             start: RefCell::new(Some((url, fallback))),
+            asked,
             size: Cell::new(None),
             shown: Cell::new(false),
             viewer: RefCell::new(None),
@@ -86,7 +91,7 @@ impl MachinePage {
     /// kept it, else on `last` (the machine closed it meanwhile).
     pub fn rewatch(&self, last: Option<String>) {
         self.viewer.borrow_mut().take();
-        *self.start.borrow_mut() = Some((None, last));
+        *self.start.borrow_mut() = Some((None, last.or_else(|| self.asked.clone())));
         self.watch();
     }
 }

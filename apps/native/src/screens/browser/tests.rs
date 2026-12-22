@@ -46,6 +46,7 @@ pub(super) fn open<'a>(
         workspace_id: "w-1".into(),
         session_id: Some("s-1".into()),
         initial_url: initial_url.map(str::to_string),
+        opened_there: false,
     };
     let make = factory(pages);
     let db = db.to_path_buf();

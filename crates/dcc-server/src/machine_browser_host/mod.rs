@@ -14,6 +14,7 @@ mod launch;
 mod page;
 mod person;
 mod pipe;
+mod reports;
 pub mod stream;
 mod tabs;
 mod views;
@@ -79,6 +80,7 @@ struct Running {
 
 struct Host {
     desktop: HostBrowser,
+    reports: reports::Reports,
     home: PathBuf,
     running: Option<Running>,
     tabs: Tabs,
@@ -94,6 +96,7 @@ struct Host {
 impl Host {
     fn new(desktop: HostBrowser, home: PathBuf) -> Self {
         Self {
+            reports: reports::Reports::new(desktop.clone()),
             desktop,
             home,
             running: None,
@@ -182,8 +185,18 @@ impl Host {
         };
         tab.used = Instant::now();
         let session = tab.session.clone();
+        let desktop = self.desktop.clone();
         tokio::spawn(async move {
+            let reads = matches!(op.kind, crate::http_api::BridgeOpKind::Eval { .. });
             if let Some(answer) = page::run(&cdp, &session, op.kind).await {
+                // The agent reads the page with its title as it is now: the
+                // browser does not say when a page names itself.
+                if reads && answer.is_ok() {
+                    if let Some(title) = page::read_title(&cdp, &session).await {
+                        let title = crate::http_api::PageReport::Title { title };
+                        let _ = desktop.report(op.token, title).await;
+                    }
+                }
                 let reply = match answer {
                     Ok(raw) => BridgeReply {
                         ok: true,
@@ -239,6 +252,15 @@ impl Host {
         tab.token = Some(token);
         tab.used = Instant::now();
         let session = tab.session.clone();
+        // A panel that comes to watch right now finds the page it is going
+        // to, and does not send the tab anywhere else.
+        tab.heading = Some(request.url.clone());
+        native_browser_opens().shown(json!({
+            "requestId": request.request_id,
+            "workspaceId": request.workspace_id,
+            "sessionId": request.session_id,
+            "url": request.url,
+        }));
         // Its load comes back as events; a slow server holds no other task.
         if let Some(cdp) = self.running.as_ref().map(|running| running.cdp.clone()) {
             let url = request.url.clone();
@@ -375,6 +397,7 @@ impl Host {
                 target_id: target,
                 session,
                 token: None,
+                heading: None,
                 used: Instant::now(),
             },
         );
@@ -485,13 +508,15 @@ impl Host {
             let Some(report) = page::report(&event, &target, url) else {
                 return;
             };
+            if url != "about:blank" {
+                if let Some(tab) = self.tabs.get_mut(&scope) {
+                    tab.heading = None;
+                }
+            }
             self.watched_report(&scope, &report);
             self.watched_failure(&scope, &target, &event);
             if let Some(token) = token {
-                let desktop = self.desktop.clone();
-                tokio::spawn(async move {
-                    let _ = desktop.report(token, report).await;
-                });
+                self.reports.send(token, report);
             }
             return;
         }
@@ -531,16 +556,13 @@ impl Host {
                     return;
                 };
                 let token = self.tabs.get_mut(&scope).and_then(|tab| tab.token);
-                if let Some(title) = page::title(info) {
-                    self.watched_report(&scope, &crate::http_api::PageReport::Title { title });
-                }
-                if let (Some(title), Some(token)) = (page::title(info), token) {
-                    let desktop = self.desktop.clone();
-                    tokio::spawn(async move {
-                        let _ = desktop
-                            .report(token, crate::http_api::PageReport::Title { title })
-                            .await;
-                    });
+                let Some(title) = page::title(info) else {
+                    return;
+                };
+                let report = crate::http_api::PageReport::Title { title };
+                self.watched_report(&scope, &report);
+                if let Some(token) = token {
+                    self.reports.send(token, report);
                 }
             }
             "Target.targetDestroyed" | "Target.targetCrashed" => {
@@ -625,17 +647,7 @@ mod tests {
     }
 
     async fn title(cdp: &pipe::PipeCdp, session: &str) -> String {
-        let raw = page::run(
-            cdp,
-            session,
-            BridgeOpKind::Eval {
-                script: "document.title".into(),
-            },
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        serde_json::from_str(&raw).unwrap()
+        page::read_title(cdp, session).await.unwrap()
     }
 
     /// Run on the machine itself, once "Preparar a máquina" installed it:

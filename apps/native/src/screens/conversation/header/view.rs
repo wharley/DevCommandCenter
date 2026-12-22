@@ -304,6 +304,7 @@ pub(crate) fn header(view: &ConversationView, cx: &mut Context<ConversationView>
                         .flex()
                         .min_w_0()
                         .flex_1()
+                        .overflow_hidden()
                         .items_center()
                         .gap(px(8.0))
                         .children(badge)

@@ -32,9 +32,18 @@ pub struct OpenRequest {
     /// otherwise.
     pub kind: String,
     pub label: String,
+    /// The paired machine whose task asked, by name and id: its own
+    /// browser opens the page there. Empty for this Mac's tasks.
+    pub machine: String,
+    pub machine_id: String,
 }
 
 impl OpenRequest {
+    /// Asked by a paired machine's task: the machine opens it.
+    pub fn on_machine(&self) -> bool {
+        !self.machine_id.is_empty()
+    }
+
     /// A consequential click, not an open.
     pub fn is_click(&self) -> bool {
         self.kind == "click"
@@ -47,6 +56,8 @@ pub enum OpensEvent {
     Waiting(Vec<OpenRequest>),
     /// Allowed elsewhere (a phone, the desktop's panel): open it.
     Approved(OpenRequest),
+    /// A machine's browser opened this page for its task's agent.
+    MachineOpened(OpenRequest),
 }
 
 /// The stream's events, one at a time; `None` once it ends.
@@ -56,11 +67,15 @@ pub struct OpensStream {
 }
 
 impl OpensStream {
-    /// Parses one frame (`open-requests`, `open-approved`; others skipped).
+    /// Parses one frame (`open-requests`, `open-approved`, `machine-opened`;
+    /// others skipped).
     pub fn event(name: &str, data: &str) -> Option<OpensEvent> {
         match name {
             "open-requests" => serde_json::from_str(data).ok().map(OpensEvent::Waiting),
             "open-approved" => serde_json::from_str(data).ok().map(OpensEvent::Approved),
+            "machine-opened" => serde_json::from_str(data)
+                .ok()
+                .map(OpensEvent::MachineOpened),
             _ => None,
         }
     }
@@ -138,6 +153,22 @@ impl DesktopApi {
                 "workspaceId": request.workspace_id,
                 "sessionId": request.session_id,
             }),
+        )
+        .map(|_| ())
+    }
+
+    /// The answer to a machine's request: this Mac's server takes it there.
+    pub fn machine_request_answer(
+        &self,
+        request: &OpenRequest,
+        allow: bool,
+    ) -> Result<(), ApiError> {
+        self.post(
+            &format!(
+                "/api/v1/mobile/agent-requests/{}/respond",
+                encode(&request.request_id)
+            ),
+            &json!({ "allow": allow }),
         )
         .map(|_| ())
     }

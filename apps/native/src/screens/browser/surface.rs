@@ -39,6 +39,9 @@ pub struct BrowserRequest {
     pub session_id: Option<String>,
     /// An address to open (a local server found in a terminal), else the last.
     pub initial_url: Option<String>,
+    /// The task's machine is opening `initial_url` itself: the panel only
+    /// watches it.
+    pub opened_there: bool,
 }
 
 pub enum BrowserEvent {
@@ -254,7 +257,7 @@ impl BrowserSurface {
             return;
         };
         if let Some(machine) = self.machine_id.clone() {
-            let explicit = self.request.initial_url.is_some();
+            let explicit = self.request.initial_url.is_some() && !self.request.opened_there;
             self.open_machine_page(machine, url, explicit, cx);
             return;
         }

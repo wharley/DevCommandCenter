@@ -3,6 +3,8 @@
 //! Browser on the request's page; when the desktop knows that Browser, its
 //! lifecycle token confirms the open (`handleBrowserOpened`). One waiting
 //! open per conversation: a newer one replaces it (`enqueueBrowserOpen`).
+//! A machine's task has its page opened by the machine: here its panel only
+//! comes to show it, and nothing is confirmed.
 
 use std::rc::Rc;
 
@@ -50,10 +52,14 @@ pub(super) fn new_approvals(
         crate::data::desktop_api::DesktopApi::load()
     };
     let approvals = cx.new(|cx| BrowserApprovals::new(api, title_of, cx));
-    let events = cx.subscribe_in(&approvals, window, |shell, _, event, window, cx| {
-        let ApprovalEvent::Open(request) = event;
-        shell.open_approved(request.clone(), window, cx);
-    });
+    let events = cx.subscribe_in(
+        &approvals,
+        window,
+        |shell, _, event, window, cx| match event {
+            ApprovalEvent::Open(request) => shell.open_approved(request.clone(), window, cx),
+            ApprovalEvent::Show(request) => shell.show_opened(request.clone(), window, cx),
+        },
+    );
     let shown = cx.observe_in(conversation, window, |shell, conversation, window, cx| {
         let session = conversation.read(cx).shown_session();
         shell.browser_approvals.update(cx, |approvals, cx| {
@@ -89,6 +95,42 @@ impl Shell {
         self.open_waiting_browser(window, cx);
     }
 
+    /// A machine's browser opened a page for its task by itself: its panel
+    /// shows it when its conversation is on screen, and takes nobody there.
+    pub(super) fn show_opened(
+        &mut self,
+        request: OpenRequest,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let on_screen = {
+            let view = self.conversation.read(cx);
+            view.data().map(|data| data.task_id.as_str()) == Some(request.workspace_id.as_str())
+                && view.shown_session().as_deref() == Some(request.session_id.as_str())
+        };
+        if on_screen {
+            self.show_machine_page(&request, window, cx);
+        }
+    }
+
+    /// The panel on the page its machine is opening; one already there
+    /// follows it by itself.
+    fn show_machine_page(
+        &mut self,
+        request: &OpenRequest,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let there = self.browser.open.as_ref().is_some_and(|open| {
+            let shown = &open.surface.read(cx).request;
+            shown.workspace_id == request.workspace_id
+                && shown.session_id.as_deref() == Some(request.session_id.as_str())
+        });
+        if !there {
+            self.open_browser_on(Some(request.url.clone()), true, window, cx);
+        }
+    }
+
     /// The conversation on screen has an allowed open waiting: its Browser.
     fn open_waiting_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.browser.waiting.is_empty() {
@@ -113,6 +155,10 @@ impl Shell {
             return;
         };
         let request = self.browser.waiting.remove(index);
+        if request.on_machine() {
+            self.show_machine_page(&request, window, cx);
+            return;
+        }
         self.open_browser(Some(request.url.clone()), window, cx);
         if let Some(open) = self.browser.open.as_mut() {
             open.approval = Some(request);

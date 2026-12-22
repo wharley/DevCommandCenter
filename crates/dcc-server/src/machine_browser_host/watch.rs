@@ -127,13 +127,17 @@ impl Host {
         let (cdp, session) = self
             .page_of(&scope)
             .ok_or_else(|| failed("browser is not open".into()))?;
+        // On its way to a page an agent opened: nothing else goes there.
+        let mut heading = None;
         if let Some(tab) = self.tabs.get_mut(&scope) {
             tab.used = Instant::now();
+            heading = tab.heading.clone();
         }
-        let blank = self
-            .urls
-            .get(&session)
-            .is_none_or(|shown| shown.is_empty() || shown == "about:blank");
+        let blank = heading.is_none()
+            && self
+                .urls
+                .get(&session)
+                .is_none_or(|shown| shown.is_empty() || shown == "about:blank");
         let url = url.or(fallback.filter(|_| blank));
         // The panel's page is the task's Browser, as the Mac's is once
         // shown: the agent may use it when the person arms its control.
@@ -167,6 +171,9 @@ impl Host {
                     Some(&session),
                 )
                 .await;
+        } else if let Some(url) = heading {
+            self.views
+                .send(&scope, "page", json!({ "url": url, "loading": true }));
         } else if let Some(url) = self.urls.get(&session).filter(|url| !url.is_empty()) {
             self.views
                 .send(&scope, "page", json!({ "url": url, "loading": false }));

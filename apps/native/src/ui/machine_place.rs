@@ -8,7 +8,8 @@ use super::Icon;
 use crate::data::machine_places::Place;
 use crate::theme::ActiveTheme;
 
-/// `name` with the machine's icon, at the text size of the line it is in.
+/// `name` with the machine's icon, at the text size of the line it is in;
+/// the name is cut where the line lets the tag shrink.
 pub fn machine_tag(place: &Place, name: impl Into<SharedString>, size: f32, cx: &App) -> Div {
     let colors = &cx.theme().colors;
     let color = if place.connected {
@@ -32,5 +33,11 @@ pub fn machine_tag(place: &Place, name: impl Into<SharedString>, size: f32, cx: 
             .size(size + 1.0)
             .stroke(1.8),
         )
-        .child(div().text_size(px(size)).child(name.into()))
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_size(px(size))
+                .child(name.into()),
+        )
 }
