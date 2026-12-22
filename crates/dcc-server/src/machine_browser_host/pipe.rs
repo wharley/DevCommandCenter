@@ -24,13 +24,17 @@ pub const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 /// A screenshot of a 2x page is a few MB; nothing DCC asks for is near this.
 const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
 
-/// What DCC sends its own browser: the page operations, the tabs and the
-/// page's events. Nothing that reads or changes cookies, storage or the
-/// network, and no download or file access.
+/// What DCC sends its own browser: the page operations, the tabs, the
+/// page's events and its picture for a watching panel. Nothing that reads
+/// or changes cookies, storage or the network. Files only through DCC's own
+/// folders: downloads land in one, and a file field gets only what the
+/// person sent (`files.rs`).
 const ALLOWED_METHODS: &[&str] = &[
     "Browser.close",
     "Browser.getVersion",
     "Browser.grantPermissions",
+    "Browser.setDownloadBehavior",
+    "DOM.setFileInputFiles",
     "Emulation.setDeviceMetricsOverride",
     "Emulation.setFocusEmulationEnabled",
     "Emulation.setUserAgentOverride",
@@ -43,7 +47,11 @@ const ALLOWED_METHODS: &[&str] = &[
     "Page.handleJavaScriptDialog",
     "Page.navigate",
     "Page.reload",
+    "Page.screencastFrameAck",
+    "Page.setInterceptFileChooserDialog",
     "Page.setLifecycleEventsEnabled",
+    "Page.startScreencast",
+    "Page.stopScreencast",
     "Runtime.evaluate",
     "Target.attachToTarget",
     "Target.closeTarget",
@@ -319,11 +327,14 @@ while True:
     #[test]
     fn the_list_is_sorted_so_lookup_is_exact() {
         assert!(ALLOWED_METHODS.windows(2).all(|pair| pair[0] < pair[1]));
+        // Cookies, storage and the network stay out of reach; files only
+        // through DCC's folders, set by the host itself.
         for method in [
             "Network.getCookies",
             "Storage.getCookies",
-            "Browser.setDownloadBehavior",
             "Fetch.enable",
+            "Page.setDownloadBehavior",
+            "IO.read",
         ] {
             assert!(!is_allowed(method), "{method}");
         }

@@ -97,6 +97,8 @@ mod cli_upkeep;
 mod machine_clone;
 mod machine_forward;
 mod task_delete;
+#[cfg(unix)]
+mod machine_browser_person;
 mod machine_health;
 mod machine_browser_allow;
 mod machine_prepare;
@@ -1442,6 +1444,7 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .merge(machine_upkeep::routes())
         .merge(screen_only::routes())
         .merge(task_delete::routes())
+        .merge(machine_browser_person_routes())
         .merge(servers::routes())
         .merge(pull_request_hub::routes())
         .merge(issue_hub::routes());
@@ -8327,4 +8330,12 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
+}
+
+/// The person's side of this machine's browser, where one can run.
+fn machine_browser_person_routes() -> Router<HttpState> {
+    #[cfg(unix)]
+    return machine_browser_person::routes();
+    #[cfg(not(unix))]
+    Router::new()
 }

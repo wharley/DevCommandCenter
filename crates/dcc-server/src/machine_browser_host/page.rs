@@ -54,6 +54,12 @@ pub async fn create(
     if let Some(identity) = identity {
         on("Emulation.setUserAgentOverride", identity.clone()).await?;
     }
+    // A file field asks the person watching (nobody sees a dialog here).
+    on(
+        "Page.setInterceptFileChooserDialog",
+        json!({ "enabled": true }),
+    )
+    .await?;
     Ok((target, session))
 }
 
@@ -121,16 +127,21 @@ pub async fn run(
             }
             None => Err("browser keyboard input could not be delivered".to_string()),
         }),
-        // At CSS size (1280×800, half the 2x drawing), what an agent's eyes
-        // read best.
+        // At CSS size (half the 2x drawing), what an agent's eyes read best;
+        // the page is as large as the panel watching it.
         BridgeOpKind::Snapshot => Some(
-            call(
-                "Page.captureScreenshot",
-                json!({
-                    "format": "png",
-                    "clip": { "x": 0, "y": 0, "width": VIEWPORT.0, "height": VIEWPORT.1, "scale": 1.0 / SCALE },
-                }),
-            )
+            async {
+                let metrics = call("Page.getLayoutMetrics", json!({})).await?;
+                let (width, height) = viewport(&metrics);
+                call(
+                    "Page.captureScreenshot",
+                    json!({
+                        "format": "png",
+                        "clip": { "x": 0, "y": 0, "width": width, "height": height, "scale": 1.0 / SCALE },
+                    }),
+                )
+                .await
+            }
             .await
             .map_err(|error| error.to_string())
             .and_then(|shot| {

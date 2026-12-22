@@ -27,7 +27,6 @@ mod help;
 mod history;
 pub mod layout;
 mod menu_bar;
-mod machine_port;
 mod merge;
 mod notes;
 mod onboarding;
@@ -671,8 +670,9 @@ impl Shell {
                     stage.show_problems_at(root, path, line, window, cx)
                 });
             }
+            // A machine task's address opens in the machine's own browser.
             crate::screens::conversation::ConversationEvent::OpenBrowserAt(url) => {
-                self.open_task_url(url.clone(), window, cx)
+                self.open_browser(Some(url.clone()), window, cx)
             }
             // `openPreferredTerminal`: the worktree, else the project.
             crate::screens::conversation::ConversationEvent::OpenTerminal => {

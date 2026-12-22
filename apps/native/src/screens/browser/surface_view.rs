@@ -191,7 +191,10 @@ impl BrowserSurface {
             .bg(colors.background.opacity(0.95))
             .px(px(10.0))
             .child(self.address_bar(cx))
-            .child(self.sessions_button(cx))
+            // The machine keeps its own logins.
+            .when(self.machine.is_none(), |header| {
+                header.child(self.sessions_button(cx))
+            })
             .child(self.send_button(cx))
             .children(self.agent_pill(cx))
             .children(self.audit_button(cx))
@@ -214,6 +217,8 @@ impl BrowserSurface {
                 .into_any_element()
         } else if let Some(capture) = self.evidence_strip(cx) {
             capture
+        } else if let Some(machine) = self.machine_strip(cx) {
+            machine
         } else if self.loading {
             div()
                 .flex()
@@ -299,8 +304,13 @@ impl Render for BrowserSurface {
                     .min_w_0()
                     .overflow_hidden()
                     .bg(gpui::white())
-                    .child(Viewport {
-                        surface: cx.entity(),
+                    .child(if self.machine.is_some() {
+                        self.machine_viewport(cx)
+                    } else {
+                        Viewport {
+                            surface: cx.entity(),
+                        }
+                        .into_any_element()
                     }),
             )
     }

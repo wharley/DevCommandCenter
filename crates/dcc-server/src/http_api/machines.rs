@@ -27,9 +27,12 @@ pub(super) fn routes() -> Router<HttpState> {
         .route("/api/v1/machines", get(list))
         .route("/api/v1/machines/pair", post(pair))
         .route("/api/v1/machines/:id", axum::routing::delete(remove))
+        // As much as the machine's channel carries in one request (a file
+        // for a page in its browser).
         .route(
             "/api/v1/machines/:id/proxy/*rest",
-            axum::routing::any(proxy),
+            axum::routing::any(proxy)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024)),
         )
         .route(
             "/api/v1/machines/:id/terminals/events/stream",
@@ -37,6 +40,10 @@ pub(super) fn routes() -> Router<HttpState> {
         )
         .route("/api/v1/machines/:id/lsp/events/stream", get(lsp_stream))
         .route("/api/v1/machines/:id/events/stream", get(events_stream))
+        .route(
+            "/api/v1/machines/:id/machine/browser/view",
+            get(browser_view),
+        )
 }
 
 fn operator(device: &Option<axum::Extension<PairedDeviceIdentity>>) -> Result<(), HttpApiError> {
@@ -235,6 +242,23 @@ async fn lsp_stream(
     operator(&device)?;
     let client = url::form_urlencoded::byte_serialize(query.client.as_bytes()).collect::<String>();
     let path = format!("{}?client={client}", crate::lsp_host::STREAM_PATH);
+    follow(&backend, &id, path).await
+}
+
+/// A task's page in the machine's browser, as a picture for this app's
+/// Browser panel (`machine_browser_host::stream`), asked as it came.
+async fn browser_view(
+    State(backend): State<Arc<HttpBackend>>,
+    device: Option<axum::Extension<PairedDeviceIdentity>>,
+    Path(id): Path<String>,
+    axum::extract::RawQuery(query): axum::extract::RawQuery,
+) -> Result<MachineEvents, HttpApiError> {
+    operator(&device)?;
+    let path = format!(
+        "{}?{}",
+        crate::machine_browser_host::stream::VIEW_PATH,
+        query.unwrap_or_default()
+    );
     follow(&backend, &id, path).await
 }
 

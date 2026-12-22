@@ -51,6 +51,8 @@ pub enum BrowserEvent {
     Ready(u64),
     /// Its agent ran an operation on the page (the task's row shows it).
     AgentAtWork,
+    /// "Abrir Preparar a máquina": the machine whose browser is not ready.
+    PrepareMachine(String),
 }
 
 /// Each Browser opened is a lifecycle of its own (the map ids say which).
@@ -111,6 +113,9 @@ pub struct BrowserSurface {
     pub(super) evidence_busy: bool,
     pub(super) _evidence: Option<Task<()>>,
     pub(super) _evidence_tick: Option<Task<()>>,
+    /// The machine a machine task's page lives on (its picture shows here).
+    pub(super) machine_id: Option<String>,
+    pub machine: Option<super::machine_view::MachineState>,
     /// "Atividade do navegador".
     pub audit: super::audit::AuditPanel,
     db_path: PathBuf,
@@ -137,6 +142,12 @@ impl BrowserSurface {
                 surface.navigate(cx);
             }
         });
+        // Tests never read the machines' task lists.
+        let machine_id = if cfg!(test) {
+            None
+        } else {
+            crate::data::task_place::TaskPlace::machine_of_task(&request.workspace_id)
+        };
         let mut surface = Self {
             request,
             address,
@@ -176,6 +187,8 @@ impl BrowserSurface {
             evidence_busy: false,
             _evidence: None,
             _evidence_tick: None,
+            machine_id,
+            machine: None,
             audit: Default::default(),
             db_path,
             _address_events: address_events,
@@ -240,6 +253,11 @@ impl BrowserSurface {
         let Some(url) = self.pending.take() else {
             return;
         };
+        if let Some(machine) = self.machine_id.clone() {
+            let explicit = self.request.initial_url.is_some();
+            self.open_machine_page(machine, url, explicit, cx);
+            return;
+        }
         // WebKitGTK needs GTK, started once and run between GPUI's frames.
         #[cfg(all(target_os = "linux", not(test)))]
         if let Err(error) = super::linux::ensure_gtk(cx) {

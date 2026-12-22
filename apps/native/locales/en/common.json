@@ -6699,6 +6699,31 @@
       "noVisibleElements": "No eligible visible elements",
       "yes": "yes",
       "no": "no"
+    },
+    "machine": {
+      "opening": "Opening {{machine}}'s browser…",
+      "offline": "{{machine}} disconnected · reconnects on its own",
+      "notReady": "{{machine}}'s browser is not ready yet",
+      "needsAdmin": "Its protection still needs to be allowed on the machine.",
+      "installing": "It is still downloading on the machine.",
+      "missing": "It still needs to be downloaded on the machine.",
+      "prepare": "Open Prepare the machine",
+      "failed": "It did not open: {{error}}",
+      "retry": "Try again",
+      "noAnswer": "Nothing answers on port {{port}} of {{machine}}",
+      "noAnswerHint": "This task's server has not started yet or stopped.",
+      "fileTitle": "The page asked for a file",
+      "fileHint": "The file you pick goes from this Mac to the page on the VPS.",
+      "fileCancel": "Cancel",
+      "fileChoose": "Choose on this Mac…",
+      "fileSending": "Sending…",
+      "fileTooLarge": "Files up to {{size}} MB at a time",
+      "fileFailed": "The file did not reach the page",
+      "downloaded": "{{name}} downloaded on the VPS",
+      "downloading": "Downloading {{name}} on the VPS…",
+      "saveOnMac": "Save on this Mac",
+      "saving": "Saving…",
+      "saveFailed": "The file did not come from the machine"
     }
   },
   "workspaceSearch": {

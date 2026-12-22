@@ -134,6 +134,13 @@ impl Settings {
         cx.notify();
     }
 
+    /// Provedores on `machine_id`, its "Preparar a VPS" open (the Browser's
+    /// "Abrir Preparar a máquina").
+    pub fn prepare_machine(&mut self, machine_id: &str, cx: &mut Context<Self>) {
+        self.set_providers_place(Some(machine_id.to_string()), cx);
+        self.open_ready_sheet(machine_id, cx);
+    }
+
     fn close_ready_sheet(&mut self, cx: &mut Context<Self>) {
         let ready = &mut self.connections.machines.ready;
         if let Some(id) = ready.open.take() {

@@ -6699,6 +6699,31 @@
       "noVisibleElements": "Nenhum elemento visível elegível",
       "yes": "sim",
       "no": "não"
+    },
+    "machine": {
+      "opening": "Abrindo o navegador da {{machine}}…",
+      "offline": "{{machine}} sem conexão · volta sozinha",
+      "notReady": "O navegador da {{machine}} ainda não está pronto",
+      "needsAdmin": "Falta liberar a proteção dele na máquina.",
+      "installing": "Ele ainda está sendo baixado na máquina.",
+      "missing": "Falta baixá-lo na máquina.",
+      "prepare": "Abrir Preparar a máquina",
+      "failed": "Ele não abriu: {{error}}",
+      "retry": "Tentar de novo",
+      "noAnswer": "Nada responde na porta {{port}} da {{machine}}",
+      "noAnswerHint": "O servidor desta tarefa ainda não subiu ou parou.",
+      "fileTitle": "A página pediu um arquivo",
+      "fileHint": "O arquivo escolhido vai deste Mac para a página na VPS.",
+      "fileCancel": "Cancelar",
+      "fileChoose": "Escolher no Mac…",
+      "fileSending": "Enviando…",
+      "fileTooLarge": "Arquivos de até {{size}} MB por vez",
+      "fileFailed": "O arquivo não chegou à página",
+      "downloaded": "{{name}} baixado na VPS",
+      "downloading": "Baixando {{name}} na VPS…",
+      "saveOnMac": "Salvar no Mac",
+      "saving": "Salvando…",
+      "saveFailed": "O arquivo não veio da máquina"
     }
   },
   "workspaceSearch": {

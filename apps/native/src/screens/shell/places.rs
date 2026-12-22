@@ -27,6 +27,19 @@ impl Shell {
         self.show(Surface::Place(section), cx);
     }
 
+    /// "Preparar a VPS" of a machine, over Provedores on that machine.
+    pub(super) fn prepare_machine(
+        &mut self,
+        machine: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_place(SectionId::Model, window, cx);
+        if let Some((_, page, _)) = &self.place {
+            page.update(cx, |settings, cx| settings.prepare_machine(&machine, cx));
+        }
+    }
+
     pub(super) fn place_element(&self) -> AnyElement {
         self.place
             .as_ref()

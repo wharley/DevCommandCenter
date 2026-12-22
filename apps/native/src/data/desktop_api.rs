@@ -178,6 +178,10 @@ pub(crate) const SESSION_STREAM: &str = "/api/v1/events/stream?sessionId=";
 /// paired machine's list changed (`machine_lists`).
 pub(crate) const LIFECYCLE_STREAM: &str = "/api/v1/events/stream?kinds=lifecycle";
 
+/// A machine task's page as a picture (`machine_page`); a machine's
+/// through `/api/v1/machines/<id>/machine/browser/view`.
+pub(crate) const BROWSER_VIEW: &str = "/api/v1/machine/browser/view?";
+
 /// The field that carries this computer's account for a provider.
 const PROVIDER_RUNTIME: &str = "providerRuntime";
 
@@ -306,8 +310,9 @@ impl DesktopApi {
                 );
                 &machine_stream
             }
-            // One of its conversations, as it happens.
-            Some(id) if path.starts_with(SESSION_STREAM) => {
+            // One of its conversations, as it happens; a task's page in its
+            // browser.
+            Some(id) if path.starts_with(SESSION_STREAM) || path.starts_with(BROWSER_VIEW) => {
                 machine_stream = format!(
                     "/api/v1/machines/{}{}",
                     encode(id),

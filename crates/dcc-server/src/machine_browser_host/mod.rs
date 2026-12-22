@@ -8,10 +8,16 @@
 //! the desktop's own (`HostBrowser`). When the browser cannot run here the
 //! agent hears why at once.
 
+mod commands;
+mod files;
 mod launch;
 mod page;
+mod person;
 mod pipe;
+pub mod stream;
 mod tabs;
+mod views;
+mod watch;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -30,6 +36,14 @@ use crate::http_api::{
 };
 use crate::machine_browser::{self, BrowserStep};
 use tabs::{Scope, Tab, Tabs};
+
+pub use commands::{ask, Command};
+pub use person::Act;
+
+/// The most a request carries of the person's files, either way.
+pub fn files_limit() -> usize {
+    files::MAX_BYTES
+}
 
 const TICK: Duration = Duration::from_millis(500);
 const START_TIMEOUT: Duration = Duration::from_secs(15);
@@ -72,6 +86,9 @@ struct Host {
     urls: HashMap<String, String>,
     /// Tabs a page opened (`target="_blank"`, `window.open`): their page.
     popups: HashMap<String, Scope>,
+    /// Another computer's Browser panels watching a tab.
+    views: views::Views,
+    downloads: files::Downloads,
 }
 
 impl Host {
@@ -83,12 +100,15 @@ impl Host {
             tabs: Tabs::default(),
             urls: HashMap::new(),
             popups: HashMap::new(),
+            views: views::Views::default(),
+            downloads: files::Downloads::default(),
         }
     }
 
     async fn run(mut self) {
         let mut ops = native_browser_bridge().subscribe();
         let mut approved = native_browser_opens().subscribe();
+        let mut commands = commands::channel();
         let mut tick = tokio::time::interval(TICK);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
@@ -111,6 +131,11 @@ impl Host {
                     Some(event) => self.event(event),
                     None => self.browser_gone().await,
                 },
+                command = commands.recv() => {
+                    if let Some(command) = command {
+                        self.command(command).await;
+                    }
+                }
                 _ = tick.tick() => self.tick().await,
             }
         }
@@ -249,6 +274,8 @@ impl Host {
         let executable = launch::executable(&self.home)
             .ok_or("This machine's processor has no browser for DCC to run")?;
         let _ = std::fs::create_dir_all(launch::profile(&self.home));
+        files::reset(&self.home);
+        self.downloads.clear();
         let mut launched = pipe::launch(&executable, &launch::args(&self.home))
             .map_err(|error| format!("This machine's browser could not start: {error}"))?;
         let output = Arc::new(Mutex::new(String::new()));
@@ -308,6 +335,18 @@ impl Host {
                 None,
             )
             .await;
+        // Downloads stay here, named by their id, until the person saves one.
+        let _ = cdp
+            .call(
+                "Browser.setDownloadBehavior",
+                json!({
+                    "behavior": "allowAndName",
+                    "downloadPath": files::downloads(&self.home),
+                    "eventsEnabled": true,
+                }),
+                None,
+            )
+            .await;
         let release = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
         self.running = Some(Running {
             child: launched.child,
@@ -347,6 +386,7 @@ impl Host {
         let Some(tab) = self.tabs.remove(scope, Instant::now()) else {
             return;
         };
+        self.views.closed(scope);
         self.urls.remove(&tab.session);
         self.popups.retain(|_, opener| opener != scope);
         if let Some(running) = &self.running {
@@ -365,6 +405,9 @@ impl Host {
         }
         self.urls.clear();
         self.popups.clear();
+        for scope in self.views.scopes() {
+            self.views.closed(&scope);
+        }
         for tab in self.tabs.drain(Instant::now()) {
             if let Some(token) = tab.token {
                 let _ = self.desktop.close(token).await;
@@ -396,6 +439,7 @@ impl Host {
                 }
             }
         }
+        self.keep_watched();
         for scope in self.tabs.idle(now) {
             self.close_tab(&scope).await;
         }
@@ -425,6 +469,9 @@ impl Host {
                 return;
             };
             let (target, session, token) = (tab.target_id.clone(), session.to_string(), tab.token);
+            if self.watched_event(&scope, &event) {
+                return;
+            }
             if method == "Page.javascriptDialogOpening" {
                 let answer = page::dialog_answer(&event);
                 tokio::spawn(async move {
@@ -435,12 +482,21 @@ impl Host {
                 return;
             }
             let url = self.urls.entry(session.clone()).or_default();
-            if let (Some(report), Some(token)) = (page::report(&event, &target, url), token) {
+            let Some(report) = page::report(&event, &target, url) else {
+                return;
+            };
+            self.watched_report(&scope, &report);
+            self.watched_failure(&scope, &target, &event);
+            if let Some(token) = token {
                 let desktop = self.desktop.clone();
                 tokio::spawn(async move {
                     let _ = desktop.report(token, report).await;
                 });
             }
+            return;
+        }
+        if method.starts_with("Browser.download") {
+            self.download_event(&event);
             return;
         }
         let info = &event["params"]["targetInfo"];
@@ -475,6 +531,9 @@ impl Host {
                     return;
                 };
                 let token = self.tabs.get_mut(&scope).and_then(|tab| tab.token);
+                if let Some(title) = page::title(info) {
+                    self.watched_report(&scope, &crate::http_api::PageReport::Title { title });
+                }
                 if let (Some(title), Some(token)) = (page::title(info), token) {
                     let desktop = self.desktop.clone();
                     tokio::spawn(async move {
@@ -489,6 +548,7 @@ impl Host {
                 self.popups.remove(target);
                 if let Some(scope) = self.tabs.scope_of_target(target) {
                     // The page is gone: its Browser closes, a new open makes another.
+                    self.views.closed(&scope);
                     if let Some(tab) = self.tabs.remove(&scope, Instant::now()) {
                         self.urls.remove(&tab.session);
                         if let Some(token) = tab.token {

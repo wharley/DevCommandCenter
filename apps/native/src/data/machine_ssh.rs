@@ -75,24 +75,15 @@ pub fn local_port(url: &str) -> Option<u16> {
         .flatten()
 }
 
-/// The same address on this computer's port.
-pub fn on_port(url: &str, from: u16, to: u16) -> String {
-    url.replacen(&format!(":{from}"), &format!(":{to}"), 1)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn a_tasks_port_is_read_from_its_address_and_moved() {
+    fn a_tasks_port_is_read_from_its_address() {
         assert_eq!(local_port("http://localhost:41020"), Some(41020));
         assert_eq!(local_port("http://127.0.0.1:3000/app?x=1"), Some(3000));
         assert_eq!(local_port("https://example.com:443/"), None);
         assert_eq!(local_port("http://localhost/"), None);
-        assert_eq!(
-            on_port("http://localhost:3000/app", 3000, 51000),
-            "http://localhost:51000/app"
-        );
     }
 }

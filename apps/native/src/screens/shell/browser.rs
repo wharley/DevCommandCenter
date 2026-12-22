@@ -103,6 +103,9 @@ impl Shell {
                     }
                     BrowserEvent::Ready(token) => shell.browser_ready(surface, *token, cx),
                     BrowserEvent::AgentAtWork => shell.browser_agent_worked(surface, cx),
+                    BrowserEvent::PrepareMachine(machine) => {
+                        shell.prepare_machine(machine.clone(), window, cx)
+                    }
                 },
             );
         self.browser.open = Some(OpenBrowser {

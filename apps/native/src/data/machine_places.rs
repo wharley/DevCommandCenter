@@ -72,10 +72,16 @@ pub fn remember(machines: &[Machine]) {
 /// is "Máquina", taken as answering.
 pub fn of_path(path: &str) -> Option<(String, Place)> {
     let id = super::task_place::TaskPlace::machine_of(path)?;
+    let place = of_machine(&id);
+    Some((id, place))
+}
+
+/// A machine by its id, as last read.
+pub fn of_machine(id: &str) -> Place {
     let place = PLACES
         .read()
         .ok()
-        .and_then(|kept| kept.get(&id).cloned())
+        .and_then(|kept| kept.get(id).cloned())
         .map(|place| Place {
             name: if place.name.is_empty() {
                 "Máquina".into()
@@ -89,10 +95,7 @@ pub fn of_path(path: &str) -> Option<(String, Place)> {
             connected: true,
             connecting: false,
         });
-    Some((
-        id.clone(),
-        with_reach(place, super::machine_lists::reach(&id)),
-    ))
+    with_reach(place, super::machine_lists::reach(id))
 }
 
 /// What the task list's follower of the machine says last: it read the

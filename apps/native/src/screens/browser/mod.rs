@@ -14,6 +14,10 @@ pub mod data_store;
 mod download;
 mod evidence;
 mod input;
+mod machine;
+mod machine_input;
+mod machine_overlays;
+pub mod machine_view;
 mod out_of_view;
 pub mod layout;
 #[cfg(target_os = "linux")]

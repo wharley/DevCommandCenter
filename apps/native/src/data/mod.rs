@@ -82,6 +82,7 @@ pub mod machine_accounts;
 pub mod machine_agents;
 pub mod machine_audio;
 pub mod machine_browser;
+pub mod machine_page;
 pub mod machine_cli_upkeep;
 pub mod machine_prepare;
 pub mod machine_providers;

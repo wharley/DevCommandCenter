@@ -73,6 +73,10 @@ impl BrowserSurface {
 
     /// `armBrowserControl` / `disarmBrowserControl` (`None` reads it).
     pub fn ask_control(&mut self, armed: Option<bool>, cx: &mut Context<Self>) {
+        if self.machine.is_some() {
+            self.ask_machine_control(armed, cx);
+            return;
+        }
         let (Some(api), Some(token)) = (
             self.bridge_api.clone(),
             self.bridge.as_ref().and_then(|bridge| bridge.token),
@@ -111,11 +115,9 @@ impl BrowserSurface {
         self.request.session_id.as_ref()?;
         let armed = self.control.armed;
         let busy = self.control_busy;
-        let ready = self
-            .bridge
-            .as_ref()
-            .and_then(|bridge| bridge.token)
-            .is_some();
+        let ready = self.agent_ready();
+        // A machine's page: the agent's control only, the rest is the Mac's.
+        let on_machine = self.machine.is_some();
         let label = if armed {
             cx.t_with(
                 "browser.controlCountdown",
@@ -171,16 +173,20 @@ impl BrowserSurface {
             if let Some(requires) = requires.clone() {
                 start = start.detail(requires);
             }
+            let toggle_entry = MenuEntry::from(
+                MenuItem::new(toggle.clone(), move |_, cx| {
+                    let _ = toggle_view.update(cx, |surface, cx| {
+                        surface.ask_control(Some(!surface.control.armed), cx)
+                    });
+                })
+                .icon(Icon::new(if armed { "shield-check" } else { "shield" }).size(14.0))
+                .disabled(loading || busy),
+            );
+            if on_machine {
+                return vec![toggle_entry];
+            }
             vec![
-                MenuEntry::from(
-                    MenuItem::new(toggle.clone(), move |_, cx| {
-                        let _ = toggle_view.update(cx, |surface, cx| {
-                            surface.ask_control(Some(!surface.control.armed), cx)
-                        });
-                    })
-                    .icon(Icon::new(if armed { "shield-check" } else { "shield" }).size(14.0))
-                    .disabled(loading || busy),
-                ),
+                toggle_entry,
                 MenuEntry::from(start),
                 MenuEntry::Separator,
                 MenuEntry::from(

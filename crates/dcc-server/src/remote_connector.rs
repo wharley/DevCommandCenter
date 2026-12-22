@@ -1311,6 +1311,19 @@ fn desktop_runs_provider(route: &str) -> bool {
         .is_some_and(|id| !id.is_empty() && !id.contains('/'))
 }
 
+/// The routes of the person using a task's page on this machine.
+fn machine_browser_person(route: &str) -> bool {
+    [
+        "/api/v1/machine/browser/act",
+        "/api/v1/machine/browser/control",
+        "/api/v1/machine/browser/files",
+        "/api/v1/machine/browser/downloads/",
+        "/api/v1/machine/browser/view",
+    ]
+    .iter()
+    .any(|prefix| route.starts_with(prefix))
+}
+
 pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
     let route = path.split(['?', '#']).next().unwrap_or_default();
     route.starts_with("/api/v1/")
@@ -1354,6 +1367,9 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
         && (client == ClientKind::Desktop || !route.starts_with("/api/v1/machine/always-on"))
         // The project's memory is shared between the person's computers.
         && (client == ClientKind::Desktop || !route.starts_with("/api/v1/memory/exchange/"))
+        // A task's page here is watched and used from the paired desktop's
+        // Browser panel.
+        && (client == ClientKind::Desktop || !machine_browser_person(route))
         && !route.starts_with("/api/v1/browser/bridge/")
         && !route.starts_with("/api/v1/computer/bridge/")
         && !route.starts_with("/api/v1/quick-composer/")
@@ -1607,6 +1623,12 @@ fn dispatch(
             let lsp_client = (context.client == ClientKind::Desktop)
                 .then(|| crate::lsp_host::client_of(&subscribe.path))
                 .flatten();
+            // Another DCC's Browser panel: a task's page here, as a picture.
+            #[cfg(unix)]
+            let page = context.client == ClientKind::Desktop
+                && crate::machine_browser_host::stream::is_view(&subscribe.path);
+            #[cfg(not(unix))]
+            let page = false;
             let task = if terminals {
                 tokio::spawn(crate::remote_terminals::stream(
                     context.terminals.clone(),
@@ -1615,6 +1637,16 @@ fn dispatch(
                 ))
             } else if let Some(client) = lsp_client {
                 tokio::spawn(crate::lsp_host::stream(client, id, tx.clone()))
+            } else if page {
+                #[cfg(unix)]
+                let task = tokio::spawn(crate::machine_browser_host::stream::stream(
+                    subscribe.path.clone(),
+                    id,
+                    tx.clone(),
+                ));
+                #[cfg(not(unix))]
+                let task = tokio::spawn(async {});
+                task
             } else {
                 tokio::spawn(handle_subscription(context.clone(), subscribe, tx.clone()))
             };
@@ -1936,6 +1968,9 @@ mod tests {
             "/api/v1/machine/always-on/abc/output",
             "/api/v1/memory/exchange/read",
             "/api/v1/memory/exchange/store",
+            "/api/v1/machine/browser/act",
+            "/api/v1/machine/browser/files",
+            "/api/v1/machine/browser/downloads/abc",
         ] {
             assert!(path_allowed_for(route, ClientKind::Desktop));
             assert!(!path_allowed_for(route, ClientKind::Phone));
