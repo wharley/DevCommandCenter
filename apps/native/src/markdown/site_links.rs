@@ -9,8 +9,10 @@ use super::parse::{Inline, Span};
 use crate::ui::Icon;
 use crate::ui::text_area::links;
 
-/// The room before an address for its icon (an em and a thin space).
-pub(super) const SPACER: &str = "\u{2003}\u{2009}";
+/// The room before an address for its icon: 1.25 em of the one space Geist
+/// draws besides the common one (it has no em or thin space, and the width a
+/// fallback font gives them left the icon over the address).
+pub(super) const SPACER: &str = "\u{a0}\u{a0}\u{a0}\u{a0}\u{a0}";
 
 /// `inline` with room before each address, and where each one's icon goes.
 pub(super) fn with_room(inline: &Inline) -> (Inline, Vec<(usize, String)>) {
