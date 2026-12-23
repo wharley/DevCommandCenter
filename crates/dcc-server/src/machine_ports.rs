@@ -240,7 +240,7 @@ mod tests {
     fn a_tunnel_is_its_own_connection_to_the_machines_localhost() {
         let route = SshRoute {
             input: "vps".into(),
-            host: "189.24.2.232".into(),
+            host: "203.0.113.10".into(),
             port: 2222,
             user: "dcc".into(),
         };

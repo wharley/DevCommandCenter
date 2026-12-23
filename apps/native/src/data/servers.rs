@@ -228,7 +228,7 @@ mod tests {
     #[test]
     fn a_key_never_seen_or_changed_is_asked_about() {
         let unknown = json!({
-            "target": { "host": "189.24.2.232", "port": 22, "user": "root" },
+            "target": { "host": "203.0.113.10", "port": 22, "user": "root" },
             "trust": { "state": "unknown", "kind": "ssh-ed25519", "fingerprint": "SHA256:x" },
         });
         let check = parse_check(&unknown).unwrap();

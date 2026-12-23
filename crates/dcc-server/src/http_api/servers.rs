@@ -34,7 +34,7 @@ fn operator(device: &Option<axum::Extension<PairedDeviceIdentity>>) -> Result<()
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Address {
-    /// `189.24.2.232`, `root@189.24.2.232` or an alias of `~/.ssh/config`.
+    /// `203.0.113.10`, `root@203.0.113.10` or an alias of `~/.ssh/config`.
     address: String,
     #[serde(default)]
     port: Option<u16>,

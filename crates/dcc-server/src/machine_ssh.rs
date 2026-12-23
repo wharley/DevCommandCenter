@@ -38,7 +38,7 @@ impl SshRoute {
         }
     }
 
-    /// "dcc@189.24.2.232", as the page says it.
+    /// "dcc@203.0.113.10", as the page says it.
     pub fn address(&self) -> String {
         if self.port == 22 {
             format!("{}@{}", self.user, self.host)
@@ -94,13 +94,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let kept = SshRoute {
             input: "vps".into(),
-            host: "189.24.2.232".into(),
+            host: "203.0.113.10".into(),
             port: 22,
             user: "dcc".into(),
         };
         save(dir.path(), "m-1", kept.clone()).unwrap();
         assert_eq!(route(dir.path(), "m-1"), Some(kept.clone()));
-        assert_eq!(kept.address(), "dcc@189.24.2.232");
+        assert_eq!(kept.address(), "dcc@203.0.113.10");
         assert_eq!(kept.target().user, "dcc");
         forget(dir.path(), "m-1").unwrap();
         assert!(all(dir.path()).is_empty());

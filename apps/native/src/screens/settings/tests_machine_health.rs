@@ -104,7 +104,7 @@ fn a_machine_page_takes_its_ssh_address(cx: &mut TestAppContext) {
         (
             "/api/v1/machines/m1/ssh",
             200,
-            json!({ "address": "dcc@189.24.2.232" }).to_string(),
+            json!({ "address": "dcc@203.0.113.10" }).to_string(),
         ),
     ]);
     let dir = tempfile::tempdir().unwrap();
@@ -125,20 +125,20 @@ fn a_machine_page_takes_its_ssh_address(cx: &mut TestAppContext) {
     cx.update(|_, cx| {
         settings.update(cx, |settings, cx| {
             let field = settings.connections.ssh_field.clone();
-            field.update(cx, |input, cx| input.set_text("dcc@189.24.2.232", cx));
+            field.update(cx, |input, cx| input.set_text("dcc@203.0.113.10", cx));
         })
     });
     click(cx, "machine-ssh-save-m1");
     cx.run_until_parked();
     let address = cx.update(|_, cx| settings.read(cx).ssh_address_for_test("m1"));
-    assert_eq!(address.as_deref(), Some("dcc@189.24.2.232"));
+    assert_eq!(address.as_deref(), Some("dcc@203.0.113.10"));
     drop(settings);
     let seen = desktop.join().unwrap();
     let (request, body) = seen.last().unwrap();
     assert_eq!(request, "PUT /api/v1/machines/m1/ssh");
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(body).unwrap(),
-        json!({ "address": "dcc@189.24.2.232" })
+        json!({ "address": "dcc@203.0.113.10" })
     );
 }
 
@@ -174,7 +174,7 @@ fn a_machine_behind_this_app_is_updated_from_its_page(cx: &mut TestAppContext) {
         (
             "/api/v1/machines/m1/ssh",
             200,
-            json!({ "address": "dcc@189.24.2.232" }).to_string(),
+            json!({ "address": "dcc@203.0.113.10" }).to_string(),
         ),
         (
             "/api/v1/machines/m1/slots",

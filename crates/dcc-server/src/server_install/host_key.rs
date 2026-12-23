@@ -172,9 +172,9 @@ mod tests {
     #[test]
     fn a_scan_keeps_the_keys_strongest_first_and_skips_its_comments() {
         let scan = format!(
-            "# 189.24.2.232:22 SSH-2.0-OpenSSH_9.9\n\
-             189.24.2.232 ssh-rsa {RSA}\n\
-             189.24.2.232 ssh-ed25519 {ED}\n\
+            "# 203.0.113.10:22 SSH-2.0-OpenSSH_9.9\n\
+             203.0.113.10 ssh-rsa {RSA}\n\
+             203.0.113.10 ssh-ed25519 {ED}\n\
              garbage\n"
         );
         let keys = parse_scan(&scan);
@@ -189,23 +189,23 @@ mod tests {
     fn a_new_machine_is_asked_about_a_kept_one_goes_on_a_changed_one_is_refused() {
         let ed = key("ssh-ed25519", ED);
         assert_eq!(
-            check("", "189.24.2.232", 22, std::slice::from_ref(&ed)),
+            check("", "203.0.113.10", 22, std::slice::from_ref(&ed)),
             Some(Trust::Unknown(ed.clone()))
         );
-        let kept = trusted("", "189.24.2.232", 22, &ed);
-        assert_eq!(kept, format!("189.24.2.232 ssh-ed25519 {ED}\n"));
+        let kept = trusted("", "203.0.113.10", 22, &ed);
+        assert_eq!(kept, format!("203.0.113.10 ssh-ed25519 {ED}\n"));
         assert_eq!(
-            check(&kept, "189.24.2.232", 22, std::slice::from_ref(&ed)),
+            check(&kept, "203.0.113.10", 22, std::slice::from_ref(&ed)),
             Some(Trust::Known)
         );
         // Another port is another machine.
         assert!(matches!(
-            check(&kept, "189.24.2.232", 2222, std::slice::from_ref(&ed)),
+            check(&kept, "203.0.113.10", 2222, std::slice::from_ref(&ed)),
             Some(Trust::Unknown(_))
         ));
         let other = key("ssh-rsa", RSA);
         assert_eq!(
-            check(&kept, "189.24.2.232", 22, std::slice::from_ref(&other)),
+            check(&kept, "203.0.113.10", 22, std::slice::from_ref(&other)),
             Some(Trust::Changed {
                 before: ed.fingerprint.clone(),
                 now: other.clone()
@@ -213,10 +213,10 @@ mod tests {
         );
         // Trusting the new key replaces the old line, others stay.
         let both = format!("{kept}10.0.0.4 ssh-rsa {RSA}\n");
-        let after = trusted(&both, "189.24.2.232", 22, &other);
+        let after = trusted(&both, "203.0.113.10", 22, &other);
         assert_eq!(
             after,
-            format!("10.0.0.4 ssh-rsa {RSA}\n189.24.2.232 ssh-rsa {RSA}\n")
+            format!("10.0.0.4 ssh-rsa {RSA}\n203.0.113.10 ssh-rsa {RSA}\n")
         );
         assert_eq!(host_pattern("h", 2222), "[h]:2222");
     }

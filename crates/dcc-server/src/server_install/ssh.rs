@@ -358,12 +358,12 @@ mod tests {
 
     #[test]
     fn an_alias_resolves_to_its_host_port_and_user() {
-        let out = "user root\nhostname 189.24.2.232\nport 2222\nidentityfile ~/.ssh/id\n";
+        let out = "user root\nhostname 203.0.113.10\nport 2222\nidentityfile ~/.ssh/id\n";
         assert_eq!(
             parse_resolved("srv-hostinger", out),
             Some(Target {
                 input: "srv-hostinger".into(),
-                host: "189.24.2.232".into(),
+                host: "203.0.113.10".into(),
                 port: 2222,
                 user: "root".into(),
             })
@@ -389,7 +389,7 @@ mod tests {
     fn the_calls_keep_to_dccs_known_hosts_and_never_ask_on_a_terminal() {
         let target = Target {
             input: "srv".into(),
-            host: "189.24.2.232".into(),
+            host: "203.0.113.10".into(),
             port: 22,
             user: "root".into(),
         };

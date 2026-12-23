@@ -123,14 +123,14 @@ mod tests {
     #[test]
     fn an_address_is_a_user_a_host_and_maybe_a_port() {
         assert_eq!(
-            parse_address("dcc@189.24.2.232"),
-            Some(("dcc".into(), "189.24.2.232".into(), None))
+            parse_address("dcc@203.0.113.10"),
+            Some(("dcc".into(), "203.0.113.10".into(), None))
         );
         assert_eq!(
             parse_address(" dcc@vps.example.com:2222 "),
             Some(("dcc".into(), "vps.example.com".into(), Some(2222)))
         );
-        assert_eq!(parse_address("189.24.2.232"), None);
+        assert_eq!(parse_address("203.0.113.10"), None);
         assert_eq!(parse_address("dcc@-oProxyCommand=x"), None);
         assert_eq!(parse_address("dcc@host:abc"), None);
     }

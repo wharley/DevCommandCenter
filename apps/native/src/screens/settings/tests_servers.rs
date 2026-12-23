@@ -12,7 +12,7 @@ use super::tests::open;
 fn job(state: &str, steps: serde_json::Value, outcome: serde_json::Value) -> String {
     let mut outcome = outcome;
     outcome["state"] = json!(state);
-    json!({ "job": { "id": "j1", "name": "VPS Hostinger", "address": "root@189.24.2.232",
+    json!({ "job": { "id": "j1", "name": "VPS Hostinger", "address": "root@203.0.113.10",
         "steps": steps, "outcome": outcome } })
     .to_string()
 }
@@ -35,14 +35,14 @@ fn a_server_is_added_after_its_key_is_confirmed(cx: &mut TestAppContext) {
         (
             "/api/v1/servers/ssh-hosts",
             200,
-            json!({ "hosts": [{ "alias": "srv-hostinger", "host": "189.24.2.232", "port": 22,
+            json!({ "hosts": [{ "alias": "srv-hostinger", "host": "203.0.113.10", "port": 22,
                 "user": "root" }] })
             .to_string(),
         ),
         (
             "/api/v1/servers/check",
             200,
-            json!({ "target": { "host": "189.24.2.232", "port": 22, "user": "root" },
+            json!({ "target": { "host": "203.0.113.10", "port": 22, "user": "root" },
                 "trust": { "state": "unknown", "kind": "ssh-ed25519",
                     "fingerprint": "SHA256:Nmzh" } })
             .to_string(),
@@ -103,7 +103,7 @@ fn a_server_is_added_after_its_key_is_confirmed(cx: &mut TestAppContext) {
         settings.update(cx, |settings, cx| {
             let servers = &settings.connections.servers;
             let (address, name) = (servers.address.clone(), servers.name.clone());
-            address.update(cx, |input, cx| input.set_text("root@189.24.2.232", cx));
+            address.update(cx, |input, cx| input.set_text("root@203.0.113.10", cx));
             name.update(cx, |input, cx| input.set_text("VPS Hostinger", cx));
             settings.connect_server(cx);
         })
@@ -152,7 +152,7 @@ fn a_server_is_added_after_its_key_is_confirmed(cx: &mut TestAppContext) {
         .find(|(request, _)| request == "POST /api/v1/servers")
         .unwrap();
     let body: serde_json::Value = serde_json::from_str(&add.1).unwrap();
-    assert_eq!(body["address"], "root@189.24.2.232");
+    assert_eq!(body["address"], "root@203.0.113.10");
     assert_eq!(body["password"], "s3nha");
     assert_eq!(body["name"], "VPS Hostinger");
     let trust = seen

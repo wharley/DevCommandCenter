@@ -52,7 +52,7 @@ impl Servers {
             let placeholder = placeholder.to_string();
             cx.new(|cx| TextInput::new(window, cx).with_placeholder(placeholder))
         };
-        let address = field("189.24.2.232 ou srv-hostinger", window, cx);
+        let address = field("203.0.113.10 ou srv-hostinger", window, cx);
         let port = field("22", window, cx);
         let user = field("root", window, cx);
         let name = field("VPS Hostinger", window, cx);

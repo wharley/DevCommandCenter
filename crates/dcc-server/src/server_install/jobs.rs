@@ -65,7 +65,7 @@ pub enum Outcome {
 pub struct JobView {
     pub id: String,
     pub name: String,
-    /// `root@189.24.2.232`.
+    /// `root@203.0.113.10`.
     pub address: String,
     pub steps: Vec<StepView>,
     pub outcome: Outcome,
