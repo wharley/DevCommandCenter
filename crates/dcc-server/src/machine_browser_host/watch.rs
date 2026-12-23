@@ -7,7 +7,7 @@ use std::time::Instant;
 use serde_json::{json, Value};
 
 use super::commands::Command;
-use super::tabs::Scope;
+use super::tabs::{conversation, Scope};
 use super::{files, person, Host};
 use crate::http_api::DesktopBrowser;
 use crate::machine_browser::BrowserStep;
@@ -153,7 +153,7 @@ impl Host {
                 .unwrap_or_else(|| "about:blank".into());
             let token = self
                 .desktop
-                .open(scope.0.clone(), Some(scope.1.clone()), shown)
+                .open(scope.0.clone(), conversation(&scope), shown)
                 .await
                 .map_err(failed)?;
             if let Some(tab) = self.tabs.get_mut(&scope) {

@@ -55,8 +55,8 @@ pub struct NewTaskView {
     pub(crate) endpoint: Option<DesktopApi>,
     /// "Este Mac só como tela": tasks go to a machine, never here.
     pub(crate) screen_only: crate::data::screen_only::ScreenOnly,
-    /// When each project's base was last fetched (by root).
-    fetched: HashMap<String, Instant>,
+    /// When each project's base was last fetched (by place and root).
+    fetched: HashMap<(Option<String>, String), Instant>,
 }
 
 /// A project's base is fetched again only after this long.
@@ -83,19 +83,22 @@ impl NewTaskView {
         }
     }
 
-    /// The screen opened: each listed project's base is brought from its
-    /// remote in the background, one at a time, so the task picked a moment
-    /// later starts from the base as the remote has it. Creation never waits
-    /// for it; a project fetched in the last minutes is skipped.
+    /// The projects of the place chosen are listed (the screen opened, or
+    /// "Onde" changed): each one's base is brought from its remote in the
+    /// background, one at a time, by the computer that has it, so the task
+    /// picked a moment later starts from the base as the remote has it.
+    /// Creation never waits for it; a project fetched in the last minutes is
+    /// skipped.
     pub fn fetch_bases(&mut self, cx: &mut Context<Self>) {
         let now = Instant::now();
+        let place = self.place.clone();
         let due: Vec<(String, String)> = self
-            .projects
+            .projects()
             .iter()
             .filter(|project| !project.missing)
             .filter(|project| {
                 self.fetched
-                    .get(&project.root_path)
+                    .get(&(place.clone(), project.root_path.clone()))
                     .is_none_or(|at| now.duration_since(*at) >= FETCH_EVERY)
             })
             .map(|project| (project.root_path.clone(), project.base_branch.clone()))
@@ -104,13 +107,17 @@ impl NewTaskView {
             return;
         }
         for (root, _) in &due {
-            self.fetched.insert(root.clone(), now);
+            self.fetched.insert((place.clone(), root.clone()), now);
         }
         let endpoint = self.endpoint.clone();
         cx.background_executor()
             .spawn(async move {
                 let Some(api) = endpoint.or_else(DesktopApi::load) else {
                     return;
+                };
+                let api = match &place {
+                    Some(machine) => api.on_machine(machine),
+                    None => api,
                 };
                 for (root, base) in due {
                     // A project offline or without a remote just keeps its
@@ -223,6 +230,7 @@ impl NewTaskView {
         self.menu_open = false;
         cx.notify();
         let Some(machine) = place else {
+            self.fetch_bases(cx);
             return;
         };
         let endpoint = self.endpoint.clone();
@@ -246,6 +254,7 @@ impl NewTaskView {
                     Ok(read) => {
                         this.remote = Some(read.projects);
                         this.clonable = read.clonable;
+                        this.fetch_bases(cx);
                     }
                     Err(error) => {
                         this.place = None;

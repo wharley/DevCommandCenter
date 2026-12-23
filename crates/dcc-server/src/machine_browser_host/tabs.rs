@@ -13,6 +13,12 @@ pub const BROWSER_IDLE: Duration = Duration::from_secs(5 * 60);
 /// (workspace, session): the task the page belongs to.
 pub type Scope = (String, String);
 
+/// The conversation the page belongs to: none for a Browser opened before
+/// the task has one, whose page is under the task's own id.
+pub fn conversation(scope: &Scope) -> Option<String> {
+    (scope.1 != scope.0).then(|| scope.1.clone())
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tab {
     pub target_id: String,
@@ -159,6 +165,13 @@ mod tests {
         assert!(!tabs.browser_idle(closed + BROWSER_IDLE * 2), "a new tab");
         assert_eq!(tabs.drain(closed).len(), 1);
         assert!(tabs.browser_idle(closed + BROWSER_IDLE));
+    }
+
+    #[test]
+    fn a_page_opened_before_the_first_conversation_belongs_to_the_task() {
+        let page = |session: &str| conversation(&("w-1".into(), session.into()));
+        assert_eq!(page("w-1"), None);
+        assert_eq!(page("s-1").as_deref(), Some("s-1"));
     }
 
     #[test]

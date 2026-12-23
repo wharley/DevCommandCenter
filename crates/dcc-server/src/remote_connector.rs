@@ -1409,10 +1409,10 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
                     | "/api/v1/forge/retry-binding"
                     | "/api/v1/forge/backfill-bindings"
             ))
-        && !matches!(
-            route,
-            "/api/v1/git/fetch-base" | "/api/v1/forge/hosts"
-        )
+        // "Nova tarefa" on the paired desktop brings the base of the projects
+        // here before a task starts from it.
+        && (client == ClientKind::Desktop || route != "/api/v1/git/fetch-base")
+        && route != "/api/v1/forge/hosts"
 }
 
 fn is_channel_route(path: &str) -> bool {
@@ -1983,6 +1983,7 @@ mod tests {
             "/api/v1/machine/uploads/abc/bytes",
             "/api/v1/memory/exchange/read",
             "/api/v1/memory/exchange/store",
+            "/api/v1/git/fetch-base",
             "/api/v1/machine/browser/act",
             "/api/v1/machine/browser/files",
             "/api/v1/machine/browser/downloads/abc",

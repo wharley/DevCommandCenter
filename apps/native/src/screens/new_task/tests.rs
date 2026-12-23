@@ -170,6 +170,7 @@ fn a_task_on_a_machine_starts_in_one_of_its_projects(cx: &mut TestAppContext) {
         (200, r#"{"on":false}"#.into()),
         (200, catalog.into()),
         (200, catalog.into()),
+        (200, r#"{"ok":true}"#.into()),
         (200, CREATED.into()),
     ]);
     let (view, cx) = open(cx);
@@ -216,10 +217,15 @@ fn a_task_on_a_machine_starts_in_one_of_its_projects(cx: &mut TestAppContext) {
             "GET /api/v1/machine/screen-only",
             "GET /api/v1/machines/m-1/proxy/api/v1/mobile/catalog?own=1",
             "GET /api/v1/mobile/catalog?own=1",
+            // The machine brings the base of its own project.
+            "POST /api/v1/machines/m-1/proxy/api/v1/git/fetch-base",
             "POST /api/v1/machines/m-1/tasks",
         ]
     );
-    let body: serde_json::Value = serde_json::from_str(&requests[4].1).unwrap();
+    let fetched: serde_json::Value = serde_json::from_str(&requests[4].1).unwrap();
+    assert_eq!(fetched["repositoryRoot"], "/srv/vendeagora-app");
+    assert_eq!(fetched["baseBranch"], "main");
+    let body: serde_json::Value = serde_json::from_str(&requests[5].1).unwrap();
     assert_eq!(body["workspaceRoot"], "/srv/vendeagora-app");
     assert_eq!(body["projectId"], "p-9");
     assert_eq!(body["isolationMode"], "protectedWorktree");
@@ -278,6 +284,7 @@ fn a_project_only_this_mac_has_is_cloned_on_the_machine(cx: &mut TestAppContext)
         (200, r#"{"on":false}"#.into()),
         (200, there),
         (200, here),
+        (200, r#"{"ok":true}"#.into()),
         (200, CREATED.into()),
     ]);
     let (view, cx) = open(cx);
@@ -295,8 +302,8 @@ fn a_project_only_this_mac_has_is_cloned_on_the_machine(cx: &mut TestAppContext)
     view.update(cx, |view, cx| view.clone_on_machine(&offered[0], cx));
     cx.run_until_parked();
     let requests = server.join().unwrap();
-    assert_eq!(requests[4].0, "POST /api/v1/machines/m-1/tasks/clone");
-    let body: serde_json::Value = serde_json::from_str(&requests[4].1).unwrap();
+    assert_eq!(requests[5].0, "POST /api/v1/machines/m-1/tasks/clone");
+    let body: serde_json::Value = serde_json::from_str(&requests[5].1).unwrap();
     assert_eq!(
         body,
         serde_json::json!({

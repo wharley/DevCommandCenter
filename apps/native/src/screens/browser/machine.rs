@@ -77,7 +77,13 @@ impl MachinePage {
         if !self.shown.get() || self.viewer.borrow().is_some() {
             return;
         }
-        let (url, fallback) = self.start.borrow_mut().take().unwrap_or((None, None));
+        // Shown again: the page as the machine kept it, else the last one
+        // here (the machine may have restarted while this was hidden).
+        let (url, fallback) = self
+            .start
+            .borrow_mut()
+            .take()
+            .unwrap_or_else(|| (None, self.url().or_else(|| self.asked.clone())));
         *self.viewer.borrow_mut() = Some(machine_page::view(
             self.scope.clone(),
             size,

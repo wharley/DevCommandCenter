@@ -1318,9 +1318,16 @@ fn resolve_merge_incoming_ref(root: &str) -> Option<String> {
     if object_id.is_empty() {
         return None;
     }
+    // `origin/HEAD` is the same commit as the base, under a name nobody uses.
     let name = run_git_output(
         root,
-        &["name-rev", "--name-only", "--no-undefined", &object_id],
+        &[
+            "name-rev",
+            "--exclude=refs/remotes/*/HEAD",
+            "--name-only",
+            "--no-undefined",
+            &object_id,
+        ],
     )
     .ok()?;
     if !name.status.success() {
@@ -8163,6 +8170,17 @@ mod editor_workspace_file_tests {
         };
         assert!(matches!(failure.phase, WorkspaceSyncFailurePhase::Pull));
         assert!(git_command_succeeds(&root, &["rev-parse", "--verify", "-q", "MERGE_HEAD"]));
+        // A clone also has `origin/HEAD` on that commit: the base keeps the
+        // name the person knows.
+        let head = "refs/remotes/origin/HEAD";
+        assert!(git_command_succeeds(
+            &root,
+            &["symbolic-ref", head, "refs/remotes/origin/main"]
+        ));
+        assert_eq!(
+            resolve_merge_incoming_ref(&root).as_deref(),
+            Some("origin/main")
+        );
         assert!(!rebase_onto_is_safe(&root, "main", "refs/remotes/origin/main"));
     }
 
