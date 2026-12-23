@@ -50,6 +50,7 @@ pub mod cli_upkeep;
 pub mod always_on;
 pub mod machine_audio;
 pub mod machine_browser;
+pub mod machine_browser_fonts;
 pub mod machine_browser_install;
 #[cfg(unix)]
 pub mod machine_browser_host;

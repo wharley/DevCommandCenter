@@ -201,7 +201,9 @@ pub async fn install() -> Result<(), String> {
         let _ = std::fs::remove_file(dir.join(ZIP));
     }
     try_out(&executable).await?;
-    std::fs::write(dir(&home).join("ready"), VERSION).map_err(|error| error.to_string())
+    std::fs::write(dir(&home).join("ready"), VERSION).map_err(|error| error.to_string())?;
+    crate::machine_browser_fonts::install(&home).await;
+    Ok(())
 }
 
 #[cfg(test)]

@@ -124,6 +124,9 @@ pub fn serve(options: ServeOptions) -> Result<(), String> {
             }));
             // The tunnels and services its tasks use, on again.
             crate::always_on::start().await;
+            // What a machine prepared before them still lacks.
+            #[cfg(target_os = "linux")]
+            crate::machine_browser_fonts::start();
             // Its tasks' Browser: this machine's own browser.
             #[cfg(target_os = "linux")]
             crate::machine_browser_host::start(crate::host::browser::HostBrowser {
