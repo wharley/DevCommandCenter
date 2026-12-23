@@ -2691,6 +2691,23 @@
       "away": "{{name}} is offline",
       "connecting": "Connecting to {{name}}…"
     },
+    "uploads": {
+      "progress": "{{done}} of {{total}}",
+      "away": "Waiting for {{machine}} · {{progress}}",
+      "remove": "Remove",
+      "cancel": "Take the file out",
+      "more_one": "{{count}} more file in the queue",
+      "more_other": "{{count}} more files in the queue",
+      "waiting_one": "The message goes as soon as the file reaches {{machine}}.",
+      "waiting_other": "The message goes as soon as the files reach {{machine}}.",
+      "too_large": "{{size}}. The limit is 2 GB.",
+      "no_space": "No room on {{machine}}'s disk.",
+      "outdated": "Update DCC on {{machine}}.",
+      "folder": "It is a folder. Only files go.",
+      "unreadable": "The file could not be read.",
+      "changed": "The file changed while it was going.",
+      "refused": "{{machine}} did not take the file."
+    },
     "fileMentions": "Files",
     "agentMentions": {
       "title": "Agents",

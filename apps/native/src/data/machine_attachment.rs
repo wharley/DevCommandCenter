@@ -2,9 +2,11 @@
 //! the prompt names the machine's copy, which is read from there once and
 //! kept in the temp folder (the system cleans it; it is read again then).
 
+use std::collections::BTreeMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::RwLock;
 
 use base64::Engine as _;
 
@@ -19,9 +21,29 @@ fn kept_at(machine: &str, path: &str) -> Option<PathBuf> {
     Some(std::env::temp_dir().join(folder).join(name))
 }
 
+/// The files this Mac sent, by machine and path there: a message shows its
+/// own, whatever its size, for as long as the app is open.
+static SENT: RwLock<BTreeMap<(String, String), PathBuf>> = RwLock::new(BTreeMap::new());
+
+pub fn sent(machine: &str, path: &str, file: &str) {
+    if let Ok(mut sent) = SENT.write() {
+        sent.insert((machine.into(), path.into()), file.into());
+    }
+}
+
+fn own(machine: &str, path: &str) -> Option<PathBuf> {
+    let sent = SENT.read().ok()?;
+    sent.get(&(machine.into(), path.into()))
+        .filter(|file| file.is_file())
+        .cloned()
+}
+
 /// The file here, read from the machine when it is not yet. `None` when the
 /// machine no longer has it or it is nothing a message shows.
 pub fn fetch(api: &DesktopApi, session: &str, path: &str) -> Option<PathBuf> {
+    if let Some(file) = own(api.machine()?, path) {
+        return Some(file);
+    }
     let kept = kept_at(api.machine()?, path)?;
     if kept.is_file() {
         return Some(kept);

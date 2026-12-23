@@ -31,8 +31,7 @@ pub(super) fn routes() -> Router<HttpState> {
         // for a page in its browser).
         .route(
             "/api/v1/machines/:id/proxy/*rest",
-            axum::routing::any(proxy)
-                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024)),
+            axum::routing::any(proxy).layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024)),
         )
         .route(
             "/api/v1/machines/:id/terminals/events/stream",
@@ -46,7 +45,9 @@ pub(super) fn routes() -> Router<HttpState> {
         )
 }
 
-fn operator(device: &Option<axum::Extension<PairedDeviceIdentity>>) -> Result<(), HttpApiError> {
+pub(super) fn operator(
+    device: &Option<axum::Extension<PairedDeviceIdentity>>,
+) -> Result<(), HttpApiError> {
     if device.is_some() {
         return Err(HttpApiError::Forbidden(
             "paired devices cannot reach other machines".into(),
@@ -176,7 +177,7 @@ async fn proxy(
     // The files of this computer's a prompt names go with it.
     let route = path.split('?').next().unwrap_or_default();
     let body = if super::machine_attachments::carries_prompt(method.as_str(), route) {
-        super::machine_attachments::carried(&backend, &id, body.to_vec()).await?
+        super::machine_attachments::carried(&backend, &id, route, body.to_vec()).await?
     } else {
         body.to_vec()
     };

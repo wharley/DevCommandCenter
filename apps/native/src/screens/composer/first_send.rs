@@ -6,7 +6,8 @@
 use dcc_core::domain::task_title::derive_task_title;
 use gpui::Context;
 
-use super::{Busy, Composer, ComposerEvent, api, report};
+use super::launch::{Landed, Launch};
+use super::{Busy, Composer, api};
 use crate::data::desktop_api::TurnOptions;
 use crate::i18n::Translate;
 
@@ -43,52 +44,29 @@ impl Composer {
         };
         let endpoint = self.endpoint.clone();
         let failure = cx.t("native.sendFailed");
-        let sent = from_field.then(|| self.take_field(cx));
-        let key = self.session.draft_key();
-        self.busy = Some(Busy::Sending);
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    let api = api(endpoint)?;
-                    let session = api.start_thread(
-                        &start,
-                        &pick.provider_id,
-                        Some(&pick.model_id),
-                        thread_title.as_deref(),
-                    )?;
-                    api.send_turn(&session, &prompt, None, &options)?;
-                    // Naming is extra: it never undoes an accepted first turn.
-                    if let Some(title) = &title
-                        && let Err(error) =
-                            api.apply_task_title(&session, &start.workspace_id, title)
-                    {
-                        eprintln!("[dcc-native] automatic task title failed: {error}");
-                    }
-                    Ok(session)
-                })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                this.busy = None;
-                match result {
-                    Ok(_) => {
-                        crate::data::ux_metrics::record("first_prompt");
-                        if this.still_on(&key) {
-                            this.session.running = true;
-                        }
-                    }
-                    Err(error) => {
-                        if let Some(sent) = sent {
-                            this.restore_field(sent, cx);
-                        }
-                        report(error, failure, cx);
-                    }
+        let launch = Launch {
+            key: self.session.draft_key(),
+            busy: Busy::Sending,
+            from_field,
+            failure,
+            work: Box::new(move |_| {
+                let api = api(endpoint)?;
+                let session = api.start_thread(
+                    &start,
+                    &pick.provider_id,
+                    Some(&pick.model_id),
+                    thread_title.as_deref(),
+                )?;
+                api.send_turn(&session, &prompt, None, &options)?;
+                // Naming is extra: it never undoes an accepted first turn.
+                if let Some(title) = &title
+                    && let Err(error) = api.apply_task_title(&session, &start.workspace_id, title)
+                {
+                    eprintln!("[dcc-native] automatic task title failed: {error}");
                 }
-                cx.emit(ComposerEvent::Refresh);
-                cx.notify();
-            });
-        })
-        .detach();
+                Ok(Landed::Started)
+            }),
+        };
+        self.launch(launch, cx);
     }
 }

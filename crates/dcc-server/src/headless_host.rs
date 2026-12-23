@@ -124,6 +124,8 @@ pub fn serve(options: ServeOptions) -> Result<(), String> {
             }));
             // The tunnels and services its tasks use, on again.
             crate::always_on::start().await;
+            // The files of conversations that are gone.
+            crate::http_api::sweep_attachments(&app_data_dir.join("database.sqlite"));
             // What a machine prepared before them still lacks.
             #[cfg(target_os = "linux")]
             crate::machine_browser_fonts::start();

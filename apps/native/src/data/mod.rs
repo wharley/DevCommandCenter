@@ -89,6 +89,7 @@ pub mod machine_providers;
 pub mod machine_ready;
 pub mod machine_sign_in;
 pub mod machine_clone;
+pub mod machine_files;
 pub mod machine_health;
 pub mod machine_places;
 pub mod task_branch;

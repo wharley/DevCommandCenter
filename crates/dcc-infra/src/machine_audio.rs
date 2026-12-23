@@ -1,4 +1,4 @@
-//! What lets an agent on a machine understand an attached audio: the
+//! What lets an agent on a machine understand an attached audio or video: the
 //! transcriber in DCC's Linux engine (`whisper/`, built by
 //! `scripts/build-machine-audio.mjs`) with the converter and the model that
 //! "Preparar a máquina" downloads (`dcc-server` `machine_audio`). Only a
@@ -36,8 +36,12 @@ pub fn instructions(home: &Path) -> Option<String> {
          installed. A run takes up to about two minutes: give the command a timeout of at least \
          180 seconds and wait for it, never in the background. A long recording comes in parts: \
          while the output ends saying there is more, run the same command again. Names and \
-         brands can come out misspelled.",
-        command.display()
+         brands can come out misspelled. To see a video, take pictures out of it with \
+         `{} -i <video> -vf \"fps=1/2,scale=1280:-2\" <new folder in /tmp>/%04d.jpg` and open \
+         them: one every 2 seconds here, so frame N is second 2*(N-1). Fewer for a long video, \
+         and more of a short stretch with `-ss <start> -t <seconds>` before `-i`.",
+        command.display(),
+        tools_dir(home).join("ffmpeg").display()
     ))
 }
 
@@ -60,5 +64,6 @@ mod tests {
         std::fs::write(tools_dir(home).join("ready"), "").unwrap();
         let line = instructions(home).unwrap();
         assert!(line.contains(".dcc/runtime/current/whisper/transcribe -l"));
+        assert!(line.contains(".dcc/tools/audio/ffmpeg -i"));
     }
 }

@@ -2,21 +2,18 @@
 //! names its pasted images and dropped files by their paths here (`@/…`),
 //! which the machine's agent cannot read. On the way there (the app's
 //! `…/proxy/…` calls, and what `machine_forward` hands over) each one is
-//! saved on the machine (its `/api/v1/mobile/attachments`, as the phone's
-//! are) and the prompt names the machine's copy. Only files of this
+//! taken to the machine (`machine_files`, most of them already there by
+//! now) and the prompt names the machine's copy. Only files of this
 //! computer's own move: a path of the machine's never matches one of those
 //! here. One that cannot go stops the send and says which, so the agent is
 //! never left with a path it cannot open.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use super::*;
 
-/// A prompt's files all go at once, over the same channel.
-const UPLOAD_DEADLINE: Duration = Duration::from_secs(240);
 /// A path is not longer than this (`PATH_MAX` on macOS).
 const MAX_PATH: usize = 1024;
 
@@ -37,11 +34,20 @@ pub(super) fn carries_prompt(method: &str, path: &str) -> bool {
     ) || action("/api/v1/side-questions/") == Some("turns")
 }
 
+/// The conversation a request that carries a prompt is of.
+fn conversation(path: &str) -> &str {
+    path.strip_prefix("/api/v1/sessions/")
+        .or_else(|| path.strip_prefix("/api/v1/side-questions/"))
+        .and_then(|rest| rest.split('/').next())
+        .unwrap_or_default()
+}
+
 /// The body with every file of this computer's its prompt names saved on
 /// the machine and named there; as it came when nothing moves.
 pub(super) async fn carried(
-    backend: &HttpBackend,
+    backend: &Arc<HttpBackend>,
     machine: &str,
+    path: &str,
     body: Vec<u8>,
 ) -> Result<Vec<u8>, HttpApiError> {
     let Ok(mut value) = serde_json::from_slice::<Value>(&body) else {
@@ -57,10 +63,20 @@ pub(super) async fn carried(
     let mut files: Vec<&str> = named.iter().map(|at| &prompt[at.clone()]).collect();
     files.sort_unstable();
     files.dedup();
+    let session = conversation(path);
     let sent = files.into_iter().map(|file| async move {
-        upload(backend, machine, file)
-            .await
-            .map(|there| (file.to_string(), there))
+        match super::machine_files::there(backend, machine, session, file).await {
+            Ok(there) => Ok((file.to_string(), there)),
+            Err(why) => {
+                let name = Path::new(file)
+                    .file_name()
+                    .map(|name| name.to_string_lossy())
+                    .unwrap_or_default();
+                Err(HttpApiError::BadRequest(format!(
+                    "“{name}” não foi para a máquina: {why}. Nada foi enviado ao agente."
+                )))
+            }
+        }
     });
     let moved: HashMap<String, String> = futures::future::try_join_all(sent)
         .await?
@@ -151,65 +167,6 @@ fn rewrite(prompt: &str, named: &[Range<usize>], moved: &HashMap<String, String>
     out
 }
 
-/// The file saved on the machine: its path there, or why it cannot go.
-async fn upload(backend: &HttpBackend, machine: &str, local: &str) -> Result<String, HttpApiError> {
-    use base64::Engine as _;
-    let name = Path::new(local)
-        .file_name()
-        .map(|name| name.to_string_lossy().to_string())
-        .unwrap_or_default();
-    let refused = |why: &str| {
-        HttpApiError::BadRequest(format!(
-            "“{name}” não foi para a máquina: {why}. Nada foi enviado ao agente."
-        ))
-    };
-    let limit = crate::prompt_attachments::MAX_PHONE_ATTACHMENT_BYTES;
-    let about = tokio::fs::metadata(local)
-        .await
-        .map_err(|error| refused(&error.to_string()))?;
-    if about.is_dir() {
-        return Err(refused("é uma pasta, e só arquivos vão"));
-    }
-    if about.len() > limit as u64 {
-        return Err(refused(&format!("passa de {} MB", limit / (1024 * 1024))));
-    }
-    let bytes = tokio::fs::read(local)
-        .await
-        .map_err(|error| refused(&error.to_string()))?;
-    if bytes.is_empty() {
-        return Err(refused("está vazio"));
-    }
-    let body = json!({
-        "name": name,
-        "data": base64::engine::general_purpose::STANDARD.encode(&bytes),
-    });
-    let headers = BTreeMap::from([(
-        CONTENT_TYPE.as_str().to_string(),
-        "application/json".to_string(),
-    )]);
-    let answer = backend
-        .machines()
-        .request_within(
-            machine,
-            "POST",
-            "/api/v1/mobile/attachments",
-            headers,
-            body.to_string().into_bytes(),
-            UPLOAD_DEADLINE,
-        )
-        .await
-        .map_err(|error| refused(&error.to_string()))?;
-    let said: Value = serde_json::from_slice(&answer.body).unwrap_or(Value::Null);
-    match said["path"].as_str() {
-        Some(path) if (200..300).contains(&answer.status) => Ok(path.to_string()),
-        _ => Err(refused(
-            said["error"]["message"]
-                .as_str()
-                .unwrap_or("ela não aceitou o arquivo"),
-        )),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -228,6 +185,12 @@ mod tests {
         assert!(!carries_prompt("POST", "/api/v1/sessions/s-1/abort"));
         assert!(!carries_prompt("POST", "/api/v1/side-questions/s-2/close"));
         assert!(!carries_prompt("DELETE", "/api/v1/sessions/s-1/queue"));
+    }
+
+    #[test]
+    fn a_file_belongs_to_the_conversation_its_prompt_goes_to() {
+        assert_eq!(conversation("/api/v1/sessions/s-1/turns"), "s-1");
+        assert_eq!(conversation("/api/v1/side-questions/s-2/turns"), "s-2");
     }
 
     fn named<'a>(prompt: &'a str, folder: &Path) -> Vec<&'a str> {

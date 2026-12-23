@@ -48,6 +48,7 @@ pub mod machine_direct;
 pub mod machine_health;
 pub mod cli_upkeep;
 pub mod always_on;
+pub mod uploads;
 pub mod machine_audio;
 pub mod machine_browser;
 pub mod machine_browser_fonts;

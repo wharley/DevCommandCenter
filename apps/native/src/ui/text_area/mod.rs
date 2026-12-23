@@ -25,7 +25,7 @@ use gpui::{
 };
 
 pub use buffer::{Buffer, CHIP};
-pub use chip::Chip;
+pub use chip::{Chip, is_video};
 
 /// A piece of the field's content, to fill it at once (a restored draft).
 #[derive(Clone, Debug, PartialEq, Eq)]

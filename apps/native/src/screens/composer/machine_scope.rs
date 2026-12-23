@@ -72,6 +72,7 @@ impl Composer {
     pub(crate) fn set_endpoint(&mut self, api: Option<DesktopApi>, cx: &mut Context<Self>) {
         let before = self.machine().map(str::to_owned);
         self.endpoint = api;
+        self.sync_uploads(cx);
         if self.machine() == before.as_deref() {
             return;
         }

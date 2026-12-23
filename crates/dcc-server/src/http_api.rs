@@ -128,6 +128,7 @@ mod machine_join;
 mod machine_alerts;
 mod machine_requests;
 mod machine_attachments;
+mod machine_files;
 mod mcp_own_client;
 mod rules_checkout;
 /// Refused to every remote client (`remote_connector::path_allowed_for`).
@@ -169,6 +170,7 @@ mod skills;
 mod task_proposals;
 mod terminals;
 mod turn_review;
+mod uploads;
 mod usage_history;
 mod usage_limit_account;
 mod workspace_preview;
@@ -190,6 +192,11 @@ pub use terminals::{publish_desktop_terminal_event, DesktopTerminalEvent, Deskto
 
 pub fn recover_mobile_tasks(db_path: &FsPath) -> Result<(), String> {
     mobile::recover_interrupted_tasks(db_path)
+}
+
+/// Lets go of the files of conversations that are gone, now and from then on.
+pub fn sweep_attachments(db_path: &FsPath) {
+    uploads::sweep_always(db_path.to_path_buf());
 }
 
 use crate::daemon_client::rpc_with_db_path_timeout;
@@ -1426,6 +1433,8 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .merge(machines::routes())
         .merge(cli_updates::routes())
         .merge(always_on::routes())
+        .merge(uploads::routes())
+        .merge(machine_files::routes())
         .merge(memory_exchange::routes())
         .merge(memory_status::routes())
         .merge(cli_upkeep::routes())

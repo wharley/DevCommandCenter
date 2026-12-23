@@ -72,6 +72,8 @@ pub fn safe_file_name(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or_default();
     let mut cleaned: String = base
         .chars()
+        // macOS writes "ç" as "c" and a mark of its own, which is no letter.
+        .filter(|c| !matches!(c, '\u{300}'..='\u{36f}'))
         .map(|c| {
             if c.is_alphanumeric() || matches!(c, '.' | '-' | '_') {
                 c
@@ -232,6 +234,7 @@ mod tests {
 
     #[test]
     fn file_names_stay_one_segment_with_an_extension() {
+        assert_eq!(safe_file_name("Gravac\u{327}a\u{303}o.mov"), "Gravacao.mov");
         assert_eq!(safe_file_name("relatório final.pdf"), "relatório-final.pdf");
         assert_eq!(safe_file_name("../../etc/passwd"), "passwd.txt");
         assert_eq!(safe_file_name("C:\\x\\notes.md"), "notes.md");

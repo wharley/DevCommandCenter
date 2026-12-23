@@ -267,8 +267,10 @@ mod tests {
         let taken = std::net::TcpListener::bind(("0.0.0.0", 0)).unwrap();
         let port = taken.local_addr().unwrap().port();
         assert!(answers_here(port).await);
-        drop(taken);
-        assert!(!answers_here(port).await);
+        // Held without listening: a port let go could be another test's by now.
+        let held = tokio::net::TcpSocket::new_v4().unwrap();
+        held.bind(([127, 0, 0, 1], 0).into()).unwrap();
+        assert!(!answers_here(held.local_addr().unwrap().port()).await);
     }
 
     /// The watcher's script parses, and ends what it started when its

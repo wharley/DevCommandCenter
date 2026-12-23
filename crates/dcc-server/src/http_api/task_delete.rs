@@ -5,8 +5,8 @@
 //!
 //! - `POST /api/v1/workspaces/delete-targets`: the remote branches the
 //!   dialog offers to remove too.
-//! - `POST /api/v1/workspaces/cleanup-scan`: what the tasks' worktrees take
-//!   on this disk, and what deleting them would lose.
+//! - `POST /api/v1/workspaces/cleanup-scan`: what the tasks' worktrees and
+//!   files take on this disk, and what deleting them would lose.
 //! - `POST /api/v1/workspaces/:id/delete`: the deletion.
 use super::*;
 use dcc_infra::workspace_cleanup::{self, WorkspaceCleanupScanOutput};
@@ -67,6 +67,9 @@ async fn delete(
     // The text as it is: the asking app reads the refusals out of it
     // (the child tasks' edits, the undo still open).
     .map_err(|message| HttpApiError::Refused("delete_refused", message, Value::Null))?;
+    // The files its messages brought go with it, off the answer's way.
+    let db_path = backend.workspace.db_path.clone();
+    tokio::task::spawn_blocking(move || super::uploads::sweep(db_path));
     Ok(Json(json!({ "deleted": true })))
 }
 
@@ -105,7 +108,13 @@ async fn scan(
         workspace_cleanup::cleanup_targets(&backend.workspace.db_path, input.workspace_ids)
             .await
             .map_err(HttpApiError::BadRequest)?;
-    tokio::task::spawn_blocking(move || workspace_cleanup::measure_cleanup(targets))
+    let db_path = backend.workspace.db_path.clone();
+    let measure = move || {
+        let mut scan = workspace_cleanup::measure_cleanup(targets)?;
+        super::uploads::measure(&db_path, &mut scan);
+        Ok(scan)
+    };
+    tokio::task::spawn_blocking(measure)
         .await
         .map_err(|error| HttpApiError::BadRequest(error.to_string()))?
         .map(Json)

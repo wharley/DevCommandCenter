@@ -346,8 +346,11 @@ impl Prepare {
 pub(crate) async fn run_installer(script: &str) -> Result<(), String> {
     let home = std::env::var("HOME").map_err(|_| "HOME não está definido".to_string())?;
     let script = format!("export PATH=\"$HOME/.local/bin:$PATH\"\n{script}");
+    // The login shell gives the PATH and leaves: a script's own `exit` there
+    // would run the machine's `.bash_logout`, whose failure (Ubuntu clears a
+    // screen that is not there) would pass for the script's.
     let child = Command::new("bash")
-        .arg("-lc")
+        .args(["-lc", r#"exec bash -c "$1""#, "dcc"])
         .arg(script)
         .current_dir(&home)
         .stdin(std::process::Stdio::null())

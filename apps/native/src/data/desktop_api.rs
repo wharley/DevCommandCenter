@@ -250,6 +250,15 @@ impl DesktopApi {
         }
     }
 
+    /// This computer's API, from one of a machine: what it does itself
+    /// about that machine.
+    pub fn of_this_computer(&self) -> Self {
+        Self {
+            machine: None,
+            ..self.clone()
+        }
+    }
+
     /// The machine this API is of; none for this computer.
     pub fn machine(&self) -> Option<&str> {
         self.machine.as_deref()
@@ -405,7 +414,11 @@ impl DesktopApi {
             && body
                 .and_then(|body| body.get("prompt")?.as_str())
                 .is_some_and(|prompt| prompt.contains("@/"));
-        let wait = if takes_files { wait.max(FILES_WAIT) } else { wait };
+        let wait = if takes_files {
+            wait.max(FILES_WAIT)
+        } else {
+            wait
+        };
         let address = SocketAddr::from(([127, 0, 0, 1], self.port));
         let mut stream = TcpStream::connect_timeout(&address, CONNECT_TIMEOUT)
             .map_err(|_| ApiError::DesktopClosed)?;

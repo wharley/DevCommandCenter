@@ -130,7 +130,7 @@ fn running_buttons(composer: &Composer, cx: &mut Context<Composer>) -> AnyElemen
     let disabled = !composer.can_send(cx);
     let queue =
         written.then(|| {
-            let queueing = composer.busy == Some(Busy::Queueing);
+            let queueing = composer.going_as(Busy::Queueing);
             Tooltip::text(
                 "composer-queue-tip",
                 Button::new("composer-queue")
@@ -153,7 +153,7 @@ fn running_buttons(composer: &Composer, cx: &mut Context<Composer>) -> AnyElemen
         });
     let steer =
         (written && composer.can_steer()).then(|| {
-            let steering = composer.busy == Some(Busy::Steering);
+            let steering = composer.going_as(Busy::Steering);
             Tooltip::text(
                 "composer-steer-tip",
                 Button::new("composer-steer")
@@ -188,10 +188,11 @@ fn action_button(composer: &Composer, cx: &mut Context<Composer>) -> AnyElement 
     if composer.session.running {
         return running_buttons(composer, cx);
     }
-    let sending = composer.busy == Some(Busy::Sending);
+    let sending = composer.going_as(Busy::Sending);
     Button::new("composer-send")
         .size(ButtonSize::Icon)
-        .disabled(!composer.can_send(cx))
+        // Waiting for a file: the message is on its way, not off.
+        .disabled(!composer.can_send(cx) && !composer.waiting())
         .on_click(cx.listener(|composer, _, window, cx| composer.send(window, cx)))
         .child(if sending {
             spinner("composer-sending", 15.0).into_any_element()
@@ -334,6 +335,7 @@ pub(super) fn render(
                         .px(px(padding_x))
                         .py(px(padding_y))
                         .when(disabled, |surface| surface.opacity(0.6))
+                        .children(super::uploads_view::strip(composer, padding_x, cx))
                         .children(strips::usage_limit_strip(composer, cx))
                         .children(strips::goal_strip(composer, cx))
                         .children(queue::queue_tray(composer, cx))
@@ -355,6 +357,7 @@ pub(super) fn render(
                                 })
                                 .child(composer.input.clone()),
                         )
+                        .children(super::uploads_view::waiting_note(composer, cx))
                         // `composer-list-hint`
                         .when(composer.input.read(cx).in_list(), |surface| {
                             surface.child(

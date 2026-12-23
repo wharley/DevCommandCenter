@@ -97,6 +97,10 @@ fn label_parts(chip: &Chip, english: bool) -> Vec<(String, FontWeight, f32)> {
     }
 }
 
+pub fn is_video(path: &str) -> bool {
+    ["mov", "mp4", "m4v", "mkv", "avi", "mpg"].contains(&extension(path).as_str())
+}
+
 /// Icon, its color, and the gap after it.
 fn icon(chip: &Chip, cx: &App) -> (&'static str, Hsla, f32) {
     let colors = &cx.theme().colors;
@@ -107,6 +111,8 @@ fn icon(chip: &Chip, cx: &App) -> (&'static str, Hsla, f32) {
             let name =
                 if ["mp3", "wav", "m4a", "ogg", "webm", "flac", "aac"].contains(&ext.as_str()) {
                     "file-headphone"
+                } else if is_video(path) {
+                    "video"
                 } else if CODE_EXTENSIONS.contains(&ext.as_str()) {
                     "file-code-corner"
                 } else {

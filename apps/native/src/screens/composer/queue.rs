@@ -8,11 +8,12 @@ use dcc_core::domain::session::QueuedTurn;
 use dcc_core::ports::STEER_WINDOW_CLOSED;
 use gpui::{AnyElement, Context, FontWeight, SharedString, Window, div, prelude::*, px};
 
+use super::launch::{Landed, Launch};
 use super::{Busy, Composer, ComposerEvent, api, report};
 use crate::data::desktop_api::{ApiError, TurnOptions};
 use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
-use crate::ui::{Button, ButtonSize, ButtonVariant, Icon, Toaster};
+use crate::ui::{Button, ButtonSize, ButtonVariant, Icon};
 
 /// Where a follow-up goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,7 +47,11 @@ impl Composer {
             return;
         };
         let prompt = self.prompt(cx).trim().to_string();
-        if prompt.is_empty() || self.busy.is_some() || !self.session.running {
+        if prompt.is_empty()
+            || self.busy.is_some()
+            || self.uploads_hold(cx)
+            || !self.session.running
+        {
             return;
         }
         let prompt = self.with_quote(prompt, cx);
@@ -63,45 +68,34 @@ impl Composer {
             FollowUp::Queue => cx.t("composer.followUp.queueFailed"),
             FollowUp::Steer => cx.t("composer.followUp.steerFailed"),
         };
-        let sent = self.take_field(cx);
-        self.busy = Some(match kind {
-            FollowUp::Queue => Busy::Queueing,
-            FollowUp::Steer => Busy::Steering,
-        });
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    let api = api(endpoint)?;
-                    if kind == FollowUp::Steer {
-                        match api.steer_turn(&session, &prompt) {
-                            Err(ApiError::Refused { code, .. }) if code == STEER_WINDOW_CLOSED => {}
-                            other => return other.map(|()| false),
-                        }
-                    }
-                    api.queue_turn(&session, &prompt, &options)
-                        .map(|()| kind == FollowUp::Steer)
-                })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                this.busy = None;
-                match result {
-                    Ok(fell_back) => {
-                        if fell_back {
-                            Toaster::info(cx.t("composer.followUp.steerQueued"), cx);
-                        }
-                    }
-                    Err(error) => {
-                        this.restore_field(sent, cx);
-                        report(error, failure, cx);
+        let launch = Launch {
+            key: self.session.draft_key(),
+            busy: match kind {
+                FollowUp::Queue => Busy::Queueing,
+                FollowUp::Steer => Busy::Steering,
+            },
+            from_field: true,
+            failure,
+            work: Box::new(move |waited| {
+                let api = api(endpoint)?;
+                if kind == FollowUp::Steer {
+                    match api.steer_turn(&session, &prompt) {
+                        Err(ApiError::Refused { code, .. }) if code == STEER_WINDOW_CLOSED => {}
+                        other => return other.map(|()| Landed::FollowUp),
                     }
                 }
-                cx.emit(ComposerEvent::Refresh);
-                cx.notify();
-            });
-        })
-        .detach();
+                match api.queue_turn(&session, &prompt, &options) {
+                    Ok(()) if kind == FollowUp::Steer => Ok(Landed::SteerQueued),
+                    Ok(()) => Ok(Landed::FollowUp),
+                    // The turn ended while the files were on their way.
+                    Err(ApiError::Failed(_) | ApiError::Refused { .. }) if waited => api
+                        .send_turn(&session, &prompt, None, &options)
+                        .map(|()| Landed::Started),
+                    Err(error) => Err(error),
+                }
+            }),
+        };
+        self.launch(launch, cx);
     }
 
     /// One tray action; the desktop answers with the queue as it now is.

@@ -2691,6 +2691,23 @@
       "away": "{{name}} fora do ar",
       "connecting": "Conectando à {{name}}…"
     },
+    "uploads": {
+      "progress": "{{done}} de {{total}}",
+      "away": "Esperando a {{machine}} · {{progress}}",
+      "remove": "Remover",
+      "cancel": "Tirar o arquivo",
+      "more_one": "Mais {{count}} arquivo na fila",
+      "more_other": "Mais {{count}} arquivos na fila",
+      "waiting_one": "A mensagem sai assim que o arquivo chegar na {{machine}}.",
+      "waiting_other": "A mensagem sai assim que os arquivos chegarem na {{machine}}.",
+      "too_large": "{{size}}. O limite é 2 GB.",
+      "no_space": "Falta espaço no disco da {{machine}}.",
+      "outdated": "Atualize o DCC da {{machine}}.",
+      "folder": "É uma pasta. Só arquivos vão.",
+      "unreadable": "Não deu para ler o arquivo.",
+      "changed": "O arquivo mudou durante o envio.",
+      "refused": "A {{machine}} não aceitou o arquivo."
+    },
     "fileMentions": "Arquivos",
     "agentMentions": {
       "title": "Agentes",

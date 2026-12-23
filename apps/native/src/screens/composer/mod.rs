@@ -23,6 +23,7 @@ mod first_send;
 mod handoff;
 mod images;
 mod issue_strip;
+mod launch;
 mod limit_accounts;
 mod local_branch;
 mod machine_away;
@@ -46,6 +47,10 @@ mod list_tests;
 mod slash_tests;
 mod strips;
 mod surface;
+mod uploads;
+#[cfg(test)]
+mod uploads_tests;
+mod uploads_view;
 mod voice;
 mod voice_view;
 pub use voice::ToggleDictation;
@@ -96,8 +101,7 @@ pub struct ComposerSession {
     /// Follow-ups waiting for the running turn (`project_turn_queue`).
     pub queue: std::sync::Arc<Vec<dcc_core::domain::session::QueuedTurn>>,
     /// The latest turn's id and access level (`turn_access`).
-    pub last_turn_access:
-        Option<(String, dcc_core::domain::provider::ProviderApprovalPolicy)>,
+    pub last_turn_access: Option<(String, dcc_core::domain::provider::ProviderApprovalPolicy)>,
     pub auto_resume: bool,
     pub context: Option<crate::data::conversation::ExecutionContext>,
 }
@@ -241,6 +245,8 @@ pub struct Composer {
     pub(crate) issue_strip: issue_strip::IssueStrip,
     /// Voice dictation (⌘⇧D): the microphone, the live text, the download.
     pub(crate) voice: voice::VoiceState,
+    /// The field's files on their way to the task's machine.
+    pub(crate) uploads: uploads::Uploads,
     _input_events: Subscription,
     _input_changes: Subscription,
 }
@@ -262,7 +268,9 @@ impl Composer {
             window,
             |this, _, event: &TextAreaEvent, window, cx| match event {
                 // Enter while dictating: the rest is decoded, then it sends.
-                TextAreaEvent::Submitted if matches!(this.voice.phase, voice::VoicePhase::Recording(_)) => {
+                TextAreaEvent::Submitted
+                    if matches!(this.voice.phase, voice::VoicePhase::Recording(_)) =>
+                {
                     this.finish_dictation(true, window, cx)
                 }
                 TextAreaEvent::Submitted => this.send(window, cx),
@@ -322,6 +330,7 @@ impl Composer {
             quote: None,
             issue_strip: Default::default(),
             voice: Default::default(),
+            uploads: Default::default(),
             _input_events: input_events,
             _input_changes: input_changes,
         }
@@ -377,6 +386,7 @@ impl Composer {
             self.refresh_catalog(cx);
         }
         self.sync_local_branch(cx);
+        self.sync_uploads(cx);
         cx.notify();
     }
 
@@ -446,6 +456,7 @@ impl Composer {
         if changed {
             drafts::save_later(self.drafts.clone(), cx);
         }
+        self.sync_uploads(cx);
         cx.notify();
     }
 
@@ -460,6 +471,7 @@ impl Composer {
     pub(crate) fn can_send(&self, cx: &App) -> bool {
         (self.session.session_id.is_some() || self.new_task_pick().is_some())
             && self.busy.is_none()
+            && !self.uploads_hold(cx)
             && !self.prompt(cx).trim().is_empty()
             && machine_away::away(self).is_none()
     }
@@ -601,52 +613,29 @@ impl Composer {
         } else {
             cx.t("native.sendFailed")
         };
-        let sent = from_field.then(|| self.take_field(cx));
-        let key = self.session.draft_key();
-        self.busy = Some(Busy::Sending);
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    let api = api(endpoint)?;
-                    let mut options = options;
-                    if let Some(request) = handoff {
-                        options.tool_instructions =
-                            dcc_core::domain::turn_instructions::merge_tool_instructions(
-                                options.tool_instructions.as_deref(),
-                                handoff::build(&request).as_deref(),
-                            );
-                    }
-                    if resume_first {
-                        api.resume(&session)?;
-                    }
-                    api.send_turn(&session, &prompt, retry_of.as_deref(), &options)
-                })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                this.busy = None;
-                match result {
-                    Ok(()) => {
-                        crate::data::ux_metrics::record("first_prompt");
-                        // The turn is on its way: the stop button shows until
-                        // the history says otherwise.
-                        if this.still_on(&key) {
-                            this.session.running = true;
-                        }
-                    }
-                    Err(error) => {
-                        if let Some(sent) = sent {
-                            this.restore_field(sent, cx);
-                        }
-                        report(error, failure, cx);
-                    }
+        let launch = launch::Launch {
+            key: self.session.draft_key(),
+            busy: Busy::Sending,
+            from_field,
+            failure,
+            work: Box::new(move |_| {
+                let api = api(endpoint)?;
+                let mut options = options;
+                if let Some(request) = handoff {
+                    options.tool_instructions =
+                        dcc_core::domain::turn_instructions::merge_tool_instructions(
+                            options.tool_instructions.as_deref(),
+                            handoff::build(&request).as_deref(),
+                        );
                 }
-                cx.emit(ComposerEvent::Refresh);
-                cx.notify();
-            });
-        })
-        .detach();
+                if resume_first {
+                    api.resume(&session)?;
+                }
+                api.send_turn(&session, &prompt, retry_of.as_deref(), &options)?;
+                Ok(launch::Landed::Started)
+            }),
+        };
+        self.launch(launch, cx);
     }
 
     /// The quick composer's launch was accepted: the field and its draft go.

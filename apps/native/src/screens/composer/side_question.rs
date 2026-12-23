@@ -25,6 +25,10 @@ impl Composer {
         if question.is_empty() {
             return true;
         }
+        if self.files_going() {
+            self.ask_after_files(question, cx);
+            return true;
+        }
         self.take_field(cx);
         cx.emit(ComposerEvent::SideQuestion(question));
         true
