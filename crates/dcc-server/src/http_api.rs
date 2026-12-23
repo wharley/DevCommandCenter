@@ -80,6 +80,8 @@ mod conversation_rewind;
 mod side_questions;
 mod decision_provider;
 mod delegation_review;
+mod device_lend;
+pub(crate) mod device_lender;
 mod delivery;
 mod desktop_app;
 mod fetch_base;
@@ -1446,6 +1448,8 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .merge(machine_sign_in::routes())
         .merge(machine_clone::routes())
         .merge(machine_ssh::routes())
+        .merge(device_lend::routes())
+        .merge(device_lender::routes())
         .merge(machine_upkeep::routes())
         .merge(screen_only::routes())
         .merge(task_delete::routes())

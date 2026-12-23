@@ -11,7 +11,7 @@ use gpui::{
 };
 
 use super::Shell;
-use crate::screens::device::agent::{AgentHost, AgentRequest};
+use crate::screens::device::agent::{AgentHost, AgentRequest, name_choice};
 use crate::screens::device::floating::{self, Presentation};
 use crate::screens::device::owners::Owner;
 use crate::screens::device::{DeviceEvent, DevicePanel};
@@ -86,6 +86,10 @@ impl Shell {
                     });
                 }
             }
+            AgentRequest::Choose { udid, owner, reply } => {
+                let panel = self.device.as_ref().map(|(panel, _)| panel.read(cx));
+                name_choice(panel, owner, udid, reply, cx);
+            }
             AgentRequest::Did { udid, action } => {
                 if let Some((panel, _)) = &self.device {
                     panel.update(cx, |panel, cx| panel.agent_did(&udid, action, cx));
@@ -130,7 +134,7 @@ impl Shell {
             panel.corner = corner;
             panel
         });
-        let events = cx.subscribe_in(&panel, window, |shell, _, event, _, cx| match event {
+        let events = cx.subscribe_in(&panel, window, |shell, _, event, window, cx| match event {
             DeviceEvent::Closed => {
                 shell.device = None;
                 shell.sync_header(cx);
@@ -140,6 +144,7 @@ impl Shell {
                 shell.sync_header(cx);
                 cx.notify();
             }
+            DeviceEvent::AskAgent(text) => shell.device_to_agent(text, window, cx),
             DeviceEvent::Moved(corner) => {
                 shell.prefs.device_preview_corner = *corner;
                 if let Err(error) = shell.prefs.save(&shell.prefs_path) {
@@ -150,6 +155,15 @@ impl Shell {
         });
         self.device = Some((panel, events));
         self.device_task_changed(cx);
+    }
+
+    /// "Pedir ao agente": into the composer's draft, for the person to send.
+    fn device_to_agent(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let composer = self.conversation.read(cx).composer.clone();
+        if composer.update(cx, |composer, cx| composer.append_text(text, window, cx)) {
+            self.conversation
+                .update(cx, |conversation, cx| conversation.focus_composer_soon(cx));
+        }
     }
 
     /// The task on screen, as the Device panel names it.

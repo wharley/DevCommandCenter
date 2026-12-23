@@ -28,10 +28,12 @@ pub struct OpenRequest {
     /// The task needs no prompt; it opens at once while it is on screen.
     pub preapproved: bool,
     /// `"click"`: a consequential click on the task's page waiting for the
-    /// person (`label` is what the button says, `url` its page); an open
-    /// otherwise.
+    /// person (`label` is what the button says, `url` its page);
+    /// `"simulator"`: a paired `machine` that wants this Mac's `simulator`;
+    /// an open otherwise.
     pub kind: String,
     pub label: String,
+    pub simulator: String,
     /// The paired machine whose task asked, by name and id: its own
     /// browser opens the page there. Empty for this Mac's tasks.
     pub machine: String,
@@ -47,6 +49,11 @@ impl OpenRequest {
     /// A consequential click, not an open.
     pub fn is_click(&self) -> bool {
         self.kind == "click"
+    }
+
+    /// A machine's agent that wants this Mac's iOS Simulator.
+    pub fn is_simulator(&self) -> bool {
+        self.kind == "simulator"
     }
 }
 
@@ -157,7 +164,8 @@ impl DesktopApi {
         .map(|_| ())
     }
 
-    /// The answer to a machine's request: this Mac's server takes it there.
+    /// The answer to a machine's request (this Mac's server takes it
+    /// there), or to one for this Mac's simulator.
     pub fn machine_request_answer(
         &self,
         request: &OpenRequest,

@@ -9,6 +9,7 @@ import {
 	outcomeText,
 	parseAgentRequests,
 	secondsLeft,
+	simulatorNotice,
 } from "./agentRequests.ts";
 
 const now = 1_000_000;
@@ -36,6 +37,16 @@ describe("agent requests", () => {
 		// An older desktop sends no apps to start checked.
 		expect(computer.kind === "computerControl" && computer.requestedBundleIds).toEqual([]);
 		expect(parseAgentRequests(null)).toEqual([]);
+	});
+
+	it("asks for the Mac's simulator for a machine's agent", () => {
+		const asked = { requestId: "sim-1", sessionId: "s1", expiresAtMs: now + 1, kind: "simulatorUse", machine: "VPS", simulator: "iPhone 17 Pro · iOS 26.5" };
+		const [request, ...rest] = parseAgentRequests({ requests: [asked, { ...asked, machine: undefined }] });
+		expect(rest).toEqual([]);
+		expect(request!.kind).toBe("simulatorUse");
+		expect(agentRequestTitle(request!)).toBe("Usar o simulador do Mac?");
+		expect(allowBlocker(request!, [], now)).toBeNull();
+		expect(simulatorNotice("VPS")).toBe("Roda em VPS. O simulador abre no seu Mac.");
 	});
 
 	it("says where the page opens", () => {

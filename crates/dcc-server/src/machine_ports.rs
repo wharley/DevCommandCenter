@@ -22,10 +22,16 @@ struct Tunnel {
     child: Child,
     /// Closing it ends the tunnel: the watcher's `read` returns.
     _stdin: ChildStdin,
+    /// Only `forward_same` asked for it: closed with what needed the number.
+    same: bool,
 }
 
-fn tunnels() -> &'static Mutex<HashMap<(String, u16), Tunnel>> {
-    static TUNNELS: OnceLock<Mutex<HashMap<(String, u16), Tunnel>>> = OnceLock::new();
+/// By machine, its port and the port here: one that must keep its number
+/// (`forward_same`) may stand beside another opened when it was taken.
+type Key = (String, u16, u16);
+
+fn tunnels() -> &'static Mutex<HashMap<Key, Tunnel>> {
+    static TUNNELS: OnceLock<Mutex<HashMap<Key, Tunnel>>> = OnceLock::new();
     TUNNELS.get_or_init(Default::default)
 }
 
@@ -89,17 +95,82 @@ pub async fn forward(
     route: &SshRoute,
     remote: u16,
 ) -> Result<u16, String> {
-    let key = (machine_id.to_string(), remote);
-    {
-        let mut open = tunnels().lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(tunnel) = open.get_mut(&key) {
-            if matches!(tunnel.child.try_wait(), Ok(None)) {
-                return Ok(tunnel.local);
-            }
-            open.remove(&key);
-        }
+    if let Some(local) = working(machine_id, remote, None) {
+        return Ok(local);
     }
     let local = local_port(remote).map_err(|error| error.to_string())?;
+    open(dir, machine_id, route, (local, remote), false).await?;
+    Ok(local)
+}
+
+/// Why the machine's port cannot have the same number here.
+#[derive(Debug, PartialEq, Eq)]
+pub enum SameError {
+    /// Another program of this computer listens on it.
+    Taken,
+    Failed(String),
+}
+
+/// The tunnel to `port` on the machine, on the same number here: a server
+/// that writes its own address into what it serves (Expo's Metro sends the
+/// app to its own port) only works that way.
+pub async fn forward_same(
+    dir: &Path,
+    machine_id: &str,
+    route: &SshRoute,
+    port: u16,
+) -> Result<(), SameError> {
+    if working(machine_id, port, Some(port)).is_some() {
+        return Ok(());
+    }
+    if answers_here(port).await {
+        return Err(SameError::Taken);
+    }
+    open(dir, machine_id, route, (port, port), true)
+        .await
+        .map_err(SameError::Failed)
+}
+
+/// Whether a program of this computer listens on `port`. Asked by
+/// connecting: a bind on 127.0.0.1 succeeds beside one on every address.
+async fn answers_here(port: u16) -> bool {
+    for host in ["127.0.0.1", "::1"] {
+        let tried = tokio::time::timeout(
+            Duration::from_secs(1),
+            tokio::net::TcpStream::connect((host, port)),
+        );
+        if matches!(tried.await, Ok(Ok(_))) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The port here of a tunnel that is up (`local`, when it must be that
+/// one); the ones that ended are dropped.
+fn working(machine_id: &str, remote: u16, local: Option<u16>) -> Option<u16> {
+    let mut open = tunnels().lock().unwrap_or_else(|e| e.into_inner());
+    open.retain(|_, tunnel| matches!(tunnel.child.try_wait(), Ok(None)));
+    open.iter_mut()
+        .find(|((machine, port, _), tunnel)| {
+            machine == machine_id
+                && *port == remote
+                && local.is_none_or(|local| local == tunnel.local)
+        })
+        .map(|(_, tunnel)| {
+            // A task's port too: it stays as those do.
+            tunnel.same &= local.is_some();
+            tunnel.local
+        })
+}
+
+async fn open(
+    dir: &Path,
+    machine_id: &str,
+    route: &SshRoute,
+    (local, remote): (u16, u16),
+    same: bool,
+) -> Result<(), String> {
     let mut child = Command::new("sh")
         .arg("-c")
         .arg(WATCHER)
@@ -133,14 +204,24 @@ pub async fn forward(
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
     tunnels().lock().unwrap_or_else(|e| e.into_inner()).insert(
-        key,
+        (machine_id.to_string(), remote, local),
         Tunnel {
             local,
             child,
             _stdin: stdin,
+            same,
         },
     );
-    Ok(local)
+    Ok(())
+}
+
+/// Closes the tunnels of `forward_same` nothing uses any more, so their
+/// ports here are free again.
+pub fn keep_same(used: impl Fn(&str, u16) -> bool) {
+    tunnels()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|(machine, port, _), tunnel| !tunnel.same || used(machine, *port));
 }
 
 /// The machine's tunnels, closed (it was removed or its route changed).
@@ -148,7 +229,7 @@ pub fn close_all(machine_id: &str) {
     tunnels()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .retain(|(machine, _), _| machine != machine_id);
+        .retain(|(machine, ..), _| machine != machine_id);
 }
 
 #[cfg(test)]
@@ -179,6 +260,15 @@ mod tests {
         let taken = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let busy = taken.local_addr().unwrap().port();
         assert_ne!(local_port(busy).unwrap(), busy);
+    }
+
+    #[tokio::test]
+    async fn a_port_that_must_keep_its_number_sees_who_listens_on_every_address() {
+        let taken = std::net::TcpListener::bind(("0.0.0.0", 0)).unwrap();
+        let port = taken.local_addr().unwrap().port();
+        assert!(answers_here(port).await);
+        drop(taken);
+        assert!(!answers_here(port).await);
     }
 
     /// The watcher's script parses, and ends what it started when its

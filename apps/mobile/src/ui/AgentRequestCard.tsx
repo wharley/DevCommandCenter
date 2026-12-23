@@ -1,7 +1,7 @@
 /**
  * A Browser or computer-use request from an agent, answered from the phone:
- * open a page, click a button that sends, pays, publishes or deletes, or
- * drive the Mac.
+ * open a page, click a button that sends, pays, publishes or deletes, use the
+ * Mac's simulator, or drive the Mac.
  * The desktop shows the same request in its own dialog; whoever answers
  * first wins and the card goes away on both sides.
  */
@@ -12,6 +12,8 @@ import {
 	BROWSER_CLICK_NOTICE,
 	COMPUTER_CONTROL_WARNING,
 	secondsLeft,
+	simulatorNotice,
+	SIMULATOR_NOTICE,
 	type AgentRequest,
 } from "@dcc/mobile-core";
 import Feather from "@expo/vector-icons/Feather";
@@ -75,7 +77,8 @@ export function AgentRequestCard({
 					</Text>
 				</View>
 			) : null}
-			{request.kind !== "computerControl" ? (
+			{request.kind === "simulatorUse" ? <Text style={styles.asks}>{SIMULATOR_NOTICE}</Text> : null}
+			{request.kind === "browserOpen" || request.kind === "browserClick" ? (
 				<Mono style={styles.url} selectable numberOfLines={3}>
 					{request.url}
 				</Mono>
@@ -87,6 +90,8 @@ export function AgentRequestCard({
 			) : null}
 			{request.kind === "browserOpen" ? (
 				<Notice icon={request.machine ? "server" : "monitor"}>{browserOpenNotice(request)}</Notice>
+			) : request.kind === "simulatorUse" ? (
+				<Notice icon="server">{simulatorNotice(request.machine)}</Notice>
 			) : request.kind === "browserClick" ? (
 				<Notice icon="alert-triangle" strong>
 					{BROWSER_CLICK_NOTICE}
@@ -167,6 +172,7 @@ const useStyles = makeStyles((color) =>
 		clickLabel: { fontSize: 10, color: color.faint },
 		button: { color: color.fg, fontSize: 16, fontWeight: "600" },
 		reason: { color: color.fg, fontSize: 13, lineHeight: 19 },
+		asks: { color: color.mute, fontSize: 13, lineHeight: 19 },
 		notice: { flexDirection: "row", gap: 8, padding: 10, borderRadius: radius.sm, backgroundColor: color.bg, borderWidth: 1, borderColor: color.border },
 		noticeStrong: { borderColor: alpha(color.waitFill, 0.5) },
 		noticeText: { flex: 1, color: color.mute, fontSize: 12, lineHeight: 17 },

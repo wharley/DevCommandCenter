@@ -38,6 +38,9 @@ pub trait DeviceHost: Send + Sync {
     /// recently used) and shows it in the Device panel; resolves once it
     /// streams. A simulator another task holds is refused.
     fn open(&self, session_id: &str, udid: Option<String>) -> DeviceFuture<OpenDevice>;
+    /// The simulator `open` would show now, without opening it: its udid
+    /// and name (`iPhone 17 Pro · iOS 26.5`), for the person to allow.
+    fn choose(&self, session_id: &str, udid: Option<String>) -> DeviceFuture<(String, String)>;
     /// A helper command (`touch`, `multiTouch`, `button`, `key`,
     /// `describe`) on the simulator the panel shows.
     fn command(&self, udid: String, command: Value) -> DeviceFuture<Value>;
@@ -55,7 +58,11 @@ pub enum DeviceAction {
     Look,
     /// Tapped the element `label` names, if it named one, at `x`,`y`
     /// (0..1 of the screen).
-    Tap { label: Option<String>, x: f64, y: f64 },
+    Tap {
+        label: Option<String>,
+        x: f64,
+        y: f64,
+    },
     Swipe,
     Type(String),
     Button(String),
@@ -75,7 +82,12 @@ pub fn register_device_host(host: Arc<dyn DeviceHost>) {
     }
 }
 
-fn host() -> Result<&'static Arc<dyn DeviceHost>, String> {
+/// Whether this DCC has a simulator of its own (the app on a Mac).
+pub fn has_host() -> bool {
+    HOST.get().is_some()
+}
+
+pub(crate) fn host() -> Result<&'static Arc<dyn DeviceHost>, String> {
     HOST.get()
         .ok_or_else(|| "the iOS Simulator is only available in the DCC app on a Mac".into())
 }
@@ -86,7 +98,7 @@ fn opened() -> &'static Mutex<HashMap<String, OpenDevice>> {
     OPENED.get_or_init(Mutex::default)
 }
 
-fn session_device(session_id: &str) -> Result<OpenDevice, String> {
+pub(crate) fn session_device(session_id: &str) -> Result<OpenDevice, String> {
     opened()
         .lock()
         .ok()
@@ -114,6 +126,15 @@ pub fn is_device_tool(name: &str) -> bool {
 
 /// How long a call may hold the request: booting takes a while.
 pub fn timeout(name: &str) -> Duration {
+    // A Mac that lends its simulator asks the person first (the open), and
+    // may wait for Expo Go (a link).
+    if !has_host() && crate::device_lend::borrowed::borrowed().offered() {
+        return match name {
+            "dcc_device_open" => crate::device_lend::permission::ASK_FOR + Duration::from_secs(130),
+            "dcc_device_open_url" => Duration::from_secs(5 * 60),
+            _ => Duration::from_secs(45),
+        };
+    }
     match name {
         "dcc_device_open" => Duration::from_secs(120),
         "dcc_device_install" => Duration::from_secs(180),
@@ -123,10 +144,13 @@ pub fn timeout(name: &str) -> Duration {
 
 /// The tools, listed only where the app offers a simulator.
 pub fn tools() -> Vec<Value> {
-    if HOST.get().is_none() {
-        return Vec::new();
+    if has_host() {
+        return definitions();
     }
-    definitions()
+    if crate::device_lend::borrowed::borrowed().offered() {
+        return borrowed_definitions();
+    }
+    Vec::new()
 }
 
 /// Every tool's definition.
@@ -150,11 +174,48 @@ pub fn definitions() -> Vec<Value> {
     ]
 }
 
+/// The tools on a machine that uses the simulator of the Mac paired with
+/// it: a build of the machine's cannot be installed there.
+fn borrowed_definitions() -> Vec<Value> {
+    let mut tools = definitions();
+    tools.retain(|tool| tool["name"] != "dcc_device_install");
+    for tool in &mut tools {
+        match tool["name"].as_str() {
+            Some("dcc_device_open") => {
+                tool["description"] = json!("Open an iOS Simulator of the user's Mac for this session: DCC boots it there if needed and shows it to the user. The first time, the user is asked to allow it: say why in `reason`. Without udid it opens the one already shown or the most recently used. Returns the screen size in pixels; the other dcc_device_* tools act on it.");
+                tool["inputSchema"]["properties"]["reason"] = json!({"type":"string","minLength":1,"maxLength":500,"description":"Why, in one sentence, in the user's language."});
+                tool["inputSchema"]["required"] = json!(["reason"]);
+            }
+            Some("dcc_device_open_url") => {
+                tool["description"] = json!("Open a URL on the open simulator: this machine's own server by its localhost address (exp://localhost:<port> for `npx expo start`, http://localhost:<port> for a page; DCC brings the port to the Mac), a web page, or an app's deep link.");
+            }
+            _ => {}
+        }
+    }
+    tools
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct OpenArgs {
     #[serde(default)]
     udid: Option<String>,
+    /// Why, for the person who is asked to lend it (`device_lend`).
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+/// What an open asks for: the simulator and why.
+pub(crate) fn open_arguments(arguments: &Option<Value>) -> Option<(Option<String>, String)> {
+    let args = parse::<OpenArgs>(arguments)?;
+    Some((
+        args.udid,
+        args.reason.unwrap_or_default().trim().to_string(),
+    ))
+}
+
+pub(crate) fn url_argument(arguments: &Option<Value>) -> Option<String> {
+    parse::<UrlArgs>(arguments).map(|args| args.url)
 }
 
 #[derive(Deserialize)]
@@ -221,9 +282,11 @@ pub fn call_is_well_formed(name: &str, arguments: &Option<Value>) -> bool {
             .as_ref()
             .is_none_or(|value| value.as_object().is_some_and(|o| o.is_empty())),
         "dcc_device_open" => parse::<OpenArgs>(arguments).is_some_and(|args| {
-            args.udid.is_none_or(|udid| {
-                udid.len() == 36 && udid.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
-            })
+            args.reason
+                .is_none_or(|reason| reason.chars().count() <= 500)
+                && args.udid.is_none_or(|udid| {
+                    udid.len() == 36 && udid.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+                })
         }),
         "dcc_device_tap" => parse::<TapArgs>(arguments).is_some_and(|args| {
             match (args.x, args.y, args.label.as_deref()) {
@@ -274,7 +337,7 @@ fn error(message: impl Into<String>) -> Value {
     json!({"content":[{"type":"text","text":message.into()}],"isError":true})
 }
 
-fn simctl(args: &[&str]) -> Result<Vec<u8>, String> {
+pub(crate) fn simctl(args: &[&str]) -> Result<Vec<u8>, String> {
     let output = Command::new("xcrun")
         .arg("simctl")
         .args(args)
@@ -433,10 +496,42 @@ async fn touch(
 /// Runs a well-formed `dcc_device_*` call for `session_id`; the MCP result.
 pub async fn dispatch(session_id: &str, name: &str, arguments: Option<Value>) -> Value {
     let result = match host() {
-        Ok(host) => run(host.as_ref(), session_id, name, arguments).await,
+        Ok(host) => run(host.as_ref(), session_id, name, arguments, Picture::Png).await,
+        // No simulator here: the one of the Mac paired with this machine.
+        Err(_) if crate::device_lend::borrowed::borrowed().offered() => {
+            crate::device_lend::borrowed::borrowed()
+                .call(session_id, name, arguments)
+                .await
+        }
         Err(message) => Err(message),
     };
     result.unwrap_or_else(error)
+}
+
+/// The same for a machine's agent, on this Mac's simulator: its pictures
+/// travel, so they are smaller.
+pub(crate) async fn dispatch_lent(
+    session_id: &str,
+    name: &str,
+    arguments: Option<Value>,
+) -> Result<Value, String> {
+    run(host()?.as_ref(), session_id, name, arguments, Picture::Jpeg).await
+}
+
+/// How a screenshot is written; its pixels are the same either way.
+#[derive(Clone, Copy)]
+enum Picture {
+    Png,
+    Jpeg,
+}
+
+impl Picture {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Jpeg => "jpeg",
+        }
+    }
 }
 
 async fn run(
@@ -444,6 +539,7 @@ async fn run(
     session_id: &str,
     name: &str,
     arguments: Option<Value>,
+    picture: Picture,
 ) -> Result<Value, String> {
     if name == "dcc_device_list" {
         let devices = blocking(list).await?;
@@ -473,18 +569,25 @@ async fn run(
     }
     match name {
         "dcc_device_screenshot" => {
-            let png = blocking(move || {
-                let path = std::env::temp_dir().join(format!("dcc-device-{udid}.png"));
+            let kind = picture.name();
+            let image = blocking(move || {
+                let path = std::env::temp_dir().join(format!("dcc-device-{udid}.{kind}"));
                 let path_text = path.to_string_lossy().into_owned();
-                simctl(&["io", &udid, "screenshot", "--type=png", &path_text])?;
-                let png = std::fs::read(&path).map_err(|error| error.to_string());
+                simctl(&[
+                    "io",
+                    &udid,
+                    "screenshot",
+                    &format!("--type={kind}"),
+                    &path_text,
+                ])?;
+                let image = std::fs::read(&path).map_err(|error| error.to_string());
                 let _ = std::fs::remove_file(&path);
-                png
+                image
             })
             .await?;
             Ok(json!({"content":[
                 {"type":"text","text":format!("{} screen, {}x{} pixels.", device.name, device.width, device.height)},
-                {"type":"image","data":base64::engine::general_purpose::STANDARD.encode(png),"mimeType":"image/png"}
+                {"type":"image","data":base64::engine::general_purpose::STANDARD.encode(image),"mimeType":format!("image/{kind}")}
             ]}))
         }
         "dcc_device_describe" => {
@@ -497,7 +600,10 @@ async fn run(
         }
         "dcc_device_tap" => {
             let args = parse::<TapArgs>(&arguments).ok_or("invalid arguments")?;
-            let named = args.label.clone().filter(|_| args.x.is_none() || args.y.is_none());
+            let named = args
+                .label
+                .clone()
+                .filter(|_| args.x.is_none() || args.y.is_none());
             let (x, y, what) = match (args.x, args.y, args.label) {
                 (Some(x), Some(y), _) => (x, y, format!("at {x:.0},{y:.0}")),
                 (_, _, Some(label)) => {
@@ -599,6 +705,34 @@ async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    async fn run(
+        host: &dyn DeviceHost,
+        session_id: &str,
+        name: &str,
+        arguments: Option<Value>,
+    ) -> Result<Value, String> {
+        super::run(host, session_id, name, arguments, Picture::Png).await
+    }
+
+    #[test]
+    fn a_machine_offers_the_macs_simulator_without_installing_builds() {
+        let tools = borrowed_definitions();
+        assert!(tools
+            .iter()
+            .all(|tool| tool["name"] != "dcc_device_install"));
+        assert_eq!(tools.len(), NAMES.len() - 1);
+        let open = tools
+            .iter()
+            .find(|tool| tool["name"] == "dcc_device_open")
+            .unwrap();
+        assert_eq!(open["inputSchema"]["required"], json!(["reason"]));
+        let asked = Some(json!({"reason": " ver a tela "}));
+        assert!(call_is_well_formed("dcc_device_open", &asked));
+        assert_eq!(open_arguments(&asked), Some((None, "ver a tela".into())));
+        let long = Some(json!({"reason": "a".repeat(501)}));
+        assert!(!call_is_well_formed("dcc_device_open", &long));
+    }
 
     #[test]
     fn arguments_are_checked_before_anything_runs() {
@@ -706,6 +840,10 @@ mod tests {
     }
 
     impl DeviceHost for Fake {
+        fn choose(&self, _: &str, _: Option<String>) -> DeviceFuture<(String, String)> {
+            Box::pin(async { Ok(("UDID".into(), "iPhone".into())) })
+        }
+
         fn open(&self, _session_id: &str, udid: Option<String>) -> DeviceFuture<OpenDevice> {
             Box::pin(async move {
                 Ok(OpenDevice {

@@ -1370,6 +1370,8 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
         // A task's page here is watched and used from the paired desktop's
         // Browser panel.
         && (client == ClientKind::Desktop || !machine_browser_person(route))
+        // This machine's agents on a paired Mac's simulator: that Mac's.
+        && (client == ClientKind::Desktop || !route.starts_with("/api/v1/device-lend/"))
         && !route.starts_with("/api/v1/browser/bridge/")
         && !route.starts_with("/api/v1/computer/bridge/")
         && !route.starts_with("/api/v1/quick-composer/")
@@ -1623,6 +1625,9 @@ fn dispatch(
             let lsp_client = (context.client == ClientKind::Desktop)
                 .then(|| crate::lsp_host::client_of(&subscribe.path))
                 .flatten();
+            // A Mac that lends its simulator to the agents here.
+            let lends = context.client == ClientKind::Desktop
+                && crate::device_lend::stream::is_calls(&subscribe.path);
             // Another DCC's Browser panel: a task's page here, as a picture.
             #[cfg(unix)]
             let page = context.client == ClientKind::Desktop
@@ -1637,6 +1642,12 @@ fn dispatch(
                 ))
             } else if let Some(client) = lsp_client {
                 tokio::spawn(crate::lsp_host::stream(client, id, tx.clone()))
+            } else if lends {
+                tokio::spawn(crate::device_lend::stream::stream(
+                    subscribe.path.clone(),
+                    id,
+                    tx.clone(),
+                ))
             } else if page {
                 #[cfg(unix)]
                 let task = tokio::spawn(crate::machine_browser_host::stream::stream(
@@ -2069,6 +2080,10 @@ mod tests {
             assert!(!remote_path_allowed(path), "{path}");
         }
         assert!(!remote_path_allowed("/api/v1/cli-updates"));
+        // A phone never answers for a Mac's simulator.
+        let lend = "/api/v1/device-lend/calls/1";
+        assert!(!remote_path_allowed(lend));
+        assert!(path_allowed_for(lend, ClientKind::Desktop));
         assert!(!remote_path_allowed("/api/v1/provider-accounts/status"));
         assert!(remote_path_allowed("/api/v1/sessions"));
         assert!(remote_path_allowed("/api/v1/sessions/abc/events?after=3"));

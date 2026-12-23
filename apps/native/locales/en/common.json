@@ -6594,6 +6594,13 @@
         "page": "Page",
         "allow": "Allow click",
         "once": "This covers this click only. Everything else on the page works as before."
+      },
+      "simulator": {
+        "title": "Use this Mac's simulator?",
+        "description": "This conversation's agent runs on another machine ({{machine}}) and wants to use your Mac's iOS Simulator. It sees the screen, taps, types and opens apps and links in the simulator. It reaches nothing else on this Mac.",
+        "simulator": "Simulator",
+        "everyTask": "This covers every task of that machine. Turn it off any time in Machines.",
+        "allow": "Allow"
       }
     },
     "open": "Open browser",
@@ -7040,6 +7047,29 @@
     "recent": "Recent",
     "iphones": "iPhone",
     "ipads": "iPad",
+    "lent": {
+      "port": "port {{port}}",
+      "silent": "port {{port}} not answering",
+      "offline": "not connected",
+      "silentBody": "Nothing answers on the machine's port {{port}}. The app comes back by itself when it does.",
+      "askAgent": "Ask the agent",
+      "expo": {
+        "title": "Expo is not running",
+        "request": "Expo stopped answering on port {{port}}. Start it again on that same port and check the app in the simulator."
+      },
+      "page": {
+        "title": "The server is not running",
+        "request": "The server stopped answering on port {{port}}. Start it again on that same port and check the page in the simulator."
+      },
+      "expoGo": {
+        "title": "This simulator needs Expo Go",
+        "body": "DCC downloads it from Expo's official site and installs it only on the simulator.",
+        "install": "Install",
+        "later": "Not now",
+        "installing": "Installing Expo Go…",
+        "wait": "The app opens by itself when it is done."
+      }
+    },
     "preview": {
       "live": "live",
       "starting": "starting",

@@ -50,6 +50,10 @@ pub enum AgentRequestDetail {
     /// deletes, on the Browser page at `url` (also Enter in its form).
     #[serde(rename_all = "camelCase")]
     BrowserClick { url: String, label: String },
+    /// Let the agents of a paired machine use this Mac's iOS Simulator
+    /// (`device_lend`); `machine` is its name.
+    #[serde(rename_all = "camelCase")]
+    SimulatorUse { machine: String, simulator: String },
     /// Drive apps on the Mac. `apps` are the apps with a window open now
     /// (the person picks which ones); `blocker` says why approving cannot
     /// work yet (macOS permissions, conversation not attached), in pt-BR.

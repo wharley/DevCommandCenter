@@ -4,6 +4,7 @@
 
 pub mod address;
 pub mod approval;
+mod approval_simulator;
 mod audit;
 pub mod block_page;
 mod bridge;

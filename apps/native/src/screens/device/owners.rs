@@ -12,7 +12,7 @@ pub struct Owner {
     pub title: String,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Owners {
     by_udid: HashMap<String, Owner>,
 }

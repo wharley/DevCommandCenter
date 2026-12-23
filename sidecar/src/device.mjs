@@ -182,8 +182,9 @@ export async function runDevice() {
 			return;
 		}
 		if (tag === TAG.keyframe) waitingForKeyframe = false;
-		// The addon hands each frame already in the envelope (length, tag).
-		socket.write(Buffer.from(data.buffer, data.byteOffset, data.byteLength));
+		// The addon hands each frame already in the envelope (length, tag),
+		// in memory it uses again after this call: a copy waits for the app.
+		socket.write(Buffer.from(data));
 	});
 	status({ started: true });
 

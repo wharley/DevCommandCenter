@@ -6594,6 +6594,13 @@
         "page": "Página",
         "allow": "Permitir clique",
         "once": "Vale só para este clique. No resto da página o agente segue como antes."
+      },
+      "simulator": {
+        "title": "Usar o simulador deste Mac?",
+        "description": "O agente desta conversa roda em outra máquina ({{machine}}) e quer usar o simulador iOS do seu Mac. Ele vê a tela, toca, digita e abre apps e links no simulador. Não acessa mais nada deste Mac.",
+        "simulator": "Simulador",
+        "everyTask": "Vale para todas as tarefas dessa máquina. Desligue quando quiser em Máquinas.",
+        "allow": "Permitir"
       }
     },
     "open": "Abrir navegador",
@@ -7040,6 +7047,29 @@
     "recent": "Recentes",
     "iphones": "iPhone",
     "ipads": "iPad",
+    "lent": {
+      "port": "porta {{port}}",
+      "silent": "porta {{port}} sem resposta",
+      "offline": "sem conexão",
+      "silentBody": "Nada responde na porta {{port}} da máquina. O app volta sozinho quando ela responder.",
+      "askAgent": "Pedir ao agente",
+      "expo": {
+        "title": "O Expo não está rodando",
+        "request": "O Expo parou de responder na porta {{port}}. Suba de novo nessa mesma porta e confira o app no simulador."
+      },
+      "page": {
+        "title": "O servidor não está rodando",
+        "request": "O servidor parou de responder na porta {{port}}. Suba de novo nessa mesma porta e confira a página no simulador."
+      },
+      "expoGo": {
+        "title": "Falta o Expo Go neste simulador",
+        "body": "O DCC baixa do site oficial do Expo e instala só no simulador.",
+        "install": "Instalar",
+        "later": "Agora não",
+        "installing": "Instalando o Expo Go…",
+        "wait": "O app abre sozinho quando terminar."
+      }
+    },
     "preview": {
       "live": "ao vivo",
       "starting": "ligando",

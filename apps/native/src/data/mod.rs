@@ -97,6 +97,7 @@ pub mod task_place;
 #[cfg(test)]
 mod task_place_guard;
 pub mod machine_memory;
+pub mod machine_simulator;
 pub mod machine_ssh;
 pub mod machine_upkeep;
 pub mod screen_only;

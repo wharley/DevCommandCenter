@@ -281,6 +281,7 @@ impl DevicePanel {
                 }
             }))
             .children(picture.map(|picture| surface(picture).size_full()))
+            .children(self.lent_note(cx))
             .child(corner_mask(radius, colors.background, colors.border))
             .child(
                 canvas(move |painted, _, _| bounds.set(painted), |_, _, _, _| {})
@@ -503,6 +504,7 @@ impl Render for DevicePanel {
             .border_color(colors.border.opacity(0.6))
             .bg(colors.background)
             .child(self.bar(cx))
+            .children(self.lent_strip(cx))
             .child(div().flex_1().min_h_0().child(body))
             .into_any_element()
     }

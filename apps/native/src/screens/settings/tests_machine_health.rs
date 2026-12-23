@@ -220,3 +220,46 @@ fn a_machine_behind_this_app_is_updated_from_its_page(cx: &mut TestAppContext) {
         "{seen:?}"
     );
 }
+
+/// "Simulador deste Mac": the machine's agents ask until the switch is on.
+#[cfg(target_os = "macos")]
+#[gpui::test]
+fn a_machines_page_lends_this_macs_simulator(cx: &mut TestAppContext) {
+    use crate::test_support::fake_desktop_routes;
+    let (settings, cx, _) = open(Some(SectionId::Connections), cx);
+    let state = |allowed: bool| json!({ "allowed": allowed, "simulators": true }).to_string();
+    let (port, desktop) = fake_desktop_routes(vec![
+        (
+            "/api/v1/machines",
+            200,
+            json!({ "machines": [{ "id": "m1", "name": "VPS",
+                "fingerprint": "2CCA", "createdAt": "x", "connected": true }],
+                "thisComputer": "B514" })
+            .to_string(),
+        ),
+        ("/api/v1/machines/m1/simulator", 200, state(false)),
+        ("/api/v1/machines/m1/simulator", 200, state(true)),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    cx.update(|_, cx| {
+        settings.update(cx, |settings, cx| {
+            settings.page = true;
+            settings.set_api(
+                crate::data::desktop_api::DesktopApi::new(port, "k"),
+                dir.path().to_path_buf(),
+                cx,
+            )
+        })
+    });
+    cx.run_until_parked();
+    cx.update(|_, cx| settings.update(cx, |settings, cx| settings.load_machine_simulators(cx)));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("machine-simulator").is_some());
+    click(cx, "machine-simulator-switch");
+    cx.run_until_parked();
+    drop(settings);
+    let seen = desktop.join().unwrap();
+    let (request, body) = seen.last().unwrap();
+    assert_eq!(request, "PUT /api/v1/machines/m1/simulator");
+    assert!(body.contains("true"));
+}

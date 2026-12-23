@@ -20,6 +20,7 @@ pub(super) use machine_page::Agents;
 pub(super) use machine_sign_in::{ForAccount, mark_box};
 pub(super) use machines::Reach;
 mod machine_route;
+mod machine_simulator;
 mod machine_upkeep;
 mod machines;
 mod memory;
@@ -169,6 +170,7 @@ impl Settings {
                         last = Instant::now();
                         settings.load_relay(false, cx);
                         settings.load_approvals(cx);
+                        settings.load_machine_simulators(cx);
                     }
                     settings.poll_machine_health(cx);
                     settings.poll_always_on(cx);

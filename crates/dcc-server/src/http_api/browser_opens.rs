@@ -157,6 +157,13 @@ fn waiting(host: Option<&Arc<dyn DesktopBrowser>>) -> String {
             .into_iter()
             .filter_map(|click| serde_json::to_value(click).ok()),
     );
+    // A machine that wants this Mac's simulator (`kind: "simulator"`).
+    requests.extend(
+        crate::device_lend::permission::permission()
+            .pending()
+            .into_iter()
+            .filter_map(|request| serde_json::to_value(request).ok()),
+    );
     // Those of the paired machines' tasks, with the machine's name.
     requests.extend(super::machine_requests::waiting_on_card());
     requests.sort_by_key(|request| request["expiresAtMs"].as_u64().unwrap_or(u64::MAX));

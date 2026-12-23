@@ -11,6 +11,8 @@
 //! A consequential click the agent wants on its task's page (`kind:
 //! "click"`) takes the same card, worded for the click: the button, the
 //! page, "Permitir clique"; it never answers itself.
+//! A machine that wants this Mac's simulator (`kind: "simulator"`) has a
+//! card of its own (`approval_simulator`), and nothing opens after it.
 //! A paired machine's task asks here too: the card names the machine, whose
 //! own browser opens the page, and the shell only shows it.
 
@@ -176,6 +178,7 @@ impl BrowserApprovals {
     fn opens_itself(&self) -> bool {
         self.current().is_some_and(|request| {
             !request.is_click()
+                && !request.is_simulator()
                 && request.preapproved
                 && Some(&request.session_id) == self.visible_session.as_ref()
         })
@@ -196,6 +199,11 @@ impl BrowserApprovals {
                 crate::ui::attention::request_attention(
                     &cx.t("browser.approval.click.title"),
                     &request.label,
+                );
+            } else if request.is_simulator() {
+                crate::ui::attention::request_attention(
+                    &cx.t("browser.approval.simulator.title"),
+                    &request.reason,
                 );
             } else {
                 crate::ui::attention::request_attention(
@@ -237,7 +245,7 @@ impl BrowserApprovals {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    if answer.on_machine() {
+                    if answer.on_machine() || answer.is_simulator() {
                         api.machine_request_answer(&answer, allow)
                     } else if answer.is_click() {
                         api.browser_click_answer(&answer, allow)
@@ -251,7 +259,7 @@ impl BrowserApprovals {
             let _ = this.update(cx, |approvals, cx| {
                 match result {
                     // Gone from the list once the desktop sees it answered.
-                    Ok(()) if allow && !request.is_click() => {
+                    Ok(()) if allow && !request.is_click() && !request.is_simulator() => {
                         approvals.opened.insert(request.request_id.clone());
                         cx.emit(ApprovalEvent::Open(request));
                     }
@@ -294,7 +302,7 @@ impl BrowserApprovals {
 
 impl BrowserApprovals {
     /// `rounded-md border border-border/70 p-3`, the label above.
-    fn field(
+    pub(super) fn field(
         label: gpui::SharedString,
         value: impl IntoElement,
         tinted: bool,
@@ -332,6 +340,9 @@ impl Render for BrowserApprovals {
         let colors = cx.theme().colors.clone();
         let busy = self.busy.is_some();
         let conversation = (self.title_of)(&request, cx).unwrap_or(request.session_id.clone());
+        if request.is_simulator() {
+            return self.simulator_card(&request, conversation, cx);
+        }
         let muted = colors.muted_foreground;
         let click = request.is_click();
         let machine = request.on_machine().then(|| request.machine.clone());

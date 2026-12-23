@@ -91,6 +91,8 @@ pub(in crate::screens::settings) struct Machines {
     pub(in crate::screens::settings) routes: super::machine_route::Routes,
     /// "DCC nesta máquina": versions and what is being done to them.
     pub(in crate::screens::settings) upkeep: super::machine_upkeep::Upkeep,
+    /// Who may use this Mac's simulator (`machine_simulator`).
+    pub(in crate::screens::settings) simulators: super::machine_simulator::Simulators,
     /// "Sempre ligados": what each machine keeps up for its tasks.
     pub(in crate::screens::settings) always_on: super::always_on::AlwaysOn,
     /// "Memória dos projetos": how the memory shared with each is.

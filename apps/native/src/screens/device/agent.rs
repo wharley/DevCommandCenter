@@ -12,12 +12,14 @@ use futures::channel::{mpsc, oneshot};
 use gpui::Context;
 use serde_json::{Value, json};
 
-use super::owners::Owner;
+use super::owners::{Owner, Owners};
 use super::{DevicePanel, Phase, keys};
 use crate::data::device::link::DeviceLink;
 use crate::data::device::{self, Simulator};
 
 pub(crate) type Waiting = oneshot::Sender<Result<OpenDevice, String>>;
+
+pub(crate) type Choosing = oneshot::Sender<Result<(String, String), String>>;
 
 /// What the backend asks of the Device panel.
 pub enum AgentRequest {
@@ -28,6 +30,12 @@ pub enum AgentRequest {
         /// The task of the agent's session.
         owner: Option<Owner>,
         reply: Waiting,
+    },
+    /// The simulator an `Open` would show, by udid and name.
+    Choose {
+        udid: Option<String>,
+        owner: Option<Owner>,
+        reply: Choosing,
     },
     /// The panel's helper for `udid`, while it shows it.
     Link {
@@ -63,8 +71,16 @@ fn closed() -> String {
     "the DCC window is closed".into()
 }
 
-/// The task a provider session works in, named for "in use by …".
+/// The task a provider session works in, named for "in use by …": this
+/// Mac's, or a paired machine's that uses the simulator here.
 fn session_owner(session_id: &str) -> Option<Owner> {
+    local_owner(session_id).or_else(|| {
+        let (task_id, title) = dcc_server::device_lend::task_of_session(session_id)?;
+        Some(Owner { task_id, title })
+    })
+}
+
+fn local_owner(session_id: &str) -> Option<Owner> {
     use dcc_core::domain::session::SessionId;
     use dcc_core::ports::{SessionRepo, WorkspaceRepo};
     let db = crate::data::loader::database_path();
@@ -91,6 +107,18 @@ impl DeviceHost for AgentHost {
         let sent = self
             .requests
             .unbounded_send(AgentRequest::Open { udid, owner, reply });
+        Box::pin(async move {
+            sent.map_err(|_| closed())?;
+            answer.await.map_err(|_| closed())?
+        })
+    }
+
+    fn choose(&self, session_id: &str, udid: Option<String>) -> DeviceFuture<(String, String)> {
+        let (reply, answer) = oneshot::channel();
+        let owner = session_owner(session_id);
+        let sent = self
+            .requests
+            .unbounded_send(AgentRequest::Choose { udid, owner, reply });
         Box::pin(async move {
             sent.map_err(|_| closed())?;
             answer.await.map_err(|_| closed())?
@@ -150,6 +178,55 @@ impl DeviceHost for AgentHost {
             Ok(())
         })
     }
+}
+
+/// The simulator for `task` among `simulators`: the one `wanted`, else the
+/// running or most recently used iPhone no other task holds.
+fn choice(
+    simulators: &[Simulator],
+    owners: &Owners,
+    wanted: Option<&str>,
+    task: Option<&str>,
+) -> Result<Simulator, String> {
+    let found = match wanted {
+        Some(udid) => simulators.iter().find(|sim| sim.udid == udid),
+        None => simulators
+            .iter()
+            .filter(|sim| owners.taken(&sim.udid, task).is_none())
+            .find(|sim| !sim.ipad),
+    };
+    found.cloned().ok_or_else(|| match wanted {
+        Some(udid) => format!("no simulator {udid}; call dcc_device_list"),
+        None => "no free iPhone simulator; install one with Xcode".to_string(),
+    })
+}
+
+/// Names the simulator an agent would open, for the person to allow it
+/// before the panel exists or shows anything.
+pub(crate) fn name_choice(
+    panel: Option<&DevicePanel>,
+    owner: Option<Owner>,
+    udid: Option<String>,
+    reply: Choosing,
+    cx: &gpui::App,
+) {
+    let task = owner.map(|owner| owner.task_id);
+    let owners = panel.map(|panel| panel.owners.clone()).unwrap_or_default();
+    let shown = panel
+        .and_then(|panel| panel.current.as_ref())
+        .map(|sim| sim.udid.clone())
+        .filter(|udid| owners.taken(udid, task.as_deref()).is_none());
+    let wanted = udid
+        .or_else(|| Some(owners.of_task(task.as_deref()?)?.to_string()))
+        .or(shown);
+    cx.background_executor()
+        .spawn(async move {
+            let chosen = device::list()
+                .and_then(|list| choice(&list, &owners, wanted.as_deref(), task.as_deref()))
+                .map(|sim| (sim.udid, format!("{} · {}", sim.name, sim.runtime)));
+            let _ = reply.send(chosen);
+        })
+        .detach();
 }
 
 impl DevicePanel {
@@ -245,17 +322,12 @@ impl DevicePanel {
             let _ = this.update(cx, |panel, cx| {
                 panel.agent_choosing = false;
                 let chosen: Result<Simulator, String> = listed.and_then(|simulators| {
-                    let free =
-                        |sim: &&Simulator| panel.owners.taken(&sim.udid, task.as_deref()).is_none();
-                    let found = match &wanted {
-                        Some(udid) => simulators.iter().find(|sim| &sim.udid == udid),
-                        // Running or most recently used first, then iPhones.
-                        None => simulators.iter().filter(free).find(|sim| !sim.ipad),
-                    };
-                    let chosen = found.cloned().ok_or_else(|| match &wanted {
-                        Some(udid) => format!("no simulator {udid}; call dcc_device_list"),
-                        None => "no free iPhone simulator; install one with Xcode".to_string(),
-                    });
+                    let chosen = choice(
+                        &simulators,
+                        &panel.owners,
+                        wanted.as_deref(),
+                        task.as_deref(),
+                    );
                     panel.simulators = simulators;
                     chosen
                 });

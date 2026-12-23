@@ -56,6 +56,14 @@ pub struct MachineTasks {
     pub list: TaskList,
 }
 
+/// One conversation of a machine, as its list names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MachineConversation {
+    pub task: String,
+    pub title: String,
+    pub provider_id: String,
+}
+
 /// What is kept on disk of a machine's list (the app reads the same file
 /// at launch, before this server answers).
 #[derive(Default, Serialize, Deserialize)]
@@ -107,6 +115,48 @@ impl MachineLists {
                     .then(|| (tasks.machine.clone(), task.clone()))
             })
         })
+    }
+
+    /// The conversation `session_id` of `machine`: its task, the task's name
+    /// and the provider. None when that machine has no such conversation.
+    pub(crate) fn conversation_on(
+        &self,
+        machine: &str,
+        session_id: &str,
+    ) -> Option<MachineConversation> {
+        let state = self.state.lock().ok()?;
+        let tasks = state.get(machine)?;
+        let (task, provider_id) = tasks.list.sessions.iter().find_map(|(task, sessions)| {
+            let found = sessions
+                .iter()
+                .find(|summary| summary.session.id.0 == session_id)?;
+            Some((task.clone(), found.session.provider_id.clone()))
+        })?;
+        let title = tasks
+            .list
+            .workspaces
+            .iter()
+            .find(|workspace| workspace.id.0 == task)
+            .map(|workspace| {
+                workspace
+                    .name
+                    .clone()
+                    .filter(|name| !name.trim().is_empty())
+                    .unwrap_or_else(|| workspace.base_branch.clone())
+            })
+            .unwrap_or_default();
+        Some(MachineConversation {
+            task,
+            title,
+            provider_id,
+        })
+    }
+
+    /// A machine's name and whether it answers.
+    pub(crate) fn reach_of(&self, machine: &str) -> Option<(String, Reach)> {
+        let state = self.state.lock().ok()?;
+        let tasks = state.get(machine)?;
+        Some((tasks.name.clone(), tasks.reach))
     }
 
     /// Whether a machine is paired (and followed) here.
@@ -304,11 +354,7 @@ fn mark_away(backend: &Arc<HttpBackend>, machine: &str) {
 /// when the stream ends or the machine stops answering, saying whether there
 /// was a stream.
 async fn listen(backend: &Arc<HttpBackend>, machine: &str, stream: &str) -> bool {
-    let Ok(mut events) = backend
-        .machines()
-        .subscribe(machine, stream)
-        .await
-    else {
+    let Ok(mut events) = backend.machines().subscribe(machine, stream).await else {
         // No stream: read again in a while all the same.
         tokio::time::sleep(EVERY).await;
         return false;
@@ -516,6 +562,13 @@ mod tests {
             lists.machine_of_session("session-1"),
             Some(("vps".into(), "task-1".into()))
         );
+        let conversation = lists.conversation_on("vps", "session-1").unwrap();
+        assert_eq!(
+            (conversation.task.as_str(), conversation.title.as_str()),
+            ("task-1", "task-1")
+        );
+        assert_eq!(lists.conversation_on("other", "session-1"), None);
+        assert_eq!(lists.reach_of("vps"), Some(("VPS".into(), Reach::Online)));
         assert_eq!(lists.machine_of_task("here"), None);
         assert_eq!(lists.machine_of_session("here"), None);
     }

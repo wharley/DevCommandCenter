@@ -12,6 +12,7 @@
 pub(crate) mod agent;
 pub(crate) mod floating;
 mod keys;
+pub(crate) mod lent;
 pub(crate) mod owners;
 mod view;
 
@@ -34,6 +35,7 @@ impl Drop for DevicePanel {
     fn drop(&mut self) {
         self.release();
         self.shut_down_started();
+        dcc_server::device_lend::project::keep(|_| false);
     }
 }
 
@@ -43,6 +45,8 @@ pub enum DeviceEvent {
     Presentation,
     /// The picture was dragged to another corner.
     Moved(crate::prefs::PreviewCorner),
+    /// "Pedir ao agente": this text goes to the composer's draft.
+    AskAgent(String),
 }
 
 impl gpui::EventEmitter<DeviceEvent> for DevicePanel {}
@@ -105,6 +109,9 @@ pub struct DevicePanel {
     /// Where the picture and the conversation were last drawn.
     pub(crate) card: floating::Area,
     pub(crate) area: floating::Area,
+    /// The machine whose task uses the simulator (`lent`).
+    pub(crate) lent: Option<lent::Lent>,
+    _lent: Task<()>,
     _ring: Option<Task<()>>,
     _list: Option<Task<()>>,
     _start: Option<Task<()>>,
@@ -137,6 +144,8 @@ impl DevicePanel {
             drag: None,
             card: Rc::default(),
             area: Rc::default(),
+            lent: None,
+            _lent: Self::follow_lent(cx),
             _ring: None,
             _list: None,
             _start: None,
@@ -528,3 +537,5 @@ fn decode_loop(
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+#[cfg(test)]
+mod tests_lent;

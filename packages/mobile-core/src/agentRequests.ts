@@ -2,10 +2,11 @@
  * Agent requests outside the permission path, as the desktop serves them
  * (`GET /api/v1/mobile/agent-requests`, `event: agent-requests`): open the
  * in-app Browser at a URL, click a button that sends, pays, publishes or
- * deletes on its page, or let the agent drive apps on the Mac.
+ * deletes on its page, let the agent drive apps on the Mac, or let a paired
+ * machine's agents use the Mac's iOS Simulator.
  *
  * The first answer wins on the desktop; a late one gets 409 with who
- * answered. The phone may approve both kinds, with what the Mac's screen
+ * answered. The phone may approve them all, with what the Mac's screen
  * still has to do said plainly on the card.
  */
 
@@ -25,6 +26,7 @@ type Base = {
 export type AgentRequest =
 	| (Base & { kind: "browserOpen"; url: string })
 	| (Base & { kind: "browserClick"; url: string; label: string })
+	| (Base & { kind: "simulatorUse"; machine: string; simulator: string })
 	| (Base & {
 			kind: "computerControl";
 			apps: AgentRequestApp[];
@@ -48,6 +50,11 @@ export function browserOpenNotice(request: AgentRequest): string {
 }
 export const BROWSER_CLICK_NOTICE =
 	"O agente quer clicar num botão que pode enviar, pagar, publicar ou apagar algo. Vale só para este clique.";
+export const SIMULATOR_NOTICE = "O agente quer ver e tocar no simulador iOS.";
+/** Where that agent runs, and where the simulator opens. */
+export function simulatorNotice(machine: string): string {
+	return `Roda em ${machine}. O simulador abre no seu Mac.`;
+}
 export const COMPUTER_CONTROL_WARNING =
 	"Ao permitir, o agente vai controlar a tela do Mac sem ninguém na frente dele, nos apps que você marcar.";
 
@@ -78,6 +85,10 @@ function parseOne(raw: unknown): AgentRequest | null {
 		const url = text(value.url);
 		const label = text(value.label);
 		return url && label ? { ...base, kind: "browserClick", url, label } : null;
+	}
+	if (value.kind === "simulatorUse") {
+		const { machine } = base;
+		return machine ? { ...base, kind: "simulatorUse", machine, simulator: text(value.simulator) ?? "" } : null;
 	}
 	if (value.kind === "computerControl") {
 		const apps = Array.isArray(value.apps)
@@ -110,6 +121,7 @@ export function parseAgentRequests(data: unknown): AgentRequest[] {
 export function agentRequestTitle(request: AgentRequest): string {
 	if (request.kind === "browserOpen") return "Abrir o navegador";
 	if (request.kind === "browserClick") return "Permitir este clique";
+	if (request.kind === "simulatorUse") return "Usar o simulador do Mac?";
 	return "Controlar o computador";
 }
 

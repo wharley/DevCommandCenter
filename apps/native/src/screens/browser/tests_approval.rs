@@ -225,3 +225,40 @@ fn a_consequential_click_asks_on_the_card_and_opens_nothing(cx: &mut TestAppCont
     let answer: serde_json::Value = serde_json::from_str(&requests[0].1).unwrap();
     assert_eq!(answer["sessionId"], "s-1");
 }
+
+/// A machine that wants this Mac's simulator: a card of its own, answered
+/// through the shared route, and nothing opens after it.
+#[gpui::test]
+fn a_machine_asks_for_this_macs_simulator(cx: &mut TestAppContext) {
+    let (port, desktop) = fake_desktop_routes(vec![(
+        "/api/v1/mobile/agent-requests/sim-1/respond",
+        200,
+        "{}".into(),
+    )]);
+    let (approvals, cx, opened) = host(cx, port);
+    let asked = OpenRequest {
+        kind: "simulator".into(),
+        machine: "Servidor de homologação São Paulo 02 (reserva)".into(),
+        simulator: "iPhone 17 Pro · iOS 26.5".into(),
+        url: String::new(),
+        // Full access opens pages by itself, never this.
+        ..request("sim-1", "s-1", true)
+    };
+    approvals.update(cx, |approvals, cx| {
+        approvals.set_visible_session(Some("s-1".into()), cx);
+        approvals.apply(OpensEvent::Waiting(vec![asked]), cx);
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("browser-approval").is_none());
+    let card = cx.debug_bounds("simulator-approval").expect("the card");
+    assert!(card.size.width <= px(500.0));
+    approvals.update(cx, |approvals, cx| approvals.decide(true, cx));
+    cx.run_until_parked();
+    let seen = desktop.join().unwrap();
+    assert_eq!(
+        seen[0].0,
+        "POST /api/v1/mobile/agent-requests/sim-1/respond"
+    );
+    assert!(seen[0].1.contains("true"));
+    assert!(opened.borrow().is_empty());
+}

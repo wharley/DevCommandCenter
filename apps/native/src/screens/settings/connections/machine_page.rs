@@ -560,6 +560,7 @@ impl Settings {
             .child(self.agents_card(id, cx))
             .children(self.always_on_card(id, cx))
             .children(self.memory_card(id, cx))
+            .children(self.simulator_card(id, cx))
             .child(self.ssh_route_card(id, cx))
             .child(self.upkeep_card(id, cx))
             .child(
