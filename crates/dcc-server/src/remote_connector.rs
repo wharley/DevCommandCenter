@@ -290,6 +290,7 @@ pub struct RemoteHub {
     attention_events: StdMutex<Option<broadcast::Receiver<remote_push::Attention>>>,
     push_config: StdMutex<PushConfig>,
     desktop_focused: AtomicBool,
+    push_handoff: Arc<crate::push_handoff::PushHandoff>,
 }
 
 fn lock<T>(mutex: &StdMutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -333,6 +334,7 @@ impl RemoteHub {
             attention_events: StdMutex::new(None),
             push_config: StdMutex::new(PushConfig::from_env()),
             desktop_focused: AtomicBool::new(false),
+            push_handoff: Arc::default(),
         }))
     }
 
@@ -348,6 +350,7 @@ impl RemoteHub {
                 lock(&self.push_config).clone(),
                 self.db_path.clone(),
                 presence,
+                self.push_handoff.clone(),
             );
             tokio::spawn(notifier.run(events));
         }
@@ -362,6 +365,11 @@ impl RemoteHub {
     /// effect at `start`.
     pub fn configure_push(&self, config: PushConfig) {
         *lock(&self.push_config) = config;
+    }
+
+    /// Who notifies a phone this computer shares with another.
+    pub fn push_handoff(&self) -> &Arc<crate::push_handoff::PushHandoff> {
+        &self.push_handoff
     }
 
     /// The desktop window gained or lost focus.
@@ -379,7 +387,7 @@ impl RemoteHub {
         })
     }
 
-    fn desktop_in_use(&self) -> bool {
+    pub fn desktop_in_use(&self) -> bool {
         self.desktop_focused.load(Ordering::SeqCst)
             && remote_push::system_idle().is_some_and(|idle| idle < DESKTOP_PRESENCE)
     }
@@ -1363,6 +1371,8 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
         // Which phones reach this machine is said by the paired desktop
         // they paired with.
         && (client == ClientKind::Desktop || route != "/api/v1/machine/phones")
+        // Only the computer that follows this machine's moments answers them.
+        && (client == ClientKind::Desktop || route != "/api/v1/machine/alerts/handled")
         // Updating this machine's CLIs is the paired desktop's "Atualizar".
         && (client == ClientKind::Desktop || route != "/api/v1/machine/cli-upkeep")
         // Signing this machine's CLIs in is the paired desktop's "Entrar".
@@ -1981,6 +1991,7 @@ mod tests {
         ));
         for route in [
             "/api/v1/machine/phones",
+            "/api/v1/machine/alerts/handled",
             "/api/v1/machine/sign-in",
             "/api/v1/machine/sign-in/abc/code",
             "/api/v1/machine/always-on",

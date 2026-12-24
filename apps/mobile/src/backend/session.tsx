@@ -32,8 +32,6 @@ export type AppSession =
 	| {
 			status: "remote";
 			backend: ComputersBackend;
-			/** The desktop itself: what is about this phone (push, presence). */
-			desktop: RemoteBackend;
 			pairing: Pairing;
 			deviceFingerprint: string;
 			push: PushRegistration;
@@ -66,8 +64,8 @@ async function remoteSession(pairing: Pairing, initial?: ChannelClient): Promise
 		},
 		computerStore,
 	);
-	const push = new PushRegistration(desktop, nativePushPlatform, pushPreferences);
-	return { status: "remote", backend, desktop, pairing, deviceFingerprint: fingerprint(keyPair.publicKey), push };
+	const push = new PushRegistration(backend, nativePushPlatform, pushPreferences);
+	return { status: "remote", backend, pairing, deviceFingerprint: fingerprint(keyPair.publicKey), push };
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -125,7 +123,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	useEffect(() => {
 		if (session.status !== "remote") return;
 		const stopPush = session.push.start();
-		const stopPresence = reportPresence(session.desktop, appVisibility);
+		const stopPresence = reportPresence(session.backend, appVisibility);
 		return () => {
 			stopPush();
 			stopPresence();
@@ -133,10 +131,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	}, [session]);
 
 	const signOut = useCallback(async () => {
-		// Best effort: the desktop stops pushing to a phone that forgot it, and
-		// takes it off the machines too.
+		// Best effort: the computers stop pushing to a phone that forgot them,
+		// and the desktop takes it off the machines too.
 		if (session.status === "remote") {
-			const goodbye = session.push.forgetOnDesktop().then(() => session.backend.leave());
+			const goodbye = session.push.forget().then(() => session.backend.leave());
 			await Promise.race([goodbye, new Promise((resolve) => setTimeout(resolve, 3_000))]);
 			session.backend.dispose();
 		}

@@ -212,6 +212,18 @@ ao Google (FCM). Não há servidor do projeto no meio.
   aparelho enquanto a informação tiver menos de 75 s.
 - **Limites.** Cada pedido ou turno notifica uma vez; no máximo 5
   notificações por aparelho por minuto.
+- **Desktop e máquina (§4.6.1).** O celular entrega o token e a presença a
+  cada computador que alcança, pelo canal cifrado de cada um; a máquina também
+  passa a falar com a Expo, com os mesmos dados e limites. Um aviso de tarefa
+  da máquina sai de um só: o desktop envia e confirma
+  (`POST /api/v1/machine/alerts/handled`, só para um desktop pareado, com a
+  chave do aviso e as chaves públicas dos celulares atendidos). Sem desktop
+  conectado a máquina envia na hora; sem confirmação em 10 s, também. Ao
+  voltar, o desktop pergunta quem já foi avisado e não repete. Se só a
+  confirmação se perder, o aviso pode chegar duas vezes. Desligar os avisos
+  apaga o token em todos; um computador fora do ar apaga quando o celular
+  volta a falar com ele ou quando a validade de 48 h acaba. Código:
+  `push_handoff.rs` e `http_api/machine_alerts.rs`.
 
 Limitação aceita: a Expo oferece "segurança reforçada" de push (um access
 token exigido em cada envio), mas esse segredo teria de viver no desktop, que

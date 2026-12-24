@@ -22,7 +22,8 @@
 //!
 //! A paired machine's sessions notify the same way: the machine hands its
 //! moments over (`http_api::machine_alerts`) and this computer, which has
-//! the phones, sends them.
+//! the phones, sends them. A phone the machine also reaches by itself hears
+//! from one of the two (`push_handoff`).
 //!
 //! The text is generic on purpose — "DCC" and "<project> precisa de você" —
 //! because it travels in the clear through Expo, Apple and Google. Never the
@@ -56,6 +57,7 @@ use serde_json::{json, Value};
 use tokio::sync::broadcast;
 
 use crate::pairing::{self, PushTarget};
+use crate::push_handoff::PushHandoff;
 
 /// Expo's push API; `DCC_PUSH_API_URL` points it elsewhere (tests, a fake
 /// service to try notifications without an Expo project).
@@ -86,6 +88,8 @@ pub struct PushConfig {
     pub rate_window: Duration,
     pub rate_max: usize,
     pub request_timeout: Duration,
+    /// How long a machine waits for its computer to take care of a moment.
+    pub handoff_wait: Duration,
 }
 
 impl Default for PushConfig {
@@ -99,6 +103,7 @@ impl Default for PushConfig {
             rate_window: Duration::from_secs(60),
             rate_max: 5,
             request_timeout: Duration::from_secs(15),
+            handoff_wait: Duration::from_secs(10),
         }
     }
 }
@@ -166,6 +171,9 @@ pub struct Attention {
     /// for a session of this computer, looked up in its own database.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<SessionInfo>,
+    /// The phones the machine it came from already notified (public keys).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notified: Vec<String>,
 }
 
 impl Attention {
@@ -175,6 +183,7 @@ impl Attention {
             session_id: session_id.to_string(),
             key: format!("agent:{request_id}"),
             about: None,
+            notified: Vec::new(),
         }
     }
 }
@@ -249,6 +258,7 @@ impl Attention {
             session_id: session_id.clone(),
             key,
             about: None,
+            notified: Vec::new(),
         })
     }
 }
@@ -313,6 +323,14 @@ pub struct PushMessage {
     pub channel_id: &'static str,
     #[serde(skip)]
     pub device_id: String,
+    /// The phone's public key, the moment it is about and whether another
+    /// computer may notify the phone too, for `push_handoff`.
+    #[serde(skip)]
+    pub phone: String,
+    #[serde(skip)]
+    pub moment: String,
+    #[serde(skip)]
+    pub introduced: bool,
 }
 
 /// Whether the person is already looking: at a phone's app (reported over
@@ -362,11 +380,17 @@ pub struct PushNotifier {
     db_path: PathBuf,
     http: reqwest::Client,
     presence: Arc<dyn PushPresence>,
+    handoff: Arc<PushHandoff>,
     limits: StdMutex<Limits>,
 }
 
 impl PushNotifier {
-    pub fn new(config: PushConfig, db_path: PathBuf, presence: Arc<dyn PushPresence>) -> Arc<Self> {
+    pub fn new(
+        config: PushConfig,
+        db_path: PathBuf,
+        presence: Arc<dyn PushPresence>,
+        handoff: Arc<PushHandoff>,
+    ) -> Arc<Self> {
         let http = reqwest::Client::builder()
             .timeout(config.request_timeout)
             .build()
@@ -376,6 +400,7 @@ impl PushNotifier {
             db_path,
             http,
             presence,
+            handoff,
             limits: StdMutex::new(Limits::default()),
         })
     }
@@ -398,14 +423,51 @@ impl PushNotifier {
                     Ok(Err(RecvError::Closed)) | Err(_) => break,
                 }
             }
+            let moments: Vec<String> = batch.iter().map(|moment| moment.key.clone()).collect();
             let messages = self.plan_attentions(batch).await;
-            if !messages.is_empty() {
-                let notifier = self.clone();
-                tokio::spawn(async move {
-                    notifier.deliver(messages).await;
-                });
+            let followed = self.handoff.followed();
+            let (waiting, now): (Vec<_>, Vec<_>) = messages
+                .into_iter()
+                .partition(|message| followed && message.introduced);
+            if !waiting.is_empty() {
+                tokio::spawn(self.clone().settle(waiting, true));
             }
+            let notifier = self.clone();
+            tokio::spawn(async move {
+                notifier.clone().settle(now, false).await;
+                notifier.handoff.finished(&moments);
+            });
         }
+    }
+
+    /// Sends what no computer handled; with `wait`, after giving it the time.
+    async fn settle(self: Arc<Self>, mut messages: Vec<PushMessage>, wait: bool) {
+        if wait {
+            self.handoff.wait(&messages, self.config.handoff_wait).await;
+            messages = self.still_due(messages).await;
+        }
+        let messages = self.handoff.take(messages);
+        if !messages.is_empty() {
+            self.deliver(messages).await;
+        }
+    }
+
+    /// After a wait: the phone may be gone or silenced, and the person may
+    /// have opened the app.
+    async fn still_due(&self, mut messages: Vec<PushMessage>) -> Vec<PushMessage> {
+        let db_path = self.db_path.clone();
+        let targets = tokio::task::spawn_blocking(move || lookup(&db_path, &[], &[])).await;
+        let Ok(Ok((targets, _, _))) = targets else {
+            return messages;
+        };
+        if self.presence.desktop_in_use() {
+            return Vec::new();
+        }
+        messages.retain(|message| {
+            targets.iter().any(|target| target.token == message.to)
+                && !self.presence.device_in_foreground(&message.device_id)
+        });
+        messages
     }
 
     /// The messages these events call for, after dedupe, presence and the
@@ -497,6 +559,9 @@ impl PushNotifier {
                 body = text;
             }
             for target in &targets {
+                if attention.notified.contains(&target.phone) {
+                    continue;
+                }
                 if self.presence.device_in_foreground(&target.device_id) {
                     continue;
                 }
@@ -519,6 +584,9 @@ impl PushNotifier {
                     priority: "high",
                     channel_id: ANDROID_CHANNEL,
                     device_id: target.device_id.clone(),
+                    phone: target.phone.clone(),
+                    moment: attention.key.clone(),
+                    introduced: target.introduced,
                 });
             }
         }
@@ -538,6 +606,7 @@ impl PushNotifier {
                 Ok(_) => {
                     eprintln!("[DCC Push] Expo answered a different number of tickets");
                     delivery.failed += chunk.len();
+                    chunk.iter().for_each(|message| self.handoff.not_sent(message));
                     continue;
                 }
                 Err(error) => {
@@ -546,6 +615,7 @@ impl PushNotifier {
                         chunk.len()
                     );
                     delivery.failed += chunk.len();
+                    chunk.iter().for_each(|message| self.handoff.not_sent(message));
                     continue;
                 }
             };
@@ -558,6 +628,7 @@ impl PushNotifier {
                     continue;
                 }
                 delivery.failed += 1;
+                self.handoff.not_sent(message);
                 eprintln!(
                     "[DCC Push] not delivered to device {}: {}",
                     message.device_id,
@@ -1016,7 +1087,12 @@ mod tests {
         let mut config = config(base);
         adjust(&mut config);
         let presence = Arc::new(Presence::default());
-        let notifier = PushNotifier::new(config, db.clone(), presence.clone());
+        let notifier = PushNotifier::new(
+            config,
+            db.clone(),
+            presence.clone(),
+            Arc::default(),
+        );
         Desk {
             _dir: dir,
             db,
@@ -1346,6 +1422,9 @@ mod tests {
         let desk = desk().await;
         let messages: Vec<PushMessage> = (0..150)
             .map(|n| PushMessage {
+                phone: String::new(),
+                moment: String::new(),
+                introduced: false,
                 to: format!("ExponentPushToken[t{n}]"),
                 title: "DCC".to_string(),
                 body: "x".to_string(),
@@ -1594,6 +1673,131 @@ mod tests {
             .collect();
         assert_eq!(forgotten.len(), 2);
         assert!(forgotten.contains(&Some(gone)) && forgotten.contains(&Some(stale)));
+    }
+
+    /// The machine of a computer that introduced its phone.
+    async fn shared_phone(desk: &Desk) -> String {
+        let phone = desk.phone(1, "ExponentPushToken[aaa]");
+        desk.conn()
+            .execute("UPDATE paired_devices SET introduced = 1", [])
+            .unwrap();
+        phone
+    }
+
+    async fn sends(desk: &Desk, count: usize) -> bool {
+        for _ in 0..60 {
+            if desk.sent().len() >= count {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        desk.sent().len() == count
+    }
+
+    #[tokio::test]
+    async fn a_shared_phone_hears_from_the_computer_or_the_machine_never_both() {
+        let desk = desk_with(|config| config.handoff_wait = Duration::from_millis(400)).await;
+        let phone = shared_phone(&desk).await;
+        let key = crate::phone_introductions::encode_key(&[1; 32]);
+        let handoff = desk.notifier.handoff.clone();
+        let (events, receiver) = broadcast::channel(16);
+        tokio::spawn(desk.notifier.clone().run(receiver));
+        let happens = |event: CoreEvent| {
+            events.send(Attention::from_event(&event).unwrap()).unwrap();
+        };
+        let handled = |moment: &str| {
+            handoff
+                .handled(crate::push_handoff::Handled {
+                    key: handoff.outgoing_key(moment),
+                    phones: vec![key.clone()],
+                })
+                .notified
+        };
+
+        // No computer around: at once, and one that comes back is told.
+        happens(completed("s1", "t1"));
+        assert!(sends(&desk, 1).await);
+        assert_eq!(handled("turn:s1:t1"), [key.clone()]);
+
+        // It follows and says it notified.
+        let _follower = handoff.follow();
+        happens(completed("s1", "t2"));
+        assert!(handled("turn:s1:t2").is_empty());
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        assert_eq!(desk.sent().len(), 1);
+
+        // It follows and sleeps: the machine, after waiting.
+        happens(completed("s1", "t3"));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(desk.sent().len(), 1);
+        assert!(sends(&desk, 2).await);
+        assert_eq!(handled("turn:s1:t3"), [key.clone()]);
+
+        // The person opened the app meanwhile.
+        happens(completed("s1", "t4"));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        desk.presence.foreground.lock().unwrap().insert(phone);
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert_eq!(desk.sent().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_phone_the_machine_notified_is_left_alone() {
+        let desk = desk().await;
+        desk.phone(1, "ExponentPushToken[aaa]");
+        desk.phone(2, "ExponentPushToken[bbb]");
+        let mut moment = Attention::from_event(&completed("s1", "t1")).unwrap();
+        moment.notified = vec![crate::phone_introductions::encode_key(&[1; 32])];
+        let messages = desk.notifier.plan_attentions(vec![moment]).await;
+        let to: Vec<&str> = messages.iter().map(|m| m.to.as_str()).collect();
+        assert_eq!(to, ["ExponentPushToken[bbb]"]);
+    }
+
+    #[tokio::test]
+    async fn what_failed_to_go_out_may_still_go_from_the_computer() {
+        let desk = desk().await;
+        shared_phone(&desk).await;
+        {
+            let mut fake = desk.fake.lock().unwrap();
+            fake.fail_next = 1;
+            fake.fail_status = 400;
+        }
+        let messages = desk.notifier.plan(&[completed("s1", "t1")]).await;
+        desk.notifier.clone().settle(messages, false).await;
+        let handoff = &desk.notifier.handoff;
+        let known = handoff.handled(crate::push_handoff::Handled {
+            key: handoff.outgoing_key("turn:s1:t1"),
+            phones: Vec::new(),
+        });
+        assert!(known.notified.is_empty());
+    }
+
+    #[tokio::test]
+    async fn how_a_moment_went_is_said_once_the_tries_are_over() {
+        let desk = desk().await;
+        desk.phone(1, "ExponentPushToken[aaa]");
+        let handoff = desk.notifier.handoff.clone();
+        let (events, receiver) = broadcast::channel(16);
+        tokio::spawn(desk.notifier.clone().run(receiver));
+        let went = |event: CoreEvent| {
+            let moment = Attention::from_event(&event).unwrap();
+            let outcome = handoff.expect(&moment.key);
+            events.send(moment).unwrap();
+            tokio::time::timeout(Duration::from_secs(5), outcome)
+        };
+        assert!(went(completed("s1", "t1")).await.unwrap().unwrap().is_empty());
+        assert_eq!(desk.sent().len(), 1, "said after it was sent");
+        // Nobody to tell: that is an answer too.
+        desk.presence.desktop.store(true, Ordering::SeqCst);
+        assert!(went(completed("s1", "t2")).await.unwrap().unwrap().is_empty());
+        desk.presence.desktop.store(false, Ordering::SeqCst);
+        {
+            let mut fake = desk.fake.lock().unwrap();
+            fake.fail_next = 1;
+            fake.fail_status = 400;
+        }
+        let failed = went(completed("s1", "t3")).await.unwrap().unwrap();
+        assert!(failed.contains(&crate::phone_introductions::encode_key(&[1; 32])));
     }
 
     #[tokio::test]

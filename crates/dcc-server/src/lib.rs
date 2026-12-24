@@ -73,6 +73,7 @@ pub mod overview_tool;
 pub mod team_state_tool;
 pub mod pairing;
 pub mod phone_introductions;
+pub mod push_handoff;
 pub mod plugin_activity;
 pub mod plugin_backend;
 pub mod plugin_decision_add;

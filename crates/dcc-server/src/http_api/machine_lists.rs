@@ -365,13 +365,14 @@ async fn listen(backend: &Arc<HttpBackend>, machine: &str, stream: &str) -> bool
     // After listening, so nothing falls between the two.
     machine_requests::read(backend, machine).await;
     machine_phones::contact(backend, machine);
+    let alerts = machine_alerts::follow(backend, machine);
     loop {
         if !lists().paired(machine) {
             return true;
         }
         let changed = match tokio::time::timeout(EVERY, events.recv()).await {
             Ok(Some(StreamItem::Event(event))) if event.event == machine_alerts::EVENT => {
-                machine_alerts::receive(&backend.attention, machine, event.data);
+                let _ = alerts.send(event.data);
                 false
             }
             Ok(Some(StreamItem::Event(event))) if event.event == "agent-requests" => {

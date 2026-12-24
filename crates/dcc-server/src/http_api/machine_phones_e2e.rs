@@ -18,16 +18,21 @@ use super::*;
 use crate::machine_link::{LinkError, LinkIdentity, MachineLink, MachineTarget};
 use crate::remote_connector::RemoteEvent;
 
-struct Desk {
-    backend: Arc<HttpBackend>,
-    hub: Arc<RemoteHub>,
+pub(super) struct Desk {
+    pub(super) backend: Arc<HttpBackend>,
+    pub(super) hub: Arc<RemoteHub>,
     relay: String,
     db_path: std::path::PathBuf,
 }
 
 /// One DCC on its own database, reached by the relay; its person says yes
-/// to everyone.
+/// to everyone. Its notifications go nowhere.
 async fn desk(home: &Path, name: &str, relay: &str) -> Desk {
+    desk_notifying(home, name, relay, "http://127.0.0.1:9").await
+}
+
+/// The same with its own push service.
+pub(super) async fn desk_notifying(home: &Path, name: &str, relay: &str, push: &str) -> Desk {
     let dir = home.join(name);
     std::fs::create_dir_all(&dir).unwrap();
     let db_path = dir.join("state.sqlite");
@@ -41,6 +46,10 @@ async fn desk(home: &Path, name: &str, relay: &str) -> Desk {
     }));
     let hub = RemoteHub::new(build_router(config, backend.clone()), db_path.clone()).unwrap();
     backend.attach_remote(&hub);
+    hub.configure_push(crate::remote_push::PushConfig {
+        api_base: push.into(),
+        ..Default::default()
+    });
     let mut events = hub.subscribe();
     let person = hub.clone();
     crate::runtime::spawn(async move {
@@ -62,7 +71,7 @@ async fn desk(home: &Path, name: &str, relay: &str) -> Desk {
 }
 
 impl Desk {
-    async fn on(&self) {
+    pub(super) async fn on(&self) {
         self.hub
             .set_relay_url(Some(self.relay.clone()))
             .await
@@ -70,7 +79,7 @@ impl Desk {
     }
 
     /// Its link, once the relay has its room.
-    async fn link(&self) -> String {
+    pub(super) async fn link(&self) -> String {
         let offer = self.hub.create_offer().await.unwrap();
         until("the relay has the room", || async {
             self.hub.status().connected
@@ -80,7 +89,10 @@ impl Desk {
     }
 }
 
-async fn until<F: std::future::Future<Output = bool>>(what: &str, check: impl Fn() -> F) {
+pub(super) async fn until<F: std::future::Future<Output = bool>>(
+    what: &str,
+    check: impl Fn() -> F,
+) {
     for _ in 0..200 {
         if check().await {
             return;
@@ -90,7 +102,7 @@ async fn until<F: std::future::Future<Output = bool>>(what: &str, check: impl Fn
     panic!("never: {what}");
 }
 
-async fn ask(link: &MachineLink, method: &str, path: &str) -> (u16, Value) {
+pub(super) async fn ask(link: &MachineLink, method: &str, path: &str) -> (u16, Value) {
     let answer = link
         .request(method, path, BTreeMap::new(), Vec::new())
         .await
@@ -101,27 +113,15 @@ async fn ask(link: &MachineLink, method: &str, path: &str) -> (u16, Value) {
     )
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_phone_reaches_a_machine_with_the_computer_off() {
-    let Ok(relay) = std::env::var("DCC_E2E_RELAY_URL") else {
-        eprintln!("DCC_E2E_RELAY_URL not set; run `node scripts/e2e-remote.mjs`");
-        return;
-    };
-    let root = tempfile::tempdir().unwrap();
-    let home = std::fs::canonicalize(root.path()).unwrap();
-    // The machines' lists are kept under it: never the person's own.
-    std::env::set_var("HOME", &home);
+/// A phone paired with the computer, and introduced to its machine.
+pub(super) struct IntroducedPhone {
+    pub(super) identity: LinkIdentity,
+    pub(super) by_computer: MachineLink,
+    pub(super) computer: MachineTarget,
+    pub(super) machine: MachineTarget,
+}
 
-    let machine = desk(&home, "machine", &relay).await;
-    let computer = desk(&home, "computer", &relay).await;
-    computer
-        .backend
-        .machines()
-        .pair(&machine.link().await, Some("Servidor".into()), || {})
-        .await
-        .unwrap();
-    machine_lists::start(computer.backend.clone());
-
+pub(super) async fn introduced_phone(computer: &Desk) -> IntroducedPhone {
     let identity = LinkIdentity {
         keys: StaticKeypair::generate().unwrap(),
         name: "iPhone".into(),
@@ -149,11 +149,42 @@ async fn a_phone_reaches_a_machine_with_the_computer_off() {
         room: address["room"].as_str().unwrap().into(),
         public_key: key.try_into().unwrap(),
     };
+    IntroducedPhone {
+        computer: MachineTarget::of(&offer),
+        machine: target,
+        identity,
+        by_computer,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_phone_reaches_a_machine_with_the_computer_off() {
+    let Ok(relay) = std::env::var("DCC_E2E_RELAY_URL") else {
+        eprintln!("DCC_E2E_RELAY_URL not set; run `node scripts/e2e-remote.mjs`");
+        return;
+    };
+    let root = tempfile::tempdir().unwrap();
+    let home = std::fs::canonicalize(root.path()).unwrap();
+    // The machines' lists are kept under it: never the person's own.
+    std::env::set_var("HOME", &home);
+
+    let machine = desk(&home, "machine", &relay).await;
+    let computer = desk(&home, "computer", &relay).await;
+    computer
+        .backend
+        .machines()
+        .pair(&machine.link().await, Some("Servidor".into()), || {})
+        .await
+        .unwrap();
+    machine_lists::start(computer.backend.clone());
+
+    let phone = introduced_phone(&computer).await;
+    let (identity, target, by_computer) = (phone.identity, phone.machine, phone.by_computer);
 
     // The computer goes away; the machine answers all the same.
     drop(by_computer);
     computer.hub.set_relay_url(None).await.unwrap();
-    let computer_target = MachineTarget::of(&offer);
+    let computer_target = phone.computer;
     until("the computer is off", || async {
         MachineLink::connect(&computer_target, &identity)
             .await
@@ -203,7 +234,7 @@ async fn with_phone(backend: &HttpBackend) -> String {
 }
 
 /// A task on a desk: its conversation has one event to replay.
-async fn talk(desk: &Desk, id: &str) {
+pub(super) async fn talk(desk: &Desk, id: &str) {
     let state = &desk.backend.sessions;
     let (project_id, session_id) = (ProjectId("e2e-project".into()), SessionId(id.into()));
     let now = "2026-10-09T00:00:00Z".to_string();

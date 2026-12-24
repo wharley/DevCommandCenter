@@ -106,6 +106,8 @@ mod machine_health;
 mod machine_browser_allow;
 mod machine_phones;
 #[cfg(test)]
+mod machine_alerts_e2e;
+#[cfg(test)]
 mod machine_phones_e2e;
 mod machine_prepare;
 mod machine_sign_in;
@@ -542,6 +544,7 @@ impl HttpBackend {
             self.attention.subscribe(),
             self.events.clone(),
             self.recent_alerts.clone(),
+            hub.push_handoff().clone(),
         );
         machine_requests::relay_opened(self.events.clone());
     }
@@ -1462,6 +1465,7 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .merge(machine_health::routes())
         .merge(machine_browser_allow::routes())
         .merge(machine_phones::routes())
+        .merge(machine_alerts::routes())
         .merge(machine_prepare::routes())
         .merge(machine_sign_in::routes())
         .merge(machine_clone::routes())
@@ -2525,6 +2529,11 @@ async fn events_stream_handler(
     let session_filter = query.session_id.filter(|id| !id.is_empty());
     let lifecycle_only = query.kinds.as_deref() == Some("lifecycle");
     let alerts = query.alerts.is_some();
+    // It is waited for as long as it listens.
+    let follower = backend
+        .remote()
+        .filter(|_| alerts)
+        .map(|hub| hub.push_handoff().follow());
     let missed = match query.alerts.as_deref() {
         Some("replay") => backend.recent_alerts.missed(),
         _ => Vec::new(),
@@ -2546,6 +2555,7 @@ async fn events_stream_handler(
             tokio_stream::iter(missed)
                 .map(|alert| Ok(machine_alerts::frame(&alert)))
                 .chain(BroadcastStream::new(receiver).filter_map(move |message| {
+                    let _ = &follower;
                     events_stream_frame(
                         message,
                         session_filter.as_deref(),

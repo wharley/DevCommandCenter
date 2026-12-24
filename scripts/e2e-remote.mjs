@@ -6,7 +6,8 @@
 // "phone" (packages/remote-protocol/test/e2e/phone.ts) through the relay, and
 // `http_api/machine_phones_e2e.rs`, a phone on a machine with the computer off:
 // first with the Rust client, then with the app's own connections
-// (apps/mobile/test/liveComputers.test.ts).
+// (apps/mobile/test/liveComputers.test.ts); and `http_api/machine_alerts_e2e.rs`,
+// one notification for what both the computer and the machine could notify.
 //
 //   node scripts/e2e-remote.mjs
 import { spawn } from "node:child_process";
@@ -108,7 +109,8 @@ const run = (args) =>
 const code =
 	(await run(["--test", "remote_relay_e2e"])) ||
 	(await run(["--lib", "a_phone_reaches_a_machine_with_the_computer_off"])) ||
-	(await run(["--lib", "the_app_keeps_a_machines_tasks_with_the_computer_off"]));
+	(await run(["--lib", "the_app_keeps_a_machines_tasks_with_the_computer_off"])) ||
+	(await run(["--lib", "a_phone_hears_once_from_its_computer_or_the_machine"]));
 if (code !== 0) {
 	console.error("--- relay log ---");
 	console.error(relayLog.split("\n").filter((line) => !line.includes("explorer")).join("\n"));

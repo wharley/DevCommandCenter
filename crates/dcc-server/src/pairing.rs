@@ -424,6 +424,10 @@ pub fn revoke_device(
 /// A phone that gets push notifications: its Expo token while the lease lasts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PushTarget {
+    /// Its Noise public key, base64url: the same phone on every computer.
+    pub phone: String,
+    /// Another computer introduced it and notifies it too (`push_handoff`).
+    pub introduced: bool,
     pub device_id: String,
     pub token: String,
     pub platform: Option<String>,
@@ -508,7 +512,8 @@ pub fn forget_push_token(conn: &Connection, token: &str) -> Result<Vec<String>, 
 pub fn push_targets(conn: &Connection, now: &str) -> Result<Vec<PushTarget>, PairingError> {
     let mut stmt = conn
         .prepare(
-            "SELECT device_id, push_token, push_platform FROM paired_devices
+            "SELECT device_id, push_token, push_platform, noise_public_key, introduced
+             FROM paired_devices
              WHERE revoked_at IS NULL AND noise_public_key IS NOT NULL
                AND push_token IS NOT NULL AND push_token_expires_at > ?1
              ORDER BY created_at",
@@ -520,6 +525,8 @@ pub fn push_targets(conn: &Connection, now: &str) -> Result<Vec<PushTarget>, Pai
                 device_id: row.get(0)?,
                 token: row.get(1)?,
                 platform: row.get(2)?,
+                phone: crate::phone_introductions::encode_key(&row.get::<_, Vec<u8>>(3)?),
+                introduced: row.get(4)?,
             })
         })
         .map_err(|e| PairingError::Database(e.to_string()))?;
@@ -703,6 +710,8 @@ mod tests {
         assert_eq!(
             push_targets(&conn, now).unwrap(),
             vec![PushTarget {
+                phone: crate::phone_introductions::encode_key(&[1; 32]),
+                introduced: false,
                 device_id: phone.clone(),
                 token: "ExponentPushToken[a]".to_string(),
                 platform: Some("ios".to_string()),

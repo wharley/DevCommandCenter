@@ -1,9 +1,11 @@
 /**
- * Push notifications for this phone: the Expo push token goes to the paired
- * desktop only through the encrypted channel (`PUT /api/v1/remote/push-token`,
- * answered by the desktop's relay connector, never by Expo or the relay).
+ * Push notifications for this phone: the Expo push token goes to each of the
+ * person's computers only through its encrypted channel
+ * (`PUT /api/v1/remote/push-token`, answered by that computer's relay
+ * connector, never by Expo or the relay). A machine needs it to notify while
+ * the desktop is off; which one sends is settled between them.
  *
- * - The desktop keeps a token for 48 h; registering again on every connection
+ * - A computer keeps a token for 48 h; registering again on every connection
  *   renews it (Paseo, `push-notifications/internal/subscriptions.ts`:
  *   `subscribeConnectionStatus` → `registerPushToken` on each `connected`).
  * - The OS permission is asked only when the person says yes on our own
@@ -11,18 +13,17 @@
  *   never on launch. A denied permission that cannot be asked again sends
  *   them to the system settings (Happy, `pushRegistration.ts`,
  *   `requestPushPermissionOrOpenSettings`).
- * - Turning it off here removes the token from the desktop
- *   (`DELETE /api/v1/remote/push-token`; Paseo's `revokeSubscription`).
- * - Presence: the app tells the desktop whether it is in the foreground, so
+ * - Turning it off here removes the token from each computer
+ *   (`DELETE /api/v1/remote/push-token`; Paseo's `revokeSubscription`), one
+ *   that was away as soon as it is back.
+ * - Presence: the app tells every computer whether it is in the foreground, so
  *   a phone that is looking at the app gets no push (Paseo's `appVisible`,
- *   Happy's `app-state`). Repeated every 30 s while visible; the desktop
+ *   Happy's `app-state`). Repeated every 30 s while visible; a computer
  *   forgets it after 75 s without news, so a suspended app gets pushes.
  *
  * Pure TypeScript with the platform injected (`native.ts` wires Expo), so the
  * tests drive it with fakes.
  */
-import type { ConnectionState } from "../backend/types";
-
 export type PermissionInfo = {
 	status: "granted" | "denied" | "undetermined";
 	canAskAgain: boolean;
@@ -54,16 +55,21 @@ export type PushStatus =
 	| { kind: "denied"; canAskAgain: boolean }
 	/** This build has no EAS projectId, so Expo cannot issue a token. */
 	| { kind: "unavailable" }
-	/** On, but the desktop has not been told yet (offline). */
+	/** On, but no computer has been told yet (offline). */
 	| { kind: "pending" }
 	| { kind: "on"; expiresAt: string | null }
 	| { kind: "error"; message: string };
 
-/** The slice of the remote backend this module needs. */
+/** One computer that is connected now. */
 export type PushChannel = {
 	request<T = unknown>(method: string, path: string, body?: unknown): Promise<T>;
-	state(): ConnectionState;
-	onState(listener: (state: ConnectionState) => void): () => void;
+};
+
+/** The person's computers, the desktop and the machines this phone reaches. */
+export type PushComputers = {
+	online(): PushChannel[];
+	/** Calls back each time one of them connects. */
+	onArrival(listener: () => void): () => void;
 };
 
 export const PUSH_TOKEN_PATH = "/api/v1/remote/push-token";
@@ -78,17 +84,15 @@ export class PushRegistration {
 	private stopped = false;
 
 	constructor(
-		private readonly channel: PushChannel,
+		private readonly computers: PushComputers,
 		private readonly platform: PushPlatform,
 		private readonly preferences: PreferenceStore,
 	) {}
 
-	/** Registers now and on every reconnect. Returns the stop function. */
+	/** Registers now and whenever a computer connects. Returns the stop function. */
 	start(): () => void {
 		this.stopped = false;
-		const unsubscribe = this.channel.onState((state) => {
-			if (state.kind === "online") void this.sync();
-		});
+		const unsubscribe = this.computers.onArrival(() => void this.sync());
 		void this.sync();
 		return () => {
 			this.stopped = true;
@@ -137,12 +141,12 @@ export class PushRegistration {
 	async disable(): Promise<PushStatus> {
 		await this.savePreference("off");
 		this.set({ kind: "off" });
-		await this.forgetOnDesktop();
-		return this.current;
+		// After a registration still on its way, never before it.
+		return this.sync();
 	}
 
 	/**
-	 * Brings the desktop in line with the preference: registers (renewing the
+	 * Brings every connected computer in line with the preference: registers (renewing the
 	 * lease) when on and allowed, removes the token when not. Calls arriving
 	 * while one runs are folded into one more run.
 	 */
@@ -169,31 +173,45 @@ export class PushRegistration {
 		try {
 			const preference = await this.loadPreference();
 			if (preference === "unset") return this.set({ kind: "unset" });
-			if (preference === "off") return this.set({ kind: "off" });
+			if (preference === "off") {
+				// One that was away when it was turned off still has the token.
+				await this.forget();
+				return this.set({ kind: "off" });
+			}
 			const permission = await this.platform.getPermission();
 			if (permission.status !== "granted") {
-				// Turned off in the system settings: stop the desktop sending.
-				await this.forgetOnDesktop();
+				// Turned off in the system settings: stop the computers sending.
+				await this.forget();
 				return this.set({ kind: "denied", canAskAgain: permission.canAskAgain });
 			}
 			await this.platform.prepare();
 			const token = await this.platform.getToken();
 			if (!token) return this.set({ kind: "unavailable" });
-			if (this.channel.state().kind !== "online") return this.set({ kind: "pending" });
-			const answer = await this.channel.request<{ expiresAt?: string }>("PUT", PUSH_TOKEN_PATH, {
-				token,
-				platform: this.platform.os,
-			});
-			return this.set({ kind: "on", expiresAt: answer?.expiresAt ?? null });
+			const answers = await Promise.allSettled(
+				this.computers.online().map(async (computer) => {
+					const body = { token, platform: this.platform.os };
+					try {
+						return await computer.request<{ expiresAt?: string }>("PUT", PUSH_TOKEN_PATH, body);
+					} catch (error) {
+						// Gone meanwhile: it hears when it is back.
+						if (!this.computers.online().includes(computer)) return null;
+						throw error;
+					}
+				}),
+			);
+			const failed = answers.find((answer) => answer.status === "rejected");
+			if (failed) throw failed.reason;
+			const told = answers.flatMap((answer) => (answer.status === "fulfilled" && answer.value ? [answer.value] : []));
+			if (told.length === 0) return this.set({ kind: "pending" });
+			return this.set({ kind: "on", expiresAt: told[0]!.expiresAt ?? null });
 		} catch (error) {
 			return this.set({ kind: "error", message: error instanceof Error ? error.message : String(error) });
 		}
 	}
 
-	/** Removes the token from the desktop without changing the preference. */
-	async forgetOnDesktop(): Promise<void> {
-		if (this.channel.state().kind !== "online") return;
-		await this.channel.request("DELETE", PUSH_TOKEN_PATH).catch(() => {});
+	/** Removes the token from the connected computers without changing the preference. */
+	async forget(): Promise<void> {
+		await Promise.allSettled(this.computers.online().map((computer) => computer.request("DELETE", PUSH_TOKEN_PATH)));
 	}
 
 	private async loadPreference(): Promise<PushPreference> {
@@ -224,27 +242,26 @@ export type VisibilitySource = {
 export const PRESENCE_REPEAT_MS = 30_000;
 
 /**
- * Tells the desktop whether the app is on screen: on every connection, on
+ * Tells every computer whether the app is on screen: on every connection, on
  * every change, and again every 30 s while visible.
  */
 export function reportPresence(
-	channel: PushChannel,
+	computers: PushComputers,
 	visibility: VisibilitySource,
 	repeatMs = PRESENCE_REPEAT_MS,
 ): () => void {
 	let timer: ReturnType<typeof setInterval> | null = null;
 	const send = () => {
-		if (channel.state().kind !== "online") return;
 		const state = visibility.current() === "active" ? "active" : "background";
-		void channel.request("PUT", PRESENCE_PATH, { state }).catch(() => {});
+		for (const computer of computers.online()) {
+			void computer.request("PUT", PRESENCE_PATH, { state }).catch(() => {});
+		}
 	};
 	const schedule = () => {
 		if (timer) clearInterval(timer);
 		timer = visibility.current() === "active" ? setInterval(send, repeatMs) : null;
 	};
-	const stopState = channel.onState((state) => {
-		if (state.kind === "online") send();
-	});
+	const stopArrivals = computers.onArrival(send);
 	const stopVisibility = visibility.onChange(() => {
 		send();
 		schedule();
@@ -252,14 +269,14 @@ export function reportPresence(
 	send();
 	schedule();
 	return () => {
-		stopState();
+		stopArrivals();
 		stopVisibility();
 		if (timer) clearInterval(timer);
 	};
 }
 
 /**
- * The thread a tapped notification opens. The desktop puts the session id in
+ * The thread a tapped notification opens. The computer puts the session id in
  * the payload's `data` (Happy, `notificationRouting.ts`).
  */
 export function sessionFromNotificationData(data: unknown): string | null {

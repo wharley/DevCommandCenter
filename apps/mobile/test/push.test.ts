@@ -9,6 +9,7 @@ import {
 	type AppVisibility,
 	type PermissionInfo,
 	type PushChannel,
+	type PushComputers,
 	type PushPlatform,
 	type PushPreference,
 } from "../src/notifications/registration";
@@ -19,7 +20,13 @@ function fakeChannel(initial: ConnectionState = { kind: "online" }) {
 	let state = initial;
 	const listeners = new Set<(state: ConnectionState) => void>();
 	const calls: Call[] = [];
-	const channel: PushChannel & { calls: Call[]; go(state: ConnectionState): void; fail: boolean } = {
+	const channel: PushChannel & {
+		calls: Call[];
+		state(): ConnectionState;
+		onState(listener: (state: ConnectionState) => void): () => void;
+		go(state: ConnectionState): void;
+		fail: boolean;
+	} = {
 		calls,
 		fail: false,
 		async request<T>(method: string, path: string, body?: unknown) {
@@ -41,6 +48,16 @@ function fakeChannel(initial: ConnectionState = { kind: "online" }) {
 		},
 	};
 	return channel;
+}
+
+function computers(...channels: ReturnType<typeof fakeChannel>[]): PushComputers {
+	return {
+		online: () => channels.filter((channel) => channel.state().kind === "online"),
+		onArrival(listener) {
+			const stops = channels.map((channel) => channel.onState((state) => state.kind === "online" && listener()));
+			return () => stops.forEach((stop) => stop());
+		},
+	};
 }
 
 function fakePlatform(permission: PermissionInfo, token: string | null = "ExponentPushToken[phone]") {
@@ -96,7 +113,7 @@ describe("PushRegistration", () => {
 	it("does nothing (and asks nothing) until the person says yes", async () => {
 		const channel = fakeChannel();
 		const platform = fakePlatform(undetermined);
-		const push = new PushRegistration(channel, platform, memoryPreferences());
+		const push = new PushRegistration(computers(channel), platform, memoryPreferences());
 		push.start();
 		await vi.waitFor(() => expect(push.status().kind).toBe("unset"));
 		expect(platform.asked).toBe(0);
@@ -108,7 +125,7 @@ describe("PushRegistration", () => {
 		const channel = fakeChannel();
 		const platform = fakePlatform(undetermined);
 		const prefs = memoryPreferences();
-		const push = new PushRegistration(channel, platform, prefs);
+		const push = new PushRegistration(computers(channel), platform, prefs);
 		const status = await push.enable();
 		expect(platform.asked).toBe(1);
 		expect(platform.prepared).toBe(1);
@@ -122,7 +139,7 @@ describe("PushRegistration", () => {
 
 	it("renews the lease on every connection", async () => {
 		const channel = fakeChannel({ kind: "connecting", attempt: 1 });
-		const push = new PushRegistration(channel, fakePlatform(granted), memoryPreferences("on"));
+		const push = new PushRegistration(computers(channel), fakePlatform(granted), memoryPreferences("on"));
 		push.start();
 		await vi.waitFor(() => expect(push.status().kind).toBe("pending"));
 		expect(tokenCalls(channel.calls)).toEqual([]);
@@ -138,7 +155,7 @@ describe("PushRegistration", () => {
 	it("turning it off removes the token from the desktop and stays off", async () => {
 		const channel = fakeChannel();
 		const prefs = memoryPreferences("on");
-		const push = new PushRegistration(channel, fakePlatform(granted), prefs);
+		const push = new PushRegistration(computers(channel), fakePlatform(granted), prefs);
 		await push.sync();
 		const status = await push.disable();
 		expect(status.kind).toBe("off");
@@ -155,14 +172,14 @@ describe("PushRegistration", () => {
 		const platform = fakePlatform(undetermined);
 		platform.answer = { status: "denied", canAskAgain: false };
 		const prefs = memoryPreferences();
-		const push = new PushRegistration(fakeChannel(), platform, prefs);
+		const push = new PushRegistration(computers(fakeChannel()), platform, prefs);
 		expect(await push.enable()).toEqual({ kind: "denied", canAskAgain: false });
 		expect(prefs.value).toBe("off");
 	});
 
 	it("a permission that cannot be asked again opens the system settings", async () => {
 		const platform = fakePlatform({ status: "denied", canAskAgain: false });
-		const push = new PushRegistration(fakeChannel(), platform, memoryPreferences("off"));
+		const push = new PushRegistration(computers(fakeChannel()), platform, memoryPreferences("off"));
 		expect((await push.enable()).kind).toBe("denied");
 		expect(platform.openedSettings).toBe(1);
 		expect(platform.asked).toBe(0);
@@ -171,7 +188,7 @@ describe("PushRegistration", () => {
 	it("permission revoked in the system settings removes the token", async () => {
 		const channel = fakeChannel();
 		const platform = fakePlatform(granted);
-		const push = new PushRegistration(channel, platform, memoryPreferences("on"));
+		const push = new PushRegistration(computers(channel), platform, memoryPreferences("on"));
 		await push.sync();
 		platform.permission = { status: "denied", canAskAgain: false };
 		expect((await push.sync()).kind).toBe("denied");
@@ -180,7 +197,7 @@ describe("PushRegistration", () => {
 
 	it("without an EAS projectId there is no token to send", async () => {
 		const channel = fakeChannel();
-		const push = new PushRegistration(channel, fakePlatform(granted, null), memoryPreferences("on"));
+		const push = new PushRegistration(computers(channel), fakePlatform(granted, null), memoryPreferences("on"));
 		expect(await push.sync()).toEqual({ kind: "unavailable" });
 		expect(channel.calls).toEqual([]);
 	});
@@ -188,7 +205,7 @@ describe("PushRegistration", () => {
 	it("a failed registration is reported and retried on the next connection", async () => {
 		const channel = fakeChannel();
 		channel.fail = true;
-		const push = new PushRegistration(channel, fakePlatform(granted), memoryPreferences("on"));
+		const push = new PushRegistration(computers(channel), fakePlatform(granted), memoryPreferences("on"));
 		push.start();
 		await vi.waitFor(() => expect(push.status().kind).toBe("error"));
 		channel.fail = false;
@@ -198,14 +215,51 @@ describe("PushRegistration", () => {
 
 	it("overlapping syncs fold into one more run", async () => {
 		const channel = fakeChannel();
-		const push = new PushRegistration(channel, fakePlatform(granted), memoryPreferences("on"));
+		const push = new PushRegistration(computers(channel), fakePlatform(granted), memoryPreferences("on"));
 		await Promise.all([push.sync(), push.sync(), push.sync()]);
 		expect(tokenCalls(channel.calls)).toHaveLength(2);
 	});
 
+	it("every computer has the token, one that comes back later too", async () => {
+		const desktop = fakeChannel({ kind: "connecting", attempt: 1 });
+		const machine = fakeChannel();
+		const push = new PushRegistration(computers(desktop, machine), fakePlatform(granted), memoryPreferences("on"));
+		const stop = push.start();
+		await vi.waitFor(() => expect(push.status().kind).toBe("on"));
+		expect([desktop, machine].map((one) => tokenCalls(one.calls).length)).toEqual([0, 1]);
+		desktop.go({ kind: "online" });
+		await vi.waitFor(() => expect(tokenCalls(desktop.calls)).toHaveLength(1));
+		stop();
+	});
+
+	it("turned off with a computer away, that one forgets the token when it is back", async () => {
+		const desktop = fakeChannel();
+		const machine = fakeChannel();
+		const push = new PushRegistration(computers(desktop, machine), fakePlatform(granted), memoryPreferences("on"));
+		const stop = push.start();
+		await vi.waitFor(() => expect(push.status().kind).toBe("on"));
+		desktop.go({ kind: "offline", error: "x", retryAt: 0 });
+		await push.disable();
+		const last = (channel: typeof desktop) => tokenCalls(channel.calls).at(-1)!.method;
+		expect([last(desktop), last(machine)]).toEqual(["PUT", "DELETE"]);
+		desktop.go({ kind: "online" });
+		await vi.waitFor(() => expect(last(desktop)).toBe("DELETE"));
+		expect(push.status().kind).toBe("off");
+		stop();
+	});
+
+	it("one computer failing is said, and the others have the token all the same", async () => {
+		const desktop = fakeChannel();
+		const machine = fakeChannel();
+		machine.fail = true;
+		const push = new PushRegistration(computers(desktop, machine), fakePlatform(granted), memoryPreferences("on"));
+		expect((await push.sync()).kind).toBe("error");
+		expect(tokenCalls(desktop.calls)).toHaveLength(1);
+	});
+
 	it("the web build has no push", async () => {
 		const platform = { ...fakePlatform(granted), os: "web" as const };
-		const push = new PushRegistration(fakeChannel(), platform, memoryPreferences("on"));
+		const push = new PushRegistration(computers(fakeChannel()), platform, memoryPreferences("on"));
 		expect(await push.shouldOffer()).toBe(false);
 		expect((await push.sync()).kind).toBe("unsupported");
 	});
@@ -237,7 +291,7 @@ describe("reportPresence", () => {
 	it("says so on connect, on every change and every 30 s while visible", () => {
 		const channel = fakeChannel();
 		const app = visibility("active");
-		const stop = reportPresence(channel, app, 30_000);
+		const stop = reportPresence(computers(channel), app, 30_000);
 		expect(states(channel.calls)).toEqual(["active"]);
 		vi.advanceTimersByTime(60_000);
 		expect(states(channel.calls)).toEqual(["active", "active", "active"]);
@@ -255,9 +309,17 @@ describe("reportPresence", () => {
 		expect(states(channel.calls)).toHaveLength(6);
 	});
 
+	it("says it to every computer, so none of them rings", () => {
+		const desktop = fakeChannel();
+		const machine = fakeChannel();
+		const stop = reportPresence(computers(desktop, machine), visibility("active"), 30_000);
+		expect([states(desktop.calls), states(machine.calls)]).toEqual([["active"], ["active"]]);
+		stop();
+	});
+
 	it("stays quiet while offline", () => {
 		const channel = fakeChannel({ kind: "connecting", attempt: 1 });
-		reportPresence(channel, visibility("active"), 30_000);
+		reportPresence(computers(channel), visibility("active"), 30_000);
 		vi.advanceTimersByTime(90_000);
 		expect(channel.calls).toEqual([]);
 	});

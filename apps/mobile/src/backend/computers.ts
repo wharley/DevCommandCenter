@@ -67,6 +67,7 @@ export class ComputersBackend implements Backend {
 	/** Each computer's last lists, by `<computer>:<route>` (`home` or a machine's id). */
 	private lists: Record<string, unknown> = {};
 	private readonly listeners = new Set<(state: ConnectionState) => void>();
+	private readonly arrivals = new Set<() => void>();
 	private readonly subscriptions = new Set<Subscription>();
 	private readonly ready: Promise<void>;
 	private homeWas: ConnectionState["kind"];
@@ -123,6 +124,16 @@ export class ComputersBackend implements Backend {
 		return () => this.listeners.delete(listener);
 	}
 
+	/** Each computer that answers now, for what every one is told (push, presence). */
+	online(): RemoteBackend[] {
+		return this.links().filter((link) => link.state().kind === "online");
+	}
+
+	onArrival(listener: () => void): () => void {
+		this.arrivals.add(listener);
+		return () => this.arrivals.delete(listener);
+	}
+
 	reconnectNow(): void {
 		for (const link of this.links()) link.reconnectNow();
 	}
@@ -143,6 +154,7 @@ export class ComputersBackend implements Backend {
 		for (const link of this.links()) link.dispose();
 		this.machines.clear();
 		this.listeners.clear();
+		this.arrivals.clear();
 	}
 
 	/** The person forgot the desktop here: it revokes this phone, there and on its machines. */
@@ -453,9 +465,11 @@ export class ComputersBackend implements Backend {
 		} else if (state.kind === "offline") {
 			this.lostHome();
 		}
-		if (state.kind === "online" && was !== "online") void this.askMachines();
+		const arrived = state.kind === "online" && was !== "online";
+		if (arrived) void this.askMachines();
 		if (state.kind === "unpaired") this.forgetMachines();
 		this.changed();
+		if (arrived) this.arrived();
 	}
 
 	private waitForHome() {
@@ -553,14 +567,20 @@ export class ComputersBackend implements Backend {
 			if (was === "online") prime();
 			link.onState((state) => {
 				const lost = was === "online" && state.kind !== "online";
-				if (state.kind === "online" && was !== "online") prime();
+				const arrived = state.kind === "online" && was !== "online";
+				if (arrived) prime();
 				was = state.kind;
 				this.changed();
+				if (arrived) this.arrived();
 				// While the desktop is on, it says so itself.
 				if (lost && this.homeAway) this.computerLost();
 			});
 		}
 		this.changed();
+	}
+
+	private arrived() {
+		for (const listener of [...this.arrivals]) listener();
 	}
 
 	/** The lists change with who answers: the screens read them again. */

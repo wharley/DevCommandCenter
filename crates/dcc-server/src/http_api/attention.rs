@@ -482,6 +482,7 @@ pub(super) fn watch_blockers(
                     session_id,
                     key,
                     about: None,
+                    notified: Vec::new(),
                 });
             }
         }

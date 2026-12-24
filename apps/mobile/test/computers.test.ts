@@ -225,6 +225,22 @@ describe("ComputersBackend", () => {
 		expect((await listed).map((r) => r.sessionId)).toEqual(["vps", "mac"]);
 	});
 
+	it("says when each computer arrives, and which ones are up", async () => {
+		const { mac, vps } = pair();
+		mac.on = false;
+		const backend = start(mac, vps, memory([VPS]).store);
+		let arrivals = 0;
+		backend.onArrival(() => (arrivals += 1));
+		await settle(1_000);
+		expect([arrivals, backend.online().length]).toEqual([1, 1]);
+		mac.on = true;
+		backend.reconnectNow();
+		await settle(1_000);
+		expect([arrivals, backend.online().length]).toEqual([2, 2]);
+		vps.off();
+		expect(backend.online()).toHaveLength(1);
+	});
+
 	it("says it is offline once, without waiting twice, when nobody is up", async () => {
 		const { mac, vps } = pair();
 		mac.on = false;

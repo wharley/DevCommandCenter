@@ -68,6 +68,11 @@ pub fn ensure_schema(conn: &Connection) -> Result<(), PairingError> {
     Ok(())
 }
 
+/// A phone's key as it travels.
+pub fn encode_key(key: &[u8]) -> String {
+    B64URL.encode(key)
+}
+
 fn key_of(encoded: &str) -> Option<Vec<u8>> {
     B64URL
         .decode(encoded)

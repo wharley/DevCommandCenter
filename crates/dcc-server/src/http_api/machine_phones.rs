@@ -42,7 +42,7 @@ struct PhoneList {
 }
 
 /// The device behind a call, when it is a paired one of this kind.
-async fn caller(
+pub(super) async fn caller(
     backend: &HttpBackend,
     device: Option<axum::Extension<PairedDeviceIdentity>>,
     kind: ClientKind,
