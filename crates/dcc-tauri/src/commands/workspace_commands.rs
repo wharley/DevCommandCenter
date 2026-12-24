@@ -152,7 +152,7 @@ pub(crate) use dcc_infra::workspace_deletion::remote_branch::{
 };
 pub(crate) use dcc_infra::workspace_deletion::cleanup_workspace_files;
 #[cfg(test)]
-use dcc_infra::workspace_deletion::delete_repository_with_workspaces;
+use dcc_infra::workspace_deletion::project::remove_project;
 
 pub(crate) fn workspace_mutation_error(error: WorkspaceMutationRequestError<String>) -> String {
     match error {
@@ -6587,7 +6587,7 @@ mod editor_workspace_file_tests {
             .expect("write worktree file");
 
         let connection = Arc::new(Mutex::new(
-            rusqlite::Connection::open_in_memory().expect("in-memory database"),
+            rusqlite::Connection::open(dir.path.join("dcc.sqlite")).expect("database"),
         ));
         let repo =
             SqliteWorkspaceRepo::from_connection(connection.clone()).expect("workspace repository");
@@ -6759,21 +6759,14 @@ mod editor_workspace_file_tests {
                 .expect("protect lifecycle app data");
         }
         let lifecycle_session_state = SessionCommandState::new_headless(
-            lifecycle_root.join("lifecycle.sqlite"),
+            lifecycle_root.join("dcc.sqlite"),
             lifecycle_app_data,
         );
         let lifecycle_state = WorkspaceCommandState::from_session(&lifecycle_session_state);
 
-        let removed = futures::executor::block_on(delete_repository_with_workspaces(
-            &lifecycle_state,
-            &repo,
-            &session_repo,
-            &repository.id,
-            &coderabbit_db_path,
-        ))
-        .expect("remove project");
+        futures::executor::block_on(remove_project(&lifecycle_state, &repository.id))
+            .expect("remove project");
 
-        assert_eq!(removed.len(), 1);
         assert!(!Path::new(&worktree_root).exists());
         assert!(Path::new(&repository_root).exists());
         assert!(

@@ -1348,6 +1348,8 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
                 route,
                 "/api/v1/workspaces/delete-targets" | "/api/v1/workspaces/cleanup-scan"
             ))
+        // So is removing a project: another DCC's "Remover projeto".
+        && (client == ClientKind::Desktop || route != "/api/v1/repositories/remove")
         // An agent of the person's team, called into a task here.
         && (client == ClientKind::Desktop || route != "/api/v1/called-agents")
         // So is the list's own change to a task (rename, pin, complete…).
@@ -1997,6 +1999,7 @@ mod tests {
             "/api/v1/workspaces/w-1/delete",
             "/api/v1/workspaces/delete-targets",
             "/api/v1/workspaces/cleanup-scan",
+            "/api/v1/repositories/remove",
         ] {
             assert!(path_allowed_for(delete, ClientKind::Desktop));
             assert!(!path_allowed_for(delete, ClientKind::Phone));

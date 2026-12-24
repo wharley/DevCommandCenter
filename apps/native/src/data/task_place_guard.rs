@@ -48,6 +48,7 @@ const THIS_MACS: &[(&str, &[&str])] = &[
             "data/deletion.rs",
             "data/issue_hub.rs",
             "data/loader.rs",
+            "data/project_removal.rs",
             "data/session_search.rs",
             "data/side_questions.rs",
             "data/task_changes.rs",

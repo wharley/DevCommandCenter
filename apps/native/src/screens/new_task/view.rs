@@ -155,8 +155,7 @@ fn menu_row(
         .when(pending, |row| {
             row.child(spinner(("new-task-menu-busy", index), 14.0))
         })
-        // A machine's projects are its own: nothing to remove from here.
-        .when(!busy && !pending && view.place.is_none(), |row| {
+        .when(!busy && !pending, |row| {
             row.child(remove_button(index, project, cx))
         })
         .into_any_element()

@@ -121,7 +121,10 @@ fn a_gone_folder_starts_nothing_and_offers_its_removal(cx: &mut TestAppContext) 
     cx.run_until_parked();
     assert_eq!(
         *events.borrow(),
-        vec![NewTaskEvent::RemoveProject("/code/gone".into())]
+        vec![NewTaskEvent::RemoveProject {
+            machine: None,
+            project: gone,
+        }]
     );
     view.read_with(cx, |view, _| assert!(!view.menu_open));
 }
@@ -313,4 +316,79 @@ fn a_project_only_this_mac_has_is_cloned_on_the_machine(cx: &mut TestAppContext)
             "folder": "crm-lme-interface",
         })
     );
+}
+
+/// A machine's project is removed there: its ✕ names the machine, and once
+/// gone it leaves the list, which is read again.
+#[gpui::test]
+fn a_machines_project_is_removed_from_its_own_list(cx: &mut TestAppContext) {
+    use crate::test_support::fake_desktop_answers;
+    let repository = |name: &str| {
+        format!(
+            r#"{{"id":"/srv/{name}","projectId":"p-{name}","name":"{name}","displayName":null,"icon":null,"color":null,"logo":null,"pinnedAt":null,"rootPath":"/srv/{name}","baseBranch":"main","remote":null,"remoteUrl":null,"forgeProvider":null,"forgeLogin":null,"createdAt":"2026-11-01","updatedAt":"2026-11-01"}}"#
+        )
+    };
+    let catalog = |names: &[&str]| {
+        let list: Vec<String> = names.iter().map(|name| repository(name)).collect();
+        (
+            200,
+            format!(
+                r#"{{"providers":[],"workspaces":[],"repositories":[{}]}}"#,
+                list.join(",")
+            ),
+        )
+    };
+    let ok = || (200, r#"{"ok":true}"#.to_string());
+    let (port, server) = fake_desktop_answers(vec![
+        catalog(&["app", "api"]),
+        catalog(&[]),
+        ok(),
+        ok(),
+        catalog(&["api"]),
+        catalog(&[]),
+    ]);
+    let (view, cx) = open(cx);
+    let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let seen = events.clone();
+    view.update(cx, |view, cx| {
+        cx.subscribe_self(move |_, event: &NewTaskEvent, _| seen.borrow_mut().push(event.clone()))
+            .detach();
+        view.endpoint = Some(DesktopApi::new(port, "k"));
+        view.set_place(Some("m-1".into()), cx);
+    });
+    cx.run_until_parked();
+    view.update(cx, |view, cx| {
+        view.menu_open = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let bounds = cx
+        .debug_bounds("new-task-remove-project-0")
+        .expect("a machine's project has its ✕");
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    let asked = events.borrow();
+    let [NewTaskEvent::RemoveProject { machine, project }] = asked.as_slice() else {
+        panic!("{asked:?}");
+    };
+    assert_eq!(
+        (machine.as_deref(), project.id.as_str()),
+        (Some("m-1"), "/srv/app")
+    );
+    let names = |view: &NewTaskView| -> Vec<String> {
+        view.projects()
+            .iter()
+            .map(|project| project.name.clone())
+            .collect()
+    };
+    view.update(cx, |view, cx| {
+        // This Mac's project of the same id is another one.
+        view.project_removed(None, "/srv/app", cx);
+        assert_eq!(names(view).len(), 2);
+        view.project_removed(Some("m-1"), "/srv/app", cx);
+        assert_eq!(names(view), ["api"], "at once");
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| assert_eq!(names(view), ["api"]));
+    assert_eq!(server.join().unwrap().len(), 6);
 }

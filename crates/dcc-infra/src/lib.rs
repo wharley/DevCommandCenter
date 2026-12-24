@@ -5,6 +5,7 @@ pub mod ai_memory_search;
 pub mod always_on;
 pub mod connector_icon;
 pub mod consult_clone;
+pub mod kept_clone;
 pub mod credential_file_store;
 pub mod credential_store;
 pub mod db;

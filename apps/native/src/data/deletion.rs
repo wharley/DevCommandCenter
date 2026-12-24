@@ -9,9 +9,8 @@ use crate::data::task_place::TaskPlace;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 
-use dcc_core::domain::repository::RepositoryId;
 use dcc_core::domain::workspace::WorkspaceId;
-use dcc_infra::db::{SqliteSessionRepo, SqliteWorkspaceRepo};
+use dcc_infra::db::SqliteSessionRepo;
 use dcc_infra::runtime_owner::RuntimeOwner;
 use dcc_infra::workspace_cleanup::{self, WorkspaceCleanupScanOutput};
 use dcc_infra::workspace_deletion::{
@@ -111,6 +110,14 @@ impl DeletionRuntime for NativeRuntime {
         std::future::ready(result)
     }
 
+    /// The runtime owner lock is held: no agent runs anywhere.
+    fn any_running(
+        &self,
+        _workspace_ids: &[WorkspaceId],
+    ) -> impl Future<Output = Result<bool, String>> + Send {
+        std::future::ready(Ok(false))
+    }
+
     fn git_mutation<T, F>(
         &self,
         root: &str,
@@ -153,7 +160,7 @@ impl DeletionRuntime for NativeRuntime {
     fn clear_delivery_failures(&self, _root: &str) {}
 }
 
-fn classify(error: String) -> DeleteError {
+pub(super) fn classify(error: String) -> DeleteError {
     if error.contains(MEMORY_PENDING) {
         return DeleteError::MemoryPending;
     }
@@ -164,7 +171,7 @@ fn classify(error: String) -> DeleteError {
 }
 
 /// Runs `write` holding the runtime owner lock, released when it returns.
-fn exclusive<T>(
+pub(super) fn exclusive<T>(
     db_path: &Path,
     write: impl FnOnce(&NativeRuntime) -> Result<T, String>,
 ) -> Result<T, DeleteError> {
@@ -285,41 +292,6 @@ async fn delete_task_with<R: DeletionRuntime>(
             .await
         }
     }
-}
-
-/// Removes a project from DCC with its tasks (`delete_repository`); the
-/// folder on disk stays, unless it is a consultation's (`domain::consult`).
-pub fn remove_project(db_path: &Path, repository_id: &str) -> Result<(), DeleteError> {
-    if let Some(host) = crate::data::host::current() {
-        return crate::data::host::block_on(remove_project_with(
-            &host.workspace,
-            db_path,
-            repository_id,
-        ))
-        .unwrap_or_else(|| Err("the backend is not running".into()))
-        .map_err(classify);
-    }
-    exclusive(db_path, |runtime| {
-        block_on(remove_project_with(runtime, db_path, repository_id))
-    })
-}
-
-async fn remove_project_with<R: DeletionRuntime>(
-    runtime: &R,
-    db_path: &Path,
-    repository_id: &str,
-) -> Result<(), String> {
-    let repo = SqliteWorkspaceRepo::open(db_path).map_err(|error| error.to_string())?;
-    let session_repo = SqliteSessionRepo::open(db_path).map_err(|error| error.to_string())?;
-    deletion::delete_repository_with_workspaces(
-        runtime,
-        &repo,
-        &session_repo,
-        &RepositoryId(repository_id.to_string()),
-        db_path,
-    )
-    .await
-    .map(drop)
 }
 
 /// The remote branches the deletion dialog offers to remove with the task,

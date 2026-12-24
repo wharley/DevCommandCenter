@@ -48,6 +48,12 @@ impl Shell {
                 });
                 self.show(Surface::Conversation, cx);
             }
+            SidebarEvent::ProjectRemoved {
+                machine,
+                repository_id,
+            } => self.new_task.update(cx, |new_task, cx| {
+                new_task.project_removed(machine.as_deref(), repository_id, cx)
+            }),
             SidebarEvent::NewTask => self.show(Surface::NewTask, cx),
             SidebarEvent::OpenHelp => self.open_help(None, window, cx),
             SidebarEvent::OpenUsage => self.open_usage(cx),

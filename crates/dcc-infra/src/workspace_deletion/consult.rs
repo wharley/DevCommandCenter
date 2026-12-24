@@ -9,7 +9,8 @@ use dcc_core::domain::consult::is_consult_root;
 use dcc_core::domain::repository::RepositoryId;
 use dcc_core::ports::WorkspaceRepo;
 
-use super::{delete_repository_with_workspaces, DeletionRuntime};
+use super::project::delete_repository_with_workspaces;
+use super::DeletionRuntime;
 use crate::db::{SqliteSessionRepo, SqliteWorkspaceRepo};
 
 fn home() -> Option<PathBuf> {
@@ -44,7 +45,6 @@ pub(super) async fn close_if_last<R: DeletionRuntime>(
         repo,
         session_repo,
         &RepositoryId(root.trim().to_string()),
-        runtime.db_path(),
     )
     .await
     .map(drop)

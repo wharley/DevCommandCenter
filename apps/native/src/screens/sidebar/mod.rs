@@ -92,6 +92,11 @@ pub enum SidebarEvent {
         agent_id: String,
     },
     NewTask,
+    /// "Remover projeto" done, on a machine or on this Mac.
+    ProjectRemoved {
+        machine: Option<String>,
+        repository_id: String,
+    },
     /// A project picked in the + menu (`onCreateWorkspaceFromProject`).
     NewTaskInProject {
         project_id: String,

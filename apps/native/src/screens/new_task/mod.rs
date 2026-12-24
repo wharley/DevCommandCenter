@@ -29,8 +29,12 @@ pub enum NewTaskEvent {
     /// "Abrir outro projeto…" (straight to the folder picker) or
     /// "Selecionar vários projetos…", in the screen's worktree choice.
     OpenProject { multi: bool, worktree: bool },
-    /// The ✕ on a project: "Remover projeto" for this repository id.
-    RemoveProject(String),
+    /// The ✕ on a project: "Remover projeto", on the machine that has it
+    /// (none for this Mac).
+    RemoveProject {
+        machine: Option<String>,
+        project: Project,
+    },
 }
 
 pub struct NewTaskView {
@@ -146,8 +150,31 @@ impl NewTaskView {
     /// The ✕: the menu closes and the sidebar asks to confirm.
     pub(crate) fn remove_project(&mut self, project: &Project, cx: &mut Context<Self>) {
         self.menu_open = false;
-        cx.emit(NewTaskEvent::RemoveProject(project.id.clone()));
+        cx.emit(NewTaskEvent::RemoveProject {
+            machine: self.place.clone(),
+            project: project.clone(),
+        });
         cx.notify();
+    }
+
+    /// A machine's project was removed: it leaves the list at once, and the
+    /// list is read again (it may be offered to clone there now). This Mac's
+    /// come with the sidebar's own read.
+    pub fn project_removed(
+        &mut self,
+        machine: Option<&str>,
+        repository_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(machine) = machine.filter(|machine| self.place.as_deref() == Some(*machine))
+        else {
+            return;
+        };
+        if let Some(remote) = &mut self.remote {
+            remote.retain(|project| project.id != repository_id);
+        }
+        cx.notify();
+        self.read_place(machine.to_string(), cx);
     }
 
     /// The projects a task can start in: this computer's, or the chosen
@@ -233,6 +260,10 @@ impl NewTaskView {
             self.fetch_bases(cx);
             return;
         };
+        self.read_place(machine, cx);
+    }
+
+    fn read_place(&mut self, machine: String, cx: &mut Context<Self>) {
         let endpoint = self.endpoint.clone();
         cx.spawn(async move |this, cx| {
             let asked = machine.clone();

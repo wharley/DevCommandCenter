@@ -658,6 +658,24 @@ impl WorkspaceCommandState {
         }
     }
 
+    /// Whether an agent has a turn in flight in any of these tasks.
+    pub(crate) async fn any_turn_running(&self, workspace_ids: &[WorkspaceId]) -> Result<bool> {
+        let active = self.session_state.active_turns().await?;
+        if active.is_empty() {
+            return Ok(false);
+        }
+        for workspace_id in workspace_ids {
+            let sessions = self.session_state.list_workspace_sessions(workspace_id)?;
+            if sessions
+                .iter()
+                .any(|summary| active.iter().any(|(id, _)| *id == summary.session.id.0))
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Creates a final memory checkpoint for every session belonging to the
     /// supplied workspace scope. Completion uses this as a best-effort,
     /// background operation; destructive deletion uses `require_success` so

@@ -5,6 +5,7 @@
 
 mod consult;
 pub mod delegation;
+pub mod project;
 pub mod remote_branch;
 
 use std::collections::BTreeSet;
@@ -13,13 +14,12 @@ use std::path::{Path, PathBuf};
 
 use dcc_core::domain::delegation_apply::DelegationApplyTransactionState;
 use dcc_core::domain::delegation_worktree::DelegationWorktreeOperationState;
-use dcc_core::domain::repository::RepositoryId;
 use dcc_core::domain::workspace::{Workspace, WorkspaceId};
 use dcc_core::domain::workspace_bundle::WorkspaceBundleId;
 pub use dcc_core::domain::workspace_git::WorkspaceRemoteBranchDeletionTarget;
 use dcc_core::ports::{
     DelegationApplyTransactionRepo, DelegationRepo, DelegationWorktreeOperationRepo,
-    RepositoryRepo, WorkspaceBundleRepo, WorkspaceRepo,
+    WorkspaceBundleRepo, WorkspaceRepo,
 };
 use serde::{Deserialize, Serialize};
 
@@ -46,6 +46,11 @@ pub trait DeletionRuntime: Sync {
         &self,
         workspace_ids: &[WorkspaceId],
     ) -> impl Future<Output = Result<(), String>> + Send;
+    /// Whether an agent is working in any of these tasks now.
+    fn any_running(
+        &self,
+        workspace_ids: &[WorkspaceId],
+    ) -> impl Future<Output = Result<bool, String>> + Send;
     /// Runs a git change on `root` admitted by the process's coordinator.
     fn git_mutation<T, F>(
         &self,
@@ -487,59 +492,6 @@ pub async fn cleanup_delegation_worktrees<R: DeletionRuntime>(
     }
 
     Ok(())
-}
-
-pub async fn delete_repository_with_workspaces<R: DeletionRuntime>(
-    runtime: &R,
-    repo: &SqliteWorkspaceRepo,
-    session_repo: &SqliteSessionRepo,
-    id: &RepositoryId,
-    coderabbit_db_path: &Path,
-) -> Result<Vec<Workspace>, String> {
-    let repository = repo
-        .get_repository(id)
-        .await
-        .map_err(|error| error.to_string())?;
-    let repository_root = repository
-        .as_ref()
-        .map(|repository| repository.root_path.trim())
-        .filter(|root| !root.is_empty())
-        .unwrap_or(id.0.trim());
-    let mut workspaces = repo
-        .list_workspaces()
-        .await
-        .map_err(|error| error.to_string())?
-        .into_iter()
-        .filter(|workspace| workspace.root_path.trim() == repository_root)
-        .collect::<Vec<_>>();
-    workspaces.sort_unstable_by(|left, right| {
-        let left_depth = left
-            .worktree_path
-            .as_deref()
-            .map(|path| Path::new(path).components().count())
-            .unwrap_or_default();
-        let right_depth = right
-            .worktree_path
-            .as_deref()
-            .map(|path| Path::new(path).components().count())
-            .unwrap_or_default();
-        right_depth.cmp(&left_depth)
-    });
-
-    ensure_workspace_history_deletable(session_repo, &workspaces)?;
-
-    for workspace in &workspaces {
-        cleanup_delegation_worktrees(runtime, session_repo, workspace, false).await?;
-        cleanup_workspace_files(workspace)?;
-    }
-
-    cleanup_workspace_session_records(session_repo, &workspaces, coderabbit_db_path).await?;
-
-    repo.delete_repository(id)
-        .await
-        .map_err(|error| error.to_string())?;
-    consult::remove_folder(repository_root);
-    Ok(workspaces)
 }
 
 pub async fn cleanup_workspace_session_records(

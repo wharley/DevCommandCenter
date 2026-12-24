@@ -370,6 +370,15 @@ impl GitOps for CommandGitOps {
             base_branch.to_string()
         };
 
+        if !consult && crate::kept_clone::reuse(destination_path, repository_url, &resolved_branch)
+        {
+            return Ok(ClonedRepository {
+                path: destination_path.to_string_lossy().to_string(),
+                branch: resolved_branch,
+                created_at: Utc::now().to_rfc3339(),
+            });
+        }
+
         if let Some(parent) = destination_path.parent() {
             std::fs::create_dir_all(parent).map_err(|error| CoreError::Git(error.to_string()))?;
         }

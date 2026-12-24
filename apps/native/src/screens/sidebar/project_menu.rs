@@ -76,7 +76,9 @@ pub fn wrap(
                 .icon(Icon::new("settings-2").stroke(1.9))
                 .into(),
                 MenuItem::new(cx.t("sidebar.removeProject"), move |_, cx| {
-                    let _ = d.update(cx, |sidebar, cx| sidebar.open_remove_project(&remove, cx));
+                    let _ = d.update(cx, |sidebar, cx| {
+                        sidebar.open_remove_project(&remove, None, cx)
+                    });
                 })
                 .icon(Icon::new("trash-2"))
                 .destructive()

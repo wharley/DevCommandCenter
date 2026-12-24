@@ -163,22 +163,40 @@ fn removing_a_project_from_new_task_asks_the_sidebar_to_confirm(cx: &mut TestApp
         base_branch: "main".into(),
         missing: true,
     };
+    // Only the tasks of the computer it is on go with it.
+    let task = |id: &str, root: &str| crate::data::tasks::TaskSummary {
+        root_path: root.into(),
+        ..crate::data::tasks::TaskSummary::test(id)
+    };
     sidebar.update(cx, |sidebar, cx| {
         sidebar.apply_for_tests(
             crate::data::loader::SidebarData {
-                projects: vec![project],
+                projects: vec![project.clone()],
+                tasks: vec![
+                    task("here", "/code/gone"),
+                    task("there-1", "dcc-machine://m-1/code/gone"),
+                    task("there-2", "dcc-machine://m-1/code/gone"),
+                ],
                 ..Default::default()
             },
             cx,
         )
     });
-    new_task.update(cx, |_, cx| {
-        cx.emit(NewTaskEvent::RemoveProject("/code/gone".into()))
-    });
-    cx.run_until_parked();
-    sidebar.read_with(cx, |sidebar, _| {
-        assert_eq!(sidebar.removing_project(), Some("/code/gone"))
-    });
+    for (machine, tasks) in [(None, 1), (Some("m-1"), 2)] {
+        new_task.update(cx, |_, cx| {
+            cx.emit(NewTaskEvent::RemoveProject {
+                machine: machine.map(str::to_string),
+                project: project.clone(),
+            })
+        });
+        cx.run_until_parked();
+        sidebar.read_with(cx, |sidebar, _| {
+            assert_eq!(
+                sidebar.removing_project(),
+                Some((machine, "/code/gone", tasks))
+            )
+        });
+    }
 }
 
 #[gpui::test]
@@ -1011,7 +1029,9 @@ fn the_rails_places_open_as_pages_not_the_dialog(cx: &mut TestAppContext) {
     use crate::screens::sidebar::SidebarEvent;
     let (shell, cx, _dir) = open_shell(cx, Prefs::default());
     let sidebar = shell.read_with(cx, |shell, _| shell.sidebar.clone());
-    sidebar.update(cx, |_, cx| cx.emit(SidebarEvent::OpenPlace(SectionId::Model)));
+    sidebar.update(cx, |_, cx| {
+        cx.emit(SidebarEvent::OpenPlace(SectionId::Model))
+    });
     cx.run_until_parked();
     shell.read_with(cx, |shell, _| {
         assert_eq!(shell.surface, Surface::Place(SectionId::Model));

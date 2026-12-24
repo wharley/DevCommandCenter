@@ -30,6 +30,17 @@ impl DeletionRuntime for WorkspaceCommandState {
         }
     }
 
+    fn any_running(
+        &self,
+        workspace_ids: &[WorkspaceId],
+    ) -> impl Future<Output = Result<bool, String>> + Send {
+        async move {
+            self.any_turn_running(workspace_ids)
+                .await
+                .map_err(|error| error.to_string())
+        }
+    }
+
     fn git_mutation<T, F>(
         &self,
         root: &str,

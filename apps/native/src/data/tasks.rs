@@ -204,7 +204,7 @@ pub fn humanize_branch(branch: &str) -> String {
 }
 
 /// A project as the rail draws it (`Repository` with its display name).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Project {
     pub id: String,
     pub root_path: String,

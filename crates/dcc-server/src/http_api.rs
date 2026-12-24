@@ -98,6 +98,7 @@ mod always_on;
 mod cli_upkeep;
 mod machine_clone;
 mod machine_forward;
+mod project_remove;
 mod task_delete;
 #[cfg(unix)]
 mod machine_browser_person;
@@ -1466,6 +1467,7 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .merge(machine_upkeep::routes())
         .merge(screen_only::routes())
         .merge(task_delete::routes())
+        .merge(project_remove::routes())
         .merge(machine_browser_person_routes())
         .merge(servers::routes())
         .merge(pull_request_hub::routes())
@@ -6748,6 +6750,17 @@ mod tests {
         )
         .await;
         assert_eq!((status, read), (StatusCode::OK, json!([])), "no remote");
+        // Another DCC's "Remover projeto" asks first, changing nothing.
+        let (status, read) = post_json(
+            &fixture.app,
+            "/api/v1/repositories/remove",
+            json!({ "repositoryId": root, "check": true }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{read}");
+        assert_eq!(read, json!({ "taskIds": [id] }));
+        let read = ask("delivery", json!({ "workspaceRoot": root, "branch": "feat" })).await;
+        assert_eq!(read["task"]["id"], id, "still there");
         // A folder that is no task's checkout is refused.
         let other = tempfile::tempdir().expect("other");
         let (status, _) = post_json(
