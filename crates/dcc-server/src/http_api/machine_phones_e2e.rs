@@ -6,6 +6,11 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use base64::Engine as _;
+use dcc_core::domain::{
+    ProjectId, Session, SessionEventKind, SessionEventRecord, SessionId, SessionState, Thread,
+    ThreadId, TurnId, Workspace, WorkspaceId, WorkspaceState,
+};
+use dcc_core::ports::{SessionEventRepo, SessionRepo, ThreadRepo, WorkspaceRepo};
 use dcc_remote::noise::StaticKeypair;
 use dcc_remote::offer::PairingOffer;
 
@@ -17,6 +22,7 @@ struct Desk {
     backend: Arc<HttpBackend>,
     hub: Arc<RemoteHub>,
     relay: String,
+    db_path: std::path::PathBuf,
 }
 
 /// One DCC on its own database, reached by the relay; its person says yes
@@ -33,7 +39,7 @@ async fn desk(home: &Path, name: &str, relay: &str) -> Desk {
         api_key: "k".into(),
         ..HttpConfig::default()
     }));
-    let hub = RemoteHub::new(build_router(config, backend.clone()), db_path).unwrap();
+    let hub = RemoteHub::new(build_router(config, backend.clone()), db_path.clone()).unwrap();
     backend.attach_remote(&hub);
     let mut events = hub.subscribe();
     let person = hub.clone();
@@ -49,6 +55,7 @@ async fn desk(home: &Path, name: &str, relay: &str) -> Desk {
         backend,
         hub,
         relay: relay.to_string(),
+        db_path,
     };
     desk.on().await;
     desk
@@ -192,4 +199,161 @@ async fn with_phone(backend: &HttpBackend) -> String {
     .find(|device| device.device_name == "iPhone")
     .unwrap()
     .device_id
+}
+
+/// A task on a desk: its conversation has one event to replay.
+async fn talk(desk: &Desk, id: &str) {
+    let state = &desk.backend.sessions;
+    let (project_id, session_id) = (ProjectId("e2e-project".into()), SessionId(id.into()));
+    let now = "2026-10-09T00:00:00Z".to_string();
+    let workspace = Workspace {
+        id: WorkspaceId(format!("{id}-workspace")),
+        project_id: project_id.clone(),
+        name: Some(id.into()),
+        root_path: format!("/tmp/{id}"),
+        base_branch: "main".into(),
+        worktree_path: None,
+        source: None,
+        state: WorkspaceState::Ready,
+        setup_report: None,
+        pinned_at: None,
+        snoozed_until: None,
+        reopened_at: None,
+        created_at: now.clone(),
+        updated_at: now.clone(),
+    };
+    let tasks = dcc_infra::db::SqliteWorkspaceRepo::open(&desk.db_path).unwrap();
+    WorkspaceRepo::save_workspace(&tasks, &workspace)
+        .await
+        .unwrap();
+    let session = Session {
+        id: session_id.clone(),
+        project_id: project_id.clone(),
+        workspace_id: workspace.id.clone(),
+        additional_workspace_ids: Vec::new(),
+        provider_id: "codex".into(),
+        model: None,
+        provider_runtime: None,
+        working_directory_override: None,
+        state: SessionState::Active,
+        created_at: now.clone(),
+        updated_at: now,
+    };
+    SessionRepo::save_session(state, &session).await.unwrap();
+    let thread = Thread {
+        id: ThreadId(format!("{id}-thread")),
+        project_id,
+        session_id: Some(session_id.clone()),
+        title: id.into(),
+        archived_at: None,
+    };
+    ThreadRepo::save_thread(state, &thread).await.unwrap();
+    let said = SessionEventRecord {
+        event_id: uuid::Uuid::new_v4().to_string(),
+        session_id,
+        sequence: 0,
+        occurred_at: chrono::Utc::now().to_rfc3339(),
+        kind: SessionEventKind::TurnAssistantMessageDelta {
+            turn_id: TurnId("t1".into()),
+            message_id: "m0".into(),
+            content: "pronto".into(),
+        },
+    };
+    SessionEventRepo::append_event(state, &said).await.unwrap();
+}
+
+/// The machine of the test below, in a process of its own: what a computer
+/// knows of its machines is the process's (`machine_lists::lists`).
+async fn serve_as_machine(dir: &Path, relay: &str) {
+    std::env::set_var("HOME", dir);
+    let machine = desk(dir, "machine", relay).await;
+    talk(&machine, "on-machine").await;
+    std::fs::write(dir.join("link.partial"), machine.link().await).unwrap();
+    std::fs::rename(dir.join("link.partial"), dir.join("link")).unwrap();
+    // Until the test ends it.
+    std::future::pending::<()>().await;
+}
+
+/// The same with the app's own connections (`apps/mobile/src/backend`): they
+/// follow the machine's task while the computer goes off and comes back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_app_keeps_a_machines_tasks_with_the_computer_off() {
+    let (Ok(relay), Ok(node)) = (
+        std::env::var("DCC_E2E_RELAY_URL"),
+        std::env::var("DCC_E2E_NODE"),
+    ) else {
+        eprintln!("DCC_E2E_RELAY_URL not set; run `node scripts/e2e-remote.mjs`");
+        return;
+    };
+    if let Ok(dir) = std::env::var("DCC_E2E_MACHINE_DIR") {
+        return serve_as_machine(Path::new(&dir), &relay).await;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let home = std::fs::canonicalize(root.path()).unwrap();
+    std::env::set_var("HOME", &home);
+    let signals = home.join("signals");
+    std::fs::create_dir_all(&signals).unwrap();
+
+    let own_dir = home.join("machine-process");
+    std::fs::create_dir_all(&own_dir).unwrap();
+    let _machine = tokio::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "the_app_keeps_a_machines_tasks_with_the_computer_off",
+            "--nocapture",
+        ])
+        .env("DCC_E2E_MACHINE_DIR", &own_dir)
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let link = own_dir.join("link");
+    until("the machine is up", || async { link.exists() }).await;
+    let computer = desk(&home, "computer", &relay).await;
+    talk(&computer, "on-computer").await;
+    computer
+        .backend
+        .machines()
+        .pair(
+            &std::fs::read_to_string(&link).unwrap(),
+            Some("Servidor".into()),
+            || {},
+        )
+        .await
+        .unwrap();
+    machine_lists::start(computer.backend.clone());
+
+    let repo = std::fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).unwrap();
+    let mut app = tokio::process::Command::new(node)
+        .arg(repo.join("node_modules/vitest/vitest.mjs"))
+        .args(["run", "test/liveComputers.test.ts"])
+        .current_dir(repo.join("apps/mobile"))
+        .env(
+            "DCC_E2E_PHONE",
+            json!({
+                "link": computer.link().await,
+                "signals": signals,
+                "onComputer": "on-computer",
+                "onMachine": "on-machine",
+            })
+            .to_string(),
+        )
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let status = loop {
+        for what in ["computer-off", "computer-on"] {
+            let done = signals.join(format!("{what}.done"));
+            if signals.join(what).exists() && !done.exists() {
+                match what {
+                    "computer-off" => computer.hub.set_relay_url(None).await.unwrap(),
+                    _ => computer.on().await,
+                }
+                std::fs::write(done, "").unwrap();
+            }
+        }
+        if let Some(status) = app.try_wait().unwrap() {
+            break status;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert!(status.success(), "the phone failed: {status}");
 }

@@ -216,7 +216,10 @@ export class RemoteBackend implements Backend {
 			if (!this.disposed) this.lost(error.code, error.message);
 		});
 		this.setState({ kind: "online" });
-		for (const sub of this.subs) this.open(sub, client);
+		for (const sub of this.subs) {
+			// One a listener of the state just added is open already.
+			if (!sub.remote) this.open(sub, client);
+		}
 		this.releaseWaiters();
 	}
 
@@ -291,7 +294,7 @@ export function connectionErrorMessage(code: number | null, message: string): st
 	return code !== null && code !== 1000 ? `Sem conexão com o relay (código ${code}).` : "Sem conexão com o relay.";
 }
 
-function offlineMessage(state: ConnectionState): string {
+export function offlineMessage(state: ConnectionState): string {
 	if (state.kind === "offline") return `Sem conexão com o computador: ${state.error}`;
 	if (state.kind === "unpaired") return state.error;
 	return "Sem conexão com o computador.";

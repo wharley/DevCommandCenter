@@ -4,7 +4,9 @@
 // deployed), then runs `crates/dcc-server/tests/remote_relay_e2e.rs`, which serves
 // the API like the desktop app on a temporary database and drives a Node
 // "phone" (packages/remote-protocol/test/e2e/phone.ts) through the relay, and
-// `http_api/machine_phones_e2e.rs`, a phone on a machine with the computer off.
+// `http_api/machine_phones_e2e.rs`, a phone on a machine with the computer off:
+// first with the Rust client, then with the app's own connections
+// (apps/mobile/test/liveComputers.test.ts).
 //
 //   node scripts/e2e-remote.mjs
 import { spawn } from "node:child_process";
@@ -105,7 +107,8 @@ const run = (args) =>
 // A phone and its computer, then a phone, its computer and its machine.
 const code =
 	(await run(["--test", "remote_relay_e2e"])) ||
-	(await run(["--lib", "a_phone_reaches_a_machine_with_the_computer_off"]));
+	(await run(["--lib", "a_phone_reaches_a_machine_with_the_computer_off"])) ||
+	(await run(["--lib", "the_app_keeps_a_machines_tasks_with_the_computer_off"]));
 if (code !== 0) {
 	console.error("--- relay log ---");
 	console.error(relayLog.split("\n").filter((line) => !line.includes("explorer")).join("\n"));

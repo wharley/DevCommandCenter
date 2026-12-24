@@ -1,5 +1,5 @@
 /**
- * Which backend the app runs on — the paired desktop, the demo, or none yet —
+ * Which backend the app runs on — the person's computers, the demo, or none yet —
  * and the lifecycle around it: restore on launch, reconnect when the app
  * comes back to the foreground, push token and presence while paired, forget
  * on unpair.
@@ -7,6 +7,8 @@
 import { fingerprint, RemoteClient } from "@dcc/remote-protocol";
 import { createContext, use, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AppState } from "react-native";
+import { computerStore } from "./computerStore";
+import { ComputersBackend, machineTarget } from "./computers";
 import { DemoBackend } from "./demo";
 import {
 	clearPairing,
@@ -29,7 +31,9 @@ export type AppSession =
 	| { status: "unpaired" }
 	| {
 			status: "remote";
-			backend: RemoteBackend;
+			backend: ComputersBackend;
+			/** The desktop itself: what is about this phone (push, presence). */
+			desktop: RemoteBackend;
 			pairing: Pairing;
 			deviceFingerprint: string;
 			push: PushRegistration;
@@ -50,12 +54,20 @@ const SessionContext = createContext<SessionApi | null>(null);
 async function remoteSession(pairing: Pairing, initial?: ChannelClient): Promise<AppSession> {
 	const keyPair = await loadDeviceKey();
 	const device = { keyPair, name: deviceName(), platform: devicePlatform() };
-	const backend = new RemoteBackend({
+	const desktop = new RemoteBackend({
 		initial,
 		connect: () => RemoteClient.connect(pairingTarget(pairing), device),
 	});
-	const push = new PushRegistration(backend, nativePushPlatform, pushPreferences);
-	return { status: "remote", backend, pairing, deviceFingerprint: fingerprint(keyPair.publicKey), push };
+	const backend = new ComputersBackend(
+		desktop,
+		(address) => {
+			const target = machineTarget(address);
+			return new RemoteBackend({ connect: () => RemoteClient.connect(target, device) });
+		},
+		computerStore,
+	);
+	const push = new PushRegistration(desktop, nativePushPlatform, pushPreferences);
+	return { status: "remote", backend, desktop, pairing, deviceFingerprint: fingerprint(keyPair.publicKey), push };
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -104,6 +116,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
 	const completePairing = useCallback(async (pairing: Pairing, client: RemoteClient) => {
 		await saveDemoMode(false);
+		// Another desktop's machines and lists are not this one's.
+		await computerStore.clear().catch(() => {});
 		setSession(await remoteSession(pairing, client));
 	}, []);
 
@@ -111,7 +125,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	useEffect(() => {
 		if (session.status !== "remote") return;
 		const stopPush = session.push.start();
-		const stopPresence = reportPresence(session.backend, appVisibility);
+		const stopPresence = reportPresence(session.desktop, appVisibility);
 		return () => {
 			stopPush();
 			stopPresence();
@@ -119,12 +133,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	}, [session]);
 
 	const signOut = useCallback(async () => {
-		// Best effort: the desktop stops pushing to a phone that forgot it.
+		// Best effort: the desktop stops pushing to a phone that forgot it, and
+		// takes it off the machines too.
 		if (session.status === "remote") {
-			await Promise.race([session.push.forgetOnDesktop(), new Promise((resolve) => setTimeout(resolve, 3_000))]);
+			const goodbye = session.push.forgetOnDesktop().then(() => session.backend.leave());
+			await Promise.race([goodbye, new Promise((resolve) => setTimeout(resolve, 3_000))]);
+			session.backend.dispose();
 		}
 		await saveDemoMode(false);
 		await clearPairing();
+		await computerStore.clear().catch(() => {});
 		setSession({ status: "unpaired" });
 	}, [session]);
 
