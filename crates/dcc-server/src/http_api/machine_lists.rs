@@ -264,6 +264,7 @@ async fn watch_machines(backend: Arc<HttpBackend>) {
                 for gone in known.iter().filter(|id| !paired.contains(*id)) {
                     following.remove(gone);
                     lists.forget(gone);
+                    machine_phones::gone(gone);
                     machine_requests::gone(&backend, gone);
                     announce(&backend);
                 }
@@ -278,6 +279,8 @@ async fn watch_machines(backend: Arc<HttpBackend>) {
             }
             Err(error) => eprintln!("[DCC][machine-lists] {error}"),
         }
+        // A phone paired or revoked by another way in than this API's.
+        machine_phones::settle_soon(&backend);
         tokio::time::sleep(MACHINES_EVERY).await;
     }
 }
@@ -361,6 +364,7 @@ async fn listen(backend: &Arc<HttpBackend>, machine: &str, stream: &str) -> bool
     };
     // After listening, so nothing falls between the two.
     machine_requests::read(backend, machine).await;
+    machine_phones::contact(backend, machine);
     loop {
         if !lists().paired(machine) {
             return true;
@@ -394,7 +398,7 @@ async fn listen(backend: &Arc<HttpBackend>, machine: &str, stream: &str) -> bool
 }
 
 /// `event: machine-lists` on this server's stream: the readers read again.
-fn announce(backend: &HttpBackend) {
+pub(super) fn announce(backend: &HttpBackend) {
     let _ = backend.events.send(HttpStreamItem {
         payload: HttpStreamPayload::MachineLists,
         durable: None,

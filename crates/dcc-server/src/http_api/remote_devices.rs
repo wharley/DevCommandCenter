@@ -23,7 +23,7 @@ fn operator(device: &Option<axum::Extension<PairedDeviceIdentity>>) -> Result<()
     Ok(())
 }
 
-async fn with_pairing_db<T: Send + 'static>(
+pub(super) async fn with_pairing_db<T: Send + 'static>(
     backend: &HttpBackend,
     read: impl FnOnce(&rusqlite::Connection) -> Result<T, crate::pairing::PairingError> + Send + 'static,
 ) -> Result<T, HttpApiError> {
@@ -54,7 +54,12 @@ async fn devices(
         crate::pairing::list_paired_devices(conn, query.include_revoked)
     })
     .await?;
-    Ok(Json(json!({ "devices": devices })))
+    let machines = machine_phones::for_devices(&backend, &devices).await?;
+    Ok(Json(json!({
+        "devices": devices,
+        "machines": machines.direct,
+        "leaving": machines.leaving,
+    })))
 }
 
 #[derive(Debug, Deserialize)]
@@ -70,15 +75,19 @@ async fn revoke(
 ) -> Result<Json<Value>, HttpApiError> {
     operator(&device)?;
     let target = input.device_id.clone();
-    let revoked = with_pairing_db(&backend, move |conn| {
-        crate::pairing::revoke_device(conn, &target, None)
+    let ended = with_pairing_db(&backend, move |conn| {
+        crate::phone_introductions::revoke_with_introduced(conn, &target)
     })
     .await?;
-    // Revoking a relay phone also closes its live connection.
+    // Revoking a relay phone also closes its live connection; revoking a
+    // computer, those of the phones it introduced.
     if let Some(hub) = backend.remote() {
-        hub.device_revoked(&input.device_id);
+        for device in &ended {
+            hub.device_revoked(device);
+        }
     }
-    Ok(Json(json!({ "revoked": revoked })))
+    machine_phones::settle_soon(&backend);
+    Ok(Json(json!({ "revoked": !ended.is_empty() })))
 }
 
 #[derive(Debug, Deserialize)]

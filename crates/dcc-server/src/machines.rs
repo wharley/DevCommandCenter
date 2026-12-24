@@ -384,7 +384,56 @@ impl MachineRegistry {
     }
 }
 
+/// How a phone of this computer's reaches a machine by itself: the same
+/// room and pinned key this computer uses. Public, all of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MachineAddress {
+    pub id: String,
+    pub name: String,
+    pub relay: String,
+    pub room: String,
+    pub public_key: String,
+}
+
 impl MachineRegistry {
+    pub async fn addresses(&self) -> Result<Vec<MachineAddress>, MachineError> {
+        use base64::Engine as _;
+        Ok(self
+            .with_db(stored_machines)
+            .await?
+            .into_iter()
+            .map(|machine| MachineAddress {
+                id: machine.id,
+                name: machine.name,
+                relay: machine.target.relay,
+                room: machine.target.room,
+                public_key: base64::engine::general_purpose::URL_SAFE_NO_PAD
+                    .encode(machine.target.public_key),
+            })
+            .collect())
+    }
+
+    /// One call on the paired channel, never the SSH route: the machine
+    /// knows which computer asks only there.
+    pub async fn request_as_paired(
+        &self,
+        id: &str,
+        method: &str,
+        path: &str,
+        body: Vec<u8>,
+        deadline: std::time::Duration,
+    ) -> Result<LinkResponse, MachineError> {
+        let headers = BTreeMap::from([(
+            "content-type".to_string(),
+            "application/json".to_string(),
+        )]);
+        let link = self.link(id).await?;
+        Ok(link
+            .request_within(method, path, headers, body, deadline)
+            .await?)
+    }
+
     /// One of the machine's event streams, on its channel.
     pub async fn subscribe(
         &self,

@@ -104,6 +104,9 @@ mod task_delete;
 mod machine_browser_person;
 mod machine_health;
 mod machine_browser_allow;
+mod machine_phones;
+#[cfg(test)]
+mod machine_phones_e2e;
 mod machine_prepare;
 mod machine_sign_in;
 mod machine_ssh;
@@ -1458,6 +1461,7 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .merge(rules_checkout::routes())
         .merge(machine_health::routes())
         .merge(machine_browser_allow::routes())
+        .merge(machine_phones::routes())
         .merge(machine_prepare::routes())
         .merge(machine_sign_in::routes())
         .merge(machine_clone::routes())
@@ -5896,6 +5900,97 @@ mod tests {
             assert_eq!(status, StatusCode::BAD_REQUEST, "{uri} {error}");
             assert!(!crate::remote_connector::remote_path_allowed(uri), "{uri}");
         }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_paired_computer_introduces_its_phones_and_only_it_does() {
+        use base64::Engine as _;
+        const PHONES: &str = "/api/v1/machine/phones";
+        let fixture = embedded_fixture().await;
+        let conn = crate::pairing::open_pairing_db(&fixture.backend.workspace.db_path).unwrap();
+        let pair = |key: u8, platform: &str| {
+            crate::pairing::register_relay_device(&conn, &[key; 32], "x", Some(platform), "FP")
+                .unwrap()
+        };
+        let (mac, phone) = (pair(1, "macos"), pair(2, "ios"));
+        let key = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([7u8; 32]);
+        let list = json!({ "phones": [{ "publicKey": key, "name": "iPhone", "platform": "ios" }] });
+        // A phone does not, nor the API key alone: no computer stands behind it.
+        for device in [Some(phone.as_str()), None] {
+            let (status, _) =
+                call(&fixture.app, "PUT", PHONES, Some(list.clone()), device, true).await;
+            assert_eq!(status, StatusCode::FORBIDDEN);
+        }
+        let (status, took) =
+            call(&fixture.app, "PUT", PHONES, Some(list), Some(&mac), false).await;
+        assert_eq!((status, took), (StatusCode::OK, json!({ "active": [key] })));
+        let introduced = || {
+            crate::pairing::find_relay_device(&conn, &[7; 32])
+                .unwrap()
+                .unwrap()
+        };
+        assert!(!introduced().revoked);
+
+        // Revoking the computer here takes the phone it introduced along.
+        let (status, _) = call(
+            &fixture.app,
+            "POST",
+            "/api/v1/remote/devices/revoke",
+            Some(json!({ "deviceId": mac })),
+            None,
+            true,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(introduced().revoked);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_phone_learns_where_its_machines_are_and_leaves_them_all() {
+        let fixture = embedded_fixture().await;
+        let conn = crate::pairing::open_pairing_db(&fixture.backend.workspace.db_path).unwrap();
+        let pair = |key: u8| {
+            crate::pairing::register_relay_device(&conn, &[key; 32], "x", Some("ios"), "FP")
+                .unwrap()
+        };
+        let (phone, other) = (pair(2), pair(3));
+        fixture.backend.machines().list().await.unwrap();
+        for (id, name) in [("m1", "Servidor"), ("m2", "Outro")] {
+            conn.execute(
+                "INSERT INTO linked_machines (id, name, relay, room, public_key, device_id)
+                 VALUES (?1, ?2, 'wss://relay', 'sala', ?3, 'd')",
+                rusqlite::params![id, name, vec![9u8; 32]],
+            )
+            .unwrap();
+        }
+        use base64::Engine as _;
+        let key = |byte: u8| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([byte; 32]);
+        crate::phone_introductions::confirmed(&conn, "m1", &[key(2)]).unwrap();
+
+        let machines = "/api/v1/phone/machines";
+        let (status, mine) = call(&fixture.app, "GET", machines, None, Some(&phone), false).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            mine,
+            json!({ "machines": [{ "id": "m1", "name": "Servidor", "relay": "wss://relay",
+                "room": "sala", "publicKey": key(9) }] })
+        );
+        let (_, none) = call(&fixture.app, "GET", machines, None, Some(&other), false).await;
+        assert_eq!(none, json!({ "machines": [] }));
+        let (status, _) = call(&fixture.app, "GET", machines, None, None, true).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (_, listed) = get_json(&fixture.app, "/api/v1/remote/devices").await;
+        assert_eq!(listed["machines"], json!({ phone.as_str(): ["Servidor"] }));
+        assert_eq!(listed["leaving"], json!([]));
+
+        // The machine is away: it still has the phone, and the list says so.
+        let leave = "/api/v1/phone/leave";
+        let (status, _) = call(&fixture.app, "POST", leave, None, Some(&phone), false).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(!crate::pairing::device_is_active(&conn, &phone).unwrap());
+        assert!(crate::pairing::device_is_active(&conn, &other).unwrap());
+        let (_, listed) = get_json(&fixture.app, "/api/v1/remote/devices").await;
+        assert_eq!(listed["leaving"][0]["machines"], json!(["Servidor"]));
     }
 
     #[tokio::test(flavor = "current_thread")]

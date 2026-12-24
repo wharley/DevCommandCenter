@@ -1,0 +1,195 @@
+//! A phone reaching a machine by itself, through a real relay: two DCCs
+//! (a computer and a machine) and a phone, each with its own key. Run by
+//! `node scripts/e2e-remote.mjs`, which starts the relay and sets
+//! `DCC_E2E_RELAY_URL`; without it the test does nothing.
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use base64::Engine as _;
+use dcc_remote::noise::StaticKeypair;
+use dcc_remote::offer::PairingOffer;
+
+use super::*;
+use crate::machine_link::{LinkError, LinkIdentity, MachineLink, MachineTarget};
+use crate::remote_connector::RemoteEvent;
+
+struct Desk {
+    backend: Arc<HttpBackend>,
+    hub: Arc<RemoteHub>,
+    relay: String,
+}
+
+/// One DCC on its own database, reached by the relay; its person says yes
+/// to everyone.
+async fn desk(home: &Path, name: &str, relay: &str) -> Desk {
+    let dir = home.join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    let db_path = dir.join("state.sqlite");
+    let state = SessionCommandState::new_headless(db_path.clone(), dir.join("app-data"));
+    drop(dcc_infra::db::SqliteWorkspaceRepo::open(&db_path).unwrap());
+    let backend = Arc::new(HttpBackend::embedded(state).unwrap());
+    let config = Arc::new(RwLock::new(HttpConfig {
+        db_path: db_path.clone(),
+        api_key: "k".into(),
+        ..HttpConfig::default()
+    }));
+    let hub = RemoteHub::new(build_router(config, backend.clone()), db_path).unwrap();
+    backend.attach_remote(&hub);
+    let mut events = hub.subscribe();
+    let person = hub.clone();
+    crate::runtime::spawn(async move {
+        while let Ok(event) = events.recv().await {
+            if let RemoteEvent::ApprovalRequested { approval } = event {
+                person.respond_approval(&approval.id, true);
+            }
+        }
+    });
+    hub.start();
+    let desk = Desk {
+        backend,
+        hub,
+        relay: relay.to_string(),
+    };
+    desk.on().await;
+    desk
+}
+
+impl Desk {
+    async fn on(&self) {
+        self.hub
+            .set_relay_url(Some(self.relay.clone()))
+            .await
+            .unwrap();
+    }
+
+    /// Its link, once the relay has its room.
+    async fn link(&self) -> String {
+        let offer = self.hub.create_offer().await.unwrap();
+        until("the relay has the room", || async {
+            self.hub.status().connected
+        })
+        .await;
+        offer.url
+    }
+}
+
+async fn until<F: std::future::Future<Output = bool>>(what: &str, check: impl Fn() -> F) {
+    for _ in 0..200 {
+        if check().await {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("never: {what}");
+}
+
+async fn ask(link: &MachineLink, method: &str, path: &str) -> (u16, Value) {
+    let answer = link
+        .request(method, path, BTreeMap::new(), Vec::new())
+        .await
+        .unwrap();
+    (
+        answer.status,
+        serde_json::from_slice(&answer.body).unwrap_or(Value::Null),
+    )
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_phone_reaches_a_machine_with_the_computer_off() {
+    let Ok(relay) = std::env::var("DCC_E2E_RELAY_URL") else {
+        eprintln!("DCC_E2E_RELAY_URL not set; run `node scripts/e2e-remote.mjs`");
+        return;
+    };
+    let root = tempfile::tempdir().unwrap();
+    let home = std::fs::canonicalize(root.path()).unwrap();
+    // The machines' lists are kept under it: never the person's own.
+    std::env::set_var("HOME", &home);
+
+    let machine = desk(&home, "machine", &relay).await;
+    let computer = desk(&home, "computer", &relay).await;
+    computer
+        .backend
+        .machines()
+        .pair(&machine.link().await, Some("Servidor".into()), || {})
+        .await
+        .unwrap();
+    machine_lists::start(computer.backend.clone());
+
+    let identity = LinkIdentity {
+        keys: StaticKeypair::generate().unwrap(),
+        name: "iPhone".into(),
+        platform: "ios".into(),
+    };
+    let offer = PairingOffer::parse(&computer.link().await).unwrap();
+    let by_computer = MachineLink::pair(&offer, &identity, || {}).await.unwrap();
+
+    // Nobody shows a second QR: the computer says where the machine is.
+    until("the machine took the phone", || async {
+        let (status, said) = ask(&by_computer, "GET", "/api/v1/phone/machines").await;
+        assert_eq!(status, 200, "{said}");
+        said["machines"].as_array().unwrap().len() == 1
+    })
+    .await;
+    let (_, said) = ask(&by_computer, "GET", "/api/v1/phone/machines").await;
+    let address = &said["machines"][0];
+    assert_eq!(address["name"], "Servidor");
+    let key = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(address["publicKey"].as_str().unwrap())
+        .unwrap();
+    let target = MachineTarget {
+        relay: address["relay"].as_str().unwrap().into(),
+        room: address["room"].as_str().unwrap().into(),
+        public_key: key.try_into().unwrap(),
+    };
+
+    // The computer goes away; the machine answers all the same.
+    drop(by_computer);
+    computer.hub.set_relay_url(None).await.unwrap();
+    let computer_target = MachineTarget::of(&offer);
+    until("the computer is off", || async {
+        MachineLink::connect(&computer_target, &identity)
+            .await
+            .is_err()
+    })
+    .await;
+    let direct = MachineLink::connect(&target, &identity).await.unwrap();
+    let (status, home_list) = ask(&direct, "GET", "/api/v1/mobile/attention?own=1").await;
+    assert_eq!(status, 200, "{home_list}");
+    // A phone there is a phone: no terminals, no list of phones.
+    for (method, path) in [
+        ("GET", "/api/v1/terminals/events/stream"),
+        ("PUT", "/api/v1/machine/phones"),
+    ] {
+        assert_eq!(ask(&direct, method, path).await.0, 403, "{path}");
+    }
+
+    // Back on, and the phone is revoked on the computer: the machine closes
+    // its channel and refuses its key.
+    computer.on().await;
+    let phone = with_phone(&computer.backend).await;
+    let revoked = crate::phone_introductions::revoke_with_introduced;
+    remote_devices::with_pairing_db(&computer.backend, move |conn| revoked(conn, &phone))
+        .await
+        .unwrap();
+    machine_phones::settle_soon(&computer.backend);
+    until("the machine dropped the phone", || async {
+        !direct.is_open()
+    })
+    .await;
+    assert!(matches!(
+        MachineLink::connect(&target, &identity).await,
+        Err(LinkError::Refused(_) | LinkError::Denied)
+    ));
+}
+
+async fn with_phone(backend: &HttpBackend) -> String {
+    remote_devices::with_pairing_db(backend, |conn| {
+        crate::pairing::list_paired_devices(conn, false)
+    })
+    .await
+    .unwrap()
+    .into_iter()
+    .find(|device| device.device_name == "iPhone")
+    .unwrap()
+    .device_id
+}

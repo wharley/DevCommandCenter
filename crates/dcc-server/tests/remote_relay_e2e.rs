@@ -58,7 +58,7 @@ fn run_git(dir: &std::path::Path, args: &[&str]) -> String {
 }
 
 fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 async fn append(state: &SessionCommandState, kind: SessionEventKind) -> SessionEventRecord {

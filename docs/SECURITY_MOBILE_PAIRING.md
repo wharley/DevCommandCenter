@@ -136,6 +136,29 @@ extensão interna da requisição, que a rede não consegue forjar.
   revogados automaticamente na atualização (`legacy_device_retired`) e não
   ocupam vagas.
 
+### 4.6.1 Máquinas do mesmo usuário
+
+Um desktop pareado com uma máquina (outro DCC) apresenta a ela os celulares
+pareados com ele, para que cheguem à máquina com o desktop desligado. Código:
+`phone_introductions.rs` e `http_api/machine_phones.rs`.
+
+- Só vão **chaves públicas**, nome e sistema de cada celular, pelo canal
+  Noise já pareado (`PUT /api/v1/machine/phones`). A API key não basta: a
+  máquina precisa saber qual desktop apresenta.
+- O aparelho apresentado é sempre um celular, com o alcance do §4.5, mesmo
+  que a lista diga outra coisa. O desktop que apresenta já tinha acesso maior
+  que esse à máquina.
+- O celular recebe do desktop o relay, a sala e a chave pública da máquina,
+  e entra por `Noise_IK` (§4.4), sem QR novo.
+- **Revogar vale nos dois lados.** O desktop manda sempre a lista inteira, a
+  cada contato; quem saiu dela é revogado na máquina. Revogar o desktop na
+  máquina revoga os celulares que só ele apresentou. Um celular revogado na
+  própria máquina não volta pela lista.
+- **Máquina fora do ar:** a revogação chega no próximo contato. Até lá o
+  celular ainda a alcança, e Conexões diz que falta avisar. Remover uma
+  máquina fora do ar do desktop não retira os celulares dela: revogue-os
+  antes, ou revogue o desktop na máquina.
+
 ### 4.7 API HTTP local
 
 - O app desktop serve a API só em `127.0.0.1`, protegida por `X-API-Key`.

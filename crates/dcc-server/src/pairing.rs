@@ -119,6 +119,11 @@ pub fn ensure_pairing_schema(conn: &Connection) -> Result<(), PairingError> {
     add_column_if_missing(conn, "paired_devices", "push_platform", "TEXT")?;
     add_column_if_missing(conn, "paired_devices", "push_token_expires_at", "TEXT")?;
 
+    // A phone another paired computer introduced, not one that scanned a QR
+    // here (`phone_introductions`).
+    add_column_if_missing(conn, "paired_devices", "introduced", "INTEGER NOT NULL DEFAULT 0")?;
+    crate::phone_introductions::ensure_schema(conn)?;
+
     retire_legacy_devices(conn)?;
 
     Ok(())
@@ -266,7 +271,8 @@ pub fn register_relay_device(
     let device_name = sanitize_device_name(device_name);
     if let Some(existing) = find_relay_device(conn, public_key)?.filter(|d| !d.revoked) {
         conn.execute(
-            "UPDATE paired_devices SET device_name = ?1, user_agent = ?2, last_used_at = ?3
+            "UPDATE paired_devices SET device_name = ?1, user_agent = ?2, last_used_at = ?3,
+                    introduced = 0
              WHERE device_id = ?4",
             params![device_name, platform, now_iso(), existing.device_id],
         )

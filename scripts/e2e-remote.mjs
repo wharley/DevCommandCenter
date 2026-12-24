@@ -3,7 +3,8 @@
 // starts the relay with `wrangler dev` (no Cloudflare account, nothing
 // deployed), then runs `crates/dcc-server/tests/remote_relay_e2e.rs`, which serves
 // the API like the desktop app on a temporary database and drives a Node
-// "phone" (packages/remote-protocol/test/e2e/phone.ts) through the relay.
+// "phone" (packages/remote-protocol/test/e2e/phone.ts) through the relay, and
+// `http_api/machine_phones_e2e.rs`, a phone on a machine with the computer off.
 //
 //   node scripts/e2e-remote.mjs
 import { spawn } from "node:child_process";
@@ -88,28 +89,23 @@ for (;;) {
 }
 console.log(`relay on ws://127.0.0.1:${port}`);
 
-const test = spawn(
-	"cargo",
-	[
-		"test",
-		"-p",
-		"dcc-server",
-		"--test",
-		"remote_relay_e2e",
-		"--",
-		"--nocapture",
-	],
-	{
-		cwd: root,
-		env: {
-			...process.env,
-			DCC_E2E_RELAY_URL: `ws://127.0.0.1:${port}`,
-			DCC_E2E_NODE: process.execPath,
-		},
-		stdio: "inherit",
-	},
-);
-const code = await new Promise((resolve) => test.on("exit", (exitCode) => resolve(exitCode ?? 1)));
+const run = (args) =>
+	new Promise((resolve) => {
+		const test = spawn("cargo", ["test", "-p", "dcc-server", ...args, "--", "--nocapture"], {
+			cwd: root,
+			env: {
+				...process.env,
+				DCC_E2E_RELAY_URL: `ws://127.0.0.1:${port}`,
+				DCC_E2E_NODE: process.execPath,
+			},
+			stdio: "inherit",
+		});
+		test.on("exit", (exitCode) => resolve(exitCode ?? 1));
+	});
+// A phone and its computer, then a phone, its computer and its machine.
+const code =
+	(await run(["--test", "remote_relay_e2e"])) ||
+	(await run(["--lib", "a_phone_reaches_a_machine_with_the_computer_off"]));
 if (code !== 0) {
 	console.error("--- relay log ---");
 	console.error(relayLog.split("\n").filter((line) => !line.includes("explorer")).join("\n"));
