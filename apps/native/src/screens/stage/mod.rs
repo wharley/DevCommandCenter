@@ -101,10 +101,10 @@ pub struct DiffRequest {
     pub review: Option<ReviewRequest>,
 }
 
-pub use image::format_bytes;
-pub use review::ReviewRequest;
 #[cfg(test)]
 pub(crate) use files::FileLoad;
+pub use image::format_bytes;
+pub use review::ReviewRequest;
 
 pub(crate) enum DiffLoad {
     Loading(#[allow(dead_code)] Task<()>),
@@ -232,6 +232,15 @@ impl Stage {
             || self.diagram.is_some()
             || self.html_block.is_some()
             || self.commit.is_some()
+    }
+
+    /// The checkout of the file or change on the stage.
+    pub fn content_root(&self) -> Option<&str> {
+        match (&self.diff, &self.files) {
+            (Some(diff), _) => Some(&diff.request.root),
+            (None, Some(files)) => Some(&files.root),
+            (None, None) => None,
+        }
     }
 
     pub fn chat_active(&self) -> bool {

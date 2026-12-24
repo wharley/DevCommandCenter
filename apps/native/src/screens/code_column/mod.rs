@@ -9,6 +9,7 @@ mod empty_task;
 pub(crate) mod history;
 mod machine_band;
 mod place;
+pub mod projects;
 mod recap;
 pub(crate) mod review;
 mod status_beat;
@@ -133,6 +134,8 @@ pub struct CodeColumn {
     /// A step the room's change card asked for, kept across the switch of
     /// checkout that opening its task brings (`delivery::requested`).
     pub(crate) requested: Option<delivery::RequestedStep>,
+    /// The projects of a multi-project task, and the one shown.
+    pub(crate) projects: projects::Projects,
     pub(crate) review: review::Review,
     pub(crate) history: history::History,
     /// The task list, for the branches that are other tasks.
@@ -203,6 +206,7 @@ impl CodeColumn {
             files_while_empty: None,
             delivery: delivery::Delivery::default(),
             requested: None,
+            projects: projects::Projects::default(),
             review: review::Review::default(),
             history: history::History::new(),
             sidebar: None,
@@ -245,7 +249,14 @@ impl CodeColumn {
     /// The task's checkout; another one starts over (its folders stay open).
     /// Under a delegation's review the task's own checkout is kept for later.
     pub fn set_root(&mut self, root: Option<String>, cx: &mut Context<Self>) {
-        let wanted = root.as_deref().map(str::trim);
+        let wanted = root
+            .as_deref()
+            .map(str::trim)
+            .filter(|root| !root.is_empty());
+        // The same task: the project the person picked stays shown.
+        if !self.projects.start(wanted) && self.other_project().is_some() {
+            return;
+        }
         if let Some(review) = &self.delegation_review {
             if wanted == Some(review.parent_root.as_str()) {
                 return;
@@ -325,7 +336,7 @@ impl CodeColumn {
     }
 
     /// "Mudanças" carries the count of changed files: those with
-    /// uncommitted work.
+    /// uncommitted work, in every project of the task.
     pub fn change_count(&self) -> usize {
         let files: HashSet<&str> = self
             .status
@@ -333,7 +344,7 @@ impl CodeColumn {
             .flat_map(|status| status.staged.iter().chain(&status.unstaged))
             .map(|entry| entry.path.as_str())
             .collect();
-        files.len()
+        files.len() + self.other_projects_changes()
     }
 
     fn open_folders(&self) -> HashSet<String> {
@@ -549,6 +560,7 @@ impl CodeColumn {
         self.status = Some(status);
         self.follow_conflicts(cx);
         self.status_beat.drawn(std::time::Instant::now());
+        self.share_read(cx);
         cx.notify();
     }
 }

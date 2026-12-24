@@ -1329,7 +1329,13 @@
     "machineAway": "Fora do ar",
     "machineConnecting": "Conectando…",
     "machineConnectingLower": "conectando…",
-    "machineOn": "conectada"
+    "machineOn": "conectada",
+    "projects": {
+      "toCommit_one": "{{count}} para commitar",
+      "toCommit_other": "{{count}} para commitar",
+      "toPush_one": "{{count}} para enviar",
+      "toPush_other": "{{count}} para enviar"
+    }
   },
   "projectEditor": {
     "title": "Editar projeto",
@@ -1939,43 +1945,7 @@
     "toastCreateError": "Falha ao criar tarefa"
   },
   "workspaceScope": {
-    "projects": "Mostrando",
-    "localBadge_one": "{{count}} projeto · local",
-    "localBadge_other": "{{count}} projetos · local",
-    "localHint": "Sem worktree: o agente edita os checkouts destes projetos. Entregue cada projeto pela aba Mudanças; Desfazer ainda não cobre esta tarefa.",
-    "authorizedCount": "{{count}} autorizados",
-    "providerUnsupported": "{{provider}} ainda não oferece isolamento multi-workspace no DCC. Escolha Codex, Claude, Cursor ou Gemini.",
-    "delivery": {
-      "action_one": "Entregar em {{count}} projeto",
-      "action_other": "Entregar em {{count}} projetos",
-      "complete": "Entregue",
-      "checking": "Verificando",
-      "title": "Entregar projetos alterados",
-      "description": "O DCC incluirá todas as alterações locais, executará os checks obrigatórios e, para cada projeto abaixo, fará commit, push e criará ou atualizará o PR. Cada repositório terá seu próprio resultado.",
-      "reviewDescription": "Revise a mensagem de commit de cada repositório alterado. O DCC revalidará o snapshot staged exato antes do commit e depois fará push e criará ou atualizará cada PR.",
-      "resultDescription": "A entrega não simula uma transação entre repositórios: veja abaixo o que foi concluído, ignorado ou bloqueado em cada projeto.",
-      "preparing": "Preparando revisões dos commits…",
-      "preparingDescription": "O DCC está adicionando as alterações locais de cada projeto ao staged e preparando uma sugestão separada e editável.",
-      "preparingHint": "Nenhum commit ou push acontece nesta etapa.",
-      "preparationUnavailable": "A preparação da revisão dos commits não está disponível neste workspace.",
-      "commitSubject": "Mensagem do commit",
-      "commitBody": "Corpo do commit (opcional)",
-      "stagedFiles_one": "Baseada em {{count}} arquivo staged",
-      "stagedFiles_other": "Baseada em {{count}} arquivos staged",
-      "actions": {
-        "commit-and-push": "Commitar e enviar",
-        "push": "Somente push",
-        "request": "Somente criar PR",
-        "no-changes": "Sem alterações",
-        "blocked": "Requer atenção"
-      },
-      "running": "Entregando um projeto por vez…",
-      "confirm": "Entregar {{count}}",
-      "confirmReviewed": "Confirmar e entregar {{count}}",
-      "cancel": "Cancelar",
-      "close": "Fechar",
-      "openRequest": "Abrir PR"
-    }
+    "providerUnsupported": "{{provider}} ainda não oferece isolamento multi-workspace no DCC. Escolha Codex, Claude, Cursor ou Gemini."
   },
   "splash": {
     "initializing": "Inicializando o workspace…"
@@ -4840,7 +4810,7 @@
         "steps": [
           "Para trazer sempre as mesmas pastas, abra [Editar projeto] e adicione-as em [Pastas vinculadas]. Repositórios Git viram projetos da tarefa; pastas sem Git (docs, specs) entram só como contexto, sem diff e sem Undo. Toda [Nova tarefa] nesse projeto já vem com elas; desmarque [Pastas vinculadas] para pular desta vez.",
           "Para uma tarefa avulsa, escolha o projeto na [Nova tarefa] e use [Adicionar projeto] em [Também nesta tarefa]. O projeto escolhido é o principal; clique num projeto da lista para tirá-lo desta tarefa.",
-          "Com outro projeto além do principal, a tarefa vira multi-projeto. Em [Mostrando], troque o projeto que [Mudanças], o terminal e a entrega exibem.",
+          "Com outro projeto além do principal, a tarefa vira multi-projeto. A lista no alto da coluna de código diz em que pé está a entrega de cada um: clique em um projeto e [Mudanças], a entrega e um terminal novo passam a ser dele. Com worktrees e dois ou mais para entregar, o botão da lista faz o commit, o envio e o PR de cada um, na ordem. A tarefa conclui quando todos os que mudaram forem mesclados.",
           "Para desfazer um turno, use o Undo do turno: ele verifica todos os projetos antes e restaura um por vez, mostrando o resultado de cada um."
         ],
         "prompt": "Adicione o campo birthDate ao contrato em api-core e consuma no formulário de perfil em web-app. Mantenha compatibilidade com clientes antigos.",
@@ -6370,6 +6340,64 @@
       "ahead_other": "{{count}} à frente da {{base}}",
       "toSend_one": "↑ {{count}} para enviar",
       "toSend_other": "↑ {{count}} para enviar"
+    },
+    "projects": {
+      "count_one": "{{count}} projeto",
+      "count_other": "{{count}} projetos",
+      "unchanged": "Sem mudanças",
+      "unchangedList": "Sem mudanças: {{names}}",
+      "local": "Direto nos checkouts: entregue um projeto por vez.",
+      "deliver_one": "Entregar {{count}} projeto",
+      "deliver_other": "Entregar os {{count}}",
+      "deliverMenu_one": "Entregar {{count}} projeto…",
+      "deliverMenu_other": "Entregar os {{count}} projetos…",
+      "askIn": "No projeto {{name}} ({{path}}):",
+      "state": {
+        "draft": "rascunho",
+        "checksRunning": "checks rodando",
+        "checksFailed": "checks falharam",
+        "changesRequested": "pediram alterações",
+        "awaitingReview": "aguardando revisão",
+        "conflicts": "conflitos com a base",
+        "blocked": "bloqueado pelas regras do repositório",
+        "readyToMerge": "pronto para mesclar",
+        "merged": "mesclado",
+        "closed": "fechado"
+      },
+      "batch": {
+        "title_one": "Entregar {{count}} projeto",
+        "title_other": "Entregar os {{count}} projetos",
+        "description": "Em cada um: commit, envio e PR. Um de cada vez, na ordem abaixo.",
+        "steps": {
+          "commitPushRequest": "commit, envio e PR",
+          "commitPush": "commit e envio",
+          "pushRequest": "envio e PR",
+          "push": "envio",
+          "request": "PR"
+        },
+        "cancel": "Cancelar",
+        "close": "Fechar",
+        "waiting": "Na fila",
+        "running": "Entregando…",
+        "delivered_one": "{{count}} entregue",
+        "delivered_other": "{{count}} entregues",
+        "stopped_one": "{{count}} parou",
+        "stopped_other": "{{count}} pararam",
+        "kept": "O que já foi entregue continua valendo.",
+        "done": {
+          "commitPushRequest": "Commit enviado e {{label}} aberto.",
+          "commitPush": "Commit enviado para o {{label}}.",
+          "pushRequest": "Commits enviados e {{label}} aberto.",
+          "push": "Commits enviados para o {{label}}.",
+          "request": "{{label}} aberto."
+        },
+        "stoppedAtPush": "O commit foi feito, mas o envio parou: {{reason}}",
+        "stoppedAtRequest": "O commit foi enviado, mas o {{label}} não abriu: {{reason}}",
+        "openRequest": "Abrir {{label}} #{{number}}",
+        "seeChanges": "Ver mudanças",
+        "retry": "Tentar de novo",
+        "runningAll": "Entregando um projeto por vez…"
+      }
     }
   },
   "fileTabs": {

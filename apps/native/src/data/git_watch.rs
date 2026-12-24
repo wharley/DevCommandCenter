@@ -8,22 +8,47 @@ use std::path::Path;
 use dcc_core::domain::attention::{
     BlockerFirstSeen, PrSnapshot, WorkspaceBlocker, WorkspaceBlockerKind, classify_git_blockers,
 };
-use dcc_core::domain::workspace_git::{WorkspaceGitStatusOutput, WorkspacePrStatusOutput};
+use dcc_core::domain::workspace_git::{
+    WorkspaceGitBranchDiffOutput, WorkspaceGitStatusOutput, WorkspacePrStatusOutput,
+};
 use dcc_infra::workspace_git::{
     read_rail_git_status, workspace_git_branch_diff, workspace_pr_status,
 };
 
+use super::checkout_reads::CheckoutReads;
+use super::task_place::TaskPlace;
+
 const GIT_EVERY_MS: i64 = 30_000;
+/// The projects of the task on screen, listed in its code column.
+const SHOWN_GIT_EVERY_MS: i64 = 10_000;
 const PR_EVERY_MS: i64 = 60_000;
 const DIFF_EVERY_MS: i64 = 60_000;
+
+/// The files a diff changes and their lines.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DiffTotals {
+    pub files: u32,
+    pub additions: u32,
+    pub deletions: u32,
+}
+
+impl DiffTotals {
+    pub fn of(diff: &WorkspaceGitBranchDiffOutput) -> Self {
+        Self {
+            files: diff.changes.len() as u32,
+            additions: diff.changes.iter().map(|change| change.insertions).sum(),
+            deletions: diff.changes.iter().map(|change| change.deletions).sum(),
+        }
+    }
+}
 
 /// What the rail knows about one task's checkout.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GitSnapshot {
     pub git: Option<WorkspaceGitStatusOutput>,
     pub pr: Option<WorkspacePrStatusOutput>,
-    /// Files committed on the branch against its base, once asked for.
-    pub committed_vs_base: Option<usize>,
+    /// What the branch committed against its base, once asked for.
+    pub committed: Option<DiffTotals>,
     pub git_at: Option<i64>,
     pub pr_at: Option<i64>,
     pub diff_at: Option<i64>,
@@ -54,6 +79,11 @@ pub struct Watched {
     /// The desktop asks for the branch diff only for a task whose agent
     /// finished, with a clean checkout and no PR: "ready to open a PR?".
     pub finished_turn: bool,
+    /// A project of a multi-project task: its branch counts whatever its
+    /// state is, since each project says where its delivery stands.
+    pub project: bool,
+    /// Its task is the one on screen.
+    pub shown: bool,
 }
 
 fn due(at: Option<i64>, every: i64, now: i64) -> bool {
@@ -83,20 +113,106 @@ fn needs_read(task: &Watched, snapshot: Option<&GitSnapshot>, now: i64) -> bool 
     let Some(snapshot) = snapshot else {
         return true;
     };
-    due(snapshot.git_at, GIT_EVERY_MS, now)
+    due(snapshot.git_at, git_every(task), now)
         || due(snapshot.pr_at, PR_EVERY_MS, now)
-        || (wants_diff(task, snapshot) && due(snapshot.diff_at, DIFF_EVERY_MS, now))
+        || (wants_diff(task, snapshot) && due(snapshot.diff_at, diff_every(task), now))
+}
+
+fn git_every(task: &Watched) -> i64 {
+    if task.project && task.shown {
+        SHOWN_GIT_EVERY_MS
+    } else {
+        GIT_EVERY_MS
+    }
+}
+
+/// A project's branch is read with its status: apart, a commit just sent
+/// would for a while look like a project without changes, which its task
+/// does not wait for.
+fn diff_every(task: &Watched) -> i64 {
+    if task.project {
+        git_every(task)
+    } else {
+        DIFF_EVERY_MS
+    }
 }
 
 fn wants_diff(task: &Watched, snapshot: &GitSnapshot) -> bool {
+    if task.project {
+        return snapshot.git.is_some();
+    }
     task.finished_turn
         && snapshot.is_clean()
         && snapshot.pr.as_ref().is_some_and(|pr| pr.number.is_none())
 }
 
-fn refresh_one(db_path: &Path, task: &Watched, mut snapshot: GitSnapshot, now: i64) -> GitSnapshot {
-    if due(snapshot.git_at, GIT_EVERY_MS, now) {
-        if let Ok(git) = read_rail_git_status(&task.root) {
+/// A checkout of this Mac, or of the machine that has it.
+enum Reader<'a> {
+    Here(&'a Path, &'a str),
+    Machine(CheckoutReads),
+}
+
+impl Reader<'_> {
+    fn status(&self) -> Result<WorkspaceGitStatusOutput, String> {
+        match self {
+            Self::Here(_, root) => read_rail_git_status(root),
+            Self::Machine(reads) => reads.status(),
+        }
+    }
+
+    fn pull_request(&self, branch: String) -> Option<WorkspacePrStatusOutput> {
+        match self {
+            Self::Here(db_path, root) => {
+                run_blocking(workspace_pr_status(db_path, root, Some(branch), None)).ok()
+            }
+            Self::Machine(reads) => run_blocking(reads.delivery(Some(branch)))
+                .ok()
+                .and_then(|delivery| delivery.pull_request),
+        }
+    }
+
+    fn committed(&self) -> Option<DiffTotals> {
+        let diff = match self {
+            Self::Here(db_path, root) => run_blocking(workspace_git_branch_diff(db_path, root)),
+            Self::Machine(reads) => run_blocking(reads.branch_diff()),
+        }
+        .ok()?;
+        Some(DiffTotals::of(&diff))
+    }
+}
+
+/// None while the checkout cannot be read: its folder is gone, or its
+/// machine does not answer. A machine is asked only about the projects of a
+/// multi-project task, whose list needs them: each read is a trip there,
+/// and a forge call of its own.
+fn reader<'a>(db_path: &'a Path, task: &'a Watched) -> Option<Reader<'a>> {
+    let root = task.root.as_str();
+    let place = TaskPlace::of(root, None)?;
+    match &place.machine {
+        None => Path::new(root)
+            .is_dir()
+            .then_some(Reader::Here(db_path, root)),
+        Some(machine) => (task.project
+            && super::machine_lists::reach(machine) == Some(super::machine_lists::Reach::Online))
+        .then(|| CheckoutReads::at(&place, db_path.to_path_buf()).ok())
+        .flatten()
+        .map(Reader::Machine),
+    }
+}
+
+fn refresh_one(
+    reader: &Reader,
+    task: &Watched,
+    mut snapshot: GitSnapshot,
+    now: i64,
+) -> GitSnapshot {
+    if due(snapshot.git_at, git_every(task), now) {
+        if let Ok(git) = reader.status() {
+            if task.project && snapshot.git.as_ref() != Some(&git) {
+                // Committed, sent, changed: what was read before is old.
+                snapshot.pr_at = None;
+                snapshot.diff_at = None;
+            }
             snapshot.git = Some(git);
         }
         snapshot.git_at = Some(now);
@@ -106,14 +222,14 @@ fn refresh_one(db_path: &Path, task: &Watched, mut snapshot: GitSnapshot, now: i
             .current_branch()
             .unwrap_or(&task.branch)
             .to_string();
-        if let Ok(pr) = run_blocking(workspace_pr_status(db_path, &task.root, Some(branch), None)) {
+        if let Some(pr) = reader.pull_request(branch) {
             snapshot.pr = Some(pr);
         }
         snapshot.pr_at = Some(now);
     }
-    if wants_diff(task, &snapshot) && due(snapshot.diff_at, DIFF_EVERY_MS, now) {
-        if let Ok(diff) = run_blocking(workspace_git_branch_diff(db_path, &task.root)) {
-            snapshot.committed_vs_base = Some(diff.changes.len());
+    if wants_diff(task, &snapshot) && due(snapshot.diff_at, diff_every(task), now) {
+        if let Some(committed) = reader.committed() {
+            snapshot.committed = Some(committed);
         }
         snapshot.diff_at = Some(now);
     }
@@ -121,27 +237,29 @@ fn refresh_one(db_path: &Path, task: &Watched, mut snapshot: GitSnapshot, now: i
 }
 
 /// Refreshes what is stale, several checkouts at a time, and drops tasks no
-/// longer watched. Blocking.
+/// longer watched. `only_shown`: just the projects of the task on screen.
+/// Blocking.
 pub fn refresh(
     db_path: &Path,
     watched: &[Watched],
+    only_shown: bool,
     mut cache: HashMap<String, GitSnapshot>,
     now: i64,
 ) -> HashMap<String, GitSnapshot> {
     cache.retain(|id, _| watched.iter().any(|task| &task.id == id));
-    let present: Vec<&Watched> = watched
+    let present: Vec<(&Watched, Reader)> = watched
         .iter()
+        .filter(|task| !only_shown || (task.project && task.shown))
         .filter(|task| needs_read(task, cache.get(&task.id), now))
-        .filter(|task| Path::new(&task.root).is_dir())
+        .filter_map(|task| Some((task, reader(db_path, task)?)))
         .collect();
     for batch in present.chunks(PARALLEL) {
         let results: Vec<(String, GitSnapshot)> = std::thread::scope(|scope| {
             let handles: Vec<_> = batch
                 .iter()
-                .map(|task| {
+                .map(|(task, reader)| {
                     let snapshot = cache.get(&task.id).cloned().unwrap_or_default();
-                    scope
-                        .spawn(move || (task.id.clone(), refresh_one(db_path, task, snapshot, now)))
+                    scope.spawn(move || (task.id.clone(), refresh_one(reader, task, snapshot, now)))
                 })
                 .collect();
             handles
@@ -154,17 +272,24 @@ pub fn refresh(
     cache
 }
 
+/// An open task and the checkouts it works in: its own, or one for each
+/// project.
+pub struct Open {
+    pub task: String,
+    pub projects: Vec<String>,
+}
+
 /// The blockers "Needs you" shows, as `workspace_attention_blockers` builds
 /// them: delegated edits to review, then the checkout's git/PR state.
 pub fn blockers(
-    open_task_ids: &[String],
+    open: &[Open],
     cache: &HashMap<String, GitSnapshot>,
     review_pending: &HashMap<String, usize>,
     first_seen: &mut BlockerFirstSeen,
     now_iso: &str,
 ) -> Vec<WorkspaceBlocker> {
-    let mut found = Vec::new();
-    for id in open_task_ids {
+    let mut found: Vec<WorkspaceBlocker> = Vec::new();
+    for Open { task: id, projects } in open {
         if let Some(count) = review_pending.get(id).filter(|count| **count > 0) {
             found.push(WorkspaceBlocker {
                 workspace_id: id.clone(),
@@ -173,39 +298,62 @@ pub fn blockers(
                 since: None,
             });
         }
-        let Some(snapshot) = cache.get(id) else {
-            continue;
-        };
-        let Some(git) = &snapshot.git else { continue };
-        // Like the desktop, the PR only counts once local conflicts are gone.
-        let pr = snapshot
-            .pr
-            .as_ref()
-            .filter(|_| git.conflict_count == 0 && git.current_branch.is_some())
-            .map(|pr| PrSnapshot {
-                checks_failing: pr.checks_failing,
-                number: pr.number.map(u64::from),
-                head_branch: pr.head_branch.clone(),
-                state: pr.state.clone(),
-                mergeable: pr.mergeable.clone(),
-                merge_state_status: pr.merge_state_status.clone(),
-            });
-        if let Some((kind, count)) = classify_git_blockers(
-            git.conflict_count,
-            git.merge_in_progress,
-            git.current_branch.as_deref(),
-            pr.as_ref(),
-        ) {
-            found.push(WorkspaceBlocker {
-                workspace_id: id.clone(),
-                kind,
-                count,
-                since: None,
-            });
+        for project in projects {
+            let blocked = cache.get(project).and_then(blocked);
+            // Two projects stopped for the same reason are one thing to say.
+            if let Some((kind, count)) = blocked
+                && !found
+                    .iter()
+                    .any(|said| said.workspace_id == *id && said.kind == kind)
+            {
+                found.push(WorkspaceBlocker {
+                    workspace_id: id.clone(),
+                    kind,
+                    count,
+                    since: None,
+                });
+            }
         }
     }
     first_seen.stamp(&mut found, now_iso);
     found
+}
+
+/// What stops this checkout, for the person to act on.
+fn blocked(snapshot: &GitSnapshot) -> Option<(WorkspaceBlockerKind, Option<u64>)> {
+    let git = snapshot.git.as_ref()?;
+    // Like the desktop, the PR only counts once local conflicts are gone.
+    let pr = snapshot
+        .pr
+        .as_ref()
+        .filter(|_| git.conflict_count == 0 && git.current_branch.is_some())
+        .map(|pr| PrSnapshot {
+            checks_failing: pr.checks_failing,
+            number: pr.number.map(u64::from),
+            head_branch: pr.head_branch.clone(),
+            state: pr.state.clone(),
+            mergeable: pr.mergeable.clone(),
+            merge_state_status: pr.merge_state_status.clone(),
+        });
+    classify_git_blockers(
+        git.conflict_count,
+        git.merge_in_progress,
+        git.current_branch.as_deref(),
+        pr.as_ref(),
+    )
+}
+
+/// What two passes read of the same checkouts: each keeps its newest.
+pub fn newest(
+    kept: &HashMap<String, GitSnapshot>,
+    mut read: HashMap<String, GitSnapshot>,
+) -> HashMap<String, GitSnapshot> {
+    for (id, snapshot) in &mut read {
+        if let Some(before) = kept.get(id).filter(|kept| kept.git_at > snapshot.git_at) {
+            *snapshot = before.clone();
+        }
+    }
+    read
 }
 
 #[cfg(test)]
@@ -245,9 +393,10 @@ mod tests {
 
     #[test]
     fn blockers_come_from_git_pr_and_delegations() {
-        let ids: Vec<String> = ["conflicts", "checks", "review", "clean"]
-            .map(String::from)
-            .to_vec();
+        let open = ["conflicts", "checks", "review", "clean"].map(|id| Open {
+            task: id.into(),
+            projects: vec![id.into()],
+        });
         let cache = HashMap::from([
             ("conflicts".to_string(), snapshot(2, Some("UNSTABLE"))),
             ("checks".to_string(), snapshot(0, Some("UNSTABLE"))),
@@ -256,7 +405,7 @@ mod tests {
         let reviews = HashMap::from([("review".to_string(), 2)]);
         let mut first_seen = BlockerFirstSeen::default();
         let found = blockers(
-            &ids,
+            &open,
             &cache,
             &reviews,
             &mut first_seen,
@@ -287,7 +436,7 @@ mod tests {
     #[test]
     fn untouched_entries_are_dropped_with_their_task() {
         let cache = HashMap::from([("gone".to_string(), GitSnapshot::default())]);
-        let refreshed = refresh(Path::new("/nonexistent.sqlite"), &[], cache, 0);
+        let refreshed = refresh(Path::new("/nonexistent.sqlite"), &[], false, cache, 0);
         assert!(refreshed.is_empty());
     }
 
@@ -297,6 +446,8 @@ mod tests {
             root: "/nonexistent-checkout".into(),
             branch: "dcc/task".into(),
             finished_turn,
+            project: false,
+            shown: false,
         }
     }
 
@@ -335,6 +486,35 @@ mod tests {
     }
 
     #[test]
+    fn a_projects_branch_is_read_again_with_its_status() {
+        let dir = crate::test_support::git_checkout(&[("a.txt", "one\n")]);
+        let run = |args: &[&str]| crate::test_support::git(dir.path(), args);
+        run(&["init", "-q", "--bare", ".git/there"]);
+        run(&["remote", "add", "origin", ".git/there"]);
+        run(&["push", "-q", "origin", "main"]);
+        run(&["checkout", "-q", "-b", "feat"]);
+        std::fs::write(dir.path().join("a.txt"), "one\ntwo\n").unwrap();
+        let root = dir.path().to_string_lossy().into_owned();
+        let db = dir.path().join("none.sqlite");
+        let task = Watched {
+            root: root.clone(),
+            branch: "feat".into(),
+            project: true,
+            shown: true,
+            ..watched(false)
+        };
+        let reader = Reader::Here(&db, &root);
+        let before = refresh_one(&reader, &task, GitSnapshot::default(), 1_000_000);
+        assert_eq!(before.committed, Some(DiffTotals::default()));
+        // Committed and sent between two reads, as a delivery does.
+        run(&["commit", "-q", "-am", "two"]);
+        run(&["push", "-q", "origin", "feat"]);
+        let after = refresh_one(&reader, &task, before, 1_010_000);
+        assert_eq!(after.committed.unwrap().files, 1);
+        assert_eq!(after.pr_at, Some(1_010_000));
+    }
+
+    #[test]
     fn a_wake_with_nothing_due_keeps_the_cache_as_it_was() {
         let now = 1_000_000;
         let fresh = GitSnapshot {
@@ -343,7 +523,13 @@ mod tests {
             ..snapshot(1, Some("DIRTY"))
         };
         let cache = HashMap::from([("t".to_string(), fresh.clone())]);
-        let refreshed = refresh(Path::new("/nonexistent.sqlite"), &[watched(true)], cache, now);
+        let refreshed = refresh(
+            Path::new("/nonexistent.sqlite"),
+            &[watched(true)],
+            false,
+            cache,
+            now,
+        );
         assert_eq!(refreshed.get("t"), Some(&fresh));
     }
 }

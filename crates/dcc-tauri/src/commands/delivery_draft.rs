@@ -11,12 +11,14 @@
 
 use dcc_core::{domain::workspace::WorkspaceId, ports::ProviderRuntimeConfig};
 use dcc_infra::{
+    db::SqliteWorkspaceRepo,
     git::run_git_output,
     workspace_git::{capture_staged_snapshot, resolve_branch_diff_base, workspace_base_branch},
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use super::task_projects::conversation_workspace;
 use super::workspace_delivery::{delivery_target, DeliveryError};
 use crate::state::{SessionCommandState, WorkspaceCommandState};
 
@@ -81,7 +83,12 @@ pub async fn delivery_draft(
     input: DeliveryDraftInput,
 ) -> Result<DeliveryDraft, DeliveryError> {
     let target = delivery_target(state, workspace_id).await?;
-    let (provider_id, model, runtime) = task_agent(sessions, &target.workspace.id)?;
+    // The conversation of a multi-project task is with its first project.
+    let conversation = {
+        let repo = SqliteWorkspaceRepo::open(&state.db_path).map_err(|error| error.to_string())?;
+        conversation_workspace(&repo, &target.workspace.id).await?
+    };
+    let (provider_id, model, runtime) = task_agent(sessions, &conversation)?;
     let context = if input.field.is_request() {
         let base = workspace_base_branch(&state.db_path, &target.root).await;
         request_context(&target.root, base.as_deref())?

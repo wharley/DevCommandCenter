@@ -40,8 +40,21 @@ pub struct DockControls {
     pub loading: bool,
     /// "PR", or "MR" on GitLab.
     pub request_label: &'static str,
+    /// The project the steps are of, in a multi-project task.
+    pub project: Option<DockProject>,
+    /// "Entregar os N projetos…": how many, with two or more to deliver.
+    pub batch: Option<usize>,
     /// "Pedir revisão ao Revisor", set by the shell from the task's team.
     pub reviewer: Option<crate::screens::conversation::header::task_team::ReviewAsk>,
+}
+
+/// Whose steps the controls run.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DockProject {
+    pub name: String,
+    pub icon: Option<String>,
+    pub color: Option<String>,
+    pub seed: String,
 }
 
 fn totals<'a>(
@@ -66,7 +79,7 @@ impl CodeColumn {
             Loaded::Ready(diff) => Some(diff),
             _ => None,
         };
-        let pr = self.delivery.pr.as_ref();
+        let pr = self.current_pr();
         if status.is_none() && branch.is_none() && pr.is_none() {
             return None;
         }
@@ -122,6 +135,13 @@ impl CodeColumn {
             busy,
             loading,
             request_label: self.delivery.request_label(),
+            project: self.shown_project().map(|project| DockProject {
+                name: project.name.clone(),
+                icon: project.icon.clone(),
+                color: project.color.clone(),
+                seed: project.seed.clone(),
+            }),
+            batch: self.batch_offer(),
             reviewer: None,
         })
     }
@@ -372,7 +392,7 @@ impl CodeColumn {
 
 /// The reason under "A ação git falhou" (the checks' own words when they
 /// stopped the push).
-pub(super) fn failure_reason(error: ApiError, cx: &App) -> String {
+pub(in crate::screens::code_column) fn failure_reason(error: ApiError, cx: &App) -> String {
     match error {
         ApiError::Refused { code, .. } if code == "checks_failed" => cx
             .t("composer.executionDock.actions.beforePushBlocked")

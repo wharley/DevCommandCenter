@@ -78,6 +78,7 @@ fn send(api: &DesktopApi, task: &DeliverableTask) -> Result<(), String> {
             body: None,
             draft: false,
             changes_token: Some(token),
+            commit: None,
         },
     )
     .map_err(text)

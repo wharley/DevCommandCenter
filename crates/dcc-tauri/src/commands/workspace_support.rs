@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::Path;
 pub(crate) use dcc_infra::workspace_git::{
     find_workspace_by_root, resolve_branch_diff_base,
@@ -249,6 +250,7 @@ mod tests {
             worktree.to_str().expect("utf-8 worktree path"),
             Some("main"),
             Some("dcc/fix/adjust-checkout"),
+            &|_| Default::default(),
         )
         .expect("materialize semantic branch");
 
@@ -292,6 +294,7 @@ mod tests {
             worktree.to_str().expect("utf-8 worktree path"),
             Some("main"),
             Some("dcc/feat/add-upsell"),
+            &|_| Default::default(),
         )
         .expect("keep existing branch");
 
@@ -542,7 +545,11 @@ pub(crate) fn preferred_workspace_branch_name(title: Option<&str>) -> Option<Str
     })
 }
 
-fn materialize_workspace_branch(root: &str, preferred: Option<&str>) -> Result<String, String> {
+fn materialize_workspace_branch(
+    root: &str,
+    preferred: Option<&str>,
+    taken: &dyn Fn(&str) -> HashSet<String>,
+) -> Result<String, String> {
     // Preserve the historical path-derived name as a last-resort fallback for
     // provisional, missing, or invalid task titles.
     let fallback = branch_name_from_worktree_path(root);
@@ -551,7 +558,7 @@ fn materialize_workspace_branch(root: &str, preferred: Option<&str>) -> Result<S
         .filter(|branch| !branch.is_empty())
         .filter(|branch| git_command_succeeds(root, &["check-ref-format", "--branch", branch]))
         .unwrap_or(fallback.as_str());
-    let branch = next_available_branch_name(root, preferred);
+    let branch = next_available_branch_name(root, preferred, &taken(preferred));
     let checkout = run_git_output(root, &["switch", "-c", &branch])?;
     if !checkout.status.success() {
         return Err(git_output_err("git switch -c", &checkout.stderr));
@@ -559,10 +566,13 @@ fn materialize_workspace_branch(root: &str, preferred: Option<&str>) -> Result<S
     Ok(branch)
 }
 
+/// `taken`: the names like this one already used elsewhere, asked only when
+/// a branch is created.
 pub(crate) fn ensure_pushable_branch(
     root: &str,
     protected_branch: Option<&str>,
     preferred_branch: Option<&str>,
+    taken: &dyn Fn(&str) -> HashSet<String>,
 ) -> Result<String, String> {
     let raw_branch = resolve_current_branch_name(root)?;
     let protected_branch = protected_branch
@@ -572,23 +582,28 @@ pub(crate) fn ensure_pushable_branch(
         return Ok(raw_branch);
     }
 
-    materialize_workspace_branch(root, preferred_branch)
+    materialize_workspace_branch(root, preferred_branch, taken)
 }
 
-pub(crate) fn next_available_branch_name(root: &str, preferred: &str) -> String {
-    if !git_command_succeeds(
-        root,
-        &["show-ref", "--verify", &format!("refs/heads/{preferred}")],
-    ) {
+pub(crate) fn next_available_branch_name(
+    root: &str,
+    preferred: &str,
+    taken: &HashSet<String>,
+) -> String {
+    let free = |name: &str| {
+        !taken.contains(name)
+            && !git_command_succeeds(
+                root,
+                &["show-ref", "--verify", &format!("refs/heads/{name}")],
+            )
+    };
+    if free(preferred) {
         return preferred.to_string();
     }
 
     for attempt in 2..=9999 {
         let candidate = format!("{preferred}-{attempt}");
-        if !git_command_succeeds(
-            root,
-            &["show-ref", "--verify", &format!("refs/heads/{candidate}")],
-        ) {
+        if free(&candidate) {
             return candidate;
         }
     }

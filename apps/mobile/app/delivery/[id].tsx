@@ -5,13 +5,16 @@
  * with at most one alternative. Failing checks go back to the task's agent.
  * The files follow, then the quiet actions (bring the base in, complete,
  * archive). Pushing, merging, syncing and archiving ask first; conflicts
- * stay on the computer.
+ * stay on the computer. A task of several projects lists them on top and
+ * delivers the one picked.
  */
 import {
 	deliveryStage,
 	fixChecksPrompt,
+	projectsSettled,
 	queuePath,
 	stageActionLabel,
+	stageAmongProjects,
 	t,
 	workspaceDiffStat,
 	type DeliveryForge,
@@ -23,6 +26,8 @@ import { useBackend } from "@/backend/session";
 import { ApiError, errorMessage } from "@/backend/types";
 import { makeStyles, useTheme } from "@/theme";
 import { FileList } from "@/ui/delivery/FileList";
+import { ProjectList } from "@/ui/delivery/ProjectList";
+import { deliveryPath, useTaskProjects } from "@/ui/delivery/useTaskProjects";
 import { MoreActions } from "@/ui/delivery/MoreActions";
 import { CommitFields, FailedChecks, PullRequestFields, PullRequestLink, StageCard } from "@/ui/delivery/StageCard";
 import { DeliveryTrail } from "@/ui/delivery/Trail";
@@ -41,19 +46,37 @@ const SLOW = { timeoutMs: 180_000 };
 type Busy = StageActionId | "sync-base" | "archive" | null;
 
 export default function DeliveryScreen() {
+	const { id } = useLocalSearchParams<{ id: string }>();
+	const taskId = String(id);
+	const task = useTaskProjects(taskId);
+	const [shown, setShown] = useState(taskId);
+	// Each project starts from its own fields.
+	return <ProjectDelivery key={shown} workspaceId={shown} task={task} onShow={setShown} />;
+}
+
+function ProjectDelivery({
+	workspaceId,
+	task,
+	onShow,
+}: {
+	workspaceId: string;
+	task: ReturnType<typeof useTaskProjects>;
+	onShow: (workspaceId: string) => void;
+}) {
 	const { color } = useTheme();
 	const styles = useStyles();
 	const params = useLocalSearchParams<{ id: string; session?: string; title?: string; origin?: string }>();
-	const workspaceId = String(params.id);
 	const backend = useBackend();
 	const insets = useSafeAreaInsets();
-	const [summary, setSummary] = useState<DeliverySummary | null>(null);
-	const [forge, setForge] = useState<DeliveryForge | null>(null);
+	const { projects, reads, keep } = task;
+	const known = reads[workspaceId];
+	const [summary, setSummary] = useState<DeliverySummary | null>(known?.summary ?? null);
+	const [forge, setForge] = useState<DeliveryForge | null>(known?.forge ?? null);
 	const [forgeLoading, setForgeLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
 	const [notice, setNotice] = useState<string | null>(null);
 	const [busy, setBusy] = useState<Busy>(null);
-	const [message, setMessage] = useState("");
+	const [message, setMessage] = useState(known?.summary.commitMessage ?? "");
 	/** Null until "+ Detalhes" opens the field. */
 	const [body, setBody] = useState<string | null>(null);
 	const [behind, setBehind] = useState<string | null>(null);
@@ -62,11 +85,13 @@ export default function DeliveryScreen() {
 	const [prBody, setPrBody] = useState("");
 	/** The footer floats over the list; the list ends above it. */
 	const [footerHeight, setFooterHeight] = useState(100);
-	const base = `/api/v1/mobile/workspaces/${encodeURIComponent(workspaceId)}/delivery`;
+	const base = deliveryPath(workspaceId);
 
 	const load = useCallback(async () => {
+		let read: DeliverySummary | null = null;
 		try {
 			const next = await backend.request<DeliverySummary>("GET", base);
+			read = next;
 			setSummary(next);
 			setMessage(next.commitMessage);
 			setError(null);
@@ -77,13 +102,15 @@ export default function DeliveryScreen() {
 		try {
 			const next = await backend.request<DeliveryForge>("GET", `${base}/forge`, undefined, { timeoutMs: 60_000 });
 			setForge(next);
+			if (read) keep(workspaceId, { summary: read, forge: next });
 			setPrTitle((current) => current || next.requestTitle || "");
 		} catch {
 			setForge(null);
+			if (read) keep(workspaceId, { summary: read, forge: null });
 		} finally {
 			setForgeLoading(false);
 		}
-	}, [backend, base]);
+	}, [backend, base, keep, workspaceId]);
 
 	useEffect(() => {
 		void load();
@@ -132,7 +159,13 @@ export default function DeliveryScreen() {
 		behind !== null && !summary.pushFailure?.canSync
 			? { ...summary, pushFailure: { classification: "behind", target: behind || null, canSync: true } }
 			: summary;
-	const stage = deliveryStage(effective, forge);
+	// Not known yet counts as others waiting: merging must not complete them away.
+	const othersSettled =
+		projects !== null && projectsSettled(projects.filter((project) => project.workspaceId !== workspaceId).map((project) => reads[project.workspaceId]));
+	const stage = stageAmongProjects(deliveryStage(effective, forge), projects === null || othersSettled);
+	const project = projects?.find((project) => project.workspaceId === workspaceId) ?? null;
+	/** Where the task's conversation runs: its first project. */
+	const conversationOf = projects?.[0]?.workspaceId ?? String(params.id);
 	// Whether a PR exists decides these two: wait for the forge before offering one.
 	const readingForge = forgeLoading && !forge && (stage.kind === "pr" || stage.kind === "clean");
 	const pr = forge?.pullRequest ?? null;
@@ -152,7 +185,7 @@ export default function DeliveryScreen() {
 	const sessionOfTask = async (): Promise<string | null> => {
 		if (params.session) return String(params.session);
 		const rows = await backend.request<SessionSearchResult[]>("GET", "/api/v1/sessions/search?limit=120");
-		const mine = rows.filter((row) => row.workspaceId === workspaceId && !row.archivedAt);
+		const mine = rows.filter((row) => row.workspaceId === conversationOf && !row.archivedAt);
 		mine.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 		return mine[0]?.sessionId ?? null;
 	};
@@ -164,7 +197,7 @@ export default function DeliveryScreen() {
 		try {
 			const sessionId = await sessionOfTask();
 			if (!sessionId) throw new Error("Não achei a conversa desta tarefa.");
-			const prompt = fixChecksPrompt(summary, forge);
+			const prompt = fixChecksPrompt(summary, forge, project && workspaceId !== conversationOf ? { name: project.name, path: project.rootPath } : null);
 			try {
 				await backend.request("POST", queuePath(sessionId), { sessionId, prompt });
 			} catch (err) {
@@ -183,9 +216,10 @@ export default function DeliveryScreen() {
 		}
 	};
 
-	/** "Mesclar": the PR is merged, then the task is completed, as on the desktop. */
+	/** "Mesclar": the PR is merged, then the task is completed, as on the desktop: with every project merged. */
 	const merge = async () => {
 		if (!(await run("merge", "merge", undefined, "PR mesclado."))) return;
+		if (!othersSettled) return;
 		const done = await run("complete", "complete");
 		if (done) router.back();
 	};
@@ -235,7 +269,7 @@ export default function DeliveryScreen() {
 			case "merge":
 				return confirm(
 					`Mesclar o PR${pr?.number ? ` #${pr.number}` : ""}?`,
-					`Ele entra na ${baseName} pelo método padrão do repositório e a tarefa é concluída. Não dá para desfazer daqui.`,
+					`Ele entra na ${baseName} pelo método padrão do repositório${othersSettled ? " e a tarefa é concluída" : ""}. Não dá para desfazer daqui.`,
 					"Mesclar",
 					() => void merge(),
 				);
@@ -284,6 +318,9 @@ export default function DeliveryScreen() {
 					/>
 				}
 			>
+				{projects && projects.length > 1 ? (
+					<ProjectList projects={projects} reads={reads} shown={workspaceId} disabled={busy !== null} onShow={onShow} />
+				) : null}
 				<DeliveryTrail steps={stage.trail} />
 
 				{notice ? (

@@ -74,6 +74,8 @@ impl CodeColumn {
         if step == DeliveryStep::Push {
             return;
         }
+        // The step is of the project the task's conversation is in.
+        self.show_task_project(cx);
         self.requested = Some(RequestedStep {
             task_id: task_id.to_string(),
             step,

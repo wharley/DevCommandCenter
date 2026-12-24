@@ -40,6 +40,19 @@ pub struct I18n {
 
 impl Global for I18n {}
 
+/// `Intl.ListFormat(language, { style: "long", type: "conjunction" })`.
+pub fn joined(items: &[String], locale: Locale) -> String {
+    let and = if locale == Locale::En { "and" } else { "e" };
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] if locale == Locale::En && rest.len() > 1 => {
+            format!("{}, {and} {last}", rest.join(", "))
+        }
+        [rest @ .., last] => format!("{} {and} {last}", rest.join(", ")),
+    }
+}
+
 impl I18n {
     pub fn new(locale: Locale) -> Self {
         let parse = |source: &str| serde_json::from_str(source).unwrap_or(Value::Null);
@@ -192,6 +205,24 @@ impl Translate for App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lists_read_like_intl() {
+        let items = |names: &[&str]| {
+            names
+                .iter()
+                .map(|name| name.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(joined(&items(&["Cursor"]), Locale::PtBr), "Cursor");
+        assert_eq!(
+            joined(&items(&["Cursor", "Grok"]), Locale::PtBr),
+            "Cursor e Grok"
+        );
+        assert_eq!(joined(&items(&["A", "B", "C"]), Locale::PtBr), "A, B e C");
+        assert_eq!(joined(&items(&["A", "B", "C"]), Locale::En), "A, B, and C");
+        assert_eq!(joined(&items(&["A", "B"]), Locale::En), "A and B");
+    }
 
     #[test]
     fn reads_the_desktop_catalog() {

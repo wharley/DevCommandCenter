@@ -18,11 +18,14 @@ use crate::ui::Toaster;
 impl Shell {
     pub(super) fn open_annotation(
         &mut self,
-        request: AnnotationRequest,
+        mut request: AnnotationRequest,
+        root: Option<String>,
         from_stage: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let path = &mut request.annotation.path;
+        *path = self.agent_path(root.as_deref(), path, cx);
         let card = cx.new(|cx| AnnotationCard::new(request, window, cx));
         let events = cx.subscribe_in(&card, window, move |shell, card, event, window, cx| {
             shell.on_annotation(card, event, from_stage, window, cx)
@@ -41,7 +44,10 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let text = content(annotation, instruction);
+        let mut annotation = annotation.clone();
+        let root = self.stage.read(cx).content_root().map(str::to_string);
+        annotation.path = self.agent_path(root.as_deref(), &annotation.path, cx);
+        let text = content(&annotation, instruction);
         let composer = self.conversation.read(cx).composer.clone();
         if send {
             let sent =

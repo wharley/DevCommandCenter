@@ -21,8 +21,7 @@ fn task(id: &str, status: TaskStatus) -> TaskSummary {
         updated_at: "2026-10-23T12:00:00Z".into(),
         bundle_id: None,
         member_workspace_ids: vec![],
-        member_names: vec![],
-        member_project_names: vec![],
+        members: vec![],
         context_folders: vec![],
     }
 }
@@ -129,4 +128,26 @@ fn attention_preview_hides_the_rest() {
     assert_eq!((visible.len(), hidden), (5, 2));
     rail.show_all_attention = true;
     assert_eq!(rail.shown_attention(), (rail.attention(), 0));
+}
+
+#[test]
+fn a_finished_task_of_two_projects_is_followed_while_on_screen() {
+    let member = |id: &str| crate::data::tasks::TaskMember {
+        id: id.into(),
+        project_name: id.into(),
+        branch: "dcc/x".into(),
+        root_path: format!("/{id}"),
+        worktree_path: None,
+    };
+    let done = TaskSummary {
+        members: vec![member("site"), member("api")],
+        ..task("done", TaskStatus::Completed)
+    };
+    let mut rail = state(vec![done, task("single", TaskStatus::Completed)]);
+    assert!(rail.watched().is_empty());
+    rail.selected_task_id = Some("single".into());
+    assert!(rail.watched().is_empty());
+    rail.selected_task_id = Some("done".into());
+    let ids: Vec<String> = rail.watched().into_iter().map(|task| task.id).collect();
+    assert_eq!(ids, ["site", "api"]);
 }

@@ -30,5 +30,7 @@ pub mod session_commands;
 pub mod workspace_attention;
 pub mod workspace_cleanup;
 pub mod workspace_commands;
+pub mod task_branch;
+pub mod task_projects;
 pub mod workspace_delivery;
 pub(crate) mod workspace_support;

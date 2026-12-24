@@ -64,6 +64,7 @@ fn a_wide_window_gathers_the_task_in_one_card(cx: &mut TestAppContext) {
             sink.borrow_mut().push(match event {
                 DeliveryButtonsEvent::ReviewChanges => "review-changes",
                 DeliveryButtonsEvent::Run(_) => "run-delivery",
+                DeliveryButtonsEvent::DeliverProjects => "deliver-projects",
                 DeliveryButtonsEvent::AskReviewer(_) => "ask-reviewer",
             })
         })
@@ -89,6 +90,8 @@ fn a_wide_window_gathers_the_task_in_one_card(cx: &mut TestAppContext) {
             busy: false,
             loading: false,
             request_label: "PR",
+            project: None,
+            batch: None,
             reviewer: None,
         };
         let steps = Step::ALL

@@ -38,15 +38,23 @@ pub(super) struct FileFinder {
 }
 
 impl Shell {
-    /// The open task's checkout (`selectedWorkspacePath`).
+    /// The open task's checkout (`selectedWorkspacePath`); of several
+    /// projects, the one the code column shows.
     fn checkout(&self, cx: &gpui::App) -> Option<String> {
-        self.conversation.read(cx).workspace_path()
+        match self.code_column.read(cx).other_project() {
+            Some(project) => Some(project.checkout().to_string()),
+            None => self.conversation.read(cx).workspace_path(),
+        }
     }
 
     /// Where the open task lives: its files are listed there.
     pub(super) fn task_place(&self, cx: &gpui::App) -> Option<TaskPlace> {
-        let conversation = self.conversation.read(cx);
-        TaskPlace::of(&conversation.workspace_path()?, conversation.task_id())
+        let project = self.code_column.read(cx).other_project();
+        let task = match project {
+            Some(project) => Some(project.id.as_str()),
+            None => self.conversation.read(cx).task_id(),
+        };
+        TaskPlace::of(&self.checkout(cx)?, task)
     }
 
     pub(super) fn open_quick_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {

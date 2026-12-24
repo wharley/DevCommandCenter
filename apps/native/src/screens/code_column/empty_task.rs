@@ -33,6 +33,7 @@ impl CodeColumn {
             return;
         }
         let empty = status.behind_of_remote_count == 0
+            && self.other_projects_unchanged()
             && self.delivery_rail(self.commit_mode()).standing == Standing::Idle
             && self.turn.count().unwrap_or(0) == 0
             && super::delegation::delegation_rows(self, cx).is_empty()

@@ -26,6 +26,11 @@ pub enum MenuEntry {
     Separator,
     /// A quiet heading over the items (the project name on a row's menu).
     Label(SharedString),
+    /// The same, with an icon ahead of it.
+    Heading {
+        leading: AnyElement,
+        label: SharedString,
+    },
     Submenu {
         label: SharedString,
         icon: Option<Icon>,
@@ -369,7 +374,7 @@ fn selectable(entries: &[MenuEntry]) -> Vec<usize> {
         .filter(|(_, entry)| match entry {
             MenuEntry::Item(item) => !item.disabled,
             MenuEntry::Submenu { .. } => true,
-            MenuEntry::Separator | MenuEntry::Label(_) => false,
+            MenuEntry::Separator | MenuEntry::Label(_) | MenuEntry::Heading { .. } => false,
         })
         .map(|(index, _)| index)
         .collect()
@@ -421,6 +426,19 @@ fn panel(
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(colors.muted_foreground)
                 .child(label)
+                .into_any_element(),
+            MenuEntry::Heading { leading, label } => div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .px(px(6.0))
+                .pt(px(2.0))
+                .pb(px(4.0))
+                .text_size(px(11.0))
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(colors.muted_foreground)
+                .child(leading)
+                .child(div().min_w_0().truncate().child(label))
                 .into_any_element(),
             MenuEntry::Item(item) => row(
                 root,

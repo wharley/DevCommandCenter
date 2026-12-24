@@ -245,6 +245,7 @@ impl CodeColumn {
                 match diff {
                     Ok(diff) => {
                         column.changes.sync_branch(diff, std::time::Instant::now());
+                        column.share_read(cx);
                         if !column.changes.flashing.is_empty() {
                             // The shimmer stops by itself after its three sweeps.
                             cx.spawn(async move |this, cx| {

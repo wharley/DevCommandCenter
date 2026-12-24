@@ -196,6 +196,7 @@ impl CodeColumn {
                         body: Some(body).filter(|body| !body.is_empty()),
                         draft,
                         changes_token,
+                        commit: None,
                     };
                     api.create_request_with(&id, &input)
                 })

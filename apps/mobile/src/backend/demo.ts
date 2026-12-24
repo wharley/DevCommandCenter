@@ -362,13 +362,15 @@ export class DemoBackend implements Backend {
 
 	private deliveryState(workspaceId: string): DemoDelivery {
 		const comb = this.combs.find((c) => c.id === workspaceId);
-		if (!comb) throw new ApiError(404, "Workspace não encontrado.");
+		if (!comb && workspaceId !== DEMO_OTHER_PROJECT.workspaceId) throw new ApiError(404, "Workspace não encontrado.");
 		let state = this.delivery.get(workspaceId);
 		if (!state) {
 			state =
 				workspaceId === "demo-w4"
-					? { changes: [], branchChanges: [{ path: "docs/onboarding.md", status: "M", insertions: 42, deletions: 7, staged: false }], ahead: 0, version: 0, pr: { number: 18, state: "OPEN", isDraft: false, headBranch: comb.branch, mergeStateStatus: "UNSTABLE", url: "https://github.com/demo/site/pull/18", title: "Revisar o guia de onboarding" }, failedJobs: ["lint"] }
-					: {
+					? { changes: [], branchChanges: [{ path: "docs/onboarding.md", status: "M", insertions: 42, deletions: 7, staged: false }], ahead: 0, version: 0, pr: { number: 18, state: "OPEN", isDraft: false, headBranch: comb?.branch ?? null, mergeStateStatus: "UNSTABLE", url: "https://github.com/demo/site/pull/18", title: "Revisar o guia de onboarding" }, failedJobs: ["lint"] }
+					: workspaceId === DEMO_OTHER_PROJECT.workspaceId
+						? { changes: [{ path: "src/cart/ShippingNotice.tsx", status: "M", insertions: 12, deletions: 3, staged: false }], branchChanges: [], ahead: 0, version: 0, pr: null, failedJobs: [] }
+						: {
 							changes: [
 								{ path: "src/checkout/gateway.ts", status: "M", insertions: 48, deletions: 12, staged: false },
 								{ path: "src/checkout/gateway.test.ts", status: "M", insertions: 30, deletions: 2, staged: false },
@@ -398,7 +400,13 @@ export class DemoBackend implements Backend {
 	}
 
 	private deliveryRoute(method: string, workspaceId: string, action: string | null, body: unknown): unknown {
-		const comb = this.combs.find((c) => c.id === workspaceId);
+		// The demo's second project belongs to the checkout task.
+		const comb = this.combs.find((c) => c.id === (workspaceId === DEMO_OTHER_PROJECT.workspaceId ? "demo-w1" : workspaceId));
+		if (method === "GET" && action === "projects") {
+			if (comb?.id !== "demo-w1") return [];
+			const own = { workspaceId: comb.id, projectId: comb.projectId ?? "", name: comb.projectName ?? "", icon: null, color: comb.projectColor ?? null, rootPath: comb.projectPath ?? "" };
+			return [own, DEMO_OTHER_PROJECT];
+		}
 		const state = this.deliveryState(workspaceId);
 		const token = `demo-${workspaceId}-${state.version}`;
 		const input = (body ?? {}) as Record<string, unknown>;
@@ -417,7 +425,7 @@ export class DemoBackend implements Backend {
 				conflictCount: 0,
 				mergeInProgress: false,
 				changesToken: token,
-				commitMessage: state.changes.length > 0 ? "chore: update checkout files" : "chore: update project files",
+				commitMessage: workspaceId === DEMO_OTHER_PROJECT.workspaceId ? "feat: aviso de frete grátis no carrinho" : state.changes.length > 0 ? "chore: update checkout files" : "chore: update project files",
 				beforePush: [],
 				pushFailure: null,
 			};
@@ -747,6 +755,8 @@ function streamText(turnId: string, text: string): Step[] {
 	}
 	return steps;
 }
+
+const DEMO_OTHER_PROJECT = { workspaceId: "demo-w1-web", projectId: "loja-web", name: "loja-web", icon: null, color: "sky", rootPath: "/demo/loja-web" };
 
 const DEMO_PROVIDERS: MobileCatalog["providers"] = [
 	{

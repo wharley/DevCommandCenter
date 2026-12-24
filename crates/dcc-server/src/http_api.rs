@@ -830,6 +830,10 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
             get(delivery::forge),
         )
         .route(
+            "/api/v1/mobile/workspaces/:workspace_id/delivery/projects",
+            get(delivery::projects),
+        )
+        .route(
             "/api/v1/mobile/workspaces/:workspace_id/delivery/:action",
             post(delivery::act),
         )

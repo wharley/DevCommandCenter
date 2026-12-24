@@ -12,7 +12,8 @@ use gpui::{
 };
 
 use crate::i18n::{Args, Translate};
-use crate::screens::code_column::delivery::DockControls;
+use crate::project::{GlyphSize, ProjectGlyph};
+use crate::screens::code_column::delivery::{DockControls, DockProject};
 use crate::theme::ActiveTheme;
 use crate::theme::tailwind as tw;
 use crate::ui::{
@@ -47,6 +48,8 @@ pub enum DeliveryButtonsEvent {
     ReviewChanges,
     /// A step of the menu, for the code column to run.
     Run(DockAction),
+    /// "Entregar os N projetos…": every project waiting, reviewed first.
+    DeliverProjects,
     /// "Pedir revisão ao Revisor": this agent called in the task.
     AskReviewer(String),
 }
@@ -127,9 +130,10 @@ impl DeliveryButtons {
             .map(|action| action_label(action, controls.request_label, cx))
             .unwrap_or_else(|| cx.t("composer.executionDock.actions.git"));
         let (busy, loading) = (controls.busy, controls.loading);
+        let project = controls.project.as_ref().map(glyph);
         let trigger = move |_open: bool| {
             div()
-                .max_w(px(176.0))
+                .max_w(px(if project.is_some() { 200.0 } else { 176.0 }))
                 .child(
                     Button::new("header-delivery")
                         .variant(ButtonVariant::Outline)
@@ -141,6 +145,7 @@ impl DeliveryButtons {
                         .when(busy, |button| {
                             button.child(spinner("header-delivery-busy", 12.0))
                         })
+                        .children(project)
                         .child(div().min_w_0().truncate().child(primary.clone()))
                         .child(Icon::new("chevron-down").size(12.0)),
                 )
@@ -162,6 +167,16 @@ impl DeliveryButtons {
     }
 }
 
+/// The project whose steps these are.
+fn glyph(project: &DockProject) -> ProjectGlyph {
+    ProjectGlyph::new(
+        project.icon.as_deref(),
+        project.color.as_deref(),
+        Some(&project.seed),
+    )
+    .size(GlyphSize::Tiny)
+}
+
 /// "Ações git": every step, the next one in bold; a pick goes out from `T`
 /// as `Run` (the header's button and the details card share it). Under
 /// them, the team's reviewer, with why it waits.
@@ -172,6 +187,13 @@ pub(crate) fn delivery_menu<T: EventEmitter<DeliveryButtonsEvent>>(
     cx: &mut Context<T>,
 ) -> Menu {
     let title = cx.t("composer.executionDock.actions.title");
+    let project = controls.project.clone();
+    let batch = controls.batch.map(|count| {
+        cx.t_with(
+            "codeColumn.projects.deliverMenu",
+            &Args::count(count as i64),
+        )
+    });
     let labels: Vec<SharedString> = controls
         .actions
         .iter()
@@ -188,7 +210,13 @@ pub(crate) fn delivery_menu<T: EventEmitter<DeliveryButtonsEvent>>(
         (ask, label, reason)
     });
     Menu::dropdown(id, trigger, move |_, _| {
-        let mut entries = vec![MenuEntry::Label(title.clone())];
+        let mut entries = vec![match &project {
+            Some(project) => MenuEntry::Heading {
+                leading: glyph(project).into_any_element(),
+                label: format!("{title} · {}", project.name).into(),
+            },
+            None => MenuEntry::Label(title.clone()),
+        }];
         for (action, text) in actions.iter().zip(&labels) {
             let view = view.clone();
             let picked = *action;
@@ -221,6 +249,16 @@ pub(crate) fn delivery_menu<T: EventEmitter<DeliveryButtonsEvent>>(
             }
             entries.push(MenuEntry::Separator);
             entries.push(item.into());
+        }
+        if let Some(label) = &batch {
+            let view = view.clone();
+            entries.push(MenuEntry::Separator);
+            entries.push(
+                MenuItem::new(label.clone(), move |_, cx| {
+                    let _ = view.update(cx, |_, cx| cx.emit(DeliveryButtonsEvent::DeliverProjects));
+                })
+                .into(),
+            );
         }
         entries
     })

@@ -5,6 +5,7 @@ export * from "./catalog.ts";
 export * from "./clayMascot.ts";
 export * from "./delivery.ts";
 export * from "./deliveryStage.ts";
+export * from "./deliveryProjects.ts";
 export * from "./dictation.ts";
 export * from "./effort.ts";
 export * from "./labels.ts";

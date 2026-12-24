@@ -176,6 +176,7 @@ impl Render for CodeColumn {
                 self.root.as_deref(),
                 cx,
             ))
+            .children(super::projects::view::project_list(self, cx))
             .child(body)
     }
 }

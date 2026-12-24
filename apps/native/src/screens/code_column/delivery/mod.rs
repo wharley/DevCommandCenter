@@ -9,8 +9,8 @@
 mod actions;
 mod blocked;
 mod conflicts;
-mod dialogs;
 mod details;
+mod dialogs;
 mod dock;
 #[cfg(test)]
 mod dock_tests;
@@ -24,11 +24,14 @@ mod rail;
 mod request;
 mod requested;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 mod toolbar;
 
 pub use details::DeliveryDetails;
-pub use dock::DockControls;
+pub(super) use dialogs::field;
+pub(super) use dock::failure_reason;
+pub use dock::{DockControls, DockProject};
+pub(super) use draft::DraftField;
 pub(crate) use header::header;
 pub use overlay::DeliveryOverlay;
 pub(crate) use requested::RequestedStep;
@@ -162,7 +165,7 @@ impl CodeColumn {
         resolve_commit_mode(
             &branch,
             self.status.as_ref(),
-            self.delivery.pr.as_ref(),
+            self.current_pr(),
             self.conflicts_ready(),
         )
     }
@@ -206,6 +209,7 @@ impl CodeColumn {
                 if let Some(pr) = read.pull_request {
                     column.delivery.pr = Some(pr);
                 }
+                column.share_read(cx);
                 column.complete_if_merged(cx);
                 if task_changed {
                     column.read_last_turn(cx);

@@ -58,6 +58,18 @@ pub(super) async fn forge(
     )
 }
 
+/// The task's projects, for the phone to deliver one by one.
+pub(super) async fn projects(
+    State(backend): State<Arc<HttpBackend>>,
+    Path(workspace_id): Path<String>,
+) -> Result<Json<Value>, HttpApiError> {
+    ok_json(
+        workspace_delivery::delivery_projects(&backend.workspace, &workspace_id)
+            .await
+            .map_err(classify)?,
+    )
+}
+
 fn body<T: serde::de::DeserializeOwned + Default>(raw: &[u8]) -> Result<T, HttpApiError> {
     if raw.iter().all(u8::is_ascii_whitespace) {
         return Ok(T::default());

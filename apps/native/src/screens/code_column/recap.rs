@@ -44,7 +44,7 @@ impl CodeColumn {
     /// `buildWorkspaceRecap`'s input, as the inspector feeds it.
     fn recap_input(&self) -> WorkspaceRecapInput {
         let (files, additions, deletions) = diff_totals(self.status.as_ref());
-        let pr = self.delivery.pr.as_ref();
+        let pr = self.current_pr();
         let pr_number = pr.and_then(|pr| pr.number);
         let review = &self.review;
         let connected = review.forge.as_ref().map(|forge| forge.connected());

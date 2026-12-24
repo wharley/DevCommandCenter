@@ -9,6 +9,7 @@ use dcc_core::domain::attention::{
 
 use crate::data::git_watch::{GitSnapshot, Watched};
 use crate::data::loader::SidebarData;
+use crate::data::project_delivery::{self, ProjectDelivery, TaskStanding};
 use crate::data::rail::{self, FrozenOrder, TaskSectionId};
 use crate::data::recap::{self, RailMeta, Recap, RecapInput};
 use crate::data::seen::SeenResults;
@@ -95,6 +96,8 @@ pub struct RowGit {
     pub current_branch: String,
     pub recap: Option<Recap>,
     pub meta: Option<RailMeta>,
+    /// Of a multi-project task: the project that most needs the person.
+    pub projects: Option<TaskStanding>,
 }
 
 impl SidebarState {
@@ -117,24 +120,61 @@ impl SidebarState {
         )
     }
 
-    /// The open tasks whose checkout the rail follows.
+    /// The open tasks whose checkout the rail follows, and a finished one
+    /// of several projects while it is on screen: its column lists them.
     pub fn watched(&self) -> Vec<Watched> {
         self.data
             .tasks
             .iter()
-            .filter(|task| task.status.is_selectable())
-            .map(|task| Watched {
-                id: task.id.clone(),
-                root: task
-                    .worktree_path
-                    .clone()
-                    .unwrap_or_else(|| task.root_path.clone()),
-                branch: task.branch.clone(),
-                finished_turn: self
+            .filter(|task| {
+                task.status.is_selectable()
+                    || (!task.members.is_empty()
+                        && self.selected_task_id.as_deref() == Some(task.id.as_str()))
+            })
+            .flat_map(|task| {
+                let finished_turn = self
                     .data
                     .activities
                     .get(&task.id)
-                    .is_some_and(|activity| !activity.is_turn_open()),
+                    .is_some_and(|activity| !activity.is_turn_open());
+                let shown = self.selected_task_id.as_deref() == Some(task.id.as_str());
+                if task.members.is_empty() {
+                    return vec![Watched {
+                        id: task.id.clone(),
+                        root: task
+                            .worktree_path
+                            .clone()
+                            .unwrap_or_else(|| task.root_path.clone()),
+                        branch: task.branch.clone(),
+                        finished_turn,
+                        project: false,
+                        shown,
+                    }];
+                }
+                task.members
+                    .iter()
+                    .map(|member| Watched {
+                        id: member.id.clone(),
+                        root: member.checkout().to_string(),
+                        branch: member.branch.clone(),
+                        finished_turn,
+                        project: true,
+                        shown,
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// Where the delivery of each project of a multi-project task stands.
+    pub fn deliveries(&self, task: &TaskSummary) -> Vec<ProjectDelivery> {
+        task.members
+            .iter()
+            .map(|member| {
+                self.git
+                    .get(&member.id)
+                    .map(|snapshot| project_delivery::of(&member.branch, snapshot))
+                    .unwrap_or_default()
             })
             .collect()
     }
@@ -154,6 +194,12 @@ impl SidebarState {
         };
         if !task.status.is_selectable() {
             return fallback;
+        }
+        if !task.members.is_empty() {
+            return RowGit {
+                projects: project_delivery::of_task(&self.deliveries(task)),
+                ..fallback
+            };
         }
         let Some(snapshot) = self.git.get(&task.id) else {
             return fallback;
@@ -180,7 +226,9 @@ impl SidebarState {
                 has_activity: activity.is_some(),
                 git: snapshot.git.as_ref(),
                 pr: snapshot.pr.as_ref(),
-                committed_vs_base: snapshot.committed_vs_base.unwrap_or(0),
+                committed_vs_base: snapshot
+                    .committed
+                    .map_or(0, |committed| committed.files as usize),
                 pending_delegations: self.pending_reviews(&task.id),
             })
         };
@@ -188,6 +236,7 @@ impl SidebarState {
             current_branch,
             recap,
             meta,
+            projects: None,
         }
     }
 

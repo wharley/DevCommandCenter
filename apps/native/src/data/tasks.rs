@@ -45,6 +45,25 @@ impl TaskStatus {
     }
 }
 
+/// One project of a multi-project task: a task of its own underneath, with
+/// its checkout, branch and pull request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TaskMember {
+    pub id: String,
+    pub project_name: String,
+    /// The project's own checkout.
+    pub root_path: String,
+    pub worktree_path: Option<String>,
+    pub branch: String,
+}
+
+impl TaskMember {
+    /// Where its work is: the worktree, or the project itself without one.
+    pub fn checkout(&self) -> &str {
+        self.worktree_path.as_deref().unwrap_or(&self.root_path)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct TaskSummary {
     pub id: String,
@@ -61,8 +80,8 @@ pub struct TaskSummary {
     pub updated_at: String,
     pub bundle_id: Option<String>,
     pub member_workspace_ids: Vec<String>,
-    pub member_names: Vec<String>,
-    pub member_project_names: Vec<String>,
+    /// The projects of a multi-project task, in its order; empty otherwise.
+    pub members: Vec<TaskMember>,
     pub context_folders: Vec<String>,
 }
 
@@ -85,8 +104,7 @@ impl TaskSummary {
             updated_at: "2026-10-23T15:00:00Z".into(),
             bundle_id: None,
             member_workspace_ids: vec![],
-            member_names: vec![],
-            member_project_names: vec![],
+            members: vec![],
             context_folders: vec![],
         }
     }
@@ -133,8 +151,7 @@ impl TaskSummary {
             updated_at: workspace.updated_at.clone(),
             bundle_id: None,
             member_workspace_ids: Vec::new(),
-            member_names: Vec::new(),
-            member_project_names: Vec::new(),
+            members: Vec::new(),
             context_folders,
         }
     }
@@ -264,19 +281,20 @@ pub fn fold_bundles(
                 .collect();
             task.name = bundle.bundle.name.clone();
             task.bundle_id = Some(bundle.bundle.id.0.clone());
-            task.member_names = members
-                .iter()
-                .filter_map(|id| by_id.get(id.as_str()).map(|member| member.name.clone()))
-                .collect();
-            task.member_project_names = members
+            task.members = members
                 .iter()
                 .filter_map(|id| by_id.get(id.as_str()))
-                .filter_map(|member| {
-                    projects
+                .map(|member| TaskMember {
+                    id: member.id.clone(),
+                    project_name: projects
                         .iter()
                         .find(|project| project.root_path == member.root_path)
                         .map(|project| project.display_name.clone())
                         .or_else(|| path_leaf(&member.root_path))
+                        .unwrap_or_else(|| member.name.clone()),
+                    root_path: member.root_path.clone(),
+                    worktree_path: member.worktree_path.clone(),
+                    branch: member.branch.clone(),
                 })
                 .collect();
             task.member_workspace_ids = members;

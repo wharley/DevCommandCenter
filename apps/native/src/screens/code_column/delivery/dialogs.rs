@@ -18,7 +18,7 @@ use crate::ui::{Button, ButtonSize, ButtonVariant, Dialog, dialog_footer, dialog
 
 /// shadcn's `Input` (one line, 36px) or `Textarea` (`min-h-*`), in
 /// monospace at 12px for a commit.
-pub(super) fn field(
+pub(in crate::screens::code_column) fn field(
     child: AnyElement,
     focus: &FocusHandle,
     min_height: Option<f32>,
@@ -322,5 +322,6 @@ pub(super) fn dialogs(
         .chain(confirm(column, cx))
         .chain(super::request::request_dialog(column, window, cx))
         .chain(super::blocked::blocked_dialog(column, window, cx))
+        .chain(super::super::projects::batch_dialog(column, window, cx))
         .collect()
 }

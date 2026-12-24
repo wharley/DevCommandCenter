@@ -136,6 +136,7 @@ pub mod pr_review_pick;
 pub mod pr_review_requests;
 pub mod pr_reviews_running;
 pub mod pr_since_review;
+pub mod project_delivery;
 pub mod project_logo;
 pub mod prompt;
 pub mod provider_accounts;

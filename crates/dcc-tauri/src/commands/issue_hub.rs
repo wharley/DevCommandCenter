@@ -300,19 +300,6 @@ pub async fn workspace_id_at(db_path: &std::path::Path, root: &str) -> Option<St
         .map(|workspace| workspace.id.0)
 }
 
-/// The branch a task's first push creates: its issue's, else from its title.
-pub async fn preferred_branch_at(
-    db_path: &std::path::Path,
-    root: &str,
-    title: Option<&str>,
-) -> Option<String> {
-    let issue = match workspace_id_at(db_path, root).await {
-        Some(id) => issue_branch(db_path, &id),
-        None => None,
-    };
-    issue.or_else(|| super::workspace_support::preferred_workspace_branch_name(title))
-}
-
 /// The pull request's description for a task started from an issue: what
 /// the person wrote, else what `gh --fill` would write from the commits,
 /// ending with "Closes #N". `None` keeps `gh`'s own fill (no issue).

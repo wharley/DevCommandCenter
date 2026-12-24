@@ -141,7 +141,8 @@ impl CodeColumn {
     fn start_review(&mut self, delegation: Reviewable, from_child: bool, cx: &mut Context<Self>) {
         let parent_root = match &self.delegation_review {
             Some(review) => review.parent_root.clone(),
-            None => match self.root.clone() {
+            // The delegation belongs to the conversation's project.
+            None => match self.projects.task_root.clone().or(self.root.clone()) {
                 Some(root) => root,
                 None => return,
             },

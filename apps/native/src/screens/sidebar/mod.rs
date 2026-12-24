@@ -9,10 +9,10 @@ mod agents;
 mod browser_badge;
 pub use agent_tasks::{AgentAtWork, RunningTask};
 pub use agents::AgentPageData;
+mod app_rail;
 mod arrival;
 mod attention;
 mod child_task_row;
-mod app_rail;
 mod dialogs;
 mod disk_usage;
 mod empty;
@@ -21,19 +21,19 @@ mod hand_to;
 mod header;
 mod identity_card;
 mod inbox;
-mod labels;
+pub(crate) mod labels;
 pub use labels::reason_label;
+pub(crate) mod deliverable;
 mod list;
 pub mod mascot;
-pub(crate) mod deliverable;
-pub(crate) mod pr_ask;
-pub(crate) mod merged;
 mod memory_watch;
+pub(crate) mod merged;
 mod meta_chips;
 mod navigation;
 #[cfg(test)]
 mod open_tests;
 mod piece;
+pub(crate) mod pr_ask;
 mod project_menu;
 #[cfg(test)]
 mod rail_tests;
@@ -41,13 +41,16 @@ mod repo_picker;
 mod row;
 mod row_actions;
 mod row_status;
+#[cfg(test)]
+mod row_tests;
 mod running;
 mod sections;
 mod skills_count;
 pub mod state;
 pub(crate) mod task_checkout;
-pub(crate) mod turn_ends;
+mod task_projects;
 mod tasks_header;
+pub(crate) mod turn_ends;
 mod usage_rings;
 
 pub use app_rail::{Area, RAIL_WIDTH};
@@ -303,17 +306,25 @@ impl Sidebar {
                 if !foreground {
                     continue;
                 }
-                let path = db_path.clone();
-                let now = time::now_ms();
-                let cache = cx
-                    .background_executor()
-                    .spawn(async move { git_watch::refresh(&path, &watched, cache, now) })
-                    .await;
-                if this
-                    .update(cx, |sidebar, cx| sidebar.apply_git(cache, cx))
-                    .is_err()
-                {
-                    return;
+                // The projects of the open task first: their list is on
+                // screen, and a pass over every task may take long.
+                let mut cache = cache;
+                for only_shown in [true, false] {
+                    let (path, watched) = (db_path.clone(), watched.clone());
+                    let now = time::now_ms();
+                    cache = cx
+                        .background_executor()
+                        .spawn(async move {
+                            git_watch::refresh(&path, &watched, only_shown, cache, now)
+                        })
+                        .await;
+                    let read = cache.clone();
+                    if this
+                        .update(cx, |sidebar, cx| sidebar.apply_git(read, cx))
+                        .is_err()
+                    {
+                        return;
+                    }
                 }
             }
         })
@@ -324,15 +335,22 @@ impl Sidebar {
         cache: HashMap<String, git_watch::GitSnapshot>,
         cx: &mut Context<Self>,
     ) {
-        let open: Vec<String> = self
+        let open: Vec<git_watch::Open> = self
             .state
             .data
             .tasks
             .iter()
             .filter(|task| task.status.is_selectable())
-            .map(|task| task.id.clone())
+            .map(|task| git_watch::Open {
+                task: task.id.clone(),
+                projects: match task.members.as_slice() {
+                    [] => vec![task.id.clone()],
+                    members => members.iter().map(|member| member.id.clone()).collect(),
+                },
+            })
             .collect();
         let state = &mut self.state;
+        let cache = git_watch::newest(&state.git, cache);
         let blockers = git_watch::blockers(
             &open,
             &cache,
@@ -626,12 +644,20 @@ impl Sidebar {
 
     /// The project a task belongs to (`repositoriesBySourceKey`).
     pub(crate) fn project_for(&self, task: &TaskSummary) -> Option<&Project> {
-        let root = task.root_path.trim();
+        self.project_at(&task.root_path)
+    }
+
+    /// The project whose checkout this is.
+    pub(crate) fn project_at(&self, root: &str) -> Option<&Project> {
+        let root = root.trim();
         if root.is_empty() {
             return None;
         }
         let projects = &self.state.data.projects;
-        if let Some(project) = projects.iter().find(|project| project.root_path.trim() == root) {
+        if let Some(project) = projects
+            .iter()
+            .find(|project| project.root_path.trim() == root)
+        {
             return Some(project);
         }
         // A task of another machine: this Mac's project of the same remote,

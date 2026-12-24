@@ -174,8 +174,7 @@ mod tests {
             updated_at: "2026-10-23T12:00:00Z".into(),
             bundle_id: None,
             member_workspace_ids: vec![],
-            member_names: vec![],
-            member_project_names: vec![],
+            members: vec![],
             context_folders: vec![],
         }
     }

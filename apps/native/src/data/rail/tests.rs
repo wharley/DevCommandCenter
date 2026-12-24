@@ -28,8 +28,7 @@ fn task(id: &str, created_at: &str) -> TaskSummary {
         updated_at: created_at.into(),
         bundle_id: None,
         member_workspace_ids: vec![],
-        member_names: vec![],
-        member_project_names: vec![],
+        members: vec![],
         context_folders: vec![],
     }
 }

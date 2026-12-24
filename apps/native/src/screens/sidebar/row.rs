@@ -39,9 +39,17 @@ pub fn render(
     let running = activity.is_some_and(|activity| activity.is_running());
     let unseen = sidebar.unseen_results.contains(task_id);
     let title = task.display_title();
-    let project_name = project
-        .as_ref()
-        .map(|project| project.display_name.clone())
+    let several = task.members.len() > 1;
+    let names = several.then(|| {
+        let names: Vec<&str> = task
+            .members
+            .iter()
+            .map(|member| member.project_name.as_str())
+            .collect();
+        names.join(", ")
+    });
+    let project_name = names
+        .or_else(|| project.as_ref().map(|project| project.display_name.clone()))
         .or_else(|| path_leaf(&task.root_path));
     // A task of another machine: where it runs comes first, never cut
     // (`docs/mockups/tarefa-na-maquina.html`, screen 1, local).
@@ -80,7 +88,6 @@ pub fn render(
                 .as_ref()
                 .is_none_or(|meta| meta.pr_number.is_none())
         });
-    let member_count = task.member_workspace_ids.len();
     let pinned = task.pinned_at.is_some();
     let terminals = sidebar.active_terminals(task_id);
     let in_browser = sidebar.agent_in_browser(task_id);
@@ -138,25 +145,6 @@ pub fn render(
         .group_hover(ROW_GROUP, move |style| style.pr(px(inset)))
         .when(renaming.is_some(), |line| line.pr(px(inset)))
         .child(title_element)
-        .when(member_count > 1, |line| {
-            line.child(
-                div()
-                    .flex()
-                    .flex_shrink_0()
-                    .items_center()
-                    .gap(px(2.0))
-                    .h(px(16.0))
-                    .px(px(6.0))
-                    .rounded_full()
-                    .bg(colors.foreground.opacity(0.08))
-                    .text_size(px(9.5))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .font_features(tabular_nums())
-                    .text_color(muted)
-                    .child(Icon::new("layers").size(10.0))
-                    .child(member_count.to_string()),
-            )
-        })
         .when(pinned, |line| {
             line.child(
                 Icon::new("pin")
@@ -196,6 +184,7 @@ pub fn render(
         .gap(px(8.0))
         .child(
             div()
+                .debug_selector(|| "task-row-detail".into())
                 .flex()
                 .min_w_0()
                 .items_center()
@@ -213,12 +202,26 @@ pub fn render(
                     )
                     .child(div().flex_shrink_0().opacity(0.4).child("·"))
                 })
+                .when(several, |line| {
+                    line.child(
+                        div()
+                            .flex()
+                            .flex_shrink_0()
+                            .items_center()
+                            .gap(px(2.0))
+                            .text_color(colors.foreground)
+                            .font_features(tabular_nums())
+                            .child(Icon::new("layers").size(11.0))
+                            .child(task.members.len().to_string()),
+                    )
+                })
                 .when_some(project_name, |line, name| {
                     line.child(
                         div()
                             .min_w(px(40.0))
-                            .max_w(gpui::relative(0.45))
-                            .flex_shrink(1.0)
+                            .when(!several, |name| name.max_w(gpui::relative(0.45)))
+                            // Several names are cut before the state is.
+                            .flex_shrink(if several { 1000.0 } else { 1.0 })
                             .truncate()
                             .child(SharedString::from(name)),
                     )
@@ -244,7 +247,7 @@ pub fn render(
                     agent_step,
                     cx,
                 ))
-                .children(state_line),
+                .children(state_line.map(|state| div().min_w_0().child(state))),
         )
         .children(chips);
 

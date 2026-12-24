@@ -60,6 +60,7 @@ mod browser_kept_tests;
 #[cfg(test)]
 mod tests;
 mod task_face;
+mod task_projects;
 mod thread_reply;
 mod usage;
 
@@ -307,6 +308,7 @@ impl Shell {
             this.new_task.update(cx, |new_task, cx| {
                 new_task.set_projects(&projects, &linked, cx)
             });
+            this.sync_projects(cx);
             this.sync_session_agents(cx);
             this.sync_task_face(cx);
             // What the server wrote (`agent_clock`): its runs, a routine to announce.
@@ -414,13 +416,12 @@ impl Shell {
             this.browser_task_changed(task_id.as_deref(), cx);
             #[cfg(target_os = "macos")]
             this.device_task_changed(cx);
-            this.terminal
-                .update(cx, |dock, cx| dock.set_place(place, cx));
             this.code_column.update(cx, |column, cx| {
                 column.set_root(root, cx);
                 column.set_reviews(session, waiting, cx);
                 column.set_conversation_state(running, pending, cx);
             });
+            this.sync_projects(cx);
         });
         let (browser_approvals, approval_subscriptions) =
             browser_opens::new_approvals(&sidebar, &conversation, window, cx);
@@ -582,7 +583,8 @@ impl Shell {
     ) {
         match event {
             StageEvent::Annotate(request) => {
-                self.open_annotation(request.clone(), true, window, cx)
+                let root = self.stage.read(cx).content_root().map(str::to_string);
+                self.open_annotation(request.clone(), root, true, window, cx)
             }
             StageEvent::ThreadToAgent {
                 annotation,
@@ -723,7 +725,8 @@ impl Shell {
             }
             CodeColumnEvent::OpenQuickOpen => self.open_quick_open(window, cx),
             CodeColumnEvent::Annotate(request) => {
-                self.open_annotation(request.clone(), false, window, cx)
+                let root = self.code_column.read(cx).root.clone();
+                self.open_annotation(request.clone(), root, false, window, cx)
             }
             CodeColumnEvent::OpenMergeResolver(request) => {
                 self.open_merge_resolver(request.clone(), cx)
@@ -743,12 +746,15 @@ impl Shell {
                 // Mentioning a file is writing to the agent: the Chat comes forward.
                 self.stage.update(cx, |stage, cx| stage.show_chat(cx));
                 let composer = self.conversation.read(cx).composer.clone();
-                composer.update(cx, |composer, cx| composer.mention_file(path, window, cx));
+                let root = self.code_column.read(cx).root.clone();
+                let path = self.agent_path(root.as_deref(), path, cx);
+                composer.update(cx, |composer, cx| composer.mention_file(&path, window, cx));
             }
             CodeColumnEvent::AskAgent { prompt, delivered } => {
                 let composer = self.conversation.read(cx).composer.clone();
+                let prompt = self.ask_in_project(prompt, cx);
                 let sent =
-                    composer.update(cx, |composer, cx| composer.append_text(prompt, window, cx));
+                    composer.update(cx, |composer, cx| composer.append_text(&prompt, window, cx));
                 if sent {
                     crate::ui::Toaster::success(delivered.clone(), cx);
                 }

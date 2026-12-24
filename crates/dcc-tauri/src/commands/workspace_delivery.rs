@@ -17,7 +17,10 @@
 use std::path::Path;
 
 use dcc_core::{
-    domain::workspace::{Workspace, WorkspaceId, WorkspaceState},
+    domain::{
+        workspace::{Workspace, WorkspaceId, WorkspaceState},
+        workspace_bundle::WorkspaceBundleState,
+    },
     ports::WorkspaceRepo,
 };
 use dcc_infra::db::SqliteWorkspaceRepo;
@@ -33,8 +36,9 @@ use crate::{
             workspace_pipeline_status_with_state, workspace_pr_status_with_state,
             WorkspacePipelineStatusInput, WorkspacePrStatusInput, WorkspacePrStatusOutput,
         },
+        task_projects,
         workspace_commands::{
-            archive_workspace_with_state, complete_workspace_with_state,
+            archive_workspace_with_state, checkpoint_completed, complete_workspace_with_state,
             derive_staged_commit_subject, workspace_delivery_recovery_execute_with_state,
             workspace_git_branch_diff_with_state, workspace_git_commit_push_with_state,
             workspace_git_commit_suggestion_with_state, workspace_git_commit_with_state,
@@ -195,6 +199,10 @@ pub struct DeliveryRequestInput {
     pub include_local_changes: bool,
     #[serde(default)]
     pub changes_token: Option<String>,
+    /// The commit the person reviewed, to make and send first (a delivery
+    /// of several projects): the checks run once for both.
+    #[serde(default)]
+    pub commit: Option<DeliveryReviewedCommitInput>,
 }
 
 pub(crate) struct Target {
@@ -629,6 +637,16 @@ pub async fn delivery_commit_reviewed(
     if input.push {
         run_before_push_checks(state, &target.root).await?;
     }
+    commit_reviewed(state, &target, &status, input).await
+}
+
+/// The reviewed commit, its checks already run.
+async fn commit_reviewed(
+    state: &WorkspaceCommandState,
+    target: &Target,
+    status: &WorkspaceGitStatusOutput,
+    input: DeliveryReviewedCommitInput,
+) -> Result<(), DeliveryError> {
     // The person's own selection stays; nothing staged stages everything.
     if status.staged.is_empty() {
         workspace_git_stage_all_with_state(
@@ -814,7 +832,10 @@ pub async fn delivery_create_request(
     // Creating a request also pushes the branch: the checks run even when
     // local files are left out.
     run_before_push_checks(state, &target.root).await?;
-    if input.include_local_changes && has_local {
+    if let Some(commit) = input.commit {
+        let commit = DeliveryReviewedCommitInput { push: true, ..commit };
+        commit_reviewed(state, &target, &status, commit).await?;
+    } else if input.include_local_changes && has_local {
         let (subject, staged_fingerprint) =
             stage_and_suggest(state, sessions, &target.root, &status).await?;
         if let Err(error) = workspace_git_commit_push_with_state(
@@ -845,16 +866,14 @@ pub async fn delivery_create_request(
     .await?)
 }
 
+/// Completes the task; one of several projects completes the whole task.
 pub async fn delivery_complete(state: &WorkspaceCommandState, workspace_id: &str) -> Result<(), DeliveryError> {
-    // Unknown ids are refused by the command itself; check first for a 404.
-    let repo = SqliteWorkspaceRepo::open(&state.db_path).map_err(|error| error.to_string())?;
-    if repo
-        .get_workspace(&WorkspaceId(workspace_id.to_string()))
-        .await
-        .map_err(|error| error.to_string())?
-        .is_none()
+    let repo = known_workspace(state, workspace_id).await?;
+    if let Some(projects) =
+        task_projects::set_task_state(&repo, workspace_id, WorkspaceBundleState::Completed).await?
     {
-        return Err(DeliveryError::NotFound("Workspace não encontrado.".into()));
+        checkpoint_completed(state, projects);
+        return Ok(());
     }
     complete_workspace_with_state(
         state,
@@ -866,15 +885,14 @@ pub async fn delivery_complete(state: &WorkspaceCommandState, workspace_id: &str
     .map_err(DeliveryError::Invalid)
 }
 
+/// Puts the task on hold; one of several projects takes the whole task.
 pub async fn delivery_archive(state: &WorkspaceCommandState, workspace_id: &str) -> Result<(), DeliveryError> {
-    let repo = SqliteWorkspaceRepo::open(&state.db_path).map_err(|error| error.to_string())?;
-    if repo
-        .get_workspace(&WorkspaceId(workspace_id.to_string()))
-        .await
-        .map_err(|error| error.to_string())?
-        .is_none()
+    let repo = known_workspace(state, workspace_id).await?;
+    if task_projects::set_task_state(&repo, workspace_id, WorkspaceBundleState::Archived)
+        .await?
+        .is_some()
     {
-        return Err(DeliveryError::NotFound("Workspace não encontrado.".into()));
+        return Ok(());
     }
     archive_workspace_with_state(
         state,
@@ -884,6 +902,33 @@ pub async fn delivery_archive(state: &WorkspaceCommandState, workspace_id: &str)
     )
     .await
     .map_err(DeliveryError::Invalid)
+}
+
+/// The projects of a multi-project task, to deliver one by one; none for a
+/// task of one project.
+pub async fn delivery_projects(
+    state: &WorkspaceCommandState,
+    workspace_id: &str,
+) -> Result<Vec<task_projects::TaskProject>, DeliveryError> {
+    let repo = known_workspace(state, workspace_id).await?;
+    Ok(task_projects::projects(&repo, workspace_id).await?)
+}
+
+/// Unknown ids are refused by the commands themselves; checked first for a 404.
+async fn known_workspace(
+    state: &WorkspaceCommandState,
+    workspace_id: &str,
+) -> Result<SqliteWorkspaceRepo, DeliveryError> {
+    let repo = SqliteWorkspaceRepo::open(&state.db_path).map_err(|error| error.to_string())?;
+    if repo
+        .get_workspace(&WorkspaceId(workspace_id.to_string()))
+        .await
+        .map_err(|error| error.to_string())?
+        .is_none()
+    {
+        return Err(DeliveryError::NotFound("Workspace não encontrado.".into()));
+    }
+    Ok(repo)
 }
 
 #[cfg(test)]

@@ -918,18 +918,18 @@ impl DesktopApi {
         workspace_id: &str,
         input: &RequestInput,
     ) -> Result<(), ApiError> {
-        self.delivery(
-            workspace_id,
-            "request",
-            &json!({
-                "title": input.title,
-                "body": input.body,
-                "draft": input.draft,
-                "includeLocalChanges": input.changes_token.is_some(),
-                "changesToken": input.changes_token,
-            }),
-        )
-        .map(|_| ())
+        let mut body = json!({
+            "title": input.title,
+            "body": input.body,
+            "draft": input.draft,
+            "includeLocalChanges": input.changes_token.is_some(),
+            "changesToken": input.changes_token,
+        });
+        // Only when asked: a machine with an older DCC refuses the field.
+        if let Some(commit) = &input.commit {
+            body["commit"] = json!(commit);
+        }
+        self.delivery(workspace_id, "request", &body).map(|_| ())
     }
 
     /// The token that guards committing the task's local changes now.
@@ -1458,6 +1458,19 @@ pub struct RequestInput {
     pub body: Option<String>,
     pub draft: bool,
     pub changes_token: Option<String>,
+    /// The reviewed commit to make and send first.
+    pub commit: Option<ReviewedCommit>,
+}
+
+/// A commit as the person reviewed it: its message over the staged
+/// snapshot they saw.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewedCommit {
+    pub message: String,
+    pub body: Option<String>,
+    pub staged_fingerprint: String,
+    pub push: bool,
 }
 
 /// `WorkspaceChangeRequestContextOutput`

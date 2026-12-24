@@ -30,6 +30,8 @@ pub struct ResolvedChangeRequestStatus {
     pub merge_state_status: Option<String>,
     /// Whether a check failed, when the forge said which checks ran.
     pub checks_failing: Option<bool>,
+    /// The commit it was read at: what the request carries.
+    pub head_sha: Option<String>,
 }
 
 /// Whether any check of a GitHub `statusCheckRollup` failed (the conclusions
@@ -174,6 +176,10 @@ pub fn resolve_workspace_change_request_status(
                     .get("web_url")
                     .and_then(|value| value.as_str())
                     .map(ToString::to_string),
+                head_sha: raw_mr
+                    .get("sha")
+                    .and_then(|value| value.as_str())
+                    .map(ToString::to_string),
                 head_branch: raw_mr
                     .get("source_branch")
                     .and_then(|value| value.as_str())
@@ -235,6 +241,10 @@ pub fn resolve_workspace_change_request_status(
                     .map(ToString::to_string),
                 url: raw_pr
                     .get("url")
+                    .and_then(|value| value.as_str())
+                    .map(ToString::to_string),
+                head_sha: raw_pr
+                    .get("headRefOid")
                     .and_then(|value| value.as_str())
                     .map(ToString::to_string),
                 head_branch: raw_pr

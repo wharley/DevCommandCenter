@@ -16,7 +16,7 @@ use crate::{
         WorkspaceChangeRequestCreateInput, WorkspaceGitPushInput,
     },
     commands::workspace_support::{
-        ensure_pushable_branch, find_workspace_by_root,
+        find_workspace_by_root,
         preflight_workspace_root, resolve_branch_diff_base, resolve_current_branch_name,
         resolve_current_commit_sha, resolve_workspace_target_branch, workspace_branch_hints,
     },
@@ -69,8 +69,11 @@ pub(crate) async fn workspace_change_request_title(
     };
     let session_repo =
         SqliteSessionRepo::open(&state.db_path).map_err(|error| error.to_string())?;
+    let conversation =
+        crate::commands::task_projects::conversation_workspace(&workspace_repo, &workspace.id)
+            .await?;
     let sessions = session_repo
-        .list_workspace_sessions(&workspace.id)
+        .list_workspace_sessions(&conversation)
         .map_err(|error| error.to_string())?;
     Ok(preferred_change_request_title(
         workspace.name.as_deref(),
@@ -986,14 +989,16 @@ pub async fn workspace_change_request_create_with_state(
         .map(ToString::to_string)
         .or(workspace_change_request_title(&state, root).await?);
     let preferred_branch =
-        super::issue_hub::preferred_branch_at(&state.db_path, root, title.as_deref()).await;
+        super::task_branch::preferred_at(&state.db_path, root, title.as_deref()).await;
     let head_branch = if let Some(source) = source.as_ref() {
         source.head_branch.clone()
     } else {
-        ensure_pushable_branch(
+        super::task_branch::ensure(
+            &state.db_path,
             root,
             protected_branch.as_deref(),
             preferred_branch.as_deref(),
+            input.forge_login.as_deref(),
         )?
     };
     let base_branch = if let Some(source) = source.as_ref() {
@@ -1065,14 +1070,16 @@ pub async fn workspace_change_request_context_with_state(
     let protected_branch = resolve_workspace_target_branch(&state, root).await;
     let title = workspace_change_request_title(&state, root).await?;
     let preferred_branch =
-        super::issue_hub::preferred_branch_at(&state.db_path, root, title.as_deref()).await;
+        super::task_branch::preferred_at(&state.db_path, root, title.as_deref()).await;
     let head_branch = if let Some(source) = source.as_ref() {
         source.head_branch.clone()
     } else {
-        ensure_pushable_branch(
+        super::task_branch::ensure(
+            &state.db_path,
             root,
             protected_branch.as_deref(),
             preferred_branch.as_deref(),
+            input.forge_login.as_deref(),
         )?
     };
     let base_branch = if let Some(source) = source.as_ref() {

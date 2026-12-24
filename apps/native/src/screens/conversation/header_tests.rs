@@ -271,6 +271,7 @@ fn the_delivery_controls_count_and_pick_a_step(cx: &mut TestAppContext) {
             sink.borrow_mut().push(match event {
                 DeliveryButtonsEvent::ReviewChanges => "review-changes",
                 DeliveryButtonsEvent::Run(_) => "run-delivery",
+                DeliveryButtonsEvent::DeliverProjects => "deliver-projects",
                 DeliveryButtonsEvent::AskReviewer(_) => "ask-reviewer",
             })
         })
@@ -283,6 +284,8 @@ fn the_delivery_controls_count_and_pick_a_step(cx: &mut TestAppContext) {
             busy: false,
             loading: false,
             request_label: "PR",
+            project: None,
+            batch: None,
             reviewer: None,
         };
         buttons.set(Some(controls), cx);
@@ -304,6 +307,8 @@ fn the_delivery_controls_count_and_pick_a_step(cx: &mut TestAppContext) {
             busy: false,
             loading: false,
             request_label: "PR",
+            project: None,
+            batch: None,
             reviewer: None,
         };
         buttons.set(Some(controls), cx);
@@ -319,6 +324,8 @@ fn the_delivery_controls_count_and_pick_a_step(cx: &mut TestAppContext) {
             busy: false,
             loading: false,
             request_label: "PR",
+            project: None,
+            batch: None,
             reviewer: Some(crate::screens::conversation::header::task_team::ReviewAsk {
                 agent_id: "rev".into(),
                 name: "Revisor".into(),

@@ -9,11 +9,14 @@ use gpui::{AnyElement, App, Hsla, SharedString, div, prelude::*, px};
 use super::labels::{activity_time, amber_text, emerald_text, sky_text, violet_text};
 use super::state::RowGit;
 use crate::data::activity::TaskActivity;
+use crate::data::delivery_rail::Standing;
+use crate::data::project_delivery::TaskStanding;
 use crate::data::rail::is_snoozed;
 use crate::data::recap::{Recap, RecapTone, next_action_key};
 use crate::data::tasks::{TaskStatus, TaskSummary};
 use crate::data::time::parse_ms;
 use crate::i18n::{Args, Locale, Translate};
+use crate::screens::code_column::projects::view::{standing_color, standing_text};
 use crate::theme::ActiveTheme;
 use crate::theme::tailwind as tw;
 use crate::ui::Icon;
@@ -51,13 +54,42 @@ fn tone_color(tone: RecapTone, cx: &App) -> Hsla {
     }
 }
 
+/// "3 para commitar", "PR #41 · checks rodando", "2 PRs": what most needs
+/// the person among the task's projects.
+fn projects_standing(standing: &TaskStanding, cx: &App) -> AnyElement {
+    let (text, color) = match standing {
+        TaskStanding::Requests { count, label } => (
+            SharedString::from(format!("{count} {label}s")),
+            emerald_text(cx),
+        ),
+        TaskStanding::One(delivery) => {
+            let short = match delivery.standing {
+                Some(Standing::ToCommit) => Some("sidebar.projects.toCommit"),
+                Some(Standing::ToPush) => Some("sidebar.projects.toPush"),
+                _ => None,
+            };
+            let text = match short {
+                Some(key) => cx.t_with(key, &Args::count(i64::from(delivery.count))),
+                None => standing_text(delivery, cx),
+            };
+            (text, standing_color(delivery, cx))
+        }
+    };
+    div()
+        .debug_selector(|| "task-row-projects".into())
+        .truncate()
+        .text_color(color)
+        .child(text)
+        .into_any_element()
+}
+
 /// The state slot, in the desktop's order: snooze, workspace status, usage
 /// limit, the next action between turns, the agent's state, the branch.
 pub fn status(row: &RowContext, cx: &App) -> Option<AnyElement> {
     let task = row.task;
     let colors = &cx.theme().colors;
     let recap = row.git.recap.as_ref();
-    let has_recap = recap.is_some();
+    let has_recap = recap.is_some() || row.git.projects.is_some();
     let priority_status = task.status == TaskStatus::Initializing
         || (task.status == TaskStatus::SetupPending && !has_recap);
     let state = row.activity.map(|activity| activity.activity.state);
@@ -139,6 +171,9 @@ pub fn status(row: &RowContext, cx: &App) -> Option<AnyElement> {
                     | AgentActivityState::UsageLimited
             )
         );
+    if shows_next_action && let Some(standing) = &row.git.projects {
+        return Some(projects_standing(standing, cx));
+    }
     if shows_next_action && let (Some(text), Some(recap)) = (next_action, recap) {
         return Some(
             div()

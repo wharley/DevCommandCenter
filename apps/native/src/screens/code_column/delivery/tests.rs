@@ -15,14 +15,14 @@ use crate::test_support::{fake_desktop_routes, git, git_checkout, task_database}
 use crate::theme::{Theme, ThemePreference};
 use crate::ui::Toaster;
 
-pub(super) struct Setup {
+pub(in crate::screens::code_column) struct Setup {
     _db: tempfile::TempDir,
     server: std::thread::JoinHandle<Vec<(String, String)>>,
 }
 
 /// The column on "Mudanças" over `root`, its task in a database of its
 /// own, the desktop answering each step's route in turn.
-pub(super) fn open<'a>(
+pub(in crate::screens::code_column) fn open<'a>(
     cx: &'a mut TestAppContext,
     root: &std::path::Path,
     worktree: Option<&std::path::Path>,
@@ -66,7 +66,7 @@ const PUSH: &str = "/api/v1/workspaces/w-1/delivery/push";
 const SYNC: &str = "/api/v1/workspaces/w-1/delivery/sync-base";
 const PULL: &str = "/api/v1/workspaces/w-1/delivery/pull";
 
-pub(super) fn requests(setup: Setup) -> Vec<(String, Value)> {
+pub(in crate::screens::code_column) fn requests(setup: Setup) -> Vec<(String, Value)> {
     setup
         .server
         .join()

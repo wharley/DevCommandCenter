@@ -104,7 +104,7 @@ fn project_label(sidebar: &Sidebar, item: &AttentionItem, cx: &Context<Sidebar>)
         return String::new();
     };
     let mut members: Vec<&str> = Vec::new();
-    for name in &task.member_project_names {
+    for name in task.members.iter().map(|member| &member.project_name) {
         if !members.contains(&name.as_str()) {
             members.push(name);
         }

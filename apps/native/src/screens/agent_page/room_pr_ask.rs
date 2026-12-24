@@ -165,6 +165,7 @@ impl TeamRoom {
                             body: None,
                             draft: false,
                             changes_token: Some(token),
+                            commit: None,
                         },
                     )
                 })

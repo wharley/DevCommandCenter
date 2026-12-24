@@ -1329,7 +1329,13 @@
     "machineAway": "Offline",
     "machineConnecting": "Connecting…",
     "machineConnectingLower": "connecting…",
-    "machineOn": "connected"
+    "machineOn": "connected",
+    "projects": {
+      "toCommit_one": "{{count}} to commit",
+      "toCommit_other": "{{count}} to commit",
+      "toPush_one": "{{count}} to push",
+      "toPush_other": "{{count}} to push"
+    }
   },
   "projectEditor": {
     "title": "Edit project",
@@ -1939,43 +1945,7 @@
     "toastCreateError": "Failed to create task"
   },
   "workspaceScope": {
-    "projects": "Showing",
-    "localBadge_one": "{{count}} project · local",
-    "localBadge_other": "{{count}} projects · local",
-    "localHint": "No worktree: the agent edits these projects' checkouts. Deliver each project from the Changes tab; Undo does not cover this task yet.",
-    "authorizedCount": "{{count}} authorized",
-    "providerUnsupported": "{{provider}} does not offer isolated multi-workspace support in DCC yet. Choose Codex, Claude, Cursor, or Gemini.",
-    "delivery": {
-      "action_one": "Deliver in {{count}} project",
-      "action_other": "Deliver in {{count}} projects",
-      "complete": "Delivered",
-      "checking": "Checking",
-      "title": "Deliver changed projects",
-      "description": "DCC will include all local changes, run required checks and, for each project below, commit, push, and create or update its PR. Each repository has its own result.",
-      "reviewDescription": "Review the commit message for each changed repository. DCC will revalidate the exact staged snapshot before committing, then push and create or update each PR.",
-      "resultDescription": "Delivery does not simulate a transaction across repositories: review what completed, was skipped, or was blocked for each project.",
-      "preparing": "Preparing commit reviews…",
-      "preparingDescription": "DCC is staging each project's local changes and preparing a separate, editable commit suggestion.",
-      "preparingHint": "No commit or push happens during this step.",
-      "preparationUnavailable": "Commit review preparation is unavailable for this workspace.",
-      "commitSubject": "Commit message",
-      "commitBody": "Commit body (optional)",
-      "stagedFiles_one": "Based on {{count}} staged file",
-      "stagedFiles_other": "Based on {{count}} staged files",
-      "actions": {
-        "commit-and-push": "Commit and push",
-        "push": "Push only",
-        "request": "Create PR only",
-        "no-changes": "No changes",
-        "blocked": "Needs attention"
-      },
-      "running": "Delivering one project at a time…",
-      "confirm": "Deliver {{count}}",
-      "confirmReviewed": "Confirm and deliver {{count}}",
-      "cancel": "Cancel",
-      "close": "Close",
-      "openRequest": "Open PR"
-    }
+    "providerUnsupported": "{{provider}} does not offer isolated multi-workspace support in DCC yet. Choose Codex, Claude, Cursor, or Gemini."
   },
   "splash": {
     "initializing": "Initializing workspace…"
@@ -4840,7 +4810,7 @@
         "steps": [
           "To always bring the same folders, open [Edit project] and add them under [Linked folders]. Git repositories become projects of the task; folders without Git (docs, specs) join as context only, with no diff and no Undo. Every [New task] in that project comes with them; uncheck [Linked folders] to skip them this time.",
           "For a one-off task, pick the project in [New task] and use [Add project] under [Also in this task]. The project you picked is the primary; click a project in the list to remove it from this task.",
-          "With another project besides the primary, the task becomes multi-project. In [Showing], switch the project that [Changes], the terminal and delivery show.",
+          "With another project besides the primary, the task becomes multi-project. The list at the top of the code column says where each delivery stands: click a project and [Changes], the delivery and a new terminal become its own. With worktrees and two or more to deliver, the button on the list commits, pushes and opens the PR of each one, in order. The task completes when every project that changed is merged.",
           "To undo a turn, use the turn Undo: it checks every project first and restores one at a time, showing each project's result."
         ],
         "prompt": "Add the birthDate field to the contract in api-core and consume it in the profile form in web-app. Keep compatibility with old clients.",
@@ -6370,6 +6340,64 @@
       "ahead_other": "{{count}} ahead of {{base}}",
       "toSend_one": "↑ {{count}} to push",
       "toSend_other": "↑ {{count}} to push"
+    },
+    "projects": {
+      "count_one": "{{count}} project",
+      "count_other": "{{count}} projects",
+      "unchanged": "No changes",
+      "unchangedList": "No changes: {{names}}",
+      "local": "Right on the checkouts: deliver one project at a time.",
+      "deliver_one": "Deliver {{count}} project",
+      "deliver_other": "Deliver all {{count}}",
+      "deliverMenu_one": "Deliver {{count}} project…",
+      "deliverMenu_other": "Deliver all {{count}} projects…",
+      "askIn": "In the project {{name}} ({{path}}):",
+      "state": {
+        "draft": "draft",
+        "checksRunning": "checks running",
+        "checksFailed": "checks failed",
+        "changesRequested": "changes requested",
+        "awaitingReview": "awaiting review",
+        "conflicts": "conflicts with the base",
+        "blocked": "blocked by the repository's rules",
+        "readyToMerge": "ready to merge",
+        "merged": "merged",
+        "closed": "closed"
+      },
+      "batch": {
+        "title_one": "Deliver {{count}} project",
+        "title_other": "Deliver all {{count}} projects",
+        "description": "For each one: commit, push and PR. One at a time, in the order below.",
+        "steps": {
+          "commitPushRequest": "commit, push and PR",
+          "commitPush": "commit and push",
+          "pushRequest": "push and PR",
+          "push": "push",
+          "request": "PR"
+        },
+        "cancel": "Cancel",
+        "close": "Close",
+        "waiting": "Queued",
+        "running": "Delivering…",
+        "delivered_one": "{{count}} delivered",
+        "delivered_other": "{{count}} delivered",
+        "stopped_one": "{{count}} stopped",
+        "stopped_other": "{{count}} stopped",
+        "kept": "What was already delivered still stands.",
+        "done": {
+          "commitPushRequest": "Commit pushed and {{label}} opened.",
+          "commitPush": "Commit pushed to the {{label}}.",
+          "pushRequest": "Commits pushed and {{label}} opened.",
+          "push": "Commits pushed to the {{label}}.",
+          "request": "{{label}} opened."
+        },
+        "stoppedAtPush": "The commit was made, but the push stopped: {{reason}}",
+        "stoppedAtRequest": "The commit was pushed, but the {{label}} did not open: {{reason}}",
+        "openRequest": "Open {{label}} #{{number}}",
+        "seeChanges": "See changes",
+        "retry": "Try again",
+        "runningAll": "Delivering one project at a time…"
+      }
     }
   },
   "fileTabs": {

@@ -6,12 +6,15 @@
 use std::time::Duration;
 
 use dcc_core::domain::commit_mode::{CommitButtonStatus, CommitMode, should_auto_complete_merged};
+use dcc_core::domain::workspace::Workspace;
 use gpui::{App, AppContext, Context, Focusable, SharedString, Window};
 
 use super::super::CodeColumn;
 use super::{Confirm, Preview, PreviewOrigin};
 use crate::data::desktop_api::ApiError;
+use crate::data::project_delivery::{Need, all_merged};
 use crate::i18n::{Args, Translate};
+use crate::screens::sidebar::merged::MergedTask;
 use crate::ui::text_area::TextArea;
 use crate::ui::{ToastKind, Toaster};
 
@@ -89,9 +92,9 @@ impl CodeColumn {
         match mode {
             CommitMode::CommitAndPush => self.open_preview(window, cx),
             CommitMode::Merge => {
-                // `handleInspectorCommit` only asks; the button says "done".
+                // Only asked: nothing is merged yet, and nothing says it is.
                 self.delivery.confirm = Some(Confirm::Merge);
-                self.settle_button(CommitButtonStatus::Done, cx);
+                cx.notify();
             }
             CommitMode::OpenPr => self.open_request(mode, cx),
             CommitMode::Fix => self.fix_checks(cx),
@@ -101,7 +104,7 @@ impl CodeColumn {
             CommitMode::ResolveConflicts => self.open_merge_resolver(cx),
             CommitMode::CompleteMerge => {
                 self.delivery.confirm = Some(Confirm::CompleteMerge);
-                self.settle_button(CommitButtonStatus::Done, cx);
+                cx.notify();
             }
             CommitMode::Merged | CommitMode::Closed => {}
         }
@@ -374,6 +377,9 @@ impl CodeColumn {
             cx,
         );
         let api = self.api();
+        // Of several projects, the task waits for the others
+        // (`complete_if_merged`).
+        let whole_task = self.project_list().is_empty();
         self.delivery.busy = true;
         cx.notify();
         self._delivery = Some(cx.spawn(async move |this, cx| {
@@ -382,7 +388,11 @@ impl CodeColumn {
                 .spawn(async move {
                     let api = api?;
                     api.deliver(&id, "merge")?;
-                    Ok::<_, ApiError>(api.deliver(&id, "complete"))
+                    Ok::<_, ApiError>(if whole_task {
+                        api.deliver(&id, "complete")
+                    } else {
+                        Ok(())
+                    })
                 })
                 .await
                 .map_or_else(
@@ -397,7 +407,7 @@ impl CodeColumn {
                         Toaster::settle(toast, ToastKind::Success, text, None, cx);
                         if let Err(error) = completed {
                             Toaster::error(complete_error(error, cx), cx);
-                        } else if let Some(id) = column.task_id() {
+                        } else if let Some(id) = column.task_id().filter(|_| whole_task) {
                             column.delivery.completed = Some(id);
                         }
                     }
@@ -475,31 +485,28 @@ impl CodeColumn {
     }
 
     /// A merged pull request completes the task that has its own worktree
-    /// (`shouldAutoCompleteMergedWorkspace`), once.
+    /// (`shouldAutoCompleteMergedWorkspace`), once. One of several projects
+    /// waits until all that changed are merged.
     pub(crate) fn complete_if_merged(&mut self, cx: &mut Context<Self>) {
         let Some(task) = self.delivery.task.clone() else {
             return;
         };
+        let mode = if self.project_list().is_empty() {
+            self.commit_mode()
+        } else if all_merged(&self.project_deliveries()) {
+            CommitMode::Merged
+        } else {
+            return;
+        };
         if self.delivery.completed.as_deref() == Some(task.id.0.as_str())
-            || !should_auto_complete_merged(
-                self.commit_mode(),
-                &task.state,
-                task.worktree_path.is_some(),
-            )
+            || !should_auto_complete_merged(mode, &task.state, task.worktree_path.is_some())
         {
             return;
         }
         self.delivery.completed = Some(task.id.0.clone());
         // Said before the task is completed and leaves the rows.
-        if let Some(number) = self.delivery.pr.as_ref().and_then(|pr| pr.number) {
-            cx.emit(super::super::CodeColumnEvent::TaskMerged(
-                crate::screens::sidebar::merged::MergedTask {
-                    id: task.id.0.clone(),
-                    name: task.name.clone().unwrap_or_default(),
-                    checkout: self.beside(&task.root_path),
-                    number,
-                },
-            ));
+        if let Some(merged) = self.merged_task(&task) {
+            cx.emit(super::super::CodeColumnEvent::TaskMerged(merged));
         }
         let api = self.api();
         let id = task.id.0;
@@ -518,6 +525,33 @@ impl CodeColumn {
             });
         })
         .detach();
+    }
+
+    /// The task as its merge is told: by its own name and id, and the pull
+    /// request of its first project that has one.
+    fn merged_task(&self, task: &Workspace) -> Option<MergedTask> {
+        let Some(projects) = &self.projects.task else {
+            return Some(MergedTask {
+                id: task.id.0.clone(),
+                name: task.name.clone().unwrap_or_default(),
+                checkout: self.beside(&task.root_path),
+                number: self.delivery.pr.as_ref()?.number?,
+            });
+        };
+        let deliveries = self.project_deliveries();
+        projects
+            .list
+            .iter()
+            .zip(deliveries)
+            .find(|(_, delivery)| delivery.need() == Need::Delivered)
+            .and_then(|(project, delivery)| {
+                Some(MergedTask {
+                    id: projects.task_id.clone(),
+                    name: projects.name.clone(),
+                    checkout: project.root_path.clone(),
+                    number: delivery.request?.0,
+                })
+            })
     }
 
     /// The status, branch and pull request read again after a step.

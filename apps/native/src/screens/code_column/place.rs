@@ -25,12 +25,15 @@ impl CodeColumn {
     }
 
     pub(crate) fn reads(&self) -> Option<Result<CheckoutReads, ApiError>> {
-        let place = self.place()?;
+        Some(self.reads_at(&self.place()?))
+    }
+
+    pub(crate) fn reads_at(&self, place: &TaskPlace) -> Result<CheckoutReads, ApiError> {
         let endpoint = match place.machine {
             Some(_) => self.endpoint.clone().or_else(DesktopApi::load),
             None => None,
         };
-        Some(CheckoutReads::of(&place, endpoint, self.db_path.clone()))
+        CheckoutReads::of(place, endpoint, self.db_path.clone())
     }
 
     /// Another folder of the task's computer (a delegation's worktree) as

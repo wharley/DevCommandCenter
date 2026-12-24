@@ -273,11 +273,13 @@ export function stageActionLabel(id: StageActionId, draft = false): string {
 }
 
 /** What the task's agent is asked when the PR's checks fail. */
-export function fixChecksPrompt(summary: DeliverySummary, forge: DeliveryForge | null): string {
+export function fixChecksPrompt(summary: DeliverySummary, forge: DeliveryForge | null, project: { name: string; path: string } | null = null): string {
 	const pr = forge?.pullRequest ?? null;
 	const jobs = forge?.pipeline?.failedJobs ?? [];
 	const where = pr?.number ? `do PR #${pr.number}` : "do PR";
 	const which = jobs.length > 0 ? ` (${jobs.join(", ")})` : "";
 	const url = forge?.pipeline?.webUrl ? ` Log: ${forge.pipeline.webUrl}` : "";
-	return `Os checks ${where} falharam${which}.${url} Veja o que quebrou, corrija na branch ${summary.branch ?? "da tarefa"} e envie de novo.`;
+	// The conversation runs in the task's first project: another one is named.
+	const place = project ? `No projeto ${project.name} (${project.path}):\n\n` : "";
+	return `${place}Os checks ${where} falharam${which}.${url} Veja o que quebrou, corrija na branch ${summary.branch ?? "da tarefa"} e envie de novo.`;
 }

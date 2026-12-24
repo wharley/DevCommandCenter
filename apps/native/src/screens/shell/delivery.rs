@@ -43,6 +43,9 @@ pub(super) fn link(
         |shell, _, event: &DeliveryButtonsEvent, window, cx| match event {
             DeliveryButtonsEvent::ReviewChanges => shell.review_changes(cx),
             DeliveryButtonsEvent::Run(action) => shell.run_delivery(*action, window, cx),
+            DeliveryButtonsEvent::DeliverProjects => shell
+                .code_column
+                .update(cx, |column, cx| column.open_batch(window, cx)),
             DeliveryButtonsEvent::AskReviewer(agent) => shell.ask_reviewer(agent, cx),
         },
     );
@@ -53,6 +56,9 @@ pub(super) fn link(
         |shell, _, event: &DeliveryButtonsEvent, window, cx| match event {
             DeliveryButtonsEvent::ReviewChanges => shell.review_changes(cx),
             DeliveryButtonsEvent::Run(action) => shell.run_delivery(*action, window, cx),
+            DeliveryButtonsEvent::DeliverProjects => shell
+                .code_column
+                .update(cx, |column, cx| column.open_batch(window, cx)),
             DeliveryButtonsEvent::AskReviewer(agent) => shell.ask_reviewer(agent, cx),
         },
     );
@@ -81,6 +87,8 @@ impl Shell {
         // already pushed still has something to review.
         let changes = match (local, column.changes.branch_count()) {
             (Some(true), _) | (_, Some(1..)) => Some(true),
+            // So does any other project of the task.
+            _ if column.others_have_changes() => Some(true),
             (local, branch) => local.or(branch.map(|_| false)),
         };
         let details = column.delivery_details(cx);
@@ -98,6 +106,7 @@ impl Shell {
         self.delivery
             .buttons
             .update(cx, |buttons, cx| buttons.set(dock, cx));
+        self.sync_terminal_place(cx);
     }
 
     /// "Pedir revisão ao Revisor" from the delivery menu.

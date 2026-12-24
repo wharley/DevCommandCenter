@@ -1,6 +1,8 @@
 //! A task checkout's git state, branch diff and pull request, read without
 //! any app state: the desktop's Tauri commands and the native app share it.
 
+mod unpublished;
+
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -38,11 +40,17 @@ pub fn read_workspace_git_status(workspace_root: &str) -> Result<WorkspaceGitSta
 
     let (staged, unstaged) = read_changes(root)?;
     let current_branch = resolve_current_branch_name(root).ok();
+    let has_remote = resolve_has_remote(root);
     let (ahead_of_remote_count, behind_of_remote_count) =
-        resolve_upstream_branch_counts(root).unwrap_or((0, 0));
+        match resolve_upstream_branch_counts(root).unwrap_or(Some((0, 0))) {
+            Some(counts) => counts,
+            None => (
+                unpublished::commits(root, current_branch.as_deref(), has_remote),
+                0,
+            ),
+        };
     let conflict_count = resolve_conflict_count(root).unwrap_or(0);
     let merge_in_progress = git_internal_path_exists(root, "MERGE_HEAD");
-    let has_remote = resolve_has_remote(root);
 
     Ok(WorkspaceGitStatusOutput {
         staged,
@@ -146,16 +154,22 @@ pub fn read_rail_git_status(workspace_root: &str) -> Result<WorkspaceGitStatusOu
     }
     let (staged, unstaged) = read_changes(root)?;
     let branch = read_branch_line(root)?;
+    let has_remote = resolve_has_remote(root);
+    let ahead = if branch.upstream {
+        branch.ahead
+    } else {
+        unpublished::commits(root, branch.branch.as_deref(), has_remote)
+    };
     Ok(WorkspaceGitStatusOutput {
         staged,
         unstaged,
         staged_fingerprint: String::new(),
         current_branch: branch.branch,
-        ahead_of_remote_count: branch.ahead,
+        ahead_of_remote_count: ahead,
         behind_of_remote_count: branch.behind,
         conflict_count: branch.conflicts,
         merge_in_progress: git_internal_path_exists(root, "MERGE_HEAD"),
-        has_remote: resolve_has_remote(root),
+        has_remote,
     })
 }
 
@@ -185,13 +199,14 @@ pub fn file_name_from_path(path: &str) -> String {
         .unwrap_or_else(|| path.to_string())
 }
 
-pub fn resolve_upstream_branch_counts(root: &str) -> Result<(u32, u32), String> {
+/// Ahead of and behind the branch's remote copy; `None` when it has none here.
+fn resolve_upstream_branch_counts(root: &str) -> Result<Option<(u32, u32)>, String> {
     let output = run_git_output(
         root,
         &["rev-list", "--left-right", "--count", "@{u}...HEAD"],
     )?;
     if !output.status.success() {
-        return Ok((0, 0));
+        return Ok(None);
     }
 
     let raw = String::from_utf8_lossy(&output.stdout);
@@ -204,7 +219,7 @@ pub fn resolve_upstream_branch_counts(root: &str) -> Result<(u32, u32), String> 
         .next()
         .and_then(|v| v.parse::<u32>().ok())
         .unwrap_or(0);
-    Ok((ahead, behind))
+    Ok(Some((ahead, behind)))
 }
 
 /// Unknown counts as present: hiding push on a git hiccup would be worse than
@@ -244,6 +259,8 @@ pub fn read_branch_and_conflicts(root: &str) -> Result<(Option<String>, u32), St
 #[derive(Debug, Default, PartialEq)]
 struct BranchLine {
     branch: Option<String>,
+    /// Its remote copy is known here.
+    upstream: bool,
     ahead: u32,
     behind: u32,
     conflicts: u32,
@@ -266,9 +283,8 @@ fn read_branch_line(root: &str) -> Result<BranchLine, String> {
 }
 
 /// `# branch.head` names the branch (`HEAD` when detached, as `rev-parse
-/// --abbrev-ref` says), `# branch.ab +ahead -behind` comes with an upstream
-/// (none reads as 0 and 0, like a failed `rev-list`), `u` rows are the
-/// unmerged files.
+/// --abbrev-ref` says), `# branch.ab +ahead -behind` comes with a
+/// remote copy known here, `u` rows are the unmerged files.
 fn parse_branch_line(status: &str) -> BranchLine {
     let mut line = BranchLine::default();
     for row in status.lines() {
@@ -276,6 +292,7 @@ fn parse_branch_line(status: &str) -> BranchLine {
             let head = head.trim();
             line.branch = Some(if head == "(detached)" { "HEAD" } else { head }.to_string());
         } else if let Some(counts) = row.strip_prefix("# branch.ab ") {
+            line.upstream = true;
             let mut counts = counts.split_whitespace();
             let mut count = |sign: char| {
                 counts
@@ -681,6 +698,15 @@ pub async fn workspace_pr_status(
     // old merged release that says nothing about the work in progress.
     let resolved = resolved
         .filter(|resolved| resolved.state.as_deref() != Some("merged") || is_linked_worktree(root));
+    // Work committed after the merge is not in that request: it needs its own.
+    let resolved = resolved.filter(|resolved| {
+        resolved.state.as_deref() != Some("merged")
+            || !unpublished::has_commits_after(
+                root,
+                resolved.head_sha.as_deref(),
+                resolved.base_branch.as_deref(),
+            )
+    });
     let Some(resolved) = resolved else {
         return Ok(empty_pr_status(
             forge_context
@@ -809,6 +835,7 @@ u AA N... 000000 100644 100644 100644 000 bbb ccc src/b.rs\n";
             parse_branch_line(status),
             BranchLine {
                 branch: Some("feature/x".into()),
+                upstream: true,
                 ahead: 3,
                 behind: 1,
                 conflicts: 2,

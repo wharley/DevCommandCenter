@@ -107,8 +107,8 @@ use crate::{
         },
     },
     commands::workspace_support::{
-        ensure_pushable_branch, find_workspace_by_root,
-        next_available_branch_name, preferred_workspace_branch_name, preflight_workspace_root, resolve_current_branch_name, resolve_current_commit_sha,
+        find_workspace_by_root,
+        next_available_branch_name, preflight_workspace_root, resolve_current_branch_name, resolve_current_commit_sha,
         resolve_default_remote_name, resolve_workspace_active_root, resolve_workspace_setup_root,
         resolve_workspace_target_branch, run_git_network_output_with_workspace_auth,
     },
@@ -2848,10 +2848,19 @@ fn push_current_branch_inner(
         .is_some_and(|workspace| workspace.worktree_path.is_some())
     {
         let preferred_branch = workspace.as_ref().and_then(|workspace| {
-            super::issue_hub::issue_branch(db_path, &workspace.id.0)
-                .or_else(|| preferred_workspace_branch_name(workspace.name.as_deref()))
+            futures::executor::block_on(super::task_branch::preferred(
+                db_path,
+                Some(&workspace.id.0),
+                workspace.name.as_deref(),
+            ))
         });
-        ensure_pushable_branch(root, protected_branch, preferred_branch.as_deref())?
+        super::task_branch::ensure(
+            db_path,
+            root,
+            protected_branch,
+            preferred_branch.as_deref(),
+            forge_login,
+        )?
     } else {
         // Local-direct execution uses the current checkout, including its
         // base branch. Publishing must not silently switch it to a DCC branch.
@@ -4346,7 +4355,7 @@ pub async fn workspace_prepare_delegation_worktree_with_state(
                 .filter(|commit| !commit.trim().is_empty())
                 .ok_or_else(|| "failed to resolve current HEAD".to_string())?;
             let raw_branch = format!("dcc/delegation/{suffix}");
-            let branch = next_available_branch_name(root, &raw_branch);
+            let branch = next_available_branch_name(root, &raw_branch, &Default::default());
             let worktree_root = delegation_worktrees_root(trusted_root);
             let worktree_path = worktree_root.join(branch.replace('/', "-"));
             Ok((
@@ -9949,21 +9958,23 @@ pub async fn complete_workspace_with_state(
 ) -> Result<(), String> {
     let repo = SqliteWorkspaceRepo::open(&state.db_path).map_err(|e| e.to_string())?;
     let workspace = dcc_infra::workspace_actions::complete_workspace(&repo, input.workspace_id).await?;
+    checkpoint_completed(state, vec![workspace.id]);
+    Ok(())
+}
 
-    // Completing a task is the normal happy-path checkpoint. Keep the UI
-    // responsive and let the durable outbox retry if the sidecar is busy or
-    // temporarily unavailable.
+/// Completing a task is the normal happy-path checkpoint. Keep the UI
+/// responsive and let the durable outbox retry if the sidecar is busy or
+/// temporarily unavailable.
+pub(crate) fn checkpoint_completed(state: &WorkspaceCommandState, workspaces: Vec<WorkspaceId>) {
     let memory_state = state.clone();
-    let workspace_id = workspace.id.clone();
     tokio::spawn(async move {
         if let Err(error) = memory_state
-            .checkpoint_ai_memory_for_workspaces(&[workspace_id], false)
+            .checkpoint_ai_memory_for_workspaces(&workspaces, false)
             .await
         {
             eprintln!("[DCC] ai-memory completion checkpoint failed: {error}");
         }
     });
-    Ok(())
 }
 
 async fn reconcile_delegation_apply_transactions(

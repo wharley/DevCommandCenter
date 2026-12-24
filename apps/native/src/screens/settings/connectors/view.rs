@@ -10,7 +10,7 @@ use crate::data::connectors::{
     Category, Status, Target, View, integration_for_url, providers_without_connectors,
     sorted_views, visible_presets,
 };
-use crate::i18n::{Args, Locale, Translate};
+use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
 use crate::ui::{
     Button, ButtonSize, ButtonVariant, Dialog, Icon, Menu, MenuAlign, MenuEntry, MenuItem,
@@ -25,18 +25,7 @@ fn matches(query: &str, values: &[&str]) -> bool {
             .any(|value| value.to_lowercase().contains(&needle))
 }
 
-/// `Intl.ListFormat(language, { style: "long", type: "conjunction" })`.
-pub(super) fn joined(items: &[String], locale: Locale) -> String {
-    let and = if locale == Locale::En { "and" } else { "e" };
-    match items {
-        [] => String::new(),
-        [one] => one.clone(),
-        [rest @ .., last] if locale == Locale::En && rest.len() > 1 => {
-            format!("{}, {and} {last}", rest.join(", "))
-        }
-        [rest @ .., last] => format!("{} {and} {last}", rest.join(", ")),
-    }
-}
+pub(super) use crate::i18n::joined;
 
 fn shelf(title: SharedString, rows: Vec<AnyElement>, cx: &gpui::App) -> AnyElement {
     div()
@@ -526,28 +515,5 @@ impl Settings {
             ))
             .into_any_element(),
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn lists_read_like_intl() {
-        let items = |names: &[&str]| {
-            names
-                .iter()
-                .map(|name| name.to_string())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(joined(&items(&["Cursor"]), Locale::PtBr), "Cursor");
-        assert_eq!(
-            joined(&items(&["Cursor", "Grok"]), Locale::PtBr),
-            "Cursor e Grok"
-        );
-        assert_eq!(joined(&items(&["A", "B", "C"]), Locale::PtBr), "A, B e C");
-        assert_eq!(joined(&items(&["A", "B", "C"]), Locale::En), "A, B, and C");
-        assert_eq!(joined(&items(&["A", "B"]), Locale::En), "A and B");
     }
 }
