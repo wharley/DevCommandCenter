@@ -126,6 +126,7 @@ mod tests {
                 setup_report: None,
                 pinned_at: None,
                 snoozed_until: None,
+                reopened_at: None,
                 created_at: now.clone(),
                 updated_at: now,
             })

@@ -80,6 +80,9 @@ pub(crate) struct Preview {
     pub fingerprint: String,
 }
 
+/// The task and when the person last brought it back: once per return.
+pub(crate) type Completion = (String, Option<String>);
+
 #[derive(Default)]
 pub(crate) struct Delivery {
     /// The task whose checkout this is (its id runs the steps; its state and
@@ -103,7 +106,7 @@ pub(crate) struct Delivery {
     /// The ✨ writing a field of either dialog.
     pub drafting: Option<draft::Drafting>,
     /// The task completed after its merge, once.
-    pub completed: Option<String>,
+    pub completed: Option<Completion>,
     /// `.dcc.toml`'s delivery policy and its before-merge checks, read with
     /// the pull request (`workspaceProjectAutomationConfig`).
     pub policy: Option<(RecapDeliveryPolicy, i64)>,

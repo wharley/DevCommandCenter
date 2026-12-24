@@ -146,6 +146,7 @@ where
         setup_report: None,
         pinned_at: None,
         snoozed_until: None,
+        reopened_at: None,
         created_at: created_at,
         updated_at: now,
     };

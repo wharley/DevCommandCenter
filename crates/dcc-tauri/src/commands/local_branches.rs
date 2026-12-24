@@ -516,6 +516,7 @@ mod tests {
                 setup_report: None,
                 pinned_at: None,
                 snoozed_until: None,
+                reopened_at: None,
                 created_at: "2026-01-01T00:00:00Z".into(),
                 updated_at: "2026-01-01T00:00:00Z".into(),
             };

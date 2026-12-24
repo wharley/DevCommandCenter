@@ -135,6 +135,7 @@ mod tests {
             setup_report: None,
             pinned_at: None,
             snoozed_until: None,
+            reopened_at: None,
             created_at: String::new(),
             updated_at: String::new(),
         }

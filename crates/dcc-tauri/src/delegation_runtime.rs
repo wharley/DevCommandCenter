@@ -3159,6 +3159,7 @@ mod tests {
                     setup_report: None,
                     pinned_at: None,
                     snoozed_until: None,
+                    reopened_at: None,
                     created_at: "2026-10-05T10:00:00Z".to_string(),
                     updated_at: "2026-10-05T10:00:00Z".to_string(),
                 })
@@ -3558,6 +3559,7 @@ mod tests {
                     setup_report: None,
                     pinned_at: None,
                     snoozed_until: None,
+                    reopened_at: None,
                     created_at: "2026-11-06T10:00:00Z".to_string(),
                     updated_at: "2026-11-06T10:00:00Z".to_string(),
                 })

@@ -32,6 +32,8 @@ pub struct ResolvedChangeRequestStatus {
     pub checks_failing: Option<bool>,
     /// The commit it was read at: what the request carries.
     pub head_sha: Option<String>,
+    /// When it was merged (RFC 3339).
+    pub merged_at: Option<String>,
 }
 
 /// Whether any check of a GitHub `statusCheckRollup` failed (the conclusions
@@ -176,6 +178,10 @@ pub fn resolve_workspace_change_request_status(
                     .get("web_url")
                     .and_then(|value| value.as_str())
                     .map(ToString::to_string),
+                merged_at: raw_mr
+                    .get("merged_at")
+                    .and_then(|value| value.as_str())
+                    .map(ToString::to_string),
                 head_sha: raw_mr
                     .get("sha")
                     .and_then(|value| value.as_str())
@@ -241,6 +247,10 @@ pub fn resolve_workspace_change_request_status(
                     .map(ToString::to_string),
                 url: raw_pr
                     .get("url")
+                    .and_then(|value| value.as_str())
+                    .map(ToString::to_string),
+                merged_at: raw_pr
+                    .get("mergedAt")
                     .and_then(|value| value.as_str())
                     .map(ToString::to_string),
                 head_sha: raw_pr

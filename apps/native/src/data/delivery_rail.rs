@@ -275,6 +275,7 @@ mod tests {
             mergeable: Some("MERGEABLE".into()),
             merge_state_status: Some(merge_state.into()),
             checks_failing: failing,
+            merged_at: None,
         }
     }
 

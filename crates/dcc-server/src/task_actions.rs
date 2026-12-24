@@ -116,6 +116,7 @@ mod tests {
                 setup_report: None,
                 pinned_at: None,
                 snoozed_until: None,
+                reopened_at: None,
                 created_at: "2026-12-01T00:00:00Z".into(),
                 updated_at: "2026-12-01T00:00:00Z".into(),
             }))
@@ -166,6 +167,31 @@ mod tests {
             vec![WorkspaceId("w-1".into()), WorkspaceId("w-2".into())]
         );
         assert!(run(&db, "w-1", Some("gone"), &TaskAction::Complete).is_err());
+
+        // Brought back, every member keeps when.
+        run(&db, "w-1", Some("b-1"), &TaskAction::Restore).unwrap();
+        for id in ["w-1", "w-2"] {
+            assert!(reopened(&repo, id).is_some(), "{id}");
+        }
+    }
+
+    fn reopened(repo: &SqliteWorkspaceRepo, id: &str) -> Option<String> {
+        let task = block_on(repo.get_workspace(&WorkspaceId(id.into())))
+            .unwrap()
+            .unwrap();
+        assert_eq!(task.state, WorkspaceState::Ready);
+        task.reopened_at
+    }
+
+    #[test]
+    fn a_task_brought_back_keeps_when() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = tasks(dir.path(), &["w-1"]);
+        let repo = SqliteWorkspaceRepo::open(&db).unwrap();
+        assert_eq!(reopened(&repo, "w-1"), None);
+        run(&db, "w-1", None, &TaskAction::Complete).unwrap();
+        run(&db, "w-1", None, &TaskAction::Restore).unwrap();
+        assert!(reopened(&repo, "w-1").is_some());
     }
 
     #[test]

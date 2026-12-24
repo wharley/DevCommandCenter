@@ -375,6 +375,7 @@ mod tests {
             }),
             pr: pr_merge_state.map(|state| WorkspacePrStatusOutput {
                 checks_failing: None,
+                merged_at: None,
                 provider: Some("github".into()),
                 host: None,
                 number: Some(9),

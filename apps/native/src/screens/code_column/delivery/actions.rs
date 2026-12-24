@@ -57,6 +57,10 @@ fn checks_report(
     }
 }
 
+fn completion(task: &Workspace) -> super::Completion {
+    (task.id.0.clone(), task.reopened_at.clone())
+}
+
 impl CodeColumn {
     pub(super) fn task_id(&self) -> Option<String> {
         self.delivery.task.as_ref().map(|task| task.id.0.clone())
@@ -407,8 +411,9 @@ impl CodeColumn {
                         Toaster::settle(toast, ToastKind::Success, text, None, cx);
                         if let Err(error) = completed {
                             Toaster::error(complete_error(error, cx), cx);
-                        } else if let Some(id) = column.task_id().filter(|_| whole_task) {
-                            column.delivery.completed = Some(id);
+                        } else if whole_task {
+                            column.delivery.completed =
+                                column.delivery.task.as_ref().map(completion);
                         }
                     }
                     Err(error) => {
@@ -486,24 +491,30 @@ impl CodeColumn {
 
     /// A merged pull request completes the task that has its own worktree
     /// (`shouldAutoCompleteMergedWorkspace`), once. One of several projects
-    /// waits until all that changed are merged.
+    /// waits until all that changed are merged, and one the person brought
+    /// back waits for a merge after that.
     pub(crate) fn complete_if_merged(&mut self, cx: &mut Context<Self>) {
         let Some(task) = self.delivery.task.clone() else {
             return;
         };
-        let mode = if self.project_list().is_empty() {
-            self.commit_mode()
-        } else if all_merged(&self.project_deliveries()) {
-            CommitMode::Merged
+        let (mode, merged_at) = if self.project_list().is_empty() {
+            let pr = self.delivery.pr.as_ref();
+            let merged_at = pr.and_then(|pr| pr.merged_at.clone());
+            (self.commit_mode(), vec![merged_at])
         } else {
-            return;
+            let deliveries = self.project_deliveries();
+            if !all_merged(&deliveries) {
+                return;
+            }
+            let merged_at = deliveries.into_iter().map(|delivery| delivery.merged_at);
+            (CommitMode::Merged, merged_at.collect())
         };
-        if self.delivery.completed.as_deref() == Some(task.id.0.as_str())
-            || !should_auto_complete_merged(mode, &task.state, task.worktree_path.is_some())
+        if self.delivery.completed.as_ref() == Some(&completion(&task))
+            || !should_auto_complete_merged(mode, &task, merged_at.iter().map(Option::as_deref))
         {
             return;
         }
-        self.delivery.completed = Some(task.id.0.clone());
+        self.delivery.completed = Some(completion(&task));
         // Said before the task is completed and leaves the rows.
         if let Some(merged) = self.merged_task(&task) {
             cx.emit(super::super::CodeColumnEvent::TaskMerged(merged));

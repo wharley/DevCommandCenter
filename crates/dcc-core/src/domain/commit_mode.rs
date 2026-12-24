@@ -3,7 +3,7 @@
 //! (a merge in progress, conflicts), then the pull request's state, then the
 //! working tree, then the branch name as a last hint.
 
-use super::workspace::WorkspaceState;
+use super::workspace::{Workspace, WorkspaceState};
 use super::workspace_git::{WorkspaceGitStatusOutput, WorkspacePrStatusOutput};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -167,19 +167,36 @@ pub fn resolve_commit_mode(
 }
 
 /// `shouldAutoCompleteMergedWorkspace`: a merged pull request completes the
-/// task that has its own worktree, once.
-pub fn should_auto_complete_merged(
+/// task that has its own worktree, once. A task the person brought back
+/// waits for a merge after that; `merged_at` is of each of its requests.
+pub fn should_auto_complete_merged<'a>(
     mode: CommitMode,
-    workspace_state: &WorkspaceState,
-    own_worktree: bool,
+    task: &Workspace,
+    merged_at: impl IntoIterator<Item = Option<&'a str>>,
 ) -> bool {
-    if matches!(
-        workspace_state,
-        WorkspaceState::Completed | WorkspaceState::Archived
-    ) {
-        return false;
-    }
-    mode == CommitMode::Merged && own_worktree
+    mode == CommitMode::Merged
+        && task.worktree_path.is_some()
+        && !matches!(
+            task.state,
+            WorkspaceState::Completed | WorkspaceState::Archived
+        )
+        && merged_since_reopened(task.reopened_at.as_deref(), merged_at)
+}
+
+/// A merge whose time the forge did not say never overrules the person.
+fn merged_since_reopened<'a>(
+    reopened_at: Option<&str>,
+    merged_at: impl IntoIterator<Item = Option<&'a str>>,
+) -> bool {
+    let parse = |at: &str| chrono::DateTime::parse_from_rfc3339(at).ok();
+    let Some(reopened_at) = reopened_at.and_then(parse) else {
+        return true;
+    };
+    merged_at
+        .into_iter()
+        .flatten()
+        .filter_map(parse)
+        .any(|merged_at| merged_at > reopened_at)
 }
 
 #[cfg(test)]
@@ -225,6 +242,7 @@ mod tests {
     ) -> WorkspacePrStatusOutput {
         WorkspacePrStatusOutput {
             checks_failing: None,
+            merged_at: None,
             provider: Some("github".into()),
             host: None,
             number: Some(1),
@@ -371,26 +389,75 @@ mod tests {
             commit_translation_key(CommitMode::Merged, CommitButtonStatus::Idle),
             "commit.merged"
         );
-        let ready = WorkspaceState::Ready;
+    }
+
+    fn task(state: WorkspaceState, reopened_at: Option<&str>) -> Workspace {
+        Workspace {
+            id: crate::domain::workspace::WorkspaceId("w".into()),
+            project_id: crate::domain::project::ProjectId("p".into()),
+            name: None,
+            root_path: "/repo".into(),
+            base_branch: "main".into(),
+            worktree_path: Some("/wt".into()),
+            source: None,
+            state,
+            setup_report: None,
+            pinned_at: None,
+            snoozed_until: None,
+            reopened_at: reopened_at.map(Into::into),
+            created_at: "2026-12-01T00:00:00Z".into(),
+            updated_at: "2026-12-01T00:00:00Z".into(),
+        }
+    }
+
+    #[test]
+    fn a_merge_completes_an_open_task_with_its_own_worktree() {
+        let merged = [Some("2026-12-02T10:00:00Z")];
+        let ready = task(WorkspaceState::Ready, None);
         assert!(should_auto_complete_merged(
             CommitMode::Merged,
             &ready,
-            true
+            merged
         ));
-        assert!(!should_auto_complete_merged(
+        // Never reopened: a forge that says no time is enough.
+        assert!(should_auto_complete_merged(
             CommitMode::Merged,
             &ready,
-            false
-        ));
-        assert!(!should_auto_complete_merged(
-            CommitMode::Merged,
-            &WorkspaceState::Completed,
-            true
+            [None]
         ));
         assert!(!should_auto_complete_merged(
             CommitMode::Merge,
             &ready,
-            true
+            merged
         ));
+        let checkout = Workspace {
+            worktree_path: None,
+            ..ready
+        };
+        assert!(!should_auto_complete_merged(
+            CommitMode::Merged,
+            &checkout,
+            merged
+        ));
+        assert!(!should_auto_complete_merged(
+            CommitMode::Merged,
+            &task(WorkspaceState::Completed, None),
+            merged
+        ));
+    }
+
+    #[test]
+    fn a_reopened_task_waits_for_a_later_merge() {
+        let back = task(WorkspaceState::Ready, Some("2026-12-02T09:00:00-03:00"));
+        let completes = |merged: &[Option<&'static str>]| {
+            should_auto_complete_merged(CommitMode::Merged, &back, merged.iter().copied())
+        };
+        let before = Some("2026-12-02T11:59:00Z");
+        let after = Some("2026-12-02T12:01:00Z");
+        assert!(!completes(&[before]));
+        assert!(!completes(&[None]));
+        assert!(completes(&[after]));
+        // Of several projects, one merged since is enough.
+        assert!(completes(&[before, after]));
     }
 }

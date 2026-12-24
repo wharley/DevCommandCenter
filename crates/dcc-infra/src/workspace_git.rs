@@ -636,6 +636,7 @@ fn empty_pr_status(
 ) -> WorkspacePrStatusOutput {
     WorkspacePrStatusOutput {
         checks_failing: None,
+        merged_at: None,
         provider,
         host,
         number: None,
@@ -721,6 +722,7 @@ pub async fn workspace_pr_status(
     };
     Ok(WorkspacePrStatusOutput {
         checks_failing: resolved.checks_failing,
+        merged_at: resolved.merged_at,
         provider: Some(resolved.provider),
         host: resolved.host,
         number: resolved.number,

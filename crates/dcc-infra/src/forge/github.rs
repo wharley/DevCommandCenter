@@ -793,7 +793,7 @@ pub fn resolve_change_request_json(
     };
     let auth = resolve_auth_context(host, login)?;
 
-    let json_fields = "number,title,url,state,mergeable,mergeStateStatus,isDraft,headRefName,headRefOid,baseRefName";
+    let json_fields = "number,title,url,state,mergeable,mergeStateStatus,isDraft,headRefName,headRefOid,baseRefName,mergedAt";
     // The one pull request viewed also says which checks failed, so a
     // check still running is not taken for a failure; the list fallback
     // keeps without it (it would read every pull request's checks).

@@ -40,6 +40,7 @@ pub struct ProjectDelivery {
     /// Its own pull request: number and link.
     pub request: Option<(u32, Option<String>)>,
     pub request_open: bool,
+    pub merged_at: Option<String>,
     /// "PR", or "MR" on GitLab.
     pub request_label: &'static str,
     pub has_remote: bool,
@@ -129,6 +130,7 @@ pub fn of(branch: &str, snapshot: &GitSnapshot) -> ProjectDelivery {
         request_open: pr
             .and_then(|pr| pr.state.as_deref())
             .is_some_and(|state| state.eq_ignore_ascii_case("open")),
+        merged_at: pr.and_then(|pr| pr.merged_at.clone()),
         request_label: label,
         has_remote: git.has_remote,
     }
@@ -265,6 +267,7 @@ mod tests {
             mergeable: Some("MERGEABLE".into()),
             merge_state_status: Some(if failing { "UNSTABLE" } else { "CLEAN" }.into()),
             checks_failing: Some(failing),
+            merged_at: None,
         });
         snapshot
     }

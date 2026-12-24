@@ -75,6 +75,7 @@ pub(super) fn status() -> WorkspaceGitStatusOutput {
 pub(super) fn open_pr() -> WorkspacePrStatusOutput {
     WorkspacePrStatusOutput {
         checks_failing: None,
+        merged_at: None,
         provider: Some("github".into()),
         host: None,
         number: Some(1032),

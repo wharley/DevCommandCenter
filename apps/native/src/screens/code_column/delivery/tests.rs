@@ -86,6 +86,7 @@ pub(super) fn toasts(cx: &mut gpui::VisualTestContext) -> Vec<String> {
 fn open_pr(state: &str) -> WorkspacePrStatusOutput {
     WorkspacePrStatusOutput {
         checks_failing: None,
+        merged_at: None,
         provider: Some("github".into()),
         host: Some("github.com".into()),
         number: Some(12),
@@ -393,6 +394,45 @@ fn a_merged_task_with_its_own_worktree_completes_once(cx: &mut TestAppContext) {
     });
     assert_eq!(said[0].checkout, root);
     assert!(said[0].number > 0);
+}
+
+/// Brought back by the person, a task whose pull request had merged stays;
+/// a merge after that completes it again.
+#[gpui::test]
+fn a_reopened_task_completes_only_with_a_later_merge(cx: &mut TestAppContext) {
+    let repo = git_checkout(&[("a.txt", "um\n")]);
+    let parent = tempfile::tempdir().unwrap();
+    let (column, cx, setup) = open(
+        cx,
+        parent.path(),
+        Some(repo.path()),
+        vec![ok(COMPLETE), ok(COMPLETE)],
+    );
+    let merged_at = |at: &str| {
+        Some(WorkspacePrStatusOutput {
+            merged_at: Some(at.into()),
+            ..open_pr("merged")
+        })
+    };
+    column.update(cx, |column, cx| {
+        column.delivery.pr = merged_at("2026-12-02T12:00:00Z");
+        column.complete_if_merged(cx);
+        let task = column.delivery.task.as_mut().unwrap();
+        task.reopened_at = Some("2026-12-02T13:00:00+00:00".into());
+        column.complete_if_merged(cx);
+        column.delivery.pr = Some(open_pr("merged"));
+        column.complete_if_merged(cx);
+        assert_eq!(
+            column.delivery.completed.as_ref().unwrap().1,
+            None,
+            "only before it came back"
+        );
+        column.delivery.pr = merged_at("2026-12-02T14:00:00Z");
+        column.complete_if_merged(cx);
+        column.complete_if_merged(cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(requests(setup).len(), 2);
 }
 
 /// A checkout on `feature` in the middle of merging `main`, `a.txt` conflicted.

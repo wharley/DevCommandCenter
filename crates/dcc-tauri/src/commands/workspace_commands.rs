@@ -6245,6 +6245,7 @@ mod editor_workspace_file_tests {
             setup_report: None,
             pinned_at: None,
             snoozed_until: None,
+            reopened_at: None,
             created_at: Utc::now().to_rfc3339(),
             updated_at: Utc::now().to_rfc3339(),
         };
@@ -6491,6 +6492,7 @@ mod editor_workspace_file_tests {
             setup_report: None,
             pinned_at: None,
             snoozed_until: None,
+            reopened_at: None,
             created_at: "2026-08-01T00:00:00Z".to_string(),
             updated_at: "2026-08-01T00:00:00Z".to_string(),
         }
@@ -6606,6 +6608,7 @@ mod editor_workspace_file_tests {
             setup_report: None,
             pinned_at: None,
             snoozed_until: None,
+            reopened_at: None,
             created_at: "2026-01-01T00:00:00Z".to_string(),
             updated_at: "2026-01-01T00:00:00Z".to_string(),
         };
@@ -6652,6 +6655,7 @@ mod editor_workspace_file_tests {
             setup_report: None,
             pinned_at: None,
             snoozed_until: None,
+            reopened_at: None,
             created_at: "2026-01-01T00:00:00Z".to_string(),
             updated_at: "2026-01-01T00:00:00Z".to_string(),
         };
@@ -7383,6 +7387,7 @@ mod editor_workspace_file_tests {
             setup_report: None,
             pinned_at: None,
             snoozed_until: None,
+            reopened_at: None,
             created_at: "2026-01-01T00:00:00Z".to_string(),
             updated_at: "2026-01-01T00:00:00Z".to_string(),
         }
@@ -9238,6 +9243,7 @@ mod editor_workspace_file_tests {
             setup_report: None,
             pinned_at: None,
             snoozed_until: None,
+            reopened_at: None,
             created_at: "2026-08-28T00:00:00Z".to_string(),
             updated_at: "2026-08-28T00:00:00Z".to_string(),
         };

@@ -24,6 +24,7 @@ fn task(id: &str, root: &str, updated: &str) -> Workspace {
         setup_report: None,
         pinned_at: None,
         snoozed_until: None,
+        reopened_at: None,
         created_at: updated.into(),
         updated_at: updated.into(),
     }

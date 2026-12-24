@@ -207,6 +207,7 @@ mod tests {
             setup_report: None,
             pinned_at: None,
             snoozed_until: None,
+            reopened_at: None,
             created_at: "1".into(),
             updated_at: "1".into(),
         }

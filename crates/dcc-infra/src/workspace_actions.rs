@@ -166,7 +166,8 @@ pub async fn complete_workspace(
     Ok(workspace)
 }
 
-/// Back to its project as ready.
+/// Back to its project as ready, by the person's word: a pull request
+/// merged before now no longer completes it.
 pub async fn restore_workspace(
     repo: &SqliteWorkspaceRepo,
     workspace_id: String,
@@ -175,6 +176,7 @@ pub async fn restore_workspace(
     ensure_workspace_is_not_a_bundle_member(repo, &id, "restore").await?;
     let mut workspace = load(repo, &id).await?;
     workspace.state = WorkspaceState::Ready;
+    workspace.reopened_at = Some(Utc::now().to_rfc3339());
     save(repo, &workspace).await?;
     Ok(workspace)
 }
@@ -202,10 +204,12 @@ mod tests {
         assert_eq!(normalize_snooze_until(None, now, &ready), Ok(None));
         assert!(normalize_snooze_until(Some("2026-10-23T11:00:00Z"), now, &ready).is_err());
         assert!(normalize_snooze_until(Some("2027-01-01T00:00:00Z"), now, &ready).is_err());
-        assert!(
-            normalize_snooze_until(Some("2026-10-24T09:00:00Z"), now, &WorkspaceState::Archived)
-                .is_err()
-        );
+        assert!(normalize_snooze_until(
+            Some("2026-10-24T09:00:00Z"),
+            now,
+            &WorkspaceState::Archived
+        )
+        .is_err());
         assert!(
             normalize_snooze_until(Some("2026-10-24T09:00:00Z"), now, &ready)
                 .unwrap()

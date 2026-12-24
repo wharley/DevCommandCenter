@@ -99,6 +99,10 @@ pub struct Workspace {
     /// "On hold" and brings it back to "Needs you" once it passes.
     #[serde(default)]
     pub snoozed_until: Option<String>,
+    /// When the person last brought the task back (RFC 3339): only a merge
+    /// after it completes the task again.
+    #[serde(default)]
+    pub reopened_at: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }

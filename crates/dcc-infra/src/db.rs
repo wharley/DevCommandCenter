@@ -1093,6 +1093,7 @@ impl SqliteWorkspaceRepo {
         Self::ensure_column(&conn, "dcc_workspaces", "source_json", "TEXT NULL")?;
         Self::ensure_column(&conn, "dcc_workspaces", "pinned_at", "TEXT NULL")?;
         Self::ensure_column(&conn, "dcc_workspaces", "snoozed_until", "TEXT NULL")?;
+        Self::ensure_column(&conn, "dcc_workspaces", "reopened_at", "TEXT NULL")?;
         Self::ensure_column(
             &conn,
             "dcc_workspace_bundles",
@@ -1795,6 +1796,7 @@ impl SqliteWorkspaceRepo {
             setup_report,
             pinned_at: row.get::<_, Option<String>>(9)?,
             snoozed_until: row.get::<_, Option<String>>(12)?,
+            reopened_at: row.get::<_, Option<String>>(13)?,
             created_at: row.get::<_, String>(10)?,
             updated_at: row.get::<_, String>(11)?,
         })
@@ -6408,8 +6410,8 @@ impl WorkspaceRepo for SqliteWorkspaceRepo {
 			INSERT INTO dcc_workspaces (
 				id, project_id, name, root_path, base_branch, worktree_path,
 				source_json, state, setup_report_json, pinned_at, created_at, updated_at,
-				snoozed_until
-			) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+				snoozed_until, reopened_at
+			) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
 			ON CONFLICT(id) DO UPDATE SET
 				project_id = excluded.project_id,
 				name = excluded.name,
@@ -6422,7 +6424,8 @@ impl WorkspaceRepo for SqliteWorkspaceRepo {
 				pinned_at = excluded.pinned_at,
 				created_at = excluded.created_at,
 				updated_at = excluded.updated_at,
-				snoozed_until = excluded.snoozed_until
+				snoozed_until = excluded.snoozed_until,
+				reopened_at = excluded.reopened_at
 			"#,
             params![
                 workspace.id.0.clone(),
@@ -6448,6 +6451,7 @@ impl WorkspaceRepo for SqliteWorkspaceRepo {
                 workspace.created_at.clone(),
                 workspace.updated_at.clone(),
                 workspace.snoozed_until.clone(),
+                workspace.reopened_at.clone(),
             ],
         )
         .map_err(|error| dcc_core::CoreError::Repository(error.to_string()))?;
@@ -6465,7 +6469,7 @@ impl WorkspaceRepo for SqliteWorkspaceRepo {
                 r#"
 				SELECT id, project_id, name, root_path, base_branch, worktree_path,
 				       source_json, state, setup_report_json, pinned_at, created_at, updated_at,
-				       snoozed_until
+				       snoozed_until, reopened_at
 				  FROM dcc_workspaces
 				 WHERE id = ?1
 				"#,
@@ -6488,7 +6492,7 @@ impl WorkspaceRepo for SqliteWorkspaceRepo {
                 r#"
 				SELECT id, project_id, name, root_path, base_branch, worktree_path,
 				       source_json, state, setup_report_json, pinned_at, created_at, updated_at,
-				       snoozed_until
+				       snoozed_until, reopened_at
 				  FROM dcc_workspaces
 				 ORDER BY updated_at DESC, created_at DESC
 				"#,
@@ -6797,6 +6801,7 @@ impl WorkspaceBundleRepo for SqliteWorkspaceRepo {
 						        WHERE bundle_id = ?2
 						          AND workspace_id = dcc_workspaces.id
 						   ), 'ready'),
+						       reopened_at = ?1,
 						       updated_at = ?1
 						 WHERE id IN (
 						       SELECT workspace_id
@@ -11211,6 +11216,7 @@ mod tests {
             setup_report: None,
             pinned_at: None,
             snoozed_until: None,
+            reopened_at: None,
             created_at: "2026-08-27T10:00:00Z".to_string(),
             updated_at: "2026-08-27T10:00:00Z".to_string(),
         };
@@ -11398,6 +11404,7 @@ mod tests {
             setup_report: None,
             pinned_at: None,
             snoozed_until: None,
+            reopened_at: None,
             created_at: "2026-01-01T00:00:00Z".to_string(),
             updated_at: "2026-01-01T00:00:00Z".to_string(),
         };
@@ -11567,6 +11574,7 @@ mod tests {
             setup_report: None,
             pinned_at: None,
             snoozed_until: None,
+            reopened_at: None,
             created_at: "2026-01-01T00:00:00Z".to_string(),
             updated_at: "2026-01-01T00:00:00Z".to_string(),
         };
@@ -11713,6 +11721,7 @@ mod tests {
             setup_report: None,
             pinned_at: None,
             snoozed_until: None,
+            reopened_at: None,
             created_at: "2026-01-01T00:00:00Z".to_string(),
             updated_at: "2026-01-01T00:00:00Z".to_string(),
         };
@@ -12620,6 +12629,7 @@ mod tests {
             setup_report: None,
             pinned_at: None,
             snoozed_until: None,
+            reopened_at: None,
             created_at: "2026-01-01T00:00:00Z".to_string(),
             updated_at: "2026-01-01T00:00:00Z".to_string(),
         };
@@ -12676,6 +12686,7 @@ mod tests {
             setup_report: None,
             pinned_at: Some("2026-01-01T00:00:30Z".to_string()),
             snoozed_until: None,
+            reopened_at: None,
             created_at: "2026-01-01T00:00:00Z".to_string(),
             updated_at: "2026-01-01T00:00:00Z".to_string(),
         };
@@ -12821,6 +12832,7 @@ mod tests {
             setup_report: None,
             pinned_at: None,
             snoozed_until: None,
+            reopened_at: None,
             created_at: "2026-01-01T00:00:00Z".to_string(),
             updated_at: "2026-01-01T00:00:00Z".to_string(),
         };
@@ -12926,6 +12938,7 @@ mod tests {
             }),
             pinned_at: Some("2026-01-01T00:00:00Z".to_string()),
             snoozed_until: None,
+            reopened_at: None,
             created_at: "2026-01-01T00:00:00Z".to_string(),
             updated_at: "2026-01-01T00:00:00Z".to_string(),
         };
@@ -13081,6 +13094,7 @@ mod tests {
             }),
             pinned_at: None,
             snoozed_until: None,
+            reopened_at: None,
             created_at: "2026-01-01T00:00:00Z".to_string(),
             updated_at: "2026-01-01T00:00:00Z".to_string(),
         };
@@ -13121,6 +13135,7 @@ mod tests {
                 setup_report: None,
                 pinned_at: Some("2026-01-01T00:00:30Z".to_string()),
                 snoozed_until: None,
+                reopened_at: None,
                 created_at: "2026-01-01T00:00:00Z".to_string(),
                 updated_at: "2026-01-01T00:00:00Z".to_string(),
             },
@@ -13136,6 +13151,7 @@ mod tests {
                 setup_report: None,
                 pinned_at: Some("2026-01-01T00:00:30Z".to_string()),
                 snoozed_until: None,
+                reopened_at: None,
                 created_at: "2026-01-01T00:00:00Z".to_string(),
                 updated_at: "2026-01-01T00:00:00Z".to_string(),
             },

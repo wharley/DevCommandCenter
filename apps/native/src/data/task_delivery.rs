@@ -219,6 +219,7 @@ mod tests {
     fn pr(state: &str) -> WorkspacePrStatusOutput {
         WorkspacePrStatusOutput {
             checks_failing: None,
+            merged_at: None,
             provider: Some("github".into()),
             host: None,
             number: Some(1032),

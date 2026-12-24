@@ -57,6 +57,9 @@ pub struct WorkspacePrStatusOutput {
     /// `UNSTABLE` also covers checks still running).
     #[serde(default)]
     pub checks_failing: Option<bool>,
+    /// When it was merged (RFC 3339), as the forge said.
+    #[serde(default)]
+    pub merged_at: Option<String>,
 }
 
 /// A remote branch a deletion may also remove, as it was when the dialog

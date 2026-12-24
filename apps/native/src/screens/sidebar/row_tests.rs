@@ -35,6 +35,7 @@ fn ready_to_merge() -> GitSnapshot {
             mergeable: Some("MERGEABLE".into()),
             merge_state_status: Some("CLEAN".into()),
             checks_failing: Some(false),
+            merged_at: None,
         }),
         committed: Some(DiffTotals {
             files: 1,
