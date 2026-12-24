@@ -7,7 +7,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::desktop_api::{ApiError, CreateTaskRequest, CreatedTask, DesktopApi, encode};
-use super::tasks::Project;
 
 /// The person on the machine has three minutes to approve; a little more
 /// than that here, so its answer is the one that arrives.
@@ -74,7 +73,10 @@ pub(super) fn machine_of_path(path: &str) -> Option<String> {
 
 /// A machine's own path as this app names it (the inverse of the two above).
 pub(super) fn machine_path(machine: &str, path: &str) -> String {
-    format!("{MACHINE_PATH_SCHEME}{machine}/{}", path.trim_start_matches('/'))
+    format!(
+        "{MACHINE_PATH_SCHEME}{machine}/{}",
+        path.trim_start_matches('/')
+    )
 }
 
 /// The machine's own path of a marked folder; none for a path of this computer.
@@ -136,18 +138,6 @@ impl DesktopApi {
             .get("removed")
             .and_then(Value::as_bool)
             .unwrap_or(false))
-    }
-
-    /// The projects a machine offers for a new task (its catalog).
-    pub fn machine_projects(&self, id: &str) -> Result<Vec<Project>, ApiError> {
-        let catalog = self.on_machine(id).get("/api/v1/mobile/catalog?own=1")?;
-        let repositories: Vec<dcc_core::domain::repository::Repository> = decode(
-            catalog
-                .get("repositories")
-                .cloned()
-                .unwrap_or(Value::Array(Vec::new())),
-        )?;
-        Ok(repositories.iter().map(Project::from_repository).collect())
     }
 
     /// "Nova tarefa" on a machine: created there, and in this app's list

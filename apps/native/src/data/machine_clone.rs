@@ -4,6 +4,7 @@
 //! the same on both sides when its remote is: `git@github.com:a/b.git` and
 //! `https://github.com/a/b` are one.
 
+use dcc_core::domain::agent_conversation::home_agent_id;
 use dcc_core::domain::repository::Repository;
 use serde_json::{Value, json};
 
@@ -74,14 +75,19 @@ pub fn repo_key(url: &str) -> String {
     rest.strip_suffix(".git").unwrap_or(rest).to_string()
 }
 
-fn repositories(catalog: &Value) -> Result<Vec<Repository>, ApiError> {
-    serde_json::from_value(
-        catalog
-            .get("repositories")
-            .cloned()
+/// A computer's own projects, off its task list: the phone's catalog has
+/// them too, but asks every agent's CLI first (seconds).
+fn repositories(api: &DesktopApi) -> Result<Vec<Repository>, ApiError> {
+    let mut list = api.get("/api/v1/task-list")?;
+    let mut repositories: Vec<Repository> = serde_json::from_value(
+        list.get_mut("repositories")
+            .map(Value::take)
             .unwrap_or(Value::Array(Vec::new())),
     )
-    .map_err(|error| ApiError::Failed(error.to_string()))
+    .map_err(|error| ApiError::Failed(error.to_string()))?;
+    // The agents' own conversations (their homes) are not projects.
+    repositories.retain(|repository| home_agent_id(&repository.project_id.0).is_none());
+    Ok(repositories)
 }
 
 /// The local projects the machine lacks, by remote; one each.
@@ -112,12 +118,9 @@ pub fn clonable(local: &[Repository], machine: &[Repository]) -> Vec<Clonable> {
 impl DesktopApi {
     /// The machine's projects, and this computer's that it could clone.
     pub fn machine_place(&self, id: &str) -> Result<MachinePlace, ApiError> {
-        let there = repositories(&self.on_machine(id).get("/api/v1/mobile/catalog?own=1")?)?;
+        let there = repositories(&self.on_machine(id))?;
         // This computer's list only adds the "clonar" rows.
-        let here = self
-            .get("/api/v1/mobile/catalog?own=1")
-            .and_then(|catalog| repositories(&catalog))
-            .unwrap_or_default();
+        let here = repositories(self).unwrap_or_default();
         Ok(MachinePlace {
             projects: there.iter().map(Project::from_repository).collect(),
             clonable: clonable(&here, &there),
@@ -186,5 +189,43 @@ mod tests {
         assert_eq!(offered.len(), 1);
         assert_eq!(offered[0].project.project_id, "p-crm");
         assert_eq!(offered[0].folder(), "crm-lme.interface");
+    }
+
+    #[test]
+    fn a_machines_place_lists_projects_without_asking_the_agents() {
+        let list = |repositories: &[Repository]| {
+            (200, json!({ "repositories": repositories }).to_string())
+        };
+        let mut home = repo("home", Some("https://github.com/a/home"));
+        home.project_id.0 = dcc_core::domain::agent_conversation::home_project_id("reviewer");
+        let (port, server) = crate::test_support::fake_desktop_answers(vec![
+            list(&[repo("app", Some("https://github.com/a/app")), home.clone()]),
+            list(&[repo("crm", Some("https://github.com/a/crm")), home]),
+        ]);
+        let place = DesktopApi::new(port, "k").machine_place("m-1").unwrap();
+        let names = |projects: Vec<&Project>| -> Vec<String> {
+            projects
+                .iter()
+                .map(|project| project.name.clone())
+                .collect()
+        };
+        assert_eq!(names(place.projects.iter().collect()), ["app"]);
+        assert_eq!(
+            names(place.clonable.iter().map(|row| &row.project).collect()),
+            ["crm"]
+        );
+        let asked: Vec<String> = server
+            .join()
+            .unwrap()
+            .into_iter()
+            .map(|(line, _)| line)
+            .collect();
+        assert_eq!(
+            asked,
+            [
+                "GET /api/v1/machines/m-1/proxy/api/v1/task-list",
+                "GET /api/v1/task-list"
+            ]
+        );
     }
 }

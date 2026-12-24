@@ -218,8 +218,8 @@ fn a_task_on_a_machine_starts_in_one_of_its_projects(cx: &mut TestAppContext) {
         [
             "GET /api/v1/machines",
             "GET /api/v1/machine/screen-only",
-            "GET /api/v1/machines/m-1/proxy/api/v1/mobile/catalog?own=1",
-            "GET /api/v1/mobile/catalog?own=1",
+            "GET /api/v1/machines/m-1/proxy/api/v1/task-list",
+            "GET /api/v1/task-list",
             // The machine brings the base of its own project.
             "POST /api/v1/machines/m-1/proxy/api/v1/git/fetch-base",
             "POST /api/v1/machines/m-1/tasks",
