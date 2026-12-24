@@ -48,8 +48,8 @@ describe.skipIf(!config)("a phone with a computer and a machine", () => {
 				return machine;
 			},
 			{
-				loadMachines: async () => [],
-				saveMachines: async (next) => void (known = next),
+				loadKnown: async () => null,
+				saveKnown: async (next) => void (known = next.machines),
 				loadLists: async () => ({}),
 				saveLists: async () => {},
 				clear: async () => {},
@@ -79,7 +79,8 @@ describe.skipIf(!config)("a phone with a computer and a machine", () => {
 
 		await signal("computer-on");
 		backend.reconnectNow();
-		await until("the computer is back", () => home.state().kind === "online");
+		// The relay's "nobody there" only ends in Node 10 s later, when the socket does.
+		await until("the computer is back", () => home.state().kind === "online", 20_000);
 		expect((await find(onComputer))?.machineReach).toBeUndefined();
 
 		// "Esquecer este computador": the machine lets the phone go too.

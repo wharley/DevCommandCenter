@@ -17,7 +17,7 @@ export type Target =
 	/** The same setting on any computer. */
 	| { kind: "any" };
 
-export type ListRoute = "attention" | "sessions" | "combs" | "catalog" | "agent-requests" | "task-proposals";
+export type ListRoute = "attention" | "sessions" | "combs" | "catalog" | "agent-requests" | "task-proposals" | "agents";
 
 const LISTS: Record<string, ListRoute> = {
 	"/api/v1/mobile/attention": "attention",
@@ -26,6 +26,7 @@ const LISTS: Record<string, ListRoute> = {
 	"/api/v1/mobile/catalog": "catalog",
 	"/api/v1/mobile/agent-requests": "agent-requests",
 	"/api/v1/mobile/task-proposals": "task-proposals",
+	"/api/v1/mobile/agents": "agents",
 };
 
 const OWNED = [

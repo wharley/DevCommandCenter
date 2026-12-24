@@ -39,7 +39,7 @@ import {
 	type RoomTask,
 } from "@dcc/mobile-core";
 import { useResidentAgents } from "@/backend/residentAgents";
-import { useBackend } from "@/backend/session";
+import { useBackend, useComputers } from "@/backend/session";
 import { sendError, useTeamRoom, type ApprovalChoice } from "@/backend/teamRoom";
 import { useDictation } from "@/dictation/useDictation";
 import { AgentLine, ApprovalDock, DayPill, MentionList, PersonLine, WorkingLine } from "@/screens/roomParts";
@@ -231,7 +231,8 @@ export default function TeamRoomScreen() {
 
 	const uploading = attachments.items.some((item) => item.status === "uploading");
 	const hasReady = attachments.items.some((item) => item.status === "ready");
-	const canSend = (text.trim().length > 0 || hasReady) && !uploading && !sending;
+	const desktopAway = useComputers()?.homeAway ?? false;
+	const canSend = (text.trim().length > 0 || hasReady) && !uploading && !sending && !desktopAway;
 
 	const send = async () => {
 		if (!canSend) return;
@@ -449,7 +450,7 @@ export default function TeamRoomScreen() {
 				) : rows.length === 0 ? (
 					<View style={[styles.listContent, { flex: 1, paddingTop: headerSpace }]}>
 						<View style={{ marginBottom: 8 }}>
-							<ConnectionBanner backend={backend} />
+							<ConnectionBanner backend={backend} desktop />
 						</View>
 						<Text style={styles.empty}>
 							Ninguém falou ainda. Peça algo ao Coordenador: ele passa para quem sabe. Com @ você chama alguém direto.
@@ -476,7 +477,7 @@ export default function TeamRoomScreen() {
 						windowSize={9}
 						ListFooterComponent={
 							<View style={{ marginBottom: 8 }}>
-								<ConnectionBanner backend={backend} />
+								<ConnectionBanner backend={backend} desktop />
 							</View>
 						}
 					/>

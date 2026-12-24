@@ -34,7 +34,7 @@ import { useTaskProposals } from "@/backend/taskProposals";
 import { loadProjectAccess, saveProjectAccess } from "@/backend/accessStore";
 import { markWorkspaceSeen } from "@/backend/seenResults";
 import { cachedCatalog, fetchCatalog } from "@/backend/catalogCache";
-import { useBackend } from "@/backend/session";
+import { useBackend, useComputers } from "@/backend/session";
 import { ApiError, errorMessage, isAlreadyResolved } from "@/backend/types";
 import { AssistantBlock, PermissionCard, QuestionCard, SystemRow, TraceBlock, UserBubble } from "@/screens/ThreadParts";
 import { ThreadSync, type ThreadSnapshot } from "@/screens/threadSync";
@@ -43,6 +43,7 @@ import { alpha, makeStyles, useTheme } from "@/theme";
 import { AgentRequestCard } from "@/ui/AgentRequestCard";
 import { TaskProposalCard } from "@/ui/TaskProposalCard";
 import { ConnectionBanner } from "@/ui/ConnectionBanner";
+import { ConversationAway } from "@/ui/DesktopAway";
 import { AttachmentTray, DictationStatus, MicButton, useAttachments } from "@/ui/ComposerTools";
 import { FollowUpToggle, QueueTray } from "@/ui/FollowUp";
 import { ModelPill, ModelSheet, type ModelPick } from "@/ui/ModelSheet";
@@ -310,7 +311,16 @@ export default function ThreadScreen() {
 	const hasReadyAttachment = attachments.items.some((item) => item.status === "ready");
 	const hasText = composer.trim().length > 0 || hasReadyAttachment;
 	// Its machine is away: what shows is the last read, and nothing can be sent there.
-	const machineAway = isAway(meta?.machineReach);
+	const computers = useComputers();
+	const onDesktop = !!meta && !meta.machineId;
+	const machineAway = isAway(meta?.machineReach) || (onDesktop && !!computers?.homeAway);
+	const awayName = meta?.machine ?? (onDesktop ? computers?.home.name : null) ?? "Máquina";
+	// The desktop is back: read what was missed, or the conversation at last.
+	const wasAway = useRef(false);
+	useEffect(() => {
+		if (wasAway.current && !machineAway) sync.current?.nudge();
+		wasAway.current = machineAway;
+	}, [machineAway]);
 	const canSend = hasText && !uploading && !sending && !machineAway;
 	const steerable = running && canSteer(provider);
 	const steering = steerable && followUp === "steer";
@@ -518,7 +528,11 @@ export default function ThreadScreen() {
 			{/* Padding shrinks this wrapper, not the floating chrome: absolute children
 			    are placed against the inner view, so they rise with the keyboard. */}
 			<View style={styles.frame}>
-				{snapshot.loading && items.length === 0 ? (
+				{onDesktop && machineAway && items.length === 0 ? (
+					<View style={{ flex: 1, paddingTop: headerSpace }}>
+						<ConversationAway name={awayName} />
+					</View>
+				) : snapshot.loading && items.length === 0 ? (
 					<View style={{ flex: 1, paddingTop: headerSpace }}>
 						<Loading />
 					</View>
@@ -610,7 +624,7 @@ export default function ThreadScreen() {
 								<View style={styles.awayDot} />
 								{/* A long name gives way; "fora do ar" never does. */}
 								<Mono style={styles.subtitleText} numberOfLines={1}>
-									{meta?.machine ?? "Máquina"}
+									{awayName}
 								</Mono>
 								<Mono style={[styles.subtitleText, styles.awayWord]}>· fora do ar</Mono>
 							</View>
@@ -675,10 +689,10 @@ export default function ThreadScreen() {
 					<QueueTray queue={state.queue} removing={removing} onRemove={(turn) => void removeQueued(turn)} />
 					<Glass radius={26} style={styles.capsule}>
 						{machineAway ? (
-							<View style={styles.awayLine} accessibilityLabel={`${meta?.machine ?? "Máquina"} fora do ar`}>
+							<View style={styles.awayLine} accessibilityLabel={`${awayName} fora do ar`}>
 								<PlugOff size={13} color={color.mute} />
 								<Mono style={styles.awayText} numberOfLines={1}>
-									{meta?.machine ?? "Máquina"}
+									{awayName}
 								</Mono>
 								<Mono style={[styles.awayText, styles.awayWord]}>fora do ar</Mono>
 							</View>

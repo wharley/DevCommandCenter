@@ -31,7 +31,7 @@ import {
 } from "@dcc/mobile-core";
 import { loadProjectAccess, saveProjectAccess } from "@/backend/accessStore";
 import { cachedCatalog, fetchCatalog } from "@/backend/catalogCache";
-import { useBackend } from "@/backend/session";
+import { useBackend, useComputers } from "@/backend/session";
 import { errorMessage } from "@/backend/types";
 import { makeStyles, useTheme } from "@/theme";
 import { AccessList, confirmThen, PolicyIcon } from "@/ui/AccessPicker";
@@ -80,6 +80,8 @@ export default function NewTaskScreen() {
 	const [catalog, setCatalog] = useState<MobileCatalog | null>(null);
 	/** The paired machine the task is made on; null: this computer. */
 	const [machineId, setMachineId] = useState<string | null>(null);
+	const computers = useComputers();
+	const desktopAway = computers?.homeAway ?? false;
 	const [loadError, setLoadError] = useState<string | null>(null);
 	const [repositoryId, setRepositoryId] = useState<string | null>(null);
 	const [prompt, setPrompt] = useState("");
@@ -118,9 +120,12 @@ export default function NewTaskScreen() {
 			setCatalog(next);
 			if (initialized.current) return;
 			initialized.current = true;
-			startOn(next, params.repositoryId);
+			// Without the desktop, the task starts on a machine that answers.
+			const up = backend.computers?.().homeAway ? next.machines?.find((m) => m.reach === "online") : undefined;
+			setMachineId(up?.id ?? null);
+			startOn(catalogOn(next, up?.id), params.repositoryId);
 		},
-		[params.repositoryId, startOn],
+		[backend, params.repositoryId, startOn],
 	);
 
 	const chooseComputer = (id: string | null) => {
@@ -171,6 +176,8 @@ export default function NewTaskScreen() {
 	const place = useMemo(() => (catalog ? catalogOn(catalog, machineId) : null), [catalog, machineId]);
 	const machines = catalog?.machines ?? [];
 	const machine = machines.find((m) => m.id === machineId) ?? null;
+	const desktopName = desktopAway && computers ? computers.home.name : "Este Mac";
+	const computerName = machine?.name ?? desktopName;
 	const provider = useMemo(
 		() => place?.providers.find((p) => p.id === providerId) ?? null,
 		[place, providerId],
@@ -212,7 +219,10 @@ export default function NewTaskScreen() {
 	const creating = phase.kind === "creating";
 	const uploading = attachments.items.some((item) => item.status === "uploading");
 	const hasReadyAttachment = attachments.items.some((item) => item.status === "ready");
+	/** The chosen computer does not answer: the draft stays, nothing goes. */
+	const placeAway = machineId ? isAway(machine?.reach) : desktopAway;
 	const ready =
+		!placeAway &&
 		!!repositoryId &&
 		(!!prompt.trim() || hasReadyAttachment) &&
 		!uploading &&
@@ -327,8 +337,9 @@ export default function NewTaskScreen() {
 								{machines.length > 0 ? (
 									<ContextRow
 										leading={<Feather name={machine ? "server" : "monitor"} size={17} color={color.mute} />}
-										label={machine?.name ?? "Este Mac"}
-										accessibilityLabel={`Computador: ${machine?.name ?? "este Mac"}. Trocar`}
+										label={computerName}
+										detail={placeAway ? "fora do ar" : null}
+										accessibilityLabel={`Computador: ${computerName}${placeAway ? ", fora do ar" : ""}. Trocar`}
 										onPress={creating ? undefined : () => setPicker("computer")}
 									/>
 								) : null}
@@ -496,12 +507,18 @@ export default function NewTaskScreen() {
 			<PickerSheet visible={picker === "computer"} title="Computador" onClose={() => setPicker(null)}>
 				<GroupedList inset={54}>
 					<Row
-						onPress={() => {
-							haptic("select");
-							chooseComputer(null);
-						}}
+						onPress={
+							desktopAway
+								? undefined
+								: () => {
+										haptic("select");
+										chooseComputer(null);
+									}
+						}
+						dimmed={desktopAway}
 						leading={<Feather name="monitor" size={18} color={color.mute} />}
-						title="Este Mac"
+						title={desktopName}
+						detail={desktopAway ? "fora do ar" : undefined}
 						trailing={machineId === null ? <Feather name="check" size={18} color={color.accent} /> : null}
 					/>
 					{machines.map((option) => (

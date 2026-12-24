@@ -24,6 +24,7 @@ mod machine_simulator;
 mod machine_upkeep;
 mod machines;
 mod memory;
+mod phone_machines;
 mod relay;
 mod screen_only;
 mod servers;
@@ -36,7 +37,7 @@ use gpui::{AppContext, Context, Entity, Subscription, Task, Window};
 
 use super::{SectionId, Settings};
 use crate::data::desktop_api::{ApiError, DesktopApi};
-use crate::data::remote_access::{Approval, AuditEntry, Device, Offer, RelayStatus};
+use crate::data::remote_access::{Approval, AuditEntry, Device, Offer, Phones, RelayStatus};
 use crate::ui::Toaster;
 use crate::ui::text_input::{TextInput, TextInputEvent};
 
@@ -51,7 +52,8 @@ pub(super) struct Pairing {
 }
 
 pub(super) struct Connections {
-    pub(super) devices: Vec<Device>,
+    pub(super) phones: Phones,
+    phones_read: Option<Instant>,
     pub(super) loading: bool,
     pub(super) revoking: Option<String>,
     /// `None` until read, or when the desktop has no relay (the card hides).
@@ -113,7 +115,8 @@ impl Connections {
             machine_link,
             ssh_field,
             servers,
-            devices: Vec::new(),
+            phones: Phones::default(),
+            phones_read: None,
             loading: false,
             revoking: None,
             relay: None,
@@ -133,7 +136,7 @@ impl Connections {
     pub(super) fn reset(&mut self) {
         self.started = false;
         self.poll = None;
-        self.devices.clear();
+        self.phones = Phones::default();
         self.relay = None;
         self.approvals.clear();
     }
@@ -172,6 +175,7 @@ impl Settings {
                         settings.load_approvals(cx);
                         settings.load_machine_simulators(cx);
                     }
+                    settings.poll_phone_machines(cx);
                     settings.poll_machine_health(cx);
                     settings.poll_always_on(cx);
                     settings.poll_machine_memory(cx);
@@ -195,6 +199,7 @@ impl Settings {
             return;
         };
         self.connections.loading = true;
+        self.connections.phones_read = Some(Instant::now());
         cx.notify();
         cx.spawn(async move |this, cx| {
             let read = cx
@@ -204,7 +209,7 @@ impl Settings {
             let _ = this.update(cx, |settings, cx| {
                 settings.connections.loading = false;
                 match read {
-                    Ok(devices) => settings.connections.devices = devices,
+                    Ok(phones) => settings.connections.phones = phones,
                     Err(error) => {
                         Toaster::error(message(error, "Falha ao carregar dispositivos"), cx)
                     }

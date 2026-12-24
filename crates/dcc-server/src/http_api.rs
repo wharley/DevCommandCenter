@@ -5970,13 +5970,14 @@ mod tests {
         let machines = "/api/v1/phone/machines";
         let (status, mine) = call(&fixture.app, "GET", machines, None, Some(&phone), false).await;
         assert_eq!(status, StatusCode::OK);
+        assert!(mine["name"].as_str().is_some_and(|name| !name.is_empty()));
         assert_eq!(
-            mine,
-            json!({ "machines": [{ "id": "m1", "name": "Servidor", "relay": "wss://relay",
-                "room": "sala", "publicKey": key(9) }] })
+            mine["machines"],
+            json!([{ "id": "m1", "name": "Servidor", "relay": "wss://relay",
+                "room": "sala", "publicKey": key(9) }])
         );
         let (_, none) = call(&fixture.app, "GET", machines, None, Some(&other), false).await;
-        assert_eq!(none, json!({ "machines": [] }));
+        assert_eq!(none["machines"], json!([]));
         let (status, _) = call(&fixture.app, "GET", machines, None, None, true).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
         let (_, listed) = get_json(&fixture.app, "/api/v1/remote/devices").await;

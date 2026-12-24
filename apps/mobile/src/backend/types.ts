@@ -11,6 +11,15 @@ export type ConnectionState =
 	/** The desktop no longer knows this phone (revoked or forgotten). */
 	| { kind: "unpaired"; error: string };
 
+/** The person's computers, each with this phone's own connection to it. */
+export type Computers = {
+	/** The desktop this phone paired with. */
+	home: { name: string; state: ConnectionState };
+	machines: Array<{ id: string; name: string; state: ConnectionState }>;
+	/** The desktop does not answer and a machine does: the app goes on with it. */
+	homeAway: boolean;
+};
+
 export type StreamEvent = {
 	/** SSE event name: `core-event`, `replay` (history after the cursor), `resync`. */
 	event: string;
@@ -35,6 +44,8 @@ export interface Backend {
 	subscribe(path: () => string, handlers: StreamHandlers): () => void;
 	state(): ConnectionState;
 	onState(listener: (state: ConnectionState) => void): () => void;
+	/** Every computer, on the paired app; `onState` says when it changes. */
+	computers?(): Computers;
 	/** Skip the backoff (pull-to-refresh, app back in the foreground). */
 	reconnectNow(): void;
 	dispose(): void;

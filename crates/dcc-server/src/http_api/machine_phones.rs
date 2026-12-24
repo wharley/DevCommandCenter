@@ -219,7 +219,10 @@ async fn own_machines(
         .into_iter()
         .filter(|machine| reached.contains(&machine.id))
         .collect();
-    Ok(Json(json!({ "machines": machines })))
+    let name = tokio::task::spawn_blocking(crate::machines::this_computer_label)
+        .await
+        .map_err(|error| HttpApiError::internal(error.to_string()))?;
+    Ok(Json(json!({ "name": name, "machines": machines })))
 }
 
 async fn addresses(backend: &HttpBackend) -> Result<Vec<MachineAddress>, HttpApiError> {

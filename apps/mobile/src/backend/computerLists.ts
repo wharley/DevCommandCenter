@@ -39,7 +39,7 @@ function machineRows(machines: MachineAnswer[], of: (value: unknown) => unknown)
 
 const newest = (key: string) => (left: Row, right: Row) => String(right[key] ?? "").localeCompare(String(left[key] ?? ""));
 
-export function joinAway(route: ListRoute, path: string, last: unknown, machines: MachineAnswer[]): unknown {
+export function joinAway(route: Exclude<ListRoute, "agents">, path: string, last: unknown, machines: MachineAnswer[]): unknown {
 	const online = machines.filter((machine) => machine.reach === "online");
 	switch (route) {
 		case "attention": {
@@ -99,4 +99,10 @@ export function forDisk(value: unknown): unknown {
 			return [key, forDisk(inner)];
 		}),
 	);
+}
+
+/** The team without what it did or said: who is in it, still. */
+export function teamFaces(value: unknown): unknown {
+	const agents = rows(record(value).agents).map(({ id, name, preset, avatar }) => ({ id, name, preset, avatar }));
+	return { agents };
 }

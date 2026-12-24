@@ -4,21 +4,21 @@
  * Keystore with the pairing; the lists, in the app's own folder.
  */
 import { File, Paths } from "expo-file-system";
-import type { ComputerStore, MachineAddress } from "./computers";
+import type { ComputerStore, Known } from "./computers";
 import { deleteItem, getItem, setItem } from "./secureStorage";
 
-const MACHINES_KEY = "dcc.machines.v1";
+const KNOWN_KEY = "dcc.computers.v1";
 
 function listsFile(): File {
 	return new File(Paths.document, "computer-lists.json");
 }
 
 export const computerStore: ComputerStore = {
-	async loadMachines() {
-		const raw = await getItem(MACHINES_KEY);
-		return raw ? (JSON.parse(raw) as MachineAddress[]) : [];
+	async loadKnown() {
+		const raw = await getItem(KNOWN_KEY);
+		return raw ? (JSON.parse(raw) as Known) : null;
 	},
-	saveMachines: (machines) => setItem(MACHINES_KEY, JSON.stringify(machines)),
+	saveKnown: (known) => setItem(KNOWN_KEY, JSON.stringify(known)),
 	async loadLists() {
 		const file = listsFile();
 		return file.exists ? (JSON.parse(await file.text()) as Record<string, unknown>) : {};
@@ -27,7 +27,7 @@ export const computerStore: ComputerStore = {
 		listsFile().write(JSON.stringify(lists));
 	},
 	async clear() {
-		await deleteItem(MACHINES_KEY);
+		await deleteItem(KNOWN_KEY);
 		const file = listsFile();
 		if (file.exists) file.delete();
 	},

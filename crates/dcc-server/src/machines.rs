@@ -188,6 +188,25 @@ pub fn this_computer_name() -> String {
     }
 }
 
+/// This computer's name as its own person knows it, for their phone: the
+/// one in the Mac's settings, else the host's.
+pub fn this_computer_label() -> String {
+    let label = cfg!(target_os = "macos")
+        .then(|| {
+            std::process::Command::new("scutil")
+                .args(["--get", "ComputerName"])
+                .output()
+        })
+        .and_then(Result::ok)
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+        .filter(|label| !label.is_empty());
+    match label {
+        Some(label) => label.chars().take(80).collect(),
+        None => this_computer_name(),
+    }
+}
+
 /// The system's name on the wire; what makes this side a desktop.
 pub fn this_platform() -> &'static str {
     match std::env::consts::OS {

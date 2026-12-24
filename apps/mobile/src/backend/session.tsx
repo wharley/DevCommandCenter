@@ -24,7 +24,7 @@ import {
 import { appVisibility, nativePushPlatform, pushPreferences } from "../notifications/native";
 import { PushRegistration, reportPresence } from "../notifications/registration";
 import { RemoteBackend, type ChannelClient } from "./remote";
-import type { Backend, ConnectionState } from "./types";
+import type { Backend, Computers, ConnectionState } from "./types";
 
 export type AppSession =
 	| { status: "loading" }
@@ -175,4 +175,16 @@ export function useConnectionState(backend: Backend): ConnectionState {
 		return backend.onState(setState);
 	}, [backend]);
 	return state;
+}
+
+/** Every computer of the person's, live; null in the demo. */
+export function useComputers(): Computers | null {
+	const backend = useBackend();
+	const [computers, setComputers] = useState(() => backend.computers?.() ?? null);
+	useEffect(() => {
+		const read = () => setComputers(backend.computers?.() ?? null);
+		read();
+		return backend.onState(read);
+	}, [backend]);
+	return computers;
 }

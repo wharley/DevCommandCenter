@@ -1,6 +1,7 @@
+import { cachedCatalog } from "@/backend/catalogCache";
 import { desktopFingerprint } from "@/backend/identity";
-import { useConnectionState, useSession } from "@/backend/session";
-import type { Backend } from "@/backend/types";
+import { useComputers, useSession } from "@/backend/session";
+import type { Backend, ConnectionState } from "@/backend/types";
 import type { PushRegistration } from "@/notifications/registration";
 import { pushStatusText, usePushStatus } from "@/notifications/usePush";
 import { alpha, makeStyles, useTheme } from "@/theme";
@@ -12,7 +13,7 @@ import Feather from "@expo/vector-icons/Feather";
 import { router } from "expo-router";
 import { useState, type ReactNode } from "react";
 import Constants from "expo-constants";
-import { Alert, Platform, Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import { Alert, Platform, StyleSheet, Switch, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export default function SettingsScreen() {
@@ -57,7 +58,7 @@ export default function SettingsScreen() {
 				</View>
 			) : (
 				<>
-					<Connection backend={session.backend} />
+					<Computers backend={session.backend} />
 					<Notifications push={session.push} />
 					<View>
 						<SectionLabel>Pareamento</SectionLabel>
@@ -69,8 +70,8 @@ export default function SettingsScreen() {
 							<Field label="Pareado em" value={new Date(session.pairing.pairedAt).toLocaleString("pt-BR")} />
 						</GroupedList>
 						<Text style={styles.footnote}>
-							Os códigos acima são os mesmos que o computador mostra em Configurações → Dispositivos. Para tirar o
-							acesso deste aparelho, revogue-o lá; esquecer aqui só apaga o pareamento deste celular.
+							Os códigos acima são os mesmos que o computador mostra em Configurações → Conexões. Esquecer aqui
+							também tira o acesso deste aparelho, se o computador estiver no ar; se não estiver, revogue-o lá.
 						</Text>
 					</View>
 					<GroupedList inset={56}>
@@ -114,57 +115,72 @@ function Tile({ icon, tint }: { icon: keyof typeof Feather.glyphMap; tint: strin
 	);
 }
 
-function Connection({ backend }: { backend: Backend }) {
-	const { color } = useTheme();
+/** The person's computers, one a row, and how this phone reaches each. */
+function Computers({ backend }: { backend: Backend }) {
 	const styles = useStyles();
-	const state = useConnectionState(backend);
-	const title =
-		state.kind === "online"
-			? "Conectado"
-			: state.kind === "connecting"
-				? "Conectando…"
-				: state.kind === "offline"
-					? "Sem conexão"
-					: "Acesso revogado";
-	const detail =
-		state.kind === "online"
-			? "Pelo relay, cifrado de ponta a ponta."
-			: state.kind === "connecting"
-				? "Abrindo o canal cifrado com o computador."
-				: state.kind === "offline"
-					? state.error
-					: "O computador não reconhece mais este aparelho.";
+	const computers = useComputers();
+	if (!computers) return null;
+	const { home, machines } = computers;
+	const seen = cachedCatalog(backend)?.machines ?? [];
+	const throughHome = (id: string) => home.state.kind === "online" && seen.some((m) => m.id === id && m.reach === "online");
+	const last = machines.length - 1;
+	const names = machines.map((machine) => machine.name).join(last === 1 ? " e à " : ", à ");
 	return (
 		<View>
-			<SectionLabel>Conexão</SectionLabel>
-			<GroupedList>
-				<Row
-					leading={
-						<View style={styles.dotSlot}>
-							<StateDot state={state.kind === "online" ? "live" : state.kind === "unpaired" ? "fail" : "wait"} size={9} />
-						</View>
-					}
-					title={title}
-					detail={<Text style={styles.rowDetail}>{detail}</Text>}
-					trailing={
-						state.kind === "offline" ? (
-							<Pressable
-								onPress={() => {
-									haptic("tap");
-									backend.reconnectNow();
-								}}
-								hitSlop={8}
-								accessibilityRole="button"
-								style={({ pressed }) => [styles.chipButton, pressed && { opacity: 0.75 }]}
-							>
-								<Feather name="refresh-cw" size={13} color={color.fg} />
-								<Text style={styles.chipButtonText}>Tentar</Text>
-							</Pressable>
-						) : null
-					}
-				/>
+			<SectionLabel>Computadores</SectionLabel>
+			<GroupedList inset={56}>
+				<ComputerRow icon="monitor" name={home.name} detail={reachText(home.state, "conectado")} on={home.state.kind === "online"} />
+				{machines.map(({ id, name, state }) => {
+					const via = state.kind !== "online" && throughHome(id);
+					return (
+						<ComputerRow
+							key={id}
+							icon="server"
+							name={name}
+							detail={via ? `conectada pelo ${home.name}` : reachText(state, "conectada direto")}
+							on={via || state.kind === "online"}
+						/>
+					);
+				})}
 			</GroupedList>
+			<Text style={styles.footnote}>
+				{machines.length > 0
+					? `O ${home.name} apresentou este celular à ${names}. Revogar o celular no Mac tira o acesso ${last > 0 ? "a todos" : "aos dois"}.`
+					: "Pelo relay, cifrado de ponta a ponta."}
+			</Text>
 		</View>
+	);
+}
+
+function reachText(state: ConnectionState, online: string): string {
+	switch (state.kind) {
+		case "online":
+			return online;
+		case "connecting":
+			// Every retry dials: past the first ones it is away until it answers.
+			return state.attempt > 1 ? "fora do ar" : "conectando";
+		case "offline":
+			return "fora do ar";
+		case "unpaired":
+			return "acesso revogado";
+	}
+}
+
+function ComputerRow({ icon, name, detail, on }: { icon: "monitor" | "server"; name: string; detail: string; on: boolean }) {
+	const { color } = useTheme();
+	const styles = useStyles();
+	return (
+		<Row
+			leading={
+				<View style={styles.dotSlot}>
+					<Feather name={icon} size={17} color={color.mute} />
+				</View>
+			}
+			title={name}
+			detail={detail}
+			trailing={<StateDot state={on ? "live" : "idle"} size={7} />}
+			accessibilityLabel={`${name}, ${detail}`}
+		/>
 	);
 }
 
@@ -255,16 +271,6 @@ const useStyles = makeStyles((color) =>
 		footnote: { color: color.mute, fontSize: 12, lineHeight: 17, marginTop: 8, paddingHorizontal: 4 },
 		dotSlot: { width: 30, alignItems: "center" },
 		tile: { width: 30, height: 30, borderRadius: 9, alignItems: "center", justifyContent: "center" },
-		chipButton: {
-			flexDirection: "row",
-			alignItems: "center",
-			gap: 6,
-			height: 32,
-			paddingHorizontal: 12,
-			borderRadius: 999,
-			backgroundColor: color.chip,
-		},
-		chipButtonText: { color: color.fg, fontSize: 13, fontWeight: "600" },
 		field: {
 			flexDirection: "row",
 			alignItems: "center",

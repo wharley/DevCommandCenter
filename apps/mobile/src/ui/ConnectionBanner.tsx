@@ -2,15 +2,18 @@
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
-import { useConnectionState, useSession } from "../backend/session";
+import { useComputers, useConnectionState, useSession } from "../backend/session";
 import type { Backend } from "../backend/types";
 import { alpha, makeStyles, useTheme } from "../theme";
 import { Mono, StateDot } from "./primitives";
 
-export function ConnectionBanner({ backend }: { backend: Backend }) {
+/** `desktop`: what shows lives on the desktop, so a machine that answers does not do. */
+export function ConnectionBanner({ backend, desktop = false }: { backend: Backend; desktop?: boolean }) {
 	const { color } = useTheme();
 	const styles = useStyles();
-	const state = useConnectionState(backend);
+	const any = useConnectionState(backend);
+	const computers = useComputers();
+	const state = (desktop && computers?.home.state) || any;
 	const { signOut } = useSession();
 	const [now, setNow] = useState(Date.now());
 	useEffect(() => {

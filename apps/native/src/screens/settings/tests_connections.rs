@@ -26,7 +26,10 @@ fn phones_are_revoked_paired_and_audited(cx: &mut TestAppContext) {
         (
             "/api/v1/remote/devices",
             200,
-            json!({ "devices": [pixel] }).to_string(),
+            json!({ "devices": [pixel], "machines": { "phone-1": ["Servidor"] },
+                "leaving": [{ "deviceName": "Celular antigo", "createdAt": "2026-07-20 12:00:00",
+                    "lastUsedAt": null, "machines": ["Servidor"] }] })
+            .to_string(),
         ),
         (
             "/api/v1/remote/status",
@@ -88,6 +91,8 @@ fn phones_are_revoked_paired_and_audited(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("settings-connections").is_some());
     assert!(cx.debug_bounds("settings-relay").is_some());
     assert!(cx.debug_bounds("settings-device-phone-1").is_some());
+    assert!(cx.debug_bounds("settings-device-direct").is_some());
+    assert!(cx.debug_bounds("settings-device-leaving").is_some());
     let url = cx.update(|_, cx| {
         settings
             .read(cx)
@@ -99,10 +104,11 @@ fn phones_are_revoked_paired_and_audited(cx: &mut TestAppContext) {
     });
     assert_eq!(url, "wss://relay.devcommandcenter.com");
 
-    let pixel = cx.update(|_, cx| settings.read(cx).connections.devices[0].clone());
+    let pixel = cx.update(|_, cx| settings.read(cx).connections.phones.devices[0].clone());
     cx.update(|_, cx| settings.update(cx, |settings, cx| settings.revoke_device(pixel, cx)));
     cx.run_until_parked();
     assert!(cx.debug_bounds("settings-device-phone-1").is_none());
+    assert!(cx.debug_bounds("settings-device-leaving").is_none());
 
     // A new address, saved.
     cx.update(|_, cx| {

@@ -150,10 +150,11 @@ pareados com ele, para que cheguem à máquina com o desktop desligado. Código:
   que esse à máquina.
 - O celular recebe do desktop o relay, a sala e a chave pública da máquina,
   e entra por `Noise_IK` (§4.4), sem QR novo.
-- **No celular**, esses endereços ficam no Keychain/Keystore com o pareamento.
+- **No celular**, esses endereços e o nome do desktop ficam no
+  Keychain/Keystore com o pareamento.
   Para abrir com o desktop fora, o app guarda também a última lista de cada
-  computador (nomes de tarefas e projetos, pastas, estado), na pasta privada
-  do app e sem trechos de conversa nem pedidos em aberto. Os dois são
+  computador (nomes de tarefas e projetos, pastas, estado) e a equipe (só nome
+  e aparência de cada agente), na pasta privada do app e sem trechos de conversa nem pedidos em aberto. Os dois são
   apagados ao esquecer o computador ou quando ele revoga o celular.
 - **Revogar vale nos dois lados.** O desktop manda sempre a lista inteira, a
   cada contato; quem saiu dela é revogado na máquina. Revogar o desktop na

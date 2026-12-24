@@ -91,10 +91,10 @@ const SESSIONS = "/api/v1/sessions/search";
 const ATTENTION = "/api/v1/mobile/attention";
 
 function memory(machines: MachineAddress[] = [], lists: Record<string, unknown> = {}) {
-	const kept = { machines, lists, cleared: 0 };
+	const kept = { name: null as string | null, machines, lists, cleared: 0 };
 	const store: ComputerStore = {
-		loadMachines: async () => kept.machines,
-		saveMachines: async (next) => void (kept.machines = next),
+		loadKnown: async () => ({ name: kept.name, machines: kept.machines }),
+		saveKnown: async ({ name, machines }) => void Object.assign(kept, { name, machines }),
 		loadLists: async () => kept.lists,
 		saveLists: async (next) => void (kept.lists = next),
 		clear: async () => {
@@ -197,6 +197,7 @@ describe("ComputersBackend", () => {
 		await backend.request("GET", `${SESSIONS}?limit=60`);
 		await backend.request("GET", ATTENTION);
 		mac.off();
+		await settle(3_000);
 		expect(backend.state().kind).toBe("online");
 		const rows = await backend.request<Record<string, unknown>[]>("GET", `${SESSIONS}?limit=60`);
 		expect(rows.map((r) => [r.sessionId, r.machineReach])).toEqual([
@@ -279,7 +280,57 @@ describe("ComputersBackend", () => {
 		backend.subscribe(() => "/api/v1/events/stream?kinds=lifecycle", { onOpen: (again) => opens.push(again), onEvent: () => {} });
 		expect(opens).toEqual([false]);
 		mac.off();
+		await settle(3_000);
 		expect(opens).toEqual([false, true]);
+	});
+
+	it("says the desktop is away by its name, and nothing on a blip", async () => {
+		const { mac, vps } = pair();
+		mac.answers[MACHINES_PATH] = { name: "MacBook Pro", machines: [VPS] };
+		const { kept, store } = memory();
+		const backend = start(mac, vps, store);
+		await settle();
+		expect(kept.name).toBe("MacBook Pro");
+		mac.off();
+		mac.on = true;
+		const seen: boolean[] = [];
+		backend.onState(() => seen.push(backend.computers().homeAway));
+		await settle(5_000);
+		expect(seen).not.toContain(true);
+		mac.off();
+		await settle(3_000);
+		expect(backend.computers()).toMatchObject({
+			home: { name: "MacBook Pro" },
+			machines: [{ id: "m-1", name: "VPS", state: { kind: "online" } }],
+			homeAway: true,
+		});
+		mac.on = true;
+		backend.reconnectNow();
+		await settle();
+		expect(backend.computers().homeAway).toBe(false);
+	});
+
+	it("does not call it away when no machine answers either", async () => {
+		const { mac, vps } = pair();
+		mac.on = false;
+		vps.on = false;
+		const backend = start(mac, vps, memory([VPS]).store);
+		await settle(5_000);
+		expect(backend.computers().homeAway).toBe(false);
+		expect(backend.state().kind).not.toBe("online");
+	});
+
+	it("keeps the team's faces, never what it said, with the desktop away", async () => {
+		const { mac, vps } = pair();
+		const team = "/api/v1/mobile/agents";
+		const face = { id: "a", name: "Revisor", preset: null, avatar: { shape: "block" } };
+		mac.answers[team] = { snapshotId: "t", agents: [{ ...face, state: "working", said: { text: "secret" } }] };
+		const backend = start(mac, vps, memory().store);
+		await settle();
+		await backend.request("GET", team);
+		mac.off();
+		await settle(3_000);
+		await expect(backend.request("GET", `${team}?after=t`)).resolves.toEqual({ agents: [face] });
 	});
 
 	it("moves a task's stream back to its machine, once", async () => {

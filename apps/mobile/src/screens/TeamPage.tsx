@@ -9,10 +9,13 @@
  */
 import { arrangeTeam, coordinatorState, isCoordinator, teamIsOnlyTheHouse, teamLine, type ResidentAgent } from "@dcc/mobile-core";
 import { useTeam } from "@/backend/residentAgents";
+import { useComputers } from "@/backend/session";
 import { makeStyles, radius } from "@/theme";
 import { haptic } from "@/ui/haptics";
+import { AwayTag } from "@/ui/MachineAway";
 import { Button, SectionLabel } from "@/ui/primitives";
 import { ResidentMascot } from "@/ui/ResidentMascot";
+import { GroupedList, Row } from "@/ui/surfaces";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -37,12 +40,14 @@ function clock(at: string | null): string {
 export function TeamPage({ now = Date.now() }: { now?: number }) {
 	const { agents, status, refresh } = useTeam();
 	const styles = useStyles();
+	const computers = useComputers();
 	const [slow, setSlow] = useState(false);
 	useEffect(() => {
 		if (status !== "loading") return;
 		const timer = setTimeout(() => setSlow(true), SKELETON_AFTER_MS);
 		return () => clearTimeout(timer);
 	}, [status]);
+	if (computers?.homeAway) return <AwayTeam agents={agents} name={computers.home.name} />;
 	if (status === "loading" && agents.length === 0) return slow ? <Skeleton /> : null;
 	const rows = arrangeTeam(agents);
 	const coordinator = rows.find((row) => row.place === "coordinator")?.agent ?? null;
@@ -71,6 +76,31 @@ export function TeamPage({ now = Date.now() }: { now?: number }) {
 				</View>
 			) : null}
 			{agents.length > 0 && teamIsOnlyTheHouse(agents) ? <EmptyTeam /> : null}
+		</View>
+	);
+}
+
+/** The team lives on the desktop: who is in it, faded, until that is back. */
+function AwayTeam({ agents, name }: { agents: ResidentAgent[]; name: string }) {
+	const styles = useStyles();
+	return (
+		<View>
+			{agents.length > 0 ? (
+				<GroupedList inset={58}>
+					{arrangeTeam(agents).map(({ agent }) => (
+						<Row
+							key={agent.id}
+							dimmed
+							leading={<ResidentMascot avatar={agent.avatar} state="asleep" badge={null} size={32} />}
+							title={agent.name}
+							detail={`no ${name}`}
+							trailing={<AwayTag />}
+							accessibilityLabel={`${agent.name}, fora do ar`}
+						/>
+					))}
+				</GroupedList>
+			) : null}
+			<Text style={styles.awayNote}>A equipe mora no {name} e volta com ele.</Text>
 		</View>
 	);
 }
@@ -181,6 +211,7 @@ const useStyles = makeStyles((color) =>
 		page: { gap: 18 },
 		grow: { flex: 1, minWidth: 0 },
 		pressed: { opacity: 0.7 },
+		awayNote: { color: color.mute, fontSize: 12, lineHeight: 17, marginTop: 8, paddingHorizontal: 4 },
 		hero: {
 			flexDirection: "row",
 			alignItems: "center",

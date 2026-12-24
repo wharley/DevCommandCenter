@@ -7,7 +7,7 @@ import {
 	type SessionSearchResult,
 } from "@dcc/mobile-core";
 import { useAgentRequests } from "@/backend/agentRequests";
-import { useBackend } from "@/backend/session";
+import { useBackend, useComputers } from "@/backend/session";
 import { useTaskProposals } from "@/backend/taskProposals";
 import { pendingKey, useHomeData } from "@/screens/homeData";
 import { loadHomePage, saveHomePage, type HomePage } from "@/screens/homePage";
@@ -17,6 +17,7 @@ import { AgentRequestHeader, AttentionCard, NeedsYouCard, openNewTask, RecentRow
 import { alpha, makeStyles, useTheme } from "@/theme";
 import { AgentRequestCard } from "@/ui/AgentRequestCard";
 import { ConnectionBanner } from "@/ui/ConnectionBanner";
+import { DesktopAwayBar } from "@/ui/DesktopAway";
 import { Glass, GlassButton, GlassPill } from "@/ui/glass";
 import { haptic } from "@/ui/haptics";
 import { EmptyState, Loading, Mono, Panel, SectionLabel } from "@/ui/primitives";
@@ -43,6 +44,7 @@ export default function HomeScreen() {
 	const { color } = useTheme();
 	const styles = useStyles();
 	const backend = useBackend();
+	const desktopAway = useComputers()?.homeAway ?? false;
 	const { scan, attention, refreshing, refresh, respond, resolving, showNotice, error, notice, dismissNotice } = useHomeData();
 	const { project, workspaces } = useHomeScope();
 	const diff = useProjectDiff(project);
@@ -94,6 +96,7 @@ export default function HomeScreen() {
 				}
 			>
 				<ConnectionBanner backend={backend} />
+				<DesktopAwayBar />
 				{error ? (
 					<Panel tone="danger" style={styles.message}>
 						<Text style={styles.errorText}>{error}</Text>
@@ -254,6 +257,9 @@ export default function HomeScreen() {
 						if (page === "team") openConversation();
 						else openNewTask(project?.repositoryId);
 					}}
+					// The team lives on the desktop: nobody there reads it now.
+					disabled={page === "team" && desktopAway}
+					style={page === "team" && desktopAway && { opacity: 0.55 }}
 					accessibilityRole="button"
 					accessibilityLabel={page === "team" ? "Escrever para o Coordenador" : `Nova tarefa${project ? ` em ${project.name}` : ""}`}
 				>

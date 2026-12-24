@@ -140,6 +140,7 @@ async fn a_phone_reaches_a_machine_with_the_computer_off() {
     let (_, said) = ask(&by_computer, "GET", "/api/v1/phone/machines").await;
     let address = &said["machines"][0];
     assert_eq!(address["name"], "Servidor");
+    assert_eq!(said["name"], crate::machines::this_computer_label());
     let key = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(address["publicKey"].as_str().unwrap())
         .unwrap();

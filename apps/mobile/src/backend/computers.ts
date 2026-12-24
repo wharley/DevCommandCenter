@@ -12,10 +12,10 @@
  * another's rows (T3 #55406).
  */
 import { fromBase64Url, type DesktopTarget } from "@dcc/remote-protocol";
-import { forDisk, joinAway, type MachineAnswer } from "./computerLists";
+import { forDisk, joinAway, teamFaces, type MachineAnswer } from "./computerLists";
 import { learnOwners, ownPath, targetOf, type ListRoute } from "./computerRoutes";
 import { offlineMessage, type RemoteBackend } from "./remote";
-import { ApiError, type Backend, type ConnectionState, type StreamHandlers } from "./types";
+import { ApiError, type Backend, type Computers, type ConnectionState, type StreamHandlers } from "./types";
 
 export type MachineAddress = {
 	id: string;
@@ -25,9 +25,16 @@ export type MachineAddress = {
 	publicKey: string;
 };
 
+/** What the desktop says of itself and its machines (`MACHINES_PATH`). */
+export type Known = {
+	/** The desktop's name; null from one that does not say it. */
+	name: string | null;
+	machines: MachineAddress[];
+};
+
 export type ComputerStore = {
-	loadMachines(): Promise<MachineAddress[]>;
-	saveMachines(machines: MachineAddress[]): Promise<void>;
+	loadKnown(): Promise<Known | null>;
+	saveKnown(known: Known): Promise<void>;
 	loadLists(): Promise<Record<string, unknown>>;
 	saveLists(lists: Record<string, unknown>): Promise<void>;
 	clear(): Promise<void>;
@@ -39,7 +46,7 @@ type Subscription = { path: () => string; handlers: StreamHandlers; refresh(): v
 
 export const MACHINES_PATH = "/api/v1/phone/machines";
 const LIFECYCLE = "/api/v1/events/stream?kinds=lifecycle";
-/** At launch the desktop has this long to connect before the machines answer alone. */
+/** Without a connection for this long the desktop is away; a blip shows nothing. */
 const HOME_GRACE_MS = 2_500;
 /** A desktop asleep keeps its socket for a while: past this, it is asked if it is there. */
 const HOME_SLOW_MS = 5_000;
@@ -63,8 +70,10 @@ export class ComputersBackend implements Backend {
 	private readonly subscriptions = new Set<Subscription>();
 	private readonly ready: Promise<void>;
 	private homeWas: ConnectionState["kind"];
-	/** The desktop connected or failed once: from then on nobody waits for it. */
-	private homeSettled: boolean;
+	private homeName: string | null = null;
+	/** Nobody waits for the desktop: a dial failed, or it is gone past the grace. */
+	private homeAway = false;
+	private grace: ReturnType<typeof setTimeout> | null = null;
 	private saving: ReturnType<typeof setTimeout> | null = null;
 	private asking = false;
 	/** The machines changed while the desktop was being asked. */
@@ -79,7 +88,7 @@ export class ComputersBackend implements Backend {
 		private readonly store: ComputerStore,
 	) {
 		this.homeWas = home.state().kind;
-		this.homeSettled = this.homeWas !== "connecting";
+		if (this.homeWas !== "online") this.waitForHome();
 		this.ready = this.restore();
 		home.onState((state) => this.homeChanged(state));
 		home.subscribe(() => LIFECYCLE, {
@@ -94,6 +103,19 @@ export class ComputersBackend implements Backend {
 		const home = this.home.state();
 		if (home.kind === "online" || home.kind === "unpaired") return home;
 		return this.anyMachineOnline() ? { kind: "online" } : home;
+	}
+
+	computers(): Computers {
+		const machines = [...this.machines.values()].map(({ address, link }) => ({
+			id: address.id,
+			name: address.name,
+			state: link.state(),
+		}));
+		return {
+			home: { name: this.homeName ?? "Computador", state: this.home.state() },
+			machines,
+			homeAway: this.homeAway && this.anyMachineOnline(),
+		};
 	}
 
 	onState(listener: (state: ConnectionState) => void): () => void {
@@ -112,6 +134,7 @@ export class ComputersBackend implements Backend {
 	dispose(): void {
 		if (this.disposed) return;
 		this.disposed = true;
+		if (this.grace) clearTimeout(this.grace);
 		if (this.saving) {
 			clearTimeout(this.saving);
 			this.saving = null;
@@ -303,12 +326,11 @@ export class ComputersBackend implements Backend {
 	// ---------- lists ----------
 
 	private async requestLists(route: ListRoute, path: string, options?: RequestOptions): Promise<unknown> {
-		const online = () => this.home.state().kind === "online";
-		const over = () => online() || this.home.state().kind === "unpaired";
-		if (!this.homeSettled) await this.until(() => over() || this.homeSettled, HOME_GRACE_MS);
-		await this.until(() => over() || this.anyMachineOnline(), WAIT_ONLINE_MS);
-		if (!over() && !this.anyMachineOnline()) throw new Error(offlineMessage(this.home.state()));
-		if (over()) {
+		const over = () => ["online", "unpaired"].includes(this.home.state().kind);
+		// A second time when it dropped while answering and came right back.
+		for (let turn = 0; turn < 2; turn += 1) {
+			await this.until(() => over() || this.homeAway, WAIT_ONLINE_MS);
+			if (!over()) break;
 			// Asleep, it neither answers nor hangs up: find out, and go on without it.
 			const slow = setTimeout(() => {
 				if (this.anyMachineOnline()) void this.home.foreground();
@@ -323,6 +345,7 @@ export class ComputersBackend implements Backend {
 				clearTimeout(slow);
 			}
 		}
+		await this.until(() => over() || this.anyMachineOnline(), WAIT_ONLINE_MS);
 		return this.listsWithoutHome(route, path);
 	}
 
@@ -335,13 +358,19 @@ export class ComputersBackend implements Backend {
 	}
 
 	private async listsWithoutHome(route: ListRoute, path: string): Promise<unknown> {
+		if (route === "agents") {
+			// The team lives on the desktop alone: its last faces.
+			const team = this.lists["home:agents"];
+			if (team === undefined || !this.anyMachineOnline()) throw new Error(offlineMessage(this.home.state()));
+			return team;
+		}
 		const machines = await this.readMachines(route, path);
 		if (!machines.some((machine) => machine.reach === "online")) throw new Error(offlineMessage(this.home.state()));
 		return joinAway(route, path, this.lists[`home:${route}`], machines);
 	}
 
 	/** Each machine's own rows: what it answers now, else its last ones. */
-	private async readMachines(route: ListRoute, path: string): Promise<MachineAnswer[]> {
+	private async readMachines(route: Exclude<ListRoute, "agents">, path: string): Promise<MachineAnswer[]> {
 		// Asked in full: what the phone holds is every computer's together.
 		const asked = ownPath(route === "attention" ? path.split("?")[0]! : path);
 		const timeoutMs = route === "catalog" ? CATALOG_READ_MS : MACHINE_READ_MS;
@@ -383,7 +412,7 @@ export class ComputersBackend implements Backend {
 		if (route === "agent-requests" || route === "task-proposals") return;
 		// A search for words is not the latest conversations.
 		if (new URLSearchParams(path.split("?")[1] ?? "").has("q")) return;
-		this.lists[`${computer}:${route}`] = value;
+		this.lists[`${computer}:${route}`] = route === "agents" ? teamFaces(value) : value;
 		if (this.saving || this.disposed) return;
 		this.saving = setTimeout(() => {
 			this.saving = null;
@@ -398,8 +427,8 @@ export class ComputersBackend implements Backend {
 	// ---------- machines ----------
 
 	private async restore(): Promise<void> {
-		const [machines, lists] = await Promise.all([
-			this.store.loadMachines().catch(() => []),
+		const [known, lists] = await Promise.all([
+			this.store.loadKnown().catch(() => null),
 			this.store.loadLists().catch(() => ({})),
 		]);
 		if (this.disposed) return;
@@ -408,19 +437,39 @@ export class ComputersBackend implements Backend {
 			const computer = key.slice(0, key.lastIndexOf(":"));
 			learnOwners(this.owners, value, computer === "home" ? null : computer);
 		}
-		this.setMachines(machines);
+		this.homeName ??= known?.name ?? null;
+		this.setMachines(known?.machines ?? []);
 	}
 
 	private homeChanged(state: ConnectionState) {
 		const was = this.homeWas;
 		this.homeWas = state.kind;
-		if (state.kind !== "connecting") this.homeSettled = true;
+		if (state.kind === "online" || state.kind === "unpaired") {
+			if (this.grace) clearTimeout(this.grace);
+			this.grace = null;
+			this.homeAway = false;
+		} else if (was === "online") {
+			this.waitForHome();
+		} else if (state.kind === "offline") {
+			this.lostHome();
+		}
 		if (state.kind === "online" && was !== "online") void this.askMachines();
 		if (state.kind === "unpaired") this.forgetMachines();
 		this.changed();
-		if (was === "online" && state.kind !== "online") {
-			this.computerLost();
-		}
+	}
+
+	private waitForHome() {
+		if (this.grace) clearTimeout(this.grace);
+		this.grace = setTimeout(() => this.lostHome(), HOME_GRACE_MS);
+	}
+
+	private lostHome() {
+		if (this.homeAway || this.disposed) return;
+		if (this.grace) clearTimeout(this.grace);
+		this.grace = null;
+		this.homeAway = true;
+		this.changed();
+		this.computerLost();
 	}
 
 	/** The desktop revoked this phone: so did the machines it introduced it to. */
@@ -444,16 +493,17 @@ export class ComputersBackend implements Backend {
 		this.asking = true;
 		try {
 			await this.ready;
-			const answer = await this.home.request<{ machines?: MachineAddress[] }>("GET", MACHINES_PATH);
+			const answer = await this.home.request<Partial<Known>>("GET", MACHINES_PATH);
 			const machines = answer?.machines;
 			if (this.disposed || !Array.isArray(machines)) return;
+			this.homeName = answer.name || null;
 			this.setMachines(machines);
-			await this.store.saveMachines(machines);
+			await this.store.saveKnown({ name: this.homeName, machines });
 		} catch (error) {
 			// A desktop from before this: everything goes through it.
 			if (error instanceof ApiError && error.status === 404 && !this.disposed) {
 				this.setMachines([]);
-				await this.store.saveMachines([]).catch(() => {});
+				await this.store.saveKnown({ name: null, machines: [] }).catch(() => {});
 			}
 		} finally {
 			this.asking = false;
@@ -507,7 +557,7 @@ export class ComputersBackend implements Backend {
 				was = state.kind;
 				this.changed();
 				// While the desktop is on, it says so itself.
-				if (lost && this.home.state().kind !== "online") this.computerLost();
+				if (lost && this.homeAway) this.computerLost();
 			});
 		}
 		this.changed();

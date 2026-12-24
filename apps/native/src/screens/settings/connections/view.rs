@@ -5,6 +5,7 @@
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
 
 use super::super::Settings;
+use super::phone_machines::{direct_line, leaving_row};
 use crate::data::remote_access::{AuditEntry, Device, Tone, audit_time, event_label, relative};
 use crate::theme::ActiveTheme;
 use crate::ui::{Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, Icon, spinner};
@@ -40,7 +41,7 @@ impl Settings {
     pub(in super::super) fn connections_section(&self, cx: &mut Context<Self>) -> AnyElement {
         let colors = cx.theme().colors.clone();
         let connections = &self.connections;
-        let count = connections.devices.len();
+        let count = connections.phones.devices.len();
         let header = card(cx)
             .bg(colors.muted.opacity(0.15))
             .p(px(16.0))
@@ -113,7 +114,8 @@ impl Settings {
                         )),
                 ),
             );
-        let devices = if connections.devices.is_empty() && !connections.loading {
+        let nobody = connections.phones.devices.is_empty() && connections.phones.leaving.is_empty();
+        let devices = if nobody && !connections.loading {
             div()
                 .rounded(px(12.0))
                 .border_1()
@@ -171,10 +173,13 @@ impl Settings {
         };
         let rows = self
             .connections
+            .phones
             .devices
             .iter()
             .map(|device| self.device_row(device, now, cx))
             .collect::<Vec<_>>();
+        let leaving = &self.connections.phones.leaving;
+        let leaving = leaving.iter().map(|phone| leaving_row(phone, now, cx));
         card(cx)
             .overflow_hidden()
             .text_size(px(12.0))
@@ -190,6 +195,7 @@ impl Settings {
                     .child(div().w(px(96.0))),
             )
             .children(rows)
+            .children(leaving)
             .into_any_element()
     }
 
@@ -257,7 +263,11 @@ impl Settings {
                                     .text_size(px(10.0))
                                     .text_color(colors.muted_foreground)
                                     .child(agent)
-                            })),
+                            }))
+                            .children(
+                                (self.connections.phones.machines.get(&device.device_id))
+                                    .and_then(|machines| direct_line(machines, cx)),
+                            ),
                     ),
             )
             .child(

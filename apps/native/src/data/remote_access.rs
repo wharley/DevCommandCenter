@@ -22,6 +22,27 @@ pub struct Device {
     pub kind: String,
 }
 
+/// A phone revoked here that some machines have not been told about yet.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Leaving {
+    pub device_name: String,
+    pub created_at: String,
+    pub last_used_at: Option<String>,
+    /// The machines' names.
+    pub machines: Vec<String>,
+}
+
+/// `GET /api/v1/remote/devices`
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Phones {
+    pub devices: Vec<Device>,
+    /// The machines each device also reaches by itself, by device id.
+    pub machines: std::collections::BTreeMap<String, Vec<String>>,
+    pub leaving: Vec<Leaving>,
+}
+
 /// `AuditEntry`
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -190,14 +211,8 @@ fn decode<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, ApiError> {
 
 impl DesktopApi {
     /// `pairListDevices(false)`
-    pub fn paired_devices(&self) -> Result<Vec<Device>, ApiError> {
-        let value = self.get("/api/v1/remote/devices")?;
-        decode(
-            value
-                .get("devices")
-                .cloned()
-                .unwrap_or(Value::Array(Vec::new())),
-        )
+    pub fn paired_devices(&self) -> Result<Phones, ApiError> {
+        decode(self.get("/api/v1/remote/devices")?)
     }
 
     /// `pairRevokeDevice`: its live connection closes too.
