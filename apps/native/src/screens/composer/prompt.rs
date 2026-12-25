@@ -6,6 +6,7 @@
 use std::path::Path;
 
 use crate::data::prompt::{PromptPart, is_image_path, prompt_parts};
+use crate::screens::conversation::attached::found;
 use crate::ui::text_area::{CHIP, Chip, Part};
 
 pub fn serialize(text: &str, chips: &[(usize, Chip)]) -> String {
@@ -65,10 +66,13 @@ pub fn parts_of(draft: &str) -> Vec<Part> {
         .into_iter()
         .map(|part| match part {
             PromptPart::Text(text) => Part::Text(text),
-            PromptPart::Attachment(path) if is_image_path(&path) => Part::Chip(Chip::Image(path)),
-            PromptPart::Attachment(path) | PromptPart::Mention(path) => {
-                Part::Chip(Chip::File(path))
+            // One from before a restart emptied the temp folder: the agent
+            // must be able to open what the prompt names.
+            PromptPart::Attachment(path) if is_image_path(&path) => {
+                Part::Chip(Chip::Image(found(&path)))
             }
+            PromptPart::Attachment(path) => Part::Chip(Chip::File(found(&path))),
+            PromptPart::Mention(path) => Part::Chip(Chip::File(path)),
         })
         .collect()
 }

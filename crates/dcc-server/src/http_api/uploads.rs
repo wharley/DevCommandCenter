@@ -1,4 +1,5 @@
-//! `/api/v1/machine/uploads` (`crate::uploads`): the files a paired
+//! The attachments' folder as the server keeps it: what is swept and
+//! measured, and `/api/v1/machine/uploads` (`crate::uploads`): the files a paired
 //! desktop's prompts name, arriving in pieces before the prompt does
 //! (`machine_files` on that desktop). A paired phone never reaches these
 //! (`remote_connector::path_allowed_for`); it has its own small ones.
@@ -112,25 +113,35 @@ async fn cancel(Path(id): Path<String>) -> Result<Json<Value>, HttpApiError> {
 /// Removes the files of conversations that are gone. A database that does
 /// not answer removes nothing.
 pub(super) fn sweep(db_path: PathBuf) {
-    let Some(uploads) = uploads::shared().filter(|uploads| uploads.any()) else {
-        return;
-    };
-    match sessions(&db_path) {
-        Ok(sessions) => uploads.sweep(
-            &sessions.into_keys().collect(),
-            std::time::SystemTime::now(),
-        ),
-        Err(error) => eprintln!("[DCC] attachments not swept: {error}"),
+    if let Some(uploads) = kept(&db_path) {
+        if let Err(error) = sweep_in(uploads, &db_path) {
+            eprintln!("[DCC] attachments not swept: {error}");
+        }
     }
+}
+
+/// The folder, when there is something in it of this database's.
+fn kept(db_path: &FsPath) -> Option<&'static Uploads> {
+    uploads::shared().filter(|uploads| uploads.any() && uploads.of(db_path))
+}
+
+fn sweep_in(uploads: &Uploads, db_path: &FsPath) -> rusqlite::Result<()> {
+    let sessions: std::collections::HashSet<String> = sessions(db_path)?.into_keys().collect();
+    if uploads.any_without(&sessions) {
+        let names = super::attachments_named::read(db_path)?;
+        uploads.adopt(&names.by);
+        uploads.sweep(&sessions, &names.waiting, std::time::SystemTime::now());
+    }
+    Ok(())
 }
 
 /// Adds to each task what its conversations' files take: they go with it.
 pub(super) fn measure(db_path: &FsPath, scan: &mut WorkspaceCleanupScanOutput) {
-    let Some(uploads) = uploads::shared().filter(|uploads| uploads.any()) else {
+    let Some(uploads) = kept(db_path) else {
         return;
     };
-    let sizes = match sessions(db_path) {
-        Ok(sessions) => uploads.sizes(&sessions),
+    let sizes = match sizes_in(uploads, db_path) {
+        Ok(sizes) => sizes,
         Err(error) => return eprintln!("[DCC] attachments not measured: {error}"),
     };
     for task in &mut scan.workspaces {
@@ -140,11 +151,20 @@ pub(super) fn measure(db_path: &FsPath, scan: &mut WorkspaceCleanupScanOutput) {
     }
 }
 
+fn sizes_in(
+    uploads: &Uploads,
+    db_path: &FsPath,
+) -> rusqlite::Result<std::collections::HashMap<String, u64>> {
+    let sessions = sessions(db_path)?;
+    if uploads.any_without(&sessions.keys().cloned().collect()) {
+        uploads.adopt(&super::attachments_named::read(db_path)?.by);
+    }
+    Ok(uploads.sizes(&sessions))
+}
+
 /// Every conversation, with the task it is of.
 fn sessions(db_path: &FsPath) -> rusqlite::Result<std::collections::HashMap<String, String>> {
-    let conn =
-        rusqlite::Connection::open_with_flags(db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    let conn = super::attachments_named::open(db_path)?;
     let mut read = conn.prepare("SELECT id, workspace_id FROM dcc_sessions")?;
     let ids = read
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
@@ -152,9 +172,12 @@ fn sessions(db_path: &FsPath) -> rusqlite::Result<std::collections::HashMap<Stri
     ids
 }
 
-/// At the start, then twice a day.
+/// At the start, then twice a day. First, what the messages still have in
+/// the temp folder comes in: the next restart would take it.
 pub(super) fn sweep_always(db_path: PathBuf) {
     tokio::spawn(async move {
+        let named = db_path.clone();
+        let _ = tokio::task::spawn_blocking(move || super::attachments_named::read(&named)).await;
         loop {
             let db_path = db_path.clone();
             let _ = tokio::task::spawn_blocking(move || sweep(db_path)).await;

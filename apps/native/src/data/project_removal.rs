@@ -58,9 +58,11 @@ pub fn remove_project(
     }
     let id = RepositoryId(repository_id.to_string());
     if let Some(host) = super::host::current() {
-        return super::host::block_on(remove_here(&host.workspace, &id))
+        super::host::block_on(remove_here(&host.workspace, &id))
             .unwrap_or_else(|| Err("the backend is not running".into()))
-            .map_err(refusal);
+            .map_err(refusal)?;
+        super::deletion::let_go_of_attachments(db_path);
+        return Ok(());
     }
     exclusive(db_path, |runtime| block_on(remove_here(runtime, &id))).map_err(|error| match error {
         DeleteError::Failed(message) => refusal(message),

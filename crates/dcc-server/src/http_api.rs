@@ -177,6 +177,7 @@ mod task_proposals;
 mod terminals;
 mod turn_review;
 mod uploads;
+mod attachments_named;
 mod usage_history;
 mod usage_limit_account;
 mod workspace_preview;
@@ -203,6 +204,19 @@ pub fn recover_mobile_tasks(db_path: &FsPath) -> Result<(), String> {
 /// Lets go of the files of conversations that are gone, now and from then on.
 pub fn sweep_attachments(db_path: &FsPath) {
     uploads::sweep_always(db_path.to_path_buf());
+}
+
+/// The same once, after a task or a project was deleted in this process.
+pub fn sweep_attachments_once(db_path: &FsPath) {
+    uploads::sweep(db_path.to_path_buf());
+}
+
+/// Adds to each task what its attachments take: they go with it.
+pub fn measure_attachments(
+    db_path: &FsPath,
+    scan: &mut dcc_infra::workspace_cleanup::WorkspaceCleanupScanOutput,
+) {
+    uploads::measure(db_path, scan);
 }
 
 use crate::daemon_client::rpc_with_db_path_timeout;
@@ -5347,7 +5361,7 @@ mod tests {
             .as_str()
             .unwrap()
             .starts_with("data:image/png;base64,"));
-        let other = crate::prompt_attachments::save_temp_image(png, "png").unwrap();
+        let other = crate::prompt_attachments::save_image(png, "png").unwrap();
         for path in [other.to_string_lossy().to_string(), "relative.png".into()] {
             let (status, _) = get_json(&fixture.app, &preview_uri(&path)).await;
             assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
@@ -5359,9 +5373,9 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         for path in [photo_path, doc["path"].as_str().unwrap().to_string()] {
-            let _ = std::fs::remove_file(&path);
+            let _ = std::fs::remove_dir_all(FsPath::new(&path).parent().unwrap());
         }
-        let _ = std::fs::remove_file(other);
+        let _ = std::fs::remove_dir_all(other.parent().unwrap());
     }
 
     fn url_encode(value: &str) -> String {

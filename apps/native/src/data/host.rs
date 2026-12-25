@@ -61,6 +61,10 @@ pub fn start() {
                     if let Err(error) = &host.daemon {
                         eprintln!("[dcc-native] dccd unavailable: {error}");
                     }
+                    // The files of conversations that are gone.
+                    let entered = runtime.enter();
+                    dcc_server::http_api::sweep_attachments(&crate::data::loader::database_path());
+                    drop(entered);
                     let _ = HOSTED.set(Hosted { host, runtime });
                 }
                 Err(error) => eprintln!("[dcc-native] the backend did not start: {error}"),

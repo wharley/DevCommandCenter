@@ -1,5 +1,5 @@
 //! "Pronto": the marks drawn into a copy of the image, saved as a new PNG
-//! next to the pasted ones (`dcc_img_<uuid>.png` in the temp folder); the
+//! next to the pasted ones (`dcc_img_<uuid>.png` in the attachments' folder); the
 //! original file is never touched.
 
 use std::path::{Path, PathBuf};
@@ -67,7 +67,7 @@ pub fn save(
     on_color: &str,
 ) -> Result<PathBuf, String> {
     let bytes = flatten(path, marks, sizes, color, on_color)?;
-    dcc_infra::prompt_attachments::save_temp_image(&bytes, "png").map_err(|error| error.to_string())
+    dcc_infra::prompt_attachments::save_image(&bytes, "png").map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

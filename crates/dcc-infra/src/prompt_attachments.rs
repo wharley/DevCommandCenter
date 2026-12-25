@@ -1,10 +1,12 @@
 //! Files a person attaches to a prompt. The composer serializes each one into
 //! the prompt as `@/absolute/path` (`apps/desktop/src/lib/prompt-attachments.ts`)
 //! and providers with native image input attach the images it references
-//! (`dcc-providers` `referenced_image_paths`). Pasted images live in the OS
-//! temp dir; the phone's attachments land in the same place, the same way.
+//! (`dcc-providers` `referenced_image_paths`). Pasted images and the
+//! phone's attachments are saved in `attachment_folder`.
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
+
+use crate::attachment_folder;
 
 /// Largest image a thumbnail is read for (the desktop's composer preview).
 pub const IMAGE_PREVIEW_MAX_BYTES: u64 = 15 * 1024 * 1024;
@@ -16,19 +18,30 @@ pub const AUDIO_PREVIEW_MAX_BYTES: u64 = 30 * 1024 * 1024;
 /// Largest file the phone may attach, after its own compression.
 pub const MAX_PHONE_ATTACHMENT_BYTES: usize = 10 * 1024 * 1024;
 
-/// Writes a pasted image as `dcc_img_<uuid>.<extension>` in the temp dir.
-pub fn save_temp_image(bytes: &[u8], extension: &str) -> std::io::Result<PathBuf> {
-    let path = std::env::temp_dir().join(format!("dcc_img_{}.{}", Uuid::new_v4(), extension));
-    std::fs::write(&path, bytes)?;
-    Ok(path)
+/// Saves a pasted image as `dcc_img_<uuid>.<extension>` in the attachments'
+/// folder (`attachment_folder`).
+pub fn save_image(bytes: &[u8], extension: &str) -> std::io::Result<PathBuf> {
+    let id = Uuid::new_v4();
+    let name = format!("dcc_img_{id}.{extension}");
+    match attachment_folder::root() {
+        Some(root) => attachment_folder::save_in(&root, id, &name, bytes),
+        None => {
+            let path = std::env::temp_dir().join(name);
+            std::fs::write(&path, bytes)?;
+            Ok(path)
+        }
+    }
 }
 
 /// The image as a prompt can reference it: providers read `@/path.png` up
 /// to the first space, so one whose path has a space (a CleanShot capture,
-/// "Screenshot 2026-11-10 at 12.06.png") is copied to the temp dir as
-/// `dcc_img_<uuid>`; any other path, or a copy that fails, stays as it is.
+/// "Screenshot 2026-11-10 at 12.06.png") is copied to the attachments'
+/// folder as `dcc_img_<uuid>`. So is one in the temp folder (a screenshot
+/// dragged from its corner preview), which the system empties. Any other
+/// path, or a copy that fails, stays as it is.
 pub fn image_for_prompt(path: &Path) -> PathBuf {
-    if !path.to_string_lossy().chars().any(char::is_whitespace) {
+    let spaced = path.to_string_lossy().chars().any(char::is_whitespace);
+    if !spaced && !in_temp(path) {
         return path.to_path_buf();
     }
     let extension = path
@@ -37,18 +50,49 @@ pub fn image_for_prompt(path: &Path) -> PathBuf {
         .unwrap_or("png")
         .to_ascii_lowercase();
     std::fs::read(path)
-        .and_then(|bytes| save_temp_image(&bytes, &extension))
+        .and_then(|bytes| save_image(&bytes, &extension))
         .unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// Writes any other file under `dcc_file_<uuid>/` keeping a readable name, so
-/// the agent sees `relatorio.pdf` rather than an opaque id.
-pub fn save_temp_file(bytes: &[u8], name: &str) -> std::io::Result<PathBuf> {
-    let dir = std::env::temp_dir().join(format!("dcc_file_{}", Uuid::new_v4()));
-    std::fs::create_dir(&dir)?;
-    let path = dir.join(safe_file_name(name));
-    std::fs::write(&path, bytes)?;
-    Ok(path)
+/// Any other file the same way: one in the temp folder (a voice note dragged
+/// out of a chat) is copied, unless it is too large for a message to show.
+pub fn file_for_prompt(path: &Path) -> PathBuf {
+    let small = std::fs::metadata(path)
+        .is_ok_and(|about| about.is_file() && about.len() <= AUDIO_PREVIEW_MAX_BYTES);
+    if !small || !in_temp(path) {
+        return path.to_path_buf();
+    }
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    std::fs::read(path)
+        .and_then(|bytes| save_file(&bytes, &name))
+        .unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Whether the system may empty the folder `path` is in. The attachments'
+/// own folder never counts (a development build keeps it there).
+fn in_temp(path: &Path) -> bool {
+    if attachment_folder::root().is_some_and(|root| path.starts_with(root)) {
+        return false;
+    }
+    let temp = std::env::temp_dir();
+    let real = std::fs::canonicalize(&temp).unwrap_or_else(|_| temp.clone());
+    path.starts_with(temp) || path.starts_with(real)
+}
+
+/// Saves any other file keeping a readable name, so the agent sees
+/// `relatorio.pdf` rather than an opaque id.
+pub fn save_file(bytes: &[u8], name: &str) -> std::io::Result<PathBuf> {
+    let (id, name) = (Uuid::new_v4(), safe_file_name(name));
+    match attachment_folder::root() {
+        Some(root) => attachment_folder::save_in(&root, id, &name, bytes),
+        None => {
+            let dir = std::env::temp_dir().join(format!("dcc_file_{id}"));
+            std::fs::create_dir(&dir)?;
+            let path = dir.join(name);
+            std::fs::write(&path, bytes)?;
+            Ok(path)
+        }
+    }
 }
 
 /// Image kind by content, never by the name a client sent.
@@ -186,8 +230,7 @@ pub fn read_audio_bytes(path: &Path, max_bytes: u64) -> Option<Vec<u8>> {
 }
 
 /// An absolute image path as a data URL, for the thumbnail in the person's
-/// message. `None` when it is not an image, too large or gone (the OS cleans
-/// the temp dir): a normal outcome.
+/// message. `None` when it is not an image, too large or gone.
 pub fn read_image_data_url(path: &Path, max_bytes: u64) -> Option<String> {
     image_media_type(path)?;
     read_shown_data_url(path, max_bytes)
@@ -222,9 +265,16 @@ mod image_for_prompt_tests {
         assert_ne!(copied, shot);
         assert!(!copied.to_string_lossy().contains(' '));
         assert_eq!(std::fs::read(&copied).unwrap(), b"png");
-        let _ = std::fs::remove_file(&copied);
-        let plain = dir.path().join("shot.png");
-        assert_eq!(image_for_prompt(&plain), plain);
+        let _ = std::fs::remove_dir_all(copied.parent().unwrap());
+        // One the system would delete is copied too; the person's own is not.
+        let dragged = dir.path().join("shot.png");
+        std::fs::write(&dragged, b"png").unwrap();
+        let copied = image_for_prompt(&dragged);
+        assert_ne!(copied, dragged);
+        assert_eq!(image_for_prompt(&copied), copied, "already kept");
+        let _ = std::fs::remove_dir_all(copied.parent().unwrap());
+        let own = Path::new("/Users/eu/shot.png");
+        assert_eq!(image_for_prompt(own), own);
     }
 }
 
@@ -261,21 +311,21 @@ mod tests {
 
     #[test]
     fn saved_files_are_previewable_only_when_they_are_images() {
-        let image = save_temp_image(b"\x89PNG\r\n\x1a\nfixture", "png").unwrap();
+        let image = save_image(b"\x89PNG\r\n\x1a\nfixture", "png").unwrap();
         assert!(read_image_data_url(&image, IMAGE_PREVIEW_MAX_BYTES)
             .unwrap()
             .starts_with("data:image/png;base64,"));
         assert!(read_image_data_url(&image, 4).is_none());
-        let file = save_temp_file(b"hello", "notas.md").unwrap();
+        let file = save_file(b"hello", "notas.md").unwrap();
         assert_eq!(file.file_name().unwrap(), "notas.md");
         assert!(read_image_data_url(&file, IMAGE_PREVIEW_MAX_BYTES).is_none());
-        std::fs::remove_file(image).unwrap();
+        std::fs::remove_dir_all(image.parent().unwrap()).unwrap();
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }
 
     #[test]
     fn audio_is_read_only_for_audio_paths_within_the_cap() {
-        let voice = save_temp_file(b"OggS-fixture", "WhatsApp Audio.opus").unwrap();
+        let voice = save_file(b"OggS-fixture", "WhatsApp Audio.opus").unwrap();
         assert_eq!(
             read_audio_bytes(&voice, AUDIO_PREVIEW_MAX_BYTES).as_deref(),
             Some(&b"OggS-fixture"[..])
@@ -284,7 +334,7 @@ mod tests {
         assert!(
             read_audio_bytes(Path::new("WhatsApp-Audio.opus"), AUDIO_PREVIEW_MAX_BYTES).is_none()
         );
-        let notes = save_temp_file(b"hello", "notas.md").unwrap();
+        let notes = save_file(b"hello", "notas.md").unwrap();
         assert!(read_audio_bytes(&notes, AUDIO_PREVIEW_MAX_BYTES).is_none());
         std::fs::remove_dir_all(voice.parent().unwrap()).unwrap();
         std::fs::remove_dir_all(notes.parent().unwrap()).unwrap();

@@ -791,11 +791,11 @@ pub(super) async fn upload_attachment(
         let (kind, path) = match crate::prompt_attachments::sniff_image(&bytes) {
             Some((_, extension)) => (
                 "image",
-                crate::prompt_attachments::save_temp_image(&bytes, extension),
+                crate::prompt_attachments::save_image(&bytes, extension),
             ),
             None => (
                 "file",
-                crate::prompt_attachments::save_temp_file(&bytes, &input.name),
+                crate::prompt_attachments::save_file(&bytes, &input.name),
             ),
         };
         path.map(|path| (kind, path, size))
@@ -847,6 +847,7 @@ pub(super) async fn attachment_preview(
         return Err(HttpApiError::NotFound("Prévia indisponível.".into()));
     }
     let data_url = tokio::task::spawn_blocking(move || {
+        let path = dcc_infra::attachment_folder::found(&path);
         // What came attached is never larger than an attachment may be.
         let limit = match crate::prompt_attachments::image_media_type(&path) {
             Some(_) => PHONE_PREVIEW_MAX_BYTES,

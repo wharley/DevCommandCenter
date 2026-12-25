@@ -1,5 +1,5 @@
 //! Images in the team room, the composer's way (`composer::attachments`):
-//! one pasted is saved to the temp folder and one dropped is taken as it
+//! one pasted is saved in the attachments' folder and one dropped is taken as it
 //! is, each a chip in the field; what goes to the agent is the text with
 //! `@/path.png` where each chip was, which both providers send as the image
 //! itself. The person's bubble shows them as thumbnails; a click opens one
@@ -51,7 +51,8 @@ impl TeamRoom {
                     let image = dcc_infra::prompt_attachments::image_for_prompt(path);
                     Chip::Image(image.to_string_lossy().to_string())
                 } else {
-                    Chip::File(text)
+                    let file = dcc_infra::prompt_attachments::file_for_prompt(path);
+                    Chip::File(file.to_string_lossy().to_string())
                 }
             })
             .collect();
@@ -62,7 +63,7 @@ impl TeamRoom {
         });
     }
 
-    /// An image on the clipboard: saved to the temp folder, then a chip.
+    /// An image on the clipboard: saved, then a chip.
     pub(crate) fn paste_image(&mut self, cx: &mut Context<Self>) {
         let Some(item) = cx.read_from_clipboard() else {
             return;
@@ -87,9 +88,7 @@ impl TeamRoom {
                 .spawn(async move {
                     images
                         .into_iter()
-                        .map(|(bytes, ext)| {
-                            dcc_infra::prompt_attachments::save_temp_image(&bytes, ext)
-                        })
+                        .map(|(bytes, ext)| dcc_infra::prompt_attachments::save_image(&bytes, ext))
                         .collect::<Vec<_>>()
                 })
                 .await;
@@ -120,7 +119,8 @@ impl TeamRoom {
             .into_iter()
             .enumerate()
             .filter_map(|(index, path)| {
-                // A file gone (the temp folder was cleaned) shows nothing.
+                let path = crate::screens::conversation::attached::found(&path);
+                // A file gone shows nothing.
                 let (width, height) = fit(size_of(&path, cx)?, THUMB_WIDTH, THUMB_HEIGHT);
                 let shown = crate::data::reply_images::ReplyImage {
                     label: path.rsplit('/').next().unwrap_or(&path).to_string(),

@@ -1,5 +1,5 @@
 //! Getting files into the prompt: the + menu's picker, a pasted image (saved
-//! as `dcc_img_<uuid>` in the temp folder, like the desktop), a drop, and the
+//! as `dcc_img_<uuid>` in the attachments' folder), a drop, and the
 //! `@arquivo` popup. Paths inside the task's checkout go in relative.
 
 use crate::data::task_git;
@@ -49,14 +49,15 @@ impl Composer {
             return;
         }
         // An image whose path has a space goes as a copy without it, so the
-        // provider attaches it (`image_for_prompt`).
+        // provider attaches it (`image_for_prompt`); what is in the temp
+        // folder goes as a copy that stays.
         let chips: Vec<Chip> = paths
             .iter()
             .map(|path| {
                 if is_image_path(&path.to_string_lossy()) {
                     self.chip_for(&dcc_infra::prompt_attachments::image_for_prompt(path))
                 } else {
-                    self.chip_for(path)
+                    self.chip_for(&dcc_infra::prompt_attachments::file_for_prompt(path))
                 }
             })
             .collect();
@@ -101,7 +102,7 @@ impl Composer {
         .detach();
     }
 
-    /// An image on the clipboard: saved to the temp folder, then a chip at
+    /// An image on the clipboard: saved, then a chip at
     /// the end of the prompt.
     pub(crate) fn paste_image(&mut self, cx: &mut Context<Self>) {
         let Some(item) = cx.read_from_clipboard() else {
@@ -127,9 +128,7 @@ impl Composer {
                 .spawn(async move {
                     images
                         .into_iter()
-                        .map(|(bytes, ext)| {
-                            dcc_infra::prompt_attachments::save_temp_image(&bytes, ext)
-                        })
+                        .map(|(bytes, ext)| dcc_infra::prompt_attachments::save_image(&bytes, ext))
                         .collect::<Vec<_>>()
                 })
                 .await;

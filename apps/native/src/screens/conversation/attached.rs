@@ -1,5 +1,5 @@
-//! Where this Mac has a file a message attached: the path itself in a task
-//! of this Mac; in a machine's, the copy read from there
+//! Where this Mac has a file a message attached: its path, or the copy kept
+//! of it (`attachment_folder::found`), in a task of this Mac; in a machine's, the copy read from there
 //! (`data::machine_attachment`), asked the first time the message shows.
 
 use std::collections::HashMap;
@@ -27,6 +27,11 @@ struct Copies(HashMap<(String, String), Copy>);
 
 impl Global for Copies {}
 
+pub(crate) fn found(path: &str) -> String {
+    let found = dcc_infra::attachment_folder::found(Path::new(path));
+    found.to_string_lossy().to_string()
+}
+
 /// The path to show `path` from; `None` while it is on its way, or gone.
 pub(super) fn here(
     view: &ConversationView,
@@ -34,7 +39,7 @@ pub(super) fn here(
     cx: &mut Context<ConversationView>,
 ) -> Option<String> {
     if view.machine.is_none() {
-        return Some(path.to_string());
+        return Some(found(path));
     }
     let session = view.data.as_ref()?.session_id.clone()?;
     let key = (session, path.to_string());

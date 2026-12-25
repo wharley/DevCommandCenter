@@ -1,13 +1,15 @@
-//! Files another computer's desktop attaches to a task here, of any size up
-//! to [`MAX_BYTES`]. Each comes in pieces, by position, into its own folder
+//! The attachments' folder (`dcc_infra::attachment_folder`): how long each
+//! file in it stays, and how one another computer's desktop attaches to a
+//! task here arrives, of any size up to [`MAX_BYTES`]. Each comes in pieces, by position, into its own folder
 //! under `~/.dcc/attachments`: on disk (a Linux server's `/tmp` is its
 //! memory, and forgets on a restart), and under its real name only once it
 //! is whole and its sum is right. A sender that lost its connection asks
 //! where it stopped and goes on.
 //!
 //! `<id>/<name>`, beside `.part` and `.size` while it comes and `.owners`,
-//! the conversations whose prompts name it. It goes with the last of them
-//! ([`Uploads::sweep`]); one no prompt ever named goes after a day.
+//! the conversations whose prompts name it: written as the message goes, or
+//! read from the messages later ([`Uploads::adopt`]). It goes with the last
+//! of them ([`Uploads::sweep`]); one no prompt ever named goes after a day.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -29,6 +31,8 @@ const UNNAMED_FOR: Duration = Duration::from_secs(24 * 60 * 60);
 const PART: &str = ".part";
 const SIZE: &str = ".size";
 const OWNERS: &str = ".owners";
+/// In the folder itself: the database its conversations are in.
+const DATABASE: &str = ".database";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refused {
@@ -58,14 +62,11 @@ pub struct Uploads {
     turn: Mutex<()>,
 }
 
-/// This computer's, or none without a home folder.
+/// This computer's, or none without a home folder to keep them in.
 pub fn shared() -> Option<&'static Uploads> {
     static SHARED: std::sync::OnceLock<Option<Uploads>> = std::sync::OnceLock::new();
     SHARED
-        .get_or_init(|| {
-            let home = std::env::var_os("HOME").map(PathBuf::from)?;
-            Some(Uploads::at(home.join(".dcc/attachments")))
-        })
+        .get_or_init(|| dcc_infra::attachment_folder::root().map(Uploads::at))
         .as_ref()
 }
 
@@ -195,6 +196,46 @@ impl Uploads {
         }
     }
 
+    /// Whether the files are of the conversations in `database`: a copy of
+    /// it, or another app's, knows nothing of them and would let all go. The
+    /// first to ask has them, for as long as it exists.
+    pub fn of(&self, database: &Path) -> bool {
+        let _turn = self.lock();
+        let mark = self.root.join(DATABASE);
+        let database = std::fs::canonicalize(database).unwrap_or_else(|_| database.into());
+        match std::fs::read_to_string(&mark).map(PathBuf::from) {
+            Ok(theirs) if theirs != database && theirs.exists() => false,
+            Ok(theirs) if theirs == database => true,
+            _ => std::fs::write(mark, database.to_string_lossy().as_bytes()).is_ok(),
+        }
+    }
+
+    /// Whether some file has none of `sessions`: only the messages say then
+    /// whether one names it.
+    pub fn any_without(&self, sessions: &HashSet<String>) -> bool {
+        entries(&self.root).any(|dir| !(owners(&dir).iter()).any(|one| sessions.contains(one)))
+    }
+
+    /// Writes down the conversations whose messages name each file, by id.
+    pub fn adopt(&self, by: &HashMap<String, Vec<String>>) {
+        let _turn = self.lock();
+        for (id, sessions) in by {
+            let Ok(dir) = self.dir(id) else { continue };
+            let mut owners = owners(&dir);
+            let known = owners.len();
+            for session in sessions {
+                if !owners.contains(session) {
+                    owners.push(session.clone());
+                }
+            }
+            if owners.len() > known {
+                if let Err(error) = std::fs::write(dir.join(OWNERS), owners.join("\n")) {
+                    eprintln!("[DCC] an attachment has no conversation written: {error}");
+                }
+            }
+        }
+    }
+
     /// Whether there is anything to sweep.
     pub fn any(&self) -> bool {
         entries(&self.root).next().is_some()
@@ -218,10 +259,15 @@ impl Uploads {
         sizes
     }
 
-    /// Removes what no conversation of `sessions` names any more.
-    pub fn sweep(&self, sessions: &HashSet<String>, now: SystemTime) {
+    /// Removes what no conversation of `sessions` names any more; never what
+    /// something not sent yet does (`waiting`, by id).
+    pub fn sweep(&self, sessions: &HashSet<String>, waiting: &HashSet<String>, now: SystemTime) {
         let _turn = self.lock();
         for dir in entries(&self.root) {
+            let id = dir.file_name().unwrap_or_default().to_string_lossy();
+            if waiting.contains(id.as_ref()) {
+                continue;
+            }
             let owners = owners(&dir);
             let stays = if owners.is_empty() {
                 last_change(&dir)
@@ -413,11 +459,53 @@ mod tests {
         let sizes = uploads.sizes(&tasks("t-1"));
         assert_eq!(sizes, HashMap::from([("t-1".to_string(), 1)]));
         assert!(uploads.sizes(&tasks("t-2")).is_empty(), "of two tasks");
-        uploads.sweep(&live(&["s-2"]), now);
+        let none = HashSet::new();
+        uploads.sweep(&live(&["s-2"]), &none, now);
         assert!(shared.exists() && unnamed.exists());
-        uploads.sweep(&live(&["s-3"]), now);
+        uploads.sweep(&live(&["s-3"]), &none, now);
         assert!(!shared.exists() && unnamed.exists());
-        uploads.sweep(&live(&[]), now + UNNAMED_FOR * 2);
+        uploads.sweep(&live(&[]), &none, now + UNNAMED_FOR * 2);
         assert!(!unnamed.exists() && !uploads.any());
+    }
+
+    #[test]
+    fn a_pasted_image_is_of_the_conversation_its_message_is_in() {
+        let (_dir, uploads) = uploads();
+        let save = || {
+            let id = uuid::Uuid::new_v4();
+            dcc_infra::attachment_folder::save_in(&uploads.root, id, "a.png", b"1").unwrap();
+            id.simple().to_string()
+        };
+        let (sent, draft, forgotten) = (save(), save(), save());
+        let live = HashSet::from(["s-1".to_string()]);
+        let kept = |id: &str| uploads.root.join(id).exists();
+        assert!(uploads.any_without(&live));
+        uploads.adopt(&HashMap::from([
+            (sent.clone(), vec!["s-1".to_string()]),
+            // A message may name one that is long gone.
+            ("0".repeat(32), vec!["s-1".to_string()]),
+        ]));
+        let task = HashMap::from([("s-1".to_string(), "t-1".to_string())]);
+        assert_eq!(uploads.sizes(&task)["t-1"], 1);
+        let waiting = HashSet::from([draft.clone()]);
+        let later = SystemTime::now() + UNNAMED_FOR * 2;
+        uploads.sweep(&live, &waiting, later);
+        assert!(kept(&sent) && kept(&draft) && !kept(&forgotten));
+        uploads.sweep(&live, &HashSet::new(), later);
+        assert!(kept(&sent) && !kept(&draft));
+        assert!(!uploads.any_without(&live));
+    }
+
+    #[test]
+    fn another_database_never_decides_what_goes() {
+        let (dir, uploads) = uploads();
+        std::fs::create_dir_all(&uploads.root).unwrap();
+        let [mine, copy] = ["mine.sqlite", "copy.sqlite"].map(|name| dir.path().join(name));
+        std::fs::write(&mine, b"").unwrap();
+        std::fs::write(&copy, b"").unwrap();
+        assert!(uploads.of(&mine) && !uploads.of(&copy) && uploads.of(&mine));
+        // Its own is gone for good: the next one has them.
+        std::fs::remove_file(&mine).unwrap();
+        assert!(uploads.of(&copy));
     }
 }

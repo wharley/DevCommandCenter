@@ -205,11 +205,20 @@ pub fn delete_task(db_path: &Path, task: &DeleteTask) -> Result<(), DeleteError>
     // Hosting the backend, this process owns the checkouts: the host's own
     // runtime deletes, as the desktop's commands do.
     if let Some(host) = crate::data::host::current() {
-        return crate::data::host::block_on(delete_task_with(&host.workspace, task))
+        crate::data::host::block_on(delete_task_with(&host.workspace, task))
             .unwrap_or_else(|| Err("the backend is not running".into()))
-            .map_err(classify);
+            .map_err(classify)?;
+        let_go_of_attachments(db_path);
+        return Ok(());
     }
     exclusive(db_path, |runtime| block_on(delete_task_with(runtime, task)))
+}
+
+/// The files the deleted messages brought go with them, off the person's
+/// way. Without the backend here, its next start does it.
+pub(super) fn let_go_of_attachments(db_path: &Path) {
+    let db_path = db_path.to_path_buf();
+    std::thread::spawn(move || dcc_server::http_api::sweep_attachments_once(&db_path));
 }
 
 fn delete_on_machine(machine: &str, task: &DeleteTask) -> Result<(), DeleteError> {
@@ -328,6 +337,7 @@ pub fn cleanup_scan(
     }
     let targets = block_on(workspace_cleanup::cleanup_targets(db_path, here))?;
     let mut output = workspace_cleanup::measure_cleanup(targets)?;
+    dcc_server::http_api::measure_attachments(db_path, &mut output);
     for (machine, ids) in away {
         let measured: Option<WorkspaceCleanupScanOutput> = ask_machine(
             &machine,
