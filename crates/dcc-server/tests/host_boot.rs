@@ -68,6 +68,7 @@ fn the_host_boots_and_serves_the_api() {
             shortcuts: None,
             restart: Arc::new(|| {}),
             plugin: false,
+            windowless: true,
         }))
         .expect("the host starts");
     assert!(host.db_path.exists());

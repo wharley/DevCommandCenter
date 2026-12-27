@@ -12,7 +12,7 @@ use super::room::TeamRoom;
 use crate::agent::AgentAvatarView;
 use crate::data::agent_place::same_computer;
 use crate::data::agents::AgentRecord;
-use crate::data::machine_care::{of_machine, runs_there};
+use crate::data::machine_care::{of_machine, runs_there, works_alone};
 use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
 use crate::ui::{Button, ButtonSize, ButtonVariant, Toaster};
@@ -56,10 +56,13 @@ pub(super) fn lines(
     lines
 }
 
-/// Whether a machine's DCC does what `change` grants: sending and
-/// delivering without asking, and the other triggers, still leave by this
-/// app's window.
-fn works_on_a_machine(change: &Change) -> bool {
+/// Whether a machine's DCC does what `change` grants: on one that does not
+/// work alone yet, sending and delivering without asking, and the other
+/// triggers, still leave by this app's window.
+fn works_on_a_machine(machine: &str, change: &Change, cx: &gpui::App) -> bool {
+    if works_alone(machine, cx) {
+        return true;
+    }
     match change {
         Change::Projects { .. } => true,
         Change::Grants {
@@ -76,7 +79,9 @@ fn works_on_a_machine(change: &Change) -> bool {
                 && deliver.is_none()
                 && deliver_projects.is_none()
                 && fix_in_task.is_none()
-                && triggers.iter().all(|switch| runs_there(switch.trigger))
+                && triggers
+                    .iter()
+                    .all(|switch| runs_there(machine, switch.trigger, cx))
         }
     }
 }
@@ -106,9 +111,9 @@ impl TeamRoom {
         };
         // What a machine's DCC does not do by itself yet is not promised.
         let mut changes = changes;
-        if apply && !self.is_here() {
+        if apply && let Some(machine) = self.place.clone() {
             let asked = changes.len();
-            changes.retain(|change| works_on_a_machine(&change.change));
+            changes.retain(|change| works_on_a_machine(&machine, &change.change, cx));
             if changes.len() < asked {
                 Toaster::info(cx.t("agents.computers.grantHereOnly"), cx);
             }

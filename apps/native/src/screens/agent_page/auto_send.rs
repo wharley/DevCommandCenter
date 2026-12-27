@@ -6,14 +6,16 @@
 //! waits for "Enviar".
 
 use dcc_core::domain::agent::REVIEWER_PRESET;
+use dcc_tauri::agent_triggers::TriggerChange;
 use gpui::{
-    AnyElement, AppContext, BorrowAppContext, Context, Entity, FontWeight, SharedString,
-    Subscription, Window, div, prelude::*, px,
+    AnyElement, AppContext, Context, Entity, FontWeight, SharedString, Subscription, Window, div,
+    prelude::*, px,
 };
 
 use super::AgentPage;
 use crate::data::agent_auto_send::{MAX_DELIVER_NOTE, ReviewSend};
-use crate::data::agent_triggers::AgentTriggers;
+use crate::data::agent_place::machine_of;
+use crate::data::machine_care::{change_triggers, triggers_of};
 use crate::i18n::Translate;
 use crate::screens::sidebar::AgentPageData;
 use crate::theme::ActiveTheme;
@@ -58,6 +60,7 @@ impl AgentPage {
         let colors = cx.theme().colors.clone();
         let (place_id, name) = place;
         let agent = agent_id.to_string();
+        let api = self.api.clone();
         let selector = format!("agent-auto-send-{}-place-{index}", grant.id());
         div()
             .id(SharedString::from(selector.clone()))
@@ -82,12 +85,20 @@ impl AgentPage {
                 }
             })
             .on_click(cx.listener(move |_, _, _, cx| {
-                cx.update_global::<AgentTriggers, _>(|triggers, _| match grant {
-                    Grant::Review => triggers.set_review_send_in(&agent, &place_id, !on),
-                    Grant::Deliver => triggers.set_deliver_in(&agent, &place_id, !on),
+                let project_id = place_id.clone();
+                let change = match grant {
+                    Grant::Review => TriggerChange::ReviewSendIn {
+                        project_id,
+                        on: !on,
+                    },
+                    Grant::Deliver => TriggerChange::DeliverIn {
+                        project_id,
+                        on: !on,
+                    },
                     // It holds wherever the agent's trigger does.
-                    Grant::Fix => {}
-                });
+                    Grant::Fix => return,
+                };
+                change_triggers(&agent, change, api.clone(), cx);
                 cx.notify();
             }))
             .child(name)
@@ -105,24 +116,21 @@ impl AgentPage {
         picked: usize,
         hint: SharedString,
         places: Vec<(String, SharedString, bool)>,
-        on_pick: impl Fn(&mut AgentTriggers, &str, usize) + 'static,
+        on_pick: impl Fn(usize) -> TriggerChange + 'static,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let colors = cx.theme().colors.clone();
         let id = grant.id();
         let page = cx.entity().downgrade();
         let agent = agent_id.to_string();
+        let api = self.api.clone();
         let group = ToggleGroup::new(
             SharedString::from(format!("agent-auto-send-{id}")),
             choices,
             Some(picked),
         )
         .on_select(move |index, _, cx| {
-            if cx.has_global::<AgentTriggers>() {
-                cx.update_global::<AgentTriggers, _>(|triggers, _| {
-                    on_pick(triggers, &agent, index)
-                });
-            }
+            change_triggers(&agent, on_pick(index), api.clone(), cx);
             let _ = page.update(cx, |_, cx| cx.notify());
         });
         let muted = |text: SharedString| {
@@ -206,9 +214,8 @@ impl AgentPage {
         {
             return field.input.clone();
         }
-        let stored = cx
-            .try_global::<AgentTriggers>()
-            .map(|triggers| triggers.deliver_note(agent_id))
+        let stored = triggers_of(agent_id, cx)
+            .map(|(triggers, id)| triggers.deliver_note(id))
             .unwrap_or_default();
         let input = cx.new(|cx| {
             let mut input = TextInput::new(window, cx)
@@ -218,15 +225,17 @@ impl AgentPage {
             input
         });
         let agent = agent_id.to_string();
-        let events = cx.subscribe(&input, move |_, input, event: &TextInputEvent, cx| {
+        let events = cx.subscribe(&input, move |page, input, event: &TextInputEvent, cx| {
             if !matches!(event, TextInputEvent::Blurred | TextInputEvent::Submitted) {
                 return;
             }
-            let text = input.read(cx).text().to_string();
-            if cx.has_global::<AgentTriggers>() {
-                cx.update_global::<AgentTriggers, _>(|triggers, _| {
-                    triggers.set_deliver_note(&agent, &text)
-                });
+            let note = input.read(cx).text().trim().to_string();
+            // Left as it was: nothing to send.
+            let same = triggers_of(&agent, cx)
+                .is_none_or(|(triggers, id)| triggers.deliver_note(id) == note);
+            if !same {
+                let change = TriggerChange::DeliverNote { note };
+                change_triggers(&agent, change, page.api.clone(), cx);
             }
         });
         self.deliver_note = Some(NoteField {
@@ -237,6 +246,29 @@ impl AgentPage {
         input
     }
 
+    /// The projects it works in, by their ids on its own computer and by
+    /// name.
+    fn projects_of(&self, data: &AgentPageData, cx: &gpui::App) -> Vec<(String, String)> {
+        let there = machine_of(&data.agent.id)
+            .and_then(|machine| self.sidebar.read(cx).machine_team(machine));
+        match there {
+            Some(team) => {
+                let own = team.own_record(&data.agent);
+                team.projects
+                    .iter()
+                    .filter(|(id, _)| own.works_in(id))
+                    .cloned()
+                    .collect()
+            }
+            None => data
+                .project_labels
+                .iter()
+                .filter(|(id, _)| data.agent.works_in(id))
+                .map(|(id, name)| (id.clone(), name.clone()))
+                .collect(),
+        }
+    }
+
     pub(super) fn auto_send_card(
         &mut self,
         data: &AgentPageData,
@@ -244,49 +276,41 @@ impl AgentPage {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let note_field = self.deliver_note_field(&data.agent.id, window, cx);
-        let triggers = cx.try_global::<AgentTriggers>()?;
-        let reviewer = data.agent.preset.as_deref() == Some(REVIEWER_PRESET);
         let agent_id = data.agent.id.clone();
-        let review = triggers.review_send_choice(&agent_id);
-        let deliver = triggers.deliver_on(&agent_id);
+        let (triggers, id) = triggers_of(&agent_id, cx)?;
+        let reviewer = data.agent.preset.as_deref() == Some(REVIEWER_PRESET);
+        let review = triggers.review_send_choice(id);
+        let deliver = triggers.deliver_on(id);
         // Only where its "review received" trigger is on: that is what
         // brings the comments.
-        let watches_reviews = triggers.is_on(
-            &agent_id,
-            crate::data::agent_triggers::Trigger::ReviewReceived,
-        );
-        let fix = triggers.fix_in_task_choice(&agent_id);
-        // The projects it works in, by name.
-        let mut projects: Vec<(String, String)> = data
-            .project_labels
-            .iter()
-            .filter(|(id, _)| data.agent.works_in(id))
-            .map(|(id, name)| (id.clone(), name.clone()))
-            .collect();
+        let watches_reviews =
+            triggers.is_on(id, crate::data::agent_triggers::Trigger::ReviewReceived);
+        let fix = triggers.fix_in_task_choice(id);
+        let mut projects = self.projects_of(data, cx);
         projects.sort_by(|left, right| left.1.to_lowercase().cmp(&right.1.to_lowercase()));
         let review_places: Vec<(String, SharedString, bool)> = projects
             .iter()
-            .map(|(id, name)| {
+            .map(|(project, name)| {
                 (
-                    id.clone(),
+                    project.clone(),
                     name.clone().into(),
-                    triggers.review_send_in(&agent_id, id),
+                    triggers.review_send_in(id, project),
                 )
             })
             .collect();
         let deliver_places: Vec<(String, SharedString, bool)> = projects
             .iter()
-            .map(|(id, name)| {
+            .map(|(project, name)| {
                 (
-                    id.clone(),
+                    project.clone(),
                     name.clone().into(),
-                    triggers.deliver_in(&agent_id, id),
+                    triggers.deliver_in(id, project),
                 )
             })
             .collect();
         // "Conferir": what is set that does not close.
-        let gaps = triggers.auto_send_gaps(&agent_id);
-        let granted_any = triggers.any_auto_send(&agent_id);
+        let gaps = triggers.auto_send_gaps(id);
+        let granted_any = triggers.any_auto_send(id);
         let colors = cx.theme().colors.clone();
         let check = granted_any.then(|| {
             let line = |text: SharedString, warn: bool| {
@@ -367,7 +391,9 @@ impl AgentPage {
                 picked,
                 hint,
                 review_places,
-                |triggers, agent, index| triggers.set_review_send(agent, ReviewSend::ALL[index]),
+                |index| TriggerChange::ReviewSend {
+                    send: ReviewSend::ALL[index],
+                },
                 cx,
             )
         });
@@ -388,7 +414,7 @@ impl AgentPage {
                 usize::from(deliver),
                 hint,
                 deliver_places,
-                |triggers, agent, index| triggers.set_deliver(agent, index == 1),
+                |index| TriggerChange::Deliver { on: index == 1 },
                 cx,
             )
         };
@@ -409,7 +435,7 @@ impl AgentPage {
                 usize::from(fix),
                 hint,
                 Vec::new(),
-                |triggers, agent, index| triggers.set_fix_in_task(agent, index == 1),
+                |index| TriggerChange::FixInTask { on: index == 1 },
                 cx,
             )
         });

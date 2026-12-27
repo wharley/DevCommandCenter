@@ -33,6 +33,8 @@ pub struct PrNewsArrived {
     pub requested: Vec<Asked>,
     /// Issues assigned to the person.
     pub issues: Vec<Asked>,
+    /// Whose search it was.
+    pub viewer: Option<String>,
     /// Running turns with no sign of life for a while.
     pub stalled: Vec<CheckIn>,
 }
@@ -79,6 +81,7 @@ impl PrWatch {
                                 return;
                             }
                             let (requested, issues) = (list.requested, list.issues);
+                            let viewer = list.viewers.into_iter().next();
                             let stalled = stalled(&running, chrono::Utc::now());
                             let news =
                                 cx.update_global::<PrNews, _>(|news, _| news.read(list.items));
@@ -89,6 +92,7 @@ impl PrWatch {
                                 news,
                                 requested,
                                 issues,
+                                viewer,
                                 stalled,
                             });
                         });

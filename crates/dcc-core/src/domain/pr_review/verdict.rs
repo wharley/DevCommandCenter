@@ -3,7 +3,7 @@
 //! hide a blocking problem. The hub picks the matching GitHub event from it
 //! and the team room's card shows it; nothing is published by it.
 
-use super::pr_review::ReviewEvent;
+use super::code::ReviewEvent;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
@@ -57,7 +57,7 @@ impl Verdict {
 
 /// The verdict of a reviewer's raw answer, when it gave one.
 pub fn verdict_of(response: &str) -> Option<Verdict> {
-    super::pr_review_agent::parse_json(response)
+    super::agent::parse_json(response)
         .ok()?
         .get("verdict")?
         .as_str()

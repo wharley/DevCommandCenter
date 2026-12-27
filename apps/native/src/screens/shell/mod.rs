@@ -238,6 +238,8 @@ pub struct Shell {
     /// Pull requests opened for tasks asked in a Slack thread (`thread_reply`).
     thread_replies: thread_reply::ThreadReplies,
     rules: rules_check::RulesWatch,
+    /// Whose searches of pull requests these are, from the latest one.
+    pr_viewer: Option<String>,
     /// The reviews cut short by the last quit were started again.
     reviews_resumed: bool,
     /// The review being started now is one of those (`review_resume`).
@@ -465,6 +467,9 @@ impl Shell {
                 let watch = cx.new(|cx| pr_watch::PrWatch::new(sidebar, cx));
                 // News may wake the Reviewer (its trigger, `review_trigger`).
                 let news = cx.subscribe(&watch, |shell, _, event: &pr_watch::PrNewsArrived, cx| {
+                    if event.viewer.is_some() {
+                        shell.pr_viewer.clone_from(&event.viewer);
+                    }
                     shell.pr_news_arrived(&event.news, cx);
                     shell.check_in_arrived(event, cx);
                     // The same pass looks at the merged tasks still waiting
@@ -479,6 +484,7 @@ impl Shell {
             deliver: deliver_auto::DeliverWatch::default(),
             thread_replies: thread_reply::ThreadReplies::default(),
             rules: rules_check::RulesWatch::default(),
+            pr_viewer: None,
             reviews_resumed: false,
             resuming_review: false,
             notes,

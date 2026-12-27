@@ -17,6 +17,7 @@ use super::agent_place::on_machine;
 use super::agents::AgentRecord;
 use super::machine_lists::Reach;
 use super::machine_team::MachineTeam;
+use super::repository_places::RepositoryPlace;
 use super::task_place::TaskPlace;
 use super::tasks::{Project, TaskSummary, fold_bundles};
 
@@ -84,6 +85,8 @@ pub struct SidebarData {
     pub agent_changes: Vec<dcc_core::domain::agent_change::AgentChange>,
     /// The issue each task started from, by task id ("Issue #142").
     pub issue_numbers: HashMap<String, u32>,
+    /// Every computer's projects that are on GitHub.
+    pub repository_places: Vec<RepositoryPlace>,
 }
 
 /// One row per project, by name (`listRepositories` folded by
@@ -154,6 +157,7 @@ pub fn load(db_path: &Path, untitled: &str) -> anyhow::Result<SidebarData> {
         .collect();
     let machine_projects = machine_projects(&lists, &projects);
     let machine_origins = machine_origins(&lists);
+    let repository_places = super::repository_places::of_lists(&lists);
     let mut tasks: Vec<TaskSummary> = Vec::new();
     for list in &mut lists {
         for workspace in &list.workspaces {
@@ -296,6 +300,7 @@ pub fn load(db_path: &Path, untitled: &str) -> anyhow::Result<SidebarData> {
         opened_tasks,
         task_reports,
         issue_numbers,
+        repository_places,
     })
 }
 

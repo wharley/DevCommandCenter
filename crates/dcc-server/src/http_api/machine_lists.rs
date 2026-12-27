@@ -495,7 +495,7 @@ async fn read_now(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use dcc_core::domain::project::ProjectId;
     use dcc_core::domain::session::{
@@ -504,7 +504,7 @@ mod tests {
     use dcc_core::domain::thread::{Thread, ThreadId};
     use dcc_core::domain::workspace::{Workspace, WorkspaceId, WorkspaceState};
 
-    fn task(id: &str) -> Workspace {
+    pub(in super::super) fn task(id: &str) -> Workspace {
         Workspace {
             id: WorkspaceId(id.into()),
             project_id: ProjectId("p".into()),
@@ -523,7 +523,7 @@ mod tests {
         }
     }
 
-    fn conversation(id: &str, task: &str) -> WorkspaceSessionSummary {
+    pub(in super::super) fn conversation(id: &str, task: &str) -> WorkspaceSessionSummary {
         let session = Session {
             id: SessionId(id.into()),
             project_id: ProjectId("p".into()),

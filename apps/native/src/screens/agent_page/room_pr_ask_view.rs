@@ -9,6 +9,8 @@ use gpui::{AnyElement, Context, FontWeight, Hsla, SharedString, div, prelude::*,
 use super::room::{RoomEvent, TeamRoom};
 use super::room_pr_ask::{Checks, Look, merge_key, ship_key};
 use crate::agent::AgentAvatarView;
+use crate::data::agent_place::machine_of;
+use crate::data::machine_care::{triggers_of, works_alone};
 use crate::data::pr_ask::{Ask, ask_of, own_request};
 use crate::data::pr_ask_store::{Answer, asks};
 use crate::data::task_reports::TaskReport;
@@ -156,10 +158,11 @@ impl TeamRoom {
             .and_then(|asks| asks.answer(task_id, None))
             .map(|answered| answered.answer);
         ask.facts.asked_again = ship_answer == Some(Answer::AskAgain);
-        ask.facts.delivers_itself = cx
-            .try_global::<crate::data::agent_triggers::AgentTriggers>()
-            .is_some_and(|triggers| {
-                triggers.may_deliver(&ask.agent_id, &ask.project_id, &ask.ended_at)
+        // By the agent's own computer: a machine that delivers by itself.
+        let sends = machine_of(&ask.agent_id).is_none_or(|machine| works_alone(machine, cx));
+        ask.facts.delivers_itself = sends
+            && triggers_of(&ask.agent_id, cx).is_some_and(|(triggers, id)| {
+                triggers.may_deliver(id, &ask.project_id, &ask.ended_at)
             });
         let due = ask_of(&ask.facts, chrono::Utc::now());
         let request = own_request(&ask.facts).cloned();

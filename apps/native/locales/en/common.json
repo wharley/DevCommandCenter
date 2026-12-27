@@ -349,6 +349,7 @@
         "failed": "Could not deliver {{task}} ({{agent}}): {{error}}"
       },
       "notSent": {
+        "alreadyReviewed": "your account already reviewed this PR while it was working",
         "nothing": "not sent: the review brought no comment and no summary to publish",
         "unreadable": "not sent: the agent's answer could not be read as a review ({{error}}); the drafts may not show in Pull Requests",
         "refused": "not sent: {{error}}"
@@ -364,6 +365,7 @@
     },
     "triggers": {
       "title": "Triggers",
+      "of": "{{agent}}'s triggers",
       "limits": "Up to {{daily}} runs a day and {{target}} per PR or task. Today: {{today}}.",
       "limitsNoCeiling": "No ceiling a day; up to {{target}} per PR or task. Today: {{today}}.",
       "ceiling": {
@@ -409,6 +411,44 @@
         "done": "{{agent}} looked at the stalled task",
         "ready": "diagnosis in the task",
         "failed": "could not ask for the diagnosis"
+      },
+      "turn": {
+        "and": "and",
+        "here": {
+          "of": "on this Mac",
+          "to": "this Mac"
+        },
+        "hereOther": {
+          "of": "on this computer",
+          "to": "this computer"
+        },
+        "of": "on {{machine}}",
+        "to": "{{machine}}",
+        "holds": "Works in {{projects}}.",
+        "tasks": "Works on the tasks {{of}}.",
+        "elsewhere": {
+          "reviewer_one": "In {{projects}}, the Reviewer {{of}} does it today.",
+          "reviewer_other": "In {{projects}}, the Reviewer {{of}} does it today.",
+          "agent_one": "In {{projects}}, {{agent}} {{of}} reads them today.",
+          "agent_other": "In {{projects}}, {{agent}} {{of}} reads them today."
+        },
+        "away": "{{machine}} is offline: this is its last reading.",
+        "pass_one": "Pass {{projects}} to {{to}}?",
+        "pass_other": "Pass {{projects}} to {{to}}?",
+        "stops": {
+          "reviewer_one": "The Reviewer {{of}} stops doing this in {{projects}}.",
+          "reviewer_other": "The Reviewer {{of}} stops doing this in {{projects}}.",
+          "agent_one": "{{agent}} {{of}} stops doing this in {{projects}}.",
+          "agent_other": "{{agent}} {{of}} stops doing this in {{projects}}."
+        },
+        "why": {
+          "reviewer": "This way nobody reviews the same PR twice.",
+          "agent": "This way nobody reads the same issue twice."
+        },
+        "notNow": "Not now",
+        "yes": "Pass",
+        "failed": "Nothing changed: {{error}}",
+        "notBack": "The trigger is off here, but the other computer was not told it does this again: {{error}}. Turn it on and off again once it answers."
       },
       "next": {
         "paused": "Paused in Agents: no trigger wakes the agents.",
@@ -1046,7 +1086,7 @@
       }
     },
     "computers": {
-      "grantHereOnly": "Sending and delivering without asking still works only for this computer's agents.",
+      "grantHereOnly": "Update the machine's DCC so its agents can send and deliver without asking.",
       "livesOn": "Lives on",
       "needsHere": "Needs this Mac on",
       "needsHereOther": "Needs this computer on",

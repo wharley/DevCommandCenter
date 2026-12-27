@@ -116,6 +116,7 @@ fn config() -> HostConfig {
         shortcuts: shortcuts(&app_data_dir),
         restart: Arc::new(relaunch),
         plugin: false,
+        windowless: false,
     }
 }
 

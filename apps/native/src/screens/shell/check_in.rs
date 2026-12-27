@@ -12,6 +12,7 @@
 
 use chrono::Utc;
 use dcc_core::domain::agent_conversation::home_project_id;
+use dcc_core::domain::agent_news::{issue_prompt, stalled_prompt};
 use dcc_core::domain::provider::ProviderDescriptor;
 use gpui::{App, BorrowAppContext, Context};
 
@@ -27,25 +28,6 @@ use crate::data::desktop_api::{DesktopApi, TurnOptions};
 use crate::data::pr_hub::Reviewed;
 use crate::data::task_place::TaskPlace;
 use crate::i18n::{Args, Translate};
-
-/// What an agent is asked about an issue assigned to the person.
-pub(super) fn issue_prompt(issue: &CheckIn) -> String {
-    format!(
-        "[DCC] An issue was assigned to the person: {} — \"{}\" ({}).\n\nRead it. If it is work for one of the person's projects, open the task with dcc_open_task and a self-contained brief (it starts, or waits as a card, as the person set for you); if it is not, say why in one line. Answer in the person's language, short.",
-        issue.place,
-        issue.title,
-        issue.url.as_deref().unwrap_or_default()
-    )
-}
-
-/// What an agent is asked about a task with no sign of life.
-pub(super) fn stalled_prompt(task: &CheckIn) -> String {
-    format!(
-        "[DCC] The turn of this task (\"{}\") has been open with no sign of life for {} minutes. Look at what it was doing and say in a few lines whether it is stuck and what would unblock it. Work read-only: do not edit files, stop the turn or send it anything; the person decides. Answer in the person's language, short.",
-        task.title,
-        crate::data::check_ins::STALLED_MINUTES
-    )
-}
 
 fn announce(trigger: Trigger, agent: &str, item: &CheckIn, done: &Result<(), String>, cx: &App) {
     let key = |what: &str| format!("agents.triggers.{}.{what}", trigger.id());
@@ -137,6 +119,16 @@ impl Shell {
             .collect();
         self.review_pull_requests(Trigger::ReviewRequested, &asked_prs, cx);
         for issue in &issues {
+            // A machine's agent answers for that repository.
+            let there = issue.repository().is_some_and(|repository| {
+                self.sidebar
+                    .read(cx)
+                    .answered_on_a_machine(Trigger::IssueAssigned, repository, cx)
+                    .is_some()
+            });
+            if there {
+                continue;
+            }
             for agent in self.watching(Trigger::IssueAssigned, cx) {
                 self.ask_about_issue(agent, issue, cx);
             }
@@ -300,29 +292,5 @@ impl Shell {
             let _ = cx.update(|cx| announce(Trigger::TaskStalled, &name, &task, &done, cx));
         })
         .detach();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_prompts_say_what_was_found_and_keep_the_person_in_charge() {
-        let issue = asked(
-            CheckInKind::IssueAssigned,
-            &crate::data::pr_hub::Asked {
-                url: "https://github.com/acme/app/issues/4".into(),
-                number: 4,
-                repository: "acme/app".into(),
-                title: "Bug no frete".into(),
-                ..Default::default()
-            },
-        );
-        let prompt = issue_prompt(&issue);
-        assert!(prompt.starts_with("[DCC] An issue was assigned to the person: acme/app #4"));
-        assert!(prompt.contains("dcc_open_task") && prompt.contains("as the person set for you"));
-        let stalled = stalled_prompt(&issue);
-        assert!(stalled.contains("read-only") && stalled.contains("20 minutes"));
     }
 }

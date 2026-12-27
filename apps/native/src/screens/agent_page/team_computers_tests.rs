@@ -4,9 +4,12 @@
 
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 
+use super::agent_sheet::SheetView;
 use super::room_tests::agent;
 use super::team_hello::tests::page_with;
+use super::trigger_turns_tests as turns;
 use super::{AgentPage, AgentPageEvent};
+use crate::data::agent_triggers::{AgentTriggers, Trigger};
 use crate::data::agents::{AgentRecord, AgentSession, AgentState};
 use crate::data::desktop_api::DesktopApi;
 use crate::data::loader::SidebarData;
@@ -313,6 +316,9 @@ fn team_pictures() {
         ("novo", Some(VPS), Reach::Online, "VPS Exemplo"),
         ("novo-longo", Some(VPS), Reach::Online, LONG),
         ("ficha", Some(VPS), Reach::Online, "VPS Exemplo"),
+        ("gatilhos", Some(VPS), Reach::Online, "VPS Exemplo"),
+        ("gatilhos-longo", Some(VPS), Reach::Online, LONG),
+        ("sozinho", Some(VPS), Reach::Online, "VPS Exemplo"),
     ] {
         for dark in [false, true] {
             let mut cx = gpui::HeadlessAppContext::with_platform(
@@ -372,6 +378,19 @@ fn team_pictures() {
             let mut machine = team(reach, Some(there));
             machine.name = name.into();
             machine.projects = vec![("checkout".into(), "Checkout".into())];
+            let turns = shot.starts_with("gatilhos") || shot == "sozinho";
+            if turns {
+                machine = turns::machine(reach, true, &[Trigger::CiFailed]);
+                machine.name = name.into();
+                let dir = tempfile::tempdir().unwrap();
+                let mut here = AgentTriggers::load(dir.path().join("agent-triggers.json"));
+                here.set("rev", Trigger::PrUpdated, true);
+                cx.update(|cx| cx.set_global(here));
+            }
+            let here = match turns {
+                true => vec![turns::reviewer("rev")],
+                false => here,
+            };
             let mut machines = vec![machine];
             if shot.starts_with("novo") {
                 machines.push(MachineTeam {
@@ -402,11 +421,12 @@ fn team_pictures() {
                     branch: "pix-webhook-timeout".into(),
                     ..TaskSummary::test("t-pix")
                 }],
+                repository_places: if turns { turns::places() } else { Vec::new() },
                 ..SidebarData::default()
             };
             let dir = tempfile::tempdir().unwrap();
             let seen = dir.path().join("seen.json");
-            let height = if shot.starts_with("novo") {
+            let height = if shot.starts_with("novo") || turns {
                 1000.0
             } else {
                 620.0
@@ -480,6 +500,31 @@ fn team_pictures() {
                             _ => page.open_new_agent(window, cx),
                         },
                     );
+                    window.refresh();
+                })
+                .unwrap();
+                cx.run_until_parked();
+                cx.update_window(window.into(), |_, window, _| window.refresh())
+                    .unwrap();
+                cx.run_until_parked();
+            }
+            if turns {
+                let view = match shot {
+                    "sozinho" => SheetView::AutoSend,
+                    _ => SheetView::Triggers,
+                };
+                cx.update_window(window.into(), |_, window, cx| {
+                    window
+                        .root::<AgentPage>()
+                        .flatten()
+                        .unwrap()
+                        .update(cx, |page, cx| {
+                            page.open_sheet_on("rev@vps".into(), view, window, cx);
+                            let agent = page.sidebar.read(cx).agent("rev@vps").unwrap().clone();
+                            if view == SheetView::Triggers {
+                                page.switch_trigger(&agent, Trigger::PrUpdated, true, cx);
+                            }
+                        });
                     window.refresh();
                 })
                 .unwrap();

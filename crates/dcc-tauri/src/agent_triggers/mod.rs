@@ -15,6 +15,7 @@ pub mod grants;
 pub mod grants_check;
 pub mod quiet;
 pub mod task_limit;
+pub mod turns;
 
 pub use auto_send::{AutoSend, ReviewSend, MAX_DELIVER_NOTE};
 pub use brake::UNATTENDED_LIMIT;
@@ -73,6 +74,10 @@ pub(crate) struct Stored {
     /// (`task_limit`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) task_limit: Option<usize>,
+    /// The repositories another computer's Reviewer took over, by
+    /// `<agent>|<trigger>` (`turns`).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) handed_over: BTreeMap<String, std::collections::BTreeSet<String>>,
 }
 
 /// The runs this version knows: one of a trigger that is gone (a source's,

@@ -11,7 +11,9 @@ use super::ConversationView;
 use super::system_rows::centered;
 use crate::agent::{AgentMascot, RobotState};
 use crate::data::conversation::Conversation;
+use crate::data::machine_care::task_limit_of;
 use crate::data::prompt::basename;
+use crate::data::task_place::TaskPlace;
 use crate::i18n::{Args, Translate};
 use crate::markdown::{MarkdownStyle, render_markdown};
 use crate::project::{model_label, provider_label};
@@ -226,12 +228,10 @@ pub(super) fn delegation_card(
             },
         ))
     } else if is_task && status == DelegationStatus::Queued {
-        // Past the limit of tasks at once (`agent_task_queue`).
-        let limit = cx
-            .try_global::<crate::data::agent_triggers::AgentTriggers>()
-            .map_or(dcc_tauri::agent_triggers::task_limit::DEFAULT_TASK_LIMIT, |triggers| {
-                triggers.task_limit()
-            });
+        // Past the limit of tasks at once (`agent_task_queue`), by the
+        // computer that queues it.
+        let machine = record.and_then(|r| TaskPlace::machine_of_session(&r.parent_session_id));
+        let limit = task_limit_of(machine.as_deref(), cx);
         Some((
             cx.t_with(
                 "delegation.card.queuedNote",

@@ -83,6 +83,7 @@ const THIS_MACS: &[(&str, &[&str])] = &[
     (
         "this Mac's API first, then the one of the computer the agent lives on",
         &[
+            "data/machine_reviews.rs",
             "screens/agent_page/editor.rs",
             "screens/shell/agents_menu_actions.rs",
         ],

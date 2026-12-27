@@ -349,6 +349,7 @@
         "failed": "Não foi possível entregar {{task}} ({{agent}}): {{error}}"
       },
       "notSent": {
+        "alreadyReviewed": "sua conta já revisou este PR enquanto ele trabalhava",
         "nothing": "não enviado: a revisão não trouxe comentário nem resumo para publicar",
         "unreadable": "não enviado: a resposta do agente não pôde ser lida como revisão ({{error}}); os rascunhos podem não aparecer em Pull Requests",
         "refused": "não enviado: {{error}}"
@@ -364,6 +365,7 @@
     },
     "triggers": {
       "title": "Gatilhos",
+      "of": "Gatilhos do {{agent}}",
       "limits": "Até {{daily}} execuções por dia e {{target}} por PR ou tarefa. Hoje: {{today}}.",
       "limitsNoCeiling": "Sem teto por dia; até {{target}} por PR ou tarefa. Hoje: {{today}}.",
       "ceiling": {
@@ -409,6 +411,44 @@
         "done": "{{agent}} olhou a tarefa parada",
         "ready": "diagnóstico na tarefa",
         "failed": "não consegui pedir o diagnóstico"
+      },
+      "turn": {
+        "and": "e",
+        "here": {
+          "of": "deste Mac",
+          "to": "este Mac"
+        },
+        "hereOther": {
+          "of": "deste computador",
+          "to": "este computador"
+        },
+        "of": "{{of}}",
+        "to": "{{to}}",
+        "holds": "Vale em {{projects}}.",
+        "tasks": "Vale nas tarefas {{of}}.",
+        "elsewhere": {
+          "reviewer_one": "No {{projects}}, quem faz hoje é o Revisor {{of}}.",
+          "reviewer_other": "Em {{projects}}, quem faz hoje é o Revisor {{of}}.",
+          "agent_one": "No {{projects}}, quem lê hoje é {{agent}}, {{of}}.",
+          "agent_other": "Em {{projects}}, quem lê hoje é {{agent}}, {{of}}."
+        },
+        "away": "{{machine}} está fora do ar: vale a última leitura.",
+        "pass_one": "Passar o {{projects}} para {{to}}?",
+        "pass_other": "Passar {{projects}} para {{to}}?",
+        "stops": {
+          "reviewer_one": "O Revisor {{of}} para de fazer isso no {{projects}}.",
+          "reviewer_other": "O Revisor {{of}} para de fazer isso em {{projects}}.",
+          "agent_one": "{{agent}}, {{of}}, para de fazer isso no {{projects}}.",
+          "agent_other": "{{agent}}, {{of}}, para de fazer isso em {{projects}}."
+        },
+        "why": {
+          "reviewer": "Assim ninguém revisa o mesmo PR duas vezes.",
+          "agent": "Assim ninguém lê a mesma issue duas vezes."
+        },
+        "notNow": "Agora não",
+        "yes": "Passar",
+        "failed": "Nada mudou: {{error}}",
+        "notBack": "O gatilho foi desligado aqui, mas o outro computador não soube que volta a fazer isso: {{error}}. Ligue e desligue de novo quando ele responder."
       },
       "next": {
         "paused": "Pausado em Agentes: nenhum gatilho acorda os agentes.",
@@ -1046,7 +1086,7 @@
       }
     },
     "computers": {
-      "grantHereOnly": "Enviar e entregar sem perguntar ainda só vale para os agentes deste computador.",
+      "grantHereOnly": "Atualize o DCC da máquina para os agentes dela enviarem e entregarem sem perguntar.",
       "livesOn": "Onde mora",
       "needsHere": "Precisa do Mac ligado",
       "needsHereOther": "Precisa deste computador ligado",

@@ -4,7 +4,7 @@
 //! and resolution, and the Reviewer's read-only pass over the patches. They
 //! run the desktop's own commands. A pull request is addressed by its
 //! repository's root, which must be a registered project (or a task's
-//! checkout); the relay never forwards `/api/v1/pull-request-hub/`.
+//! checkout); the relay forwards them to a paired desktop, never to a phone.
 use super::*;
 use dcc_tauri::commands::forge_commands::{
     self, PullRequestHubCommentInput, PullRequestHubDetailInput, PullRequestHubListInput,

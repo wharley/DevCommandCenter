@@ -44,7 +44,12 @@ pub(crate) fn here(cx: &App) -> SharedString {
 /// de casa").
 pub(crate) fn machine_args(name: &str) -> Args {
     let (of, on, with) = said(name);
+    // "a VPS", "Servidor de casa".
+    let to = of
+        .strip_prefix("da ")
+        .map_or(name.to_string(), |name| format!("a {name}"));
     Args::default()
+        .with("to", to)
         .with("machine", name.to_string())
         .with("of", of)
         .with("on", on)
@@ -70,7 +75,7 @@ fn said(name: &str) -> (String, String, String) {
 }
 
 /// The computer beside the agent's name, at the head of the conversation.
-fn computer_chip(icon: &'static str, name: SharedString, cx: &App) -> AnyElement {
+pub(super) fn computer_chip(icon: &'static str, name: SharedString, cx: &App) -> AnyElement {
     let colors = &cx.theme().colors;
     div()
         .debug_selector(|| "room-computer".into())

@@ -11,11 +11,13 @@ use gpui::Context;
 use super::PrHub;
 use super::code::Tab;
 use crate::data::account_selection;
+use crate::data::agent_place::{machine_of, own};
 use crate::data::agents::AgentRecord;
 use crate::data::composer_settings::clamp_effort;
 use crate::data::pr_review::AgentRun;
 use crate::data::pr_review_jobs::PrReviewJobs;
 use crate::data::pr_review_pick::ReviewPick;
+use crate::data::task_place::TaskPlace;
 
 /// What the reviewer runs on (`reviewProvider`, `reviewModel`), with the
 /// panel's effort and account.
@@ -33,6 +35,8 @@ pub(crate) struct ReviewTarget {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ReviewerSources {
     pub reviewer: Option<AgentRecord>,
+    /// Each machine's Reviewer, for the pull requests only it has.
+    pub there: Vec<AgentRecord>,
     pub providers: Arc<Vec<ProviderDescriptor>>,
     /// The composer's provider and model.
     pub pick: (Option<String>, Option<String>),
@@ -51,8 +55,13 @@ impl PrHub {
             reviewer,
             providers,
             pick,
+            there: std::mem::take(&mut self.sources.there),
         };
         cx.notify();
+    }
+
+    pub fn set_reviewers_there(&mut self, there: Vec<AgentRecord>) {
+        self.sources.there = there;
     }
 
     /// Providers that can review read-only.
@@ -126,8 +135,17 @@ impl PrHub {
     ) -> Option<AgentRun> {
         let target = self.review_target()?;
         let provider_id = target.provider.id.0.clone();
-        let reviewer = self.sources.reviewer.as_ref();
-        let provider_runtime = (!cfg!(test))
+        // On a machine: its own Reviewer, with the CLIs and accounts there.
+        let machine = TaskPlace::machine_of(root);
+        let reviewer = match machine.as_deref() {
+            None => self.sources.reviewer.as_ref(),
+            Some(machine) => self
+                .sources
+                .there
+                .iter()
+                .find(|agent| machine_of(&agent.id) == Some(machine)),
+        };
+        let provider_runtime = (!cfg!(test) && machine.is_none())
             .then(|| crate::data::provider_runtime::for_provider(&provider_id))
             .flatten()
             .map(|mut runtime| {
@@ -143,7 +161,7 @@ impl PrHub {
             model: target.model.map(|model| model.id),
             prompt,
             agent_id: as_reviewer
-                .then(|| reviewer.map(|r| r.id.clone()))
+                .then(|| reviewer.map(|r| own(&r.id).to_string()))
                 .flatten(),
             effort: target.effort.filter(|_| as_reviewer),
         })

@@ -2,7 +2,6 @@
 //! picks it); this gathers the facts once per frame from what the sidebar
 //! already read, in O(agents + running tasks), with no reads of its own.
 
-use dcc_core::domain::agent::REVIEWER_PRESET;
 use dcc_core::domain::agent_conversation::home_project_id;
 use gpui::{App, SharedString};
 
@@ -68,16 +67,9 @@ pub(super) fn state_line(
     facts: &TeamFacts,
     cx: &App,
 ) -> (SharedString, Tone) {
-    let jobs = PrReviewJobs::get(cx).map(|jobs| jobs.jobs.as_slice());
-    let review = jobs.and_then(|jobs| {
-        jobs.iter()
-            .find(|job| {
-                job.status == JobStatus::Running
-                    && match &job.agent_id {
-                        Some(id) => *id == agent.id,
-                        None => agent.preset.as_deref() == Some(REVIEWER_PRESET),
-                    }
-            })
+    let review = PrReviewJobs::get(cx).and_then(|jobs| {
+        jobs.every()
+            .find(|job| job.status == JobStatus::Running && job.is_of(agent))
             .map(|job| job.label.as_str())
     });
     let triggers = triggers_of(&agent.id, cx);

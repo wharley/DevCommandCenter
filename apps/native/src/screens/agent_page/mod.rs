@@ -204,6 +204,9 @@ mod team_state;
 mod team_state_tests;
 #[cfg(test)]
 mod tests;
+mod trigger_turns;
+#[cfg(test)]
+mod trigger_turns_tests;
 mod triggers;
 mod triggers_ceiling;
 #[cfg(test)]
@@ -246,6 +249,8 @@ pub struct AgentPage {
     pub(crate) info: agent_info::InfoPanel,
     /// What the sheet shows (`agent_sheet`).
     pub(crate) sheet_view: agent_sheet::SheetView,
+    /// The agent's trigger waiting for "Passar" (`trigger_turns`).
+    passing: Option<(String, dcc_core::domain::agent_trigger::Trigger)>,
     /// "Nova rotina", while open (`routines`).
     pub(crate) routine_form: Option<routines::RoutineForm>,
     /// The desktop the memory goes through (tests point it elsewhere).
@@ -350,6 +355,7 @@ impl AgentPage {
             },
             info: Default::default(),
             sheet_view: Default::default(),
+            passing: None,
             routine_form: None,
             memory: None,
             deliver_note: None,

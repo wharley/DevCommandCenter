@@ -7,7 +7,9 @@
 
 pub mod agent_memory_tools;
 pub mod agent_proposal_tool;
+pub mod agent_notices;
 pub mod agent_requests;
+pub mod agent_reviews;
 pub mod agent_tool_access;
 mod ai_memory_auth;
 mod ai_memory_secrets;
@@ -41,6 +43,7 @@ pub mod http_api;
 pub mod http_auth;
 pub mod http_config;
 pub mod http_rpc_handler;
+mod json_file;
 pub mod keep_awake;
 pub mod machine_link;
 pub mod machines;

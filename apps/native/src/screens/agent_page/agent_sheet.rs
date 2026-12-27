@@ -7,7 +7,10 @@
 use gpui::{AnyElement, Context, FontWeight, SharedString, Window, div, prelude::*, px};
 
 use super::AgentPage;
-use crate::data::machine_care::{routines_of, triggers_for, triggers_of};
+use super::team_computers::computer_chip;
+use crate::agent::AgentAvatarView;
+use crate::data::agent_place::machine_of;
+use crate::data::machine_care::{routines_of, triggers_for, triggers_of, works_alone};
 use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
 use crate::ui::{Button, ButtonSize, Dialog, Icon, dialog_footer};
@@ -84,12 +87,14 @@ impl AgentPage {
 
     pub(crate) fn set_sheet_view(&mut self, view: SheetView, cx: &mut Context<Self>) {
         self.sheet_view = view;
+        self.passing = None;
         cx.notify();
     }
 
     fn close_sheet(&mut self, cx: &mut Context<Self>) {
         self.editor = None;
         self.sheet_view = SheetView::Form;
+        self.passing = None;
         cx.notify();
     }
 
@@ -102,8 +107,9 @@ impl AgentPage {
     ) -> Vec<SheetMore> {
         let agent = &data.agent;
         let on = triggers_of(&agent.id, cx).map_or(0, |(triggers, id)| {
-            triggers_for(agent)
-                .filter(|trigger| triggers.is_on(id, *trigger))
+            triggers_for(agent, cx)
+                .iter()
+                .filter(|trigger| triggers.is_on(id, **trigger))
                 .count()
         });
         let routines = routines_of(&agent.id, cx)
@@ -129,9 +135,10 @@ impl AgentPage {
                 value: count("agents.sheet.routines", routines, "agents.sheet.none"),
             },
         ];
-        // What goes without asking still leaves by this app's window: only
-        // for the agents here.
-        if self.place.is_none() && self.auto_send_card(data, window, cx).is_some() {
+        // What goes without asking leaves by the agent's own computer: not
+        // from one whose DCC does not do it by itself yet.
+        let sends = machine_of(&agent.id).is_none_or(|machine| works_alone(machine, cx));
+        if sends && self.auto_send_card(data, window, cx).is_some() {
             more.push(SheetMore {
                 view: SheetView::AutoSend,
                 label: cx.t("agents.autoSend.title"),
@@ -162,6 +169,20 @@ impl AgentPage {
             SheetView::Memory => Some(self.memory_card(window, cx)),
             SheetView::Form => None,
         };
+        let title = match view {
+            SheetView::Triggers => cx.t_with(
+                "agents.triggers.of",
+                &Args::default().with("agent", data.agent.name.clone()),
+            ),
+            _ => cx.t(view.title_key()),
+        };
+        let face = (view == SheetView::Triggers)
+            .then(|| AgentAvatarView::new("agent-sheet-sub-face", &data.agent.avatar, None, 28.0));
+        // Whose computer these are set on.
+        let computer = machine_of(&data.agent.id)
+            .and_then(|machine| self.sidebar.read(cx).machine_team(machine))
+            .map(|team| team.name.clone())
+            .map(|name| computer_chip("server", name.into(), cx));
         let done = cx.listener(|page, _, _, cx| page.close_sheet(cx));
         div()
             .debug_selector(|| "agent-sheet-sub".into())
@@ -190,7 +211,9 @@ impl AgentPage {
                             .size(16.0)
                             .color(colors.muted_foreground),
                     )
-                    .child(cx.t(view.title_key())),
+                    .children(face)
+                    .child(div().min_w_0().truncate().child(title))
+                    .children(computer),
             )
             .child(
                 div()

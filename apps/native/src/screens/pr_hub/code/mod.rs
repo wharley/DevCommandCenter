@@ -500,7 +500,7 @@ impl PrHub {
         let body = self.review.body.read(cx).text().trim().to_string();
         let event = self.review.event;
         let drafts = self.review.drafts.clone();
-        let item_id = item.id.clone();
+        let picked = item.clone();
         if !crate::data::pr_review::can_submit(event, drafts.len(), &body, self.review.submitting) {
             return;
         }
@@ -534,7 +534,7 @@ impl PrHub {
                         // After the body cleared, which marks it unsent.
                         hub.review.submitted = result.submitted;
                         if result.submitted {
-                            crate::data::pr_review_jobs::PrReviewJobs::dismiss(cx, &item_id);
+                            crate::data::pr_review_jobs::PrReviewJobs::dismiss_of(cx, &picked);
                         }
                         hub.review.warning = result.warning;
                         // What the forge took is no longer kept.

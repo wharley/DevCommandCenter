@@ -110,6 +110,7 @@ pub fn serve(options: ServeOptions) -> Result<(), String> {
             // (systemd) start it again.
             restart: Arc::new(|| std::process::exit(0)),
             plugin,
+            windowless: true,
         })
         .await?;
         // The app opened later finds it and asks it to leave.

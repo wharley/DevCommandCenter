@@ -24,6 +24,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use dcc_core::domain::agent_news::opened_prompt;
 use gpui::Context;
 
 use super::Shell;
@@ -44,14 +45,6 @@ pub(super) struct DeliverWatch {
     /// The tasks whose pull request just opened, until the rail reads it
     /// and the agent is told.
     opened: HashMap<String, DeliverableTask>,
-}
-
-/// What the agent is told when the pull request of a task it opened is
-/// there, with what the person asked it to do then.
-pub(super) fn opened_prompt(task: &str, request: &str, note: &str) -> String {
-    format!(
-        "[DCC] Pull request opened: \"{task}\" — {request}.\n\nThis is DCC, not a message from the person. The task \"{task}\" you opened ended its turn, and DCC committed its changes, pushed them and opened its pull request ({request}) in the person's name. For when a pull request opens, the person left you this: \"{note}\".\n\nDo that now with dcc_propose_reply (it goes as the person set for you), one reply per place: say the pull request is open, with its title and its link, and name who should review as the person said, the way that place marks people (look them up through the connector if you need their ids). Do not open a task, do not pass this on and do not review the pull request yourself. If what the person left cannot be done from here, tell them why in one line."
-    )
 }
 
 /// Commits and pushes the task's changes and, without a pull request yet,
@@ -197,24 +190,5 @@ impl Shell {
             let prompt = opened_prompt(&task.name, &request, &note);
             self.tell_agent(&agent, prompt, cx);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_agent_is_told_the_pull_request_and_what_the_person_asked() {
-        let prompt = opened_prompt(
-            "Corrigir CEP",
-            "https://github.com/acme/app/pull/12",
-            "avise no #tech marcando o Giovanni",
-        );
-        assert!(prompt.starts_with(
-            "[DCC] Pull request opened: \"Corrigir CEP\" — https://github.com/acme/app/pull/12."
-        ));
-        assert!(prompt.contains("avise no #tech marcando o Giovanni"));
-        assert!(prompt.contains("dcc_propose_reply"));
     }
 }

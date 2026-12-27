@@ -11,40 +11,7 @@ use dcc_core::domain::provider::ProviderApprovalPolicy;
 use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_EFFORT_LEVELS: [&str; 3] = ["low", "medium", "high"];
-pub const DEFAULT_EFFORT: &str = "medium";
-
-/// `EFFORT_RANK`
-fn effort_rank(level: &str) -> u8 {
-    match level {
-        "minimal" => 0,
-        "low" => 1,
-        "balanced" | "medium" => 2,
-        "high" => 3,
-        "xhigh" => 4,
-        "max" => 5,
-        "ultrathink" => 6,
-        _ => 2,
-    }
-}
-
-/// `clampEffort`: the level itself, else the nearest supported below, else above.
-pub fn clamp_effort(effort: &str, supported: &[String]) -> String {
-    if supported.is_empty() {
-        return DEFAULT_EFFORT.to_string();
-    }
-    if supported.iter().any(|level| level == effort) {
-        return effort.to_string();
-    }
-    let mut ranked: Vec<&String> = supported.iter().collect();
-    ranked.sort_by_key(|level| effort_rank(level));
-    let target = effort_rank(effort);
-    ranked
-        .iter()
-        .rev()
-        .find(|level| effort_rank(level) <= target)
-        .or_else(|| ranked.iter().find(|level| effort_rank(level) >= target))
-        .map_or_else(|| supported[0].clone(), |level| (*level).clone())
-}
+pub use dcc_core::domain::agent_run::{clamp_effort, effort_rank, DEFAULT_EFFORT};
 
 /// `highestAvailableEffort`
 pub fn highest_effort(supported: &[String]) -> String {

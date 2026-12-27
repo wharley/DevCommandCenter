@@ -356,8 +356,9 @@ impl PrHub {
             let read = cx
                 .background_executor()
                 .spawn(async move {
-                    let read = api.pr_hub_list();
-                    if let Ok(list) = &read {
+                    let mut read = api.pr_hub_list();
+                    if let Ok(list) = &mut read {
+                        crate::data::pr_hub_machines::add(&api, list);
                         crate::data::pr_hub_cache::save(list);
                     }
                     read
@@ -518,13 +519,16 @@ impl PrHub {
             let created = cx
                 .background_executor()
                 .spawn(async move {
-                    api.create_from_source_url(
+                    let (api, root) = api.of_item(&item);
+                    let created = api.create_from_source_url(
                         &item.project_id,
-                        &item.repository_root,
+                        &root,
                         &item.url,
                         None,
                         item.forge_login.as_deref(),
-                    )
+                    );
+                    api.read_back();
+                    created
                 })
                 .await;
             let _ = this.update(cx, |hub, cx| {

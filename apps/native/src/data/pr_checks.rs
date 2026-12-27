@@ -17,9 +17,9 @@ pub fn is_actions_job(link: &str) -> bool {
         })
 }
 
-fn body(item: &Item, link: &str) -> Value {
+fn body(item: &Item, root: &str, link: &str) -> Value {
     json!({
-        "repositoryRoot": item.repository_root,
+        "repositoryRoot": root,
         "forgeLogin": item.forge_login,
         "detailsUrl": link,
     })
@@ -28,7 +28,11 @@ fn body(item: &Item, link: &str) -> Value {
 impl DesktopApi {
     /// What failed in the check's job: the failing step, cut to its errors.
     pub fn pr_hub_check_log(&self, item: &Item, link: &str) -> Result<String, ApiError> {
-        let value = self.post("/api/v1/pull-request-hub/check-log", &body(item, link))?;
+        let (api, root) = self.of_item(item);
+        let value = api.post(
+            "/api/v1/pull-request-hub/check-log",
+            &body(item, &root, link),
+        )?;
         Ok(value
             .get("excerpt")
             .and_then(Value::as_str)
@@ -38,8 +42,12 @@ impl DesktopApi {
 
     /// Runs the check's job again.
     pub fn pr_hub_check_rerun(&self, item: &Item, link: &str) -> Result<(), ApiError> {
-        self.post("/api/v1/pull-request-hub/check-rerun", &body(item, link))
-            .map(|_| ())
+        let (api, root) = self.of_item(item);
+        api.post(
+            "/api/v1/pull-request-hub/check-rerun",
+            &body(item, &root, link),
+        )
+        .map(|_| ())
     }
 }
 

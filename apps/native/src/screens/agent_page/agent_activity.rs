@@ -172,7 +172,8 @@ impl AgentPage {
         let english = cx.global::<I18n>().locale() == Locale::En;
         let triggers: Vec<Trigger> = triggers_of(&agent.id, cx)
             .map(|(triggers, id)| {
-                triggers_for(agent)
+                triggers_for(agent, cx)
+                    .into_iter()
                     .filter(|trigger| triggers.is_on(id, *trigger))
                     .collect()
             })

@@ -2,6 +2,7 @@
 //! sidebar's rows read it: for the shell to commit, push and open the pull
 //! request where the person granted that (`shell::deliver_auto`).
 
+use dcc_core::domain::task_delivery;
 use dcc_core::domain::task_report::ReportState;
 
 use super::Sidebar;
@@ -25,22 +26,8 @@ pub struct DeliverableTask {
     pub key: String,
 }
 
-/// Whether the checkout can be sent as it stands, and whether its pull
-/// request exists: local changes, a remote, no merge or conflict under
-/// way, and a pull request that is open or not there yet.
-pub(crate) fn sendable(snapshot: &GitSnapshot) -> Option<bool> {
-    let git = snapshot.git.as_ref()?;
-    let dirty = !git.staged.is_empty() || !git.unstaged.is_empty();
-    if !dirty || !git.has_remote || git.merge_in_progress || git.conflict_count > 0 {
-        return None;
-    }
-    let request = snapshot.pr.as_ref().filter(|pr| pr.number.is_some());
-    match request.and_then(|pr| pr.state.as_deref()) {
-        None => Some(request.is_some()),
-        Some(state) if state.eq_ignore_ascii_case("open") => Some(true),
-        // Merged or closed: what changed since is the person's to decide.
-        Some(_) => None,
-    }
+fn sendable(snapshot: &GitSnapshot) -> Option<bool> {
+    task_delivery::sendable(snapshot.git.as_ref()?, snapshot.pr.as_ref())
 }
 
 impl Sidebar {
@@ -99,13 +86,7 @@ impl Sidebar {
                         .unwrap_or_else(|| task.project_id.clone()),
                     has_request,
                     ended_at,
-                    key: format!(
-                        "{}:{}:{}:{}",
-                        task.id,
-                        git.staged_fingerprint,
-                        git.staged.len(),
-                        git.unstaged.len()
-                    ),
+                    key: task_delivery::changes_key(&task.id, git),
                 })
             })
             .collect()

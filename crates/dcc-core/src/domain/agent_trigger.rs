@@ -31,8 +31,8 @@ pub enum Trigger {
 
 impl Trigger {
     pub const ALL: [Trigger; 6] = [
-        Trigger::PrUpdated,
         Trigger::ReviewRequested,
+        Trigger::PrUpdated,
         Trigger::CiFailed,
         Trigger::ReviewReceived,
         Trigger::IssueAssigned,
@@ -57,6 +57,13 @@ impl Trigger {
     /// wake any agent in its conversation.
     pub fn reviewer_only(self) -> bool {
         matches!(self, Self::PrUpdated | Self::ReviewRequested)
+    }
+
+    /// Two computers with the same repository would both answer it: a pull
+    /// request or an issue is the forge's, not one computer's. The others
+    /// come from a task, which lives on one.
+    pub fn by_repository(self) -> bool {
+        self.reviewer_only() || self == Self::IssueAssigned
     }
 }
 

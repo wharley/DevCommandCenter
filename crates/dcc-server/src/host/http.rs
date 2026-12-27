@@ -126,6 +126,7 @@ pub(crate) fn serve(
     db_path: PathBuf,
     events: NamedEvents,
     plugin: bool,
+    windowless: bool,
 ) -> Option<(Arc<EmbeddedHttpServer>, Option<Arc<RemoteHub>>)> {
     let mut config = match HttpConfig::load() {
         Ok(config) if config.enabled => config,
@@ -147,6 +148,10 @@ pub(crate) fn serve(
         // Routines and sources wake the agents from here, with or without a
         // screen (the native app had the clocks).
         crate::http_api::agent_clock::start(server.config(), server.backend().clone());
+        // Without a window, what it does for the agents.
+        if windowless {
+            crate::http_api::unattended::start(server.backend().clone());
+        }
         // The reviewed pull requests, searched here every 5 minutes.
         crate::http_api::pr_watch::start(server.backend().clone());
         // Each paired machine's tasks, followed here for every reader.

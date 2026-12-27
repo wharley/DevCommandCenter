@@ -7,6 +7,8 @@ use dcc_core::domain::project_rules::{ProjectRule, split_list};
 use serde_json::json;
 
 use super::desktop_api::{ApiError, DesktopApi};
+use super::task_git::rules_inputs;
+use super::task_place::TaskPlace;
 
 /// A list field as the form shows it: comma-separated.
 pub fn joined(items: &[String]) -> String {
@@ -57,35 +59,17 @@ pub fn critical_flow_example(title: &str, body: &str) -> ProjectRule {
 }
 
 /// What the Reviewer is told of the project's rules: breaking one blocks.
-/// Empty when the checkout has none.
+/// Empty when the checkout has none. Off the UI thread: a machine's are
+/// read there.
 pub fn review_section(root: &str) -> String {
-    if root.trim().is_empty() {
-        return String::new();
-    }
-    review_text(&dcc_infra::project_rules::load_rules(root))
-}
-
-fn review_text(rules: &[ProjectRule]) -> String {
-    if rules.is_empty() {
-        return String::new();
-    }
-    let mut out = String::from(
-        "Project rules (the repository's `.devcommandcenter/rules`; they always hold). A change in the diff that breaks one of them is a blocking problem: list it under the blocking label, naming the rule.\n",
-    );
-    for rule in rules {
-        out.push_str(&format!("\n- {}", rule.title));
-        if !rule.paths.is_empty() {
-            out.push_str(&format!(" (applies to {})", joined(&rule.paths)));
-        }
-        out.push('\n');
-        if let Some(check) = dcc_core::domain::project_rules::check_sentence(rule) {
-            out.push_str(&format!("  Check: {check}.\n"));
-        }
-        for line in rule.body.lines().filter(|line| !line.trim().is_empty()) {
-            out.push_str(&format!("  {}\n", line.trim_end()));
-        }
-    }
-    out
+    let rules = match TaskPlace::of(root, None) {
+        None => return String::new(),
+        Some(place) if place.is_local() => dcc_infra::project_rules::load_rules(root),
+        Some(place) => rules_inputs(&place, root)
+            .map(|(rules, _)| rules)
+            .unwrap_or_default(),
+    };
+    dcc_core::domain::pr_review::rules::section(&rules)
 }
 
 impl DesktopApi {
@@ -131,18 +115,5 @@ mod tests {
         assert_eq!(joined(&rule.paths), "src/a/**, b/");
         assert!(tests_example("t", "b").has_check());
         assert!(!critical_flow_example("t", "b").has_check());
-    }
-
-    #[test]
-    fn the_reviewer_reads_every_rule_as_blocking() {
-        let text = review_text(&[critical_flow_example(
-            "Checkout nunca trava",
-            "Linha 1\n\nLinha 2",
-        )]);
-        assert!(text.contains("blocking problem"));
-        assert!(text.contains("- Checkout nunca trava (applies to src/checkout/**)"));
-        assert!(text.contains("  Linha 1\n  Linha 2\n"));
-        assert!(review_text(&[]).is_empty());
-        assert!(review_section("").is_empty());
     }
 }

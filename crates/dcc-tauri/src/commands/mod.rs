@@ -22,6 +22,7 @@ pub mod pr_hub_checks;
 pub mod pr_shipped;
 pub mod pr_hub_failing;
 pub mod pr_hub_merge_extras;
+pub mod pr_hub_merged;
 pub mod pr_hub_paths;
 pub mod pr_hub_received;
 pub mod pr_hub_since;

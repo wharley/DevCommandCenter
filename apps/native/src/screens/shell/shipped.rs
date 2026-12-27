@@ -19,10 +19,12 @@
 use std::collections::HashSet;
 
 use chrono::Utc;
+use dcc_core::domain::task_origin::TaskOrigin;
 use dcc_core::domain::task_shipped::{Outcome, shipped_prompt};
 use gpui::Context;
 
 use super::Shell;
+use crate::data::agent_place::machine_of;
 use crate::data::agent_triggers::AgentTriggers;
 use crate::data::desktop_api::DesktopApi;
 use crate::data::shipped::{Entry, Kept, Next, ShippedStore, next};
@@ -49,6 +51,13 @@ impl ShippedWatch {
 
 fn now() -> String {
     Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
+/// Whether the work started with an agent of this computer: a machine tells
+/// its own.
+fn ours(origin: &TaskOrigin) -> bool {
+    let first = origin.steps.first();
+    first.is_some_and(|step| machine_of(&step.agent_id).is_none())
 }
 
 impl Shell {
@@ -102,16 +111,16 @@ impl Shell {
                         .into_iter()
                         .map(|task| {
                             // A machine that does not answer: asked again later.
-                            let origin =
-                                !matches!(crate::data::task_origin::read(&task.id), Ok(None));
-                            (task.id, origin)
+                            let tell = crate::data::task_origin::read(&task.id)
+                                .map_or(true, |read| read.is_some_and(|read| ours(&read.origin)));
+                            (task.id, tell)
                         })
                         .collect::<Vec<_>>()
                 })
                 .await;
             let _ = shell.update(cx, |shell, cx| {
-                for (task, origin) in found {
-                    if !origin {
+                for (task, tell) in found {
+                    if !tell {
                         shell.shipped.store.set(&task, Entry::Done { at: now() });
                     }
                 }

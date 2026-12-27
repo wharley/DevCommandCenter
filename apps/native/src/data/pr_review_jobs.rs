@@ -5,7 +5,11 @@
 //! request. In memory only; quitting the app drops it. Also a pull request asked
 //! to open from elsewhere.
 
+use dcc_core::domain::agent_trigger::Trigger;
 use gpui::{App, Global};
+
+use super::agents::{AgentRecord, REVIEWER_PRESET};
+use super::pr_hub::Item;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JobStatus {
@@ -17,7 +21,10 @@ pub enum JobStatus {
 /// `PrReviewJob`
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PrReviewJob {
+    /// The hub's id for it; a machine's, its link.
     pub pr_id: String,
+    /// The machine whose Reviewer ran it (`machine_reviews`); none: here.
+    pub machine: Option<String>,
     /// `repository#number`
     pub label: String,
     pub title: String,
@@ -31,8 +38,8 @@ pub struct PrReviewJob {
     pub seen: bool,
     /// When it finished (RFC 3339), for the team room's inbox.
     pub finished_at: Option<String>,
-    /// The Reviewer's trigger started it, not the person.
-    pub by_trigger: bool,
+    /// The Reviewer's trigger that started it; none: the person.
+    pub trigger: Option<Trigger>,
     /// When it started (RFC 3339): the team room shows it working from then.
     pub started_at: Option<String>,
     /// The agent that asked for it (`dcc_review_pull_request`); none: the
@@ -51,11 +58,25 @@ impl PrReviewJob {
     pub fn unread(&self) -> bool {
         self.status == JobStatus::Done && !self.seen
     }
+
+    /// Whether `agent` is at it: the one that asked, else the Reviewer.
+    pub fn is_of(&self, agent: &AgentRecord) -> bool {
+        match &self.agent_id {
+            Some(id) => *id == agent.id,
+            None => {
+                agent.preset.as_deref() == Some(REVIEWER_PRESET)
+                    && super::agent_place::machine_of(&agent.id).is_none()
+            }
+        }
+    }
 }
 
 #[derive(Default)]
 pub struct PrReviewJobs {
+    /// This computer's.
     pub jobs: Vec<PrReviewJob>,
+    /// The machines', as last read.
+    there: Vec<PrReviewJob>,
     finishes: u64,
     /// `requestOpenPullRequest`, taken by the hub once it shows.
     pending_open: Option<String>,
@@ -70,16 +91,46 @@ impl PrReviewJobs {
 
     pub fn job(cx: &App, pr_id: &str) -> Option<PrReviewJob> {
         Self::get(cx)?
-            .jobs
-            .iter()
+            .every()
             .find(|job| job.pr_id == pr_id)
             .cloned()
     }
 
+    /// The review of `item`, whichever computer ran it.
+    pub fn job_of(cx: &App, item: &Item) -> Option<PrReviewJob> {
+        Self::get(cx)?
+            .every()
+            .find(|job| job.pr_id == item.id || (!item.url.is_empty() && job.pr_id == item.url))
+            .cloned()
+    }
+
+    /// Every computer's, this one's first.
+    pub fn every(&self) -> impl Iterator<Item = &PrReviewJob> {
+        self.jobs.iter().chain(&self.there)
+    }
+
     pub fn all(cx: &App) -> Vec<PrReviewJob> {
         Self::get(cx)
-            .map(|jobs| jobs.jobs.clone())
+            .map(|jobs| jobs.every().cloned().collect())
             .unwrap_or_default()
+    }
+
+    /// The machines', as just read.
+    pub fn set_there(cx: &mut App, there: Vec<PrReviewJob>) {
+        let known = Self::get(cx).map_or(&[][..], |jobs| jobs.there.as_slice());
+        if known != there {
+            cx.default_global::<Self>().there = there;
+        }
+    }
+
+    /// The machine that ran the review of `pr_id`, when it was one.
+    fn machine_of(cx: &App, pr_id: &str) -> Option<String> {
+        Self::get(cx)?
+            .there
+            .iter()
+            .find(|job| job.pr_id == pr_id)?
+            .machine
+            .clone()
     }
 
     /// `startPrReviewJob`: false when one already runs for it.
@@ -97,6 +148,7 @@ impl PrReviewJobs {
             0,
             PrReviewJob {
                 pr_id: pr_id.to_string(),
+                machine: None,
                 label,
                 title,
                 status: JobStatus::Running,
@@ -105,7 +157,7 @@ impl PrReviewJobs {
                 finished: None,
                 seen: false,
                 finished_at: None,
-                by_trigger: false,
+                trigger: None,
                 started_at: Some(chrono::Utc::now().to_rfc3339()),
                 agent_id: None,
                 sent: None,
@@ -137,15 +189,15 @@ impl PrReviewJobs {
         super::pr_reviews_running::remove(pr_id);
     }
 
-    /// The job of `pr_id` was started by the Reviewer's trigger.
-    pub fn started_by_trigger(cx: &mut App, pr_id: &str) {
+    /// The job of `pr_id` was started by the Reviewer's `trigger`.
+    pub fn started_by_trigger(cx: &mut App, pr_id: &str, trigger: Trigger) {
         if let Some(job) = cx
             .default_global::<Self>()
             .jobs
             .iter_mut()
             .find(|job| job.pr_id == pr_id)
         {
-            job.by_trigger = true;
+            job.trigger = Some(trigger);
         }
     }
 
@@ -188,14 +240,16 @@ impl PrReviewJobs {
     /// `markPrReviewJobSeen`
     pub fn mark_seen(cx: &mut App, pr_id: &str) {
         let unseen = Self::get(cx).is_some_and(|jobs| {
-            jobs.jobs
-                .iter()
+            jobs.every()
                 .any(|job| job.pr_id == pr_id && job.status != JobStatus::Running && !job.seen)
         });
         if unseen {
             let jobs = cx.global_mut::<Self>();
-            if let Some(job) = jobs.jobs.iter_mut().find(|job| job.pr_id == pr_id) {
-                job.seen = true;
+            for job in jobs.jobs.iter_mut().chain(&mut jobs.there) {
+                job.seen |= job.pr_id == pr_id;
+            }
+            if let Some(machine) = Self::machine_of(cx, pr_id) {
+                super::machine_reviews::looked(&machine, pr_id, false, cx);
             }
         }
     }
@@ -203,10 +257,23 @@ impl PrReviewJobs {
     /// `dismissPrReviewJob`: the review was sent, or failed.
     pub fn dismiss(cx: &mut App, pr_id: &str) {
         super::pr_reviews_running::remove(pr_id);
+        if let Some(machine) = Self::machine_of(cx, pr_id) {
+            cx.global_mut::<Self>()
+                .there
+                .retain(|job| job.pr_id != pr_id);
+            super::machine_reviews::looked(&machine, pr_id, true, cx);
+        }
         if Self::get(cx).is_some_and(|jobs| jobs.jobs.iter().any(|job| job.pr_id == pr_id)) {
             cx.global_mut::<Self>()
                 .jobs
                 .retain(|job| job.pr_id != pr_id);
+        }
+    }
+
+    /// The same, whichever computer ran the review of `item`.
+    pub fn dismiss_of(cx: &mut App, item: &Item) {
+        if let Some(job) = Self::job_of(cx, item) {
+            Self::dismiss(cx, &job.pr_id);
         }
     }
 

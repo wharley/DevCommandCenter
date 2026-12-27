@@ -61,6 +61,13 @@ pub struct PullRequestHubReviewedOutput {
     /// Open issues assigned to the person (`pr_hub_checkin`).
     #[serde(default)]
     pub issues: Vec<super::pr_hub_checkin::PullRequestHubAsked>,
+    /// The person's own pull requests, open and merged last, not linked to
+    /// their tasks (`pr_hub_merged::link`).
+    #[serde(default)]
+    pub own: Vec<super::pr_hub_merged::PullRequestHubOwn>,
+    /// Whose searches these are: the accounts the person reviews with.
+    #[serde(default)]
+    pub viewers: Vec<String>,
 }
 
 fn at(value: Option<&Value>) -> Option<DateTime<Utc>> {
@@ -187,6 +194,10 @@ pub async fn pull_request_hub_reviewed_with_state(
                 output
                     .issues
                     .extend(super::pr_hub_checkin::issues_from_search(&answer));
+                output
+                    .own
+                    .extend(super::pr_hub_merged::from_search(&answer));
+                output.viewers.extend(viewer.clone());
                 viewer
             }
             Err(error) => {
@@ -202,7 +213,13 @@ pub async fn pull_request_hub_reviewed_with_state(
         if let Some(login) = other {
             match dcc_infra::forge::github::reviewed_pull_requests_json(HOST, Some(&login)) {
                 Ok(answer) => {
-                    let (_, items) = from_search(&answer);
+                    let (viewer, items) = from_search(&answer);
+                    output.viewers.extend(viewer);
+                    for pr in super::pr_hub_merged::from_search(&answer) {
+                        if !output.own.iter().any(|known| known.url == pr.url) {
+                            output.own.push(pr);
+                        }
+                    }
                     for item in items {
                         if !output.items.iter().any(|known| known.url == item.url) {
                             output.items.push(item);

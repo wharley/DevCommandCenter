@@ -26,11 +26,21 @@ impl AgentMarkers {
     }
 }
 
-/// Whether `agent` is this computer's Reviewer, whose pull request reviews
-/// run here.
-pub(super) fn reviews_here(agent: &AgentRecord) -> bool {
-    agent.preset.as_deref() == Some(REVIEWER_PRESET)
-        && crate::data::agent_place::machine_of(&agent.id).is_none()
+/// The pull request reviews of `agent`'s: this computer's Reviewer answers
+/// for all that run here, a machine's agents for their own.
+pub(super) fn reviews_of<'a>(
+    agent: &'a AgentRecord,
+    reviews: &'a [PrReviewJob],
+) -> impl Iterator<Item = &'a PrReviewJob> {
+    let here = agent.preset.as_deref() == Some(REVIEWER_PRESET)
+        && crate::data::agent_place::machine_of(&agent.id).is_none();
+    reviews.iter().filter(move |job| {
+        if job.machine.is_none() {
+            here
+        } else {
+            job.is_of(agent)
+        }
+    })
 }
 
 /// One agent and the state its mascot shows.
@@ -58,16 +68,14 @@ impl Sidebar {
                         (session.state, unread)
                     })
                     .collect();
-                if reviews_here(agent) {
-                    sessions.extend(self.pr_reviews.iter().map(|job| {
-                        let state = if job.status == JobStatus::Running {
-                            AgentState::Working
-                        } else {
-                            AgentState::Done
-                        };
-                        (state, job.unread())
-                    }));
-                }
+                sessions.extend(reviews_of(agent, &self.pr_reviews).map(|job| {
+                    let state = if job.status == JobStatus::Running {
+                        AgentState::Working
+                    } else {
+                        AgentState::Done
+                    };
+                    (state, job.unread())
+                }));
                 // A task it opened that still runs: it is at work, not done.
                 sessions.extend(
                     running
@@ -136,11 +144,7 @@ impl Sidebar {
                 .map(|project| (project.project_id.clone(), project.display_name.clone()))
                 .collect(),
             home_task: data.agent_homes.get(id).cloned(),
-            pr_reviews: if reviews_here(view.agent) {
-                self.pr_reviews.clone()
-            } else {
-                Vec::new()
-            },
+            pr_reviews: reviews_of(view.agent, &self.pr_reviews).cloned().collect(),
         })
     }
 
@@ -152,6 +156,18 @@ impl Sidebar {
             .iter()
             .find(|agent| agent.preset.as_deref() == Some(REVIEWER_PRESET))
             .cloned()
+    }
+
+    /// Each machine's own.
+    pub fn machine_reviewers(&self) -> Vec<AgentRecord> {
+        self.machine_teams()
+            .iter()
+            .filter_map(|team| {
+                let mut agents = team.agents.iter().flatten();
+                agents.find(|agent| agent.preset.as_deref() == Some(REVIEWER_PRESET))
+            })
+            .cloned()
+            .collect()
     }
 
     /// The agent the team's screen opens on: of this computer's, the one that

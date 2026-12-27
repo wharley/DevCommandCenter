@@ -12,34 +12,9 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+pub use dcc_core::domain::pr_review::send::ReviewSend;
+
 use super::AgentTriggers;
-
-/// How far the agent goes with a review by itself.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ReviewSend {
-    /// Its drafts wait in Pull Requests, as always.
-    #[default]
-    Ask,
-    /// Its comments and summary go; approving or asking for changes stays
-    /// the person's.
-    Comment,
-    /// Its comments go with its decision, where the forge allows one.
-    Decide,
-}
-
-impl ReviewSend {
-    pub const ALL: [ReviewSend; 3] = [Self::Ask, Self::Comment, Self::Decide];
-
-    /// `agents.autoSend.review.<key>`
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::Ask => "ask",
-            Self::Comment => "comment",
-            Self::Decide => "decide",
-        }
-    }
-}
 
 /// One agent's grants.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

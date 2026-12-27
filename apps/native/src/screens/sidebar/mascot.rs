@@ -26,10 +26,8 @@ pub fn agent_mood(
     pr_reviews: &[PrReviewJob],
     cx: &App,
 ) -> Mood {
-    let reviewing = super::agents::reviews_here(agent)
-        && pr_reviews
-            .iter()
-            .any(|job| job.status == JobStatus::Running);
+    let reviewing =
+        super::agents::reviews_of(agent, pr_reviews).any(|job| job.status == JobStatus::Running);
     let session_working = agent
         .sessions
         .iter()

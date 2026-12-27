@@ -11,6 +11,7 @@ use dcc_core::domain::agent_reply::AgentReply;
 use dcc_core::domain::agent_routine::Routine;
 use dcc_core::domain::agent_watch::AgentWatch;
 use dcc_server::team_care::TeamCare;
+use dcc_tauri::agent_triggers::task_limit::DEFAULT_TASK_LIMIT;
 use dcc_tauri::agent_triggers::{AgentTriggers as Triggers, TriggerChange};
 use gpui::{App, Global};
 
@@ -62,7 +63,8 @@ pub fn marked(machine: &str, mut care: TeamCare) -> TeamCare {
     .chain(care.proposals.iter_mut().map(|asked| &mut asked.agent_id))
     .chain(care.changes.iter_mut().map(|asked| &mut asked.agent_id))
     .chain(care.replies.iter_mut().map(|reply| &mut reply.agent_id))
-    .chain(care.over_limit.iter_mut());
+    .chain(care.over_limit.iter_mut())
+    .chain(care.reviews.iter_mut().map(|review| &mut review.agent_id));
     for id in ids {
         *id = on_machine(machine, id);
     }
@@ -109,24 +111,43 @@ pub fn triggers_of<'a>(agent: &'a str, cx: &'a App) -> Option<(&'a Triggers, &'a
     Some((triggers, own(agent)))
 }
 
+/// How many tasks at once the agents of a computer (none: this one) run.
+pub fn task_limit_of(machine: Option<&str>, cx: &App) -> usize {
+    let triggers: Option<&Triggers> = match machine {
+        None => cx.try_global::<AgentTriggers>().map(|triggers| &**triggers),
+        Some(machine) => cx
+            .try_global::<MachineCare>()
+            .and_then(|care| care.0.get(machine))
+            .map(|care| &care.triggers),
+    };
+    triggers.map_or(DEFAULT_TASK_LIMIT, |triggers| triggers.task_limit())
+}
+
 /// Whether `agent` keeps a trigger on.
 pub fn any_trigger_on(agent: &str, cx: &App) -> bool {
     triggers_of(agent, cx).is_some_and(|(triggers, id)| triggers.any_on(id))
 }
 
-/// Whether a machine's DCC watches `trigger` by itself: the others are
-/// still this app's window's.
-pub fn runs_there(trigger: Trigger) -> bool {
-    matches!(trigger, Trigger::CiFailed | Trigger::ReviewReceived)
+/// Whether a machine's DCC does by itself all that this app's window does
+/// for the agents here; one older than that says nothing.
+pub fn works_alone(machine: &str, cx: &App) -> bool {
+    of_machine(machine, cx).is_some_and(|care| care.works_alone)
+}
+
+/// Whether a machine's DCC watches `trigger` by itself.
+pub fn runs_there(machine: &str, trigger: Trigger, cx: &App) -> bool {
+    matches!(trigger, Trigger::CiFailed | Trigger::ReviewReceived) || works_alone(machine, cx)
 }
 
 /// The triggers offered for `agent`.
-pub fn triggers_for(agent: &AgentRecord) -> impl Iterator<Item = Trigger> {
+pub fn triggers_for(agent: &AgentRecord, cx: &App) -> Vec<Trigger> {
     let reviewer = agent.preset.as_deref() == Some(REVIEWER_PRESET);
-    let there = machine_of(&agent.id).is_some();
-    Trigger::ALL.into_iter().filter(move |trigger| {
-        (reviewer || !trigger.reviewer_only()) && (!there || runs_there(*trigger))
-    })
+    let machine = machine_of(&agent.id);
+    Trigger::ALL
+        .into_iter()
+        .filter(|trigger| reviewer || !trigger.reviewer_only())
+        .filter(|trigger| machine.is_none_or(|machine| runs_there(machine, *trigger, cx)))
+        .collect()
 }
 
 /// Each time a trigger woke an agent of `place`.
@@ -239,12 +260,7 @@ pub fn run(
                 Ok::<_, ApiError>(match there {
                     None => Read::Here(super::routines::read(), super::watches::read()),
                     Some(machine) => {
-                        machine_lists::read_now(&machine);
-                        let care = machine_lists::current()
-                            .into_iter()
-                            .find(|tasks| tasks.machine == machine)
-                            .and_then(|tasks| tasks.list.care)
-                            .map(|care| marked(&machine, care));
+                        let care = read_there(&machine);
                         Read::There(machine, care.map(Box::new))
                     }
                 })
@@ -255,11 +271,7 @@ pub fn run(
                 cx.set_global(Routines { list: routines });
                 cx.set_global(Watches { list: watches });
             }
-            Ok(Read::There(machine, Some(care))) => {
-                cx.default_global::<MachineCare>()
-                    .0
-                    .insert(machine, Care::new(*care));
-            }
+            Ok(Read::There(machine, Some(care))) => take(&machine, *care, cx),
             // Its next reading brings it.
             Ok(Read::There(_, None)) => {}
             Err(error) => {
@@ -277,7 +289,33 @@ enum Read {
     There(String, Option<Box<TeamCare>>),
 }
 
-fn put_back(machine: Option<&str>, cx: &mut App) {
+/// Reads `machine` again now. Off the UI thread.
+pub(super) fn read_there(machine: &str) -> Option<TeamCare> {
+    machine_lists::read_now(machine);
+    machine_lists::current()
+        .into_iter()
+        .find(|tasks| tasks.machine == machine)
+        .and_then(|tasks| tasks.list.care)
+        .map(|care| marked(machine, care))
+}
+
+/// What `machine` just said, after a change.
+pub(super) fn take(machine: &str, care: TeamCare, cx: &mut App) {
+    cx.default_global::<MachineCare>()
+        .0
+        .insert(machine.to_string(), Care::new(care));
+}
+
+/// Shows a change of a machine's agent before that machine answers.
+pub(super) fn show_change(agent: &str, change: &TriggerChange, cx: &mut App) {
+    let care =
+        machine_of(agent).and_then(|machine| cx.default_global::<MachineCare>().0.get_mut(machine));
+    if let Some(care) = care {
+        care.triggers.apply(own(agent), change.clone());
+    }
+}
+
+pub(super) fn put_back(machine: Option<&str>, cx: &mut App) {
     let Some(machine) = machine else {
         return;
     };
@@ -289,15 +327,13 @@ fn put_back(machine: Option<&str>, cx: &mut App) {
 
 /// Changes what wakes `agent`, on the computer it lives on.
 pub fn change_triggers(agent: &str, change: TriggerChange, api: Option<DesktopApi>, cx: &mut App) {
-    let Some(machine) = machine_of(agent) else {
+    if machine_of(agent).is_none() {
         if cx.has_global::<AgentTriggers>() {
             cx.global_mut::<AgentTriggers>().apply(agent, change);
         }
         return;
-    };
-    if let Some(care) = cx.default_global::<MachineCare>().0.get_mut(machine) {
-        care.triggers.apply(own(agent), change.clone());
     }
+    show_change(agent, &change, cx);
     let id = agent.to_string();
     run(agent, api, cx, move |api| api.change_triggers(&id, &change));
 }

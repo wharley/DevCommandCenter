@@ -111,15 +111,7 @@ impl Kept {
     }
 }
 
-/// A patch's mark: it changes when the file's diff does.
-pub fn patch_mark(patch: Option<&str>) -> String {
-    let patch = patch.unwrap_or_default();
-    // FNV-1a: stable across runs, unlike the standard hasher.
-    let hash = patch.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-    });
-    format!("{}:{hash:016x}", patch.len())
-}
+pub use dcc_core::domain::pr_review::guide::patch_mark;
 
 type Store = BTreeMap<String, Kept>;
 

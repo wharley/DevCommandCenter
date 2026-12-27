@@ -76,6 +76,9 @@ pub struct HostConfig {
     /// clocks, no pull request search and no `dccd`, which a person who only
     /// installed a plugin did not ask for.
     pub plugin: bool,
+    /// Nobody's window runs over it (`dcc serve` on a machine): the server
+    /// does what the window does for the agents (`http_api::unattended`).
+    pub windowless: bool,
 }
 
 /// Everything the backend runs on, for the host to keep and share.
@@ -118,6 +121,7 @@ impl Host {
             shortcuts,
             restart,
             plugin,
+            windowless,
         } = config;
         let _ = std::fs::create_dir_all(&app_data_dir);
         // This process owns the agents, terminals and git coordinator of
@@ -280,7 +284,7 @@ impl Host {
                         eprintln!("[DCC] the team could not be made: {error}");
                     }
                 }
-                match http::serve(backend, db_path.clone(), events.clone(), plugin) {
+                match http::serve(backend, db_path.clone(), events.clone(), plugin, windowless) {
                     Some((server, remote)) => (Some(server), remote),
                     None => (None, None),
                 }

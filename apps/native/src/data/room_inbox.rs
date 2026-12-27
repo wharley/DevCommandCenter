@@ -174,7 +174,7 @@ pub fn cards(sources: &InboxSources<'_>) -> Vec<InboxCard> {
                 not_sent: job.not_sent.clone(),
             },
             title,
-            trigger: job.by_trigger.then_some(Trigger::PrUpdated),
+            trigger: job.trigger,
             at: at.to_string(),
             unread: !running && !job.seen,
         });
@@ -296,7 +296,8 @@ mod tests {
             finished: Some(1),
             seen: false,
             finished_at: Some("2026-11-07T10:50:00Z".into()),
-            by_trigger: true,
+            machine: None,
+            trigger: Some(Trigger::PrUpdated),
             started_at: Some("2026-11-07T10:45:00Z".into()),
             agent_id: None,
             sent: None,

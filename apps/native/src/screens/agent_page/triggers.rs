@@ -4,26 +4,32 @@
 //! hours sit below (`triggers_wake`).
 
 use chrono::Utc;
-use dcc_tauri::agent_triggers::TriggerChange;
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
 
 use super::AgentPage;
+use super::trigger_turns::hint;
 use crate::data::agent_triggers::{TARGET_RUNS, Trigger};
-use crate::data::machine_care::{change_triggers, triggers_for, triggers_of};
+use crate::data::agents::AgentRecord;
+use crate::data::machine_care::{triggers_for, triggers_of};
 use crate::i18n::{Args, Translate};
 use crate::screens::sidebar::AgentPageData;
 use crate::theme::ActiveTheme;
 use crate::ui::{Icon, Switch};
 
 impl AgentPage {
-    fn trigger_row(&self, agent_id: &str, trigger: Trigger, cx: &mut Context<Self>) -> AnyElement {
+    fn trigger_row(
+        &self,
+        record: &AgentRecord,
+        trigger: Trigger,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let colors = cx.theme().colors.clone();
         let on =
-            triggers_of(agent_id, cx).is_some_and(|(triggers, id)| triggers.is_on(id, trigger));
+            triggers_of(&record.id, cx).is_some_and(|(triggers, id)| triggers.is_on(id, trigger));
         let key = trigger.id();
-        let agent = agent_id.to_string();
+        let hint = hint(record, trigger, on, self.sidebar.read(cx), cx);
+        let agent = record.clone();
         let page = cx.entity().downgrade();
-        let api = self.api.clone();
         div()
             .flex()
             .items_center()
@@ -49,15 +55,14 @@ impl AgentPage {
                             .text_size(px(12.0))
                             .line_height(px(19.5))
                             .text_color(colors.muted_foreground)
-                            .child(cx.t(&format!("agents.triggers.{key}.hint"))),
+                            .child(hint),
                     ),
             )
             .child(div().flex_shrink_0().child(
                 Switch::new(SharedString::from(format!("agent-trigger-{key}")), on).on_toggle(
                     move |on, _, cx| {
-                        let change = TriggerChange::Switch { trigger, on };
-                        change_triggers(&agent, change, api.clone(), cx);
-                        let _ = page.update(cx, |_, cx| cx.notify());
+                        let _ = page
+                            .update(cx, |page, cx| page.switch_trigger(&agent, trigger, on, cx));
                     },
                 ),
             ))
@@ -74,9 +79,11 @@ impl AgentPage {
         let today = triggers_of(&agent_id, cx)
             .map(|(triggers, id)| triggers.runs_today(id, Utc::now()))
             .unwrap_or_default();
-        let rows: Vec<AnyElement> = triggers_for(&data.agent)
-            .map(|trigger| self.trigger_row(&agent_id, trigger, cx))
+        let rows: Vec<AnyElement> = triggers_for(&data.agent, cx)
+            .into_iter()
+            .map(|trigger| self.trigger_row(&data.agent, trigger, cx))
             .collect();
+        let pass = self.pass_box(&data.agent, cx);
         let wake = self.wake_rows(&agent_id, cx);
         let ceiling = self.ceiling_row(&agent_id, cx);
         let daily =
@@ -109,6 +116,7 @@ impl AgentPage {
                         .child(cx.t("agents.triggers.title")),
                 )
                 .children(rows)
+                .children(pass)
                 .children(wake)
                 .children(ceiling)
                 .child(

@@ -53,6 +53,7 @@ mod task_projects;
 mod tasks_header;
 pub(crate) mod turn_ends;
 mod usage_rings;
+pub mod whose_turn;
 
 pub use app_rail::{Area, RAIL_WIDTH};
 pub use navigation::NavPage;
@@ -481,6 +482,8 @@ impl Sidebar {
         self.state.data = data;
         crate::data::team::Team::sync(&self.state.data.agents, cx);
         crate::data::machine_care::sync(&self.state.data.machine_teams, cx);
+        crate::data::machine_reviews::sync(&self.state.data.machine_teams, cx);
+        crate::data::machine_news::sync(&self.state.data.machine_teams, cx);
         let turns = crate::data::lsp::turns::turns_of(&self.state.data);
         crate::data::lsp::turns::turn_checks(cx).update(cx, |checks, cx| checks.observe(turns, cx));
         self.state.now_ms = time::now_ms();

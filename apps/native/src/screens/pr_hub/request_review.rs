@@ -103,12 +103,8 @@ impl PrHub {
                 .background_executor()
                 .spawn(async move {
                     let query = Some(search.as_str()).filter(|query| !query.is_empty());
-                    api.reviewer_candidates(
-                        &item.repository_root,
-                        item.number,
-                        query,
-                        item.forge_login.as_deref(),
-                    )
+                    let (api, root) = api.of_item(&item);
+                    api.reviewer_candidates(&root, item.number, query, item.forge_login.as_deref())
                 })
                 .await;
             let _ = this.update(cx, |hub, cx| {
@@ -139,8 +135,9 @@ impl PrHub {
             let asked = cx
                 .background_executor()
                 .spawn(async move {
+                    let (api, root) = api.of_item(&item);
                     api.request_reviewers(
-                        &item.repository_root,
+                        &root,
                         item.number,
                         &[login],
                         &[],

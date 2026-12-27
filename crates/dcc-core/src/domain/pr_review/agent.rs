@@ -7,9 +7,9 @@ use std::collections::HashSet;
 
 use serde_json::Value;
 
-use super::pr_hub::{Detail, Item};
-use super::pr_review::{DraftComment, InlineComment, PatchRow, parse_patch};
-use super::pr_review_suggestion::SUGGESTION_RULES;
+use super::code::{parse_patch, DraftComment, InlineComment, PatchRow};
+use super::hub::{Detail, Item};
+use super::suggestion::SUGGESTION_RULES;
 
 /// What a prompt carries at most, as `bounded(…, 95_000)`.
 const BOUND: usize = 95_000;
@@ -78,7 +78,7 @@ fn chars(text: &str) -> usize {
 /// The patches that fit, whole, the code first; the rest named with their
 /// size, so a review never judges a file cut in the middle.
 fn changed_files(detail: &Detail, budget: usize) -> String {
-    let mut ordered: Vec<&super::pr_review::File> = detail.files.iter().collect();
+    let mut ordered: Vec<&super::code::File> = detail.files.iter().collect();
     ordered.sort_by_key(|file| is_noise(&file.path));
     let mut left = budget;
     let mut sent = Vec::new();
@@ -141,24 +141,24 @@ fn pull_request_context(item: &Item, detail: &Detail) -> String {
 const VERDICT_RULES: &str = "Decide first, with one of these verdicts:\n- \"approve\": nothing blocks. Minor points may exist; they are optional for the author.\n- \"request_changes\": at least one blocking problem: a bug, regression, security issue or data loss on a path that will realistically run.\n- \"undecided\": only when a file you did not see could hide a blocking problem on the main path. Then say exactly which file and what to check. A file you did not see that cannot break the main path does not stop an approve.\n\nThe summary is short, written in the language of the pull request's description, and holds only:\n1. One line with the verdict in plain words.\n2. The blocking problems, one line each with where, under a label like \"Blocks:\", only when there are any.\n3. At most three optional points, one line each, under a label like \"Doesn't block:\", only when there are any.\n4. The files you did not see, in one line, only when there are any.\nTranslate the labels into the summary's language. Nothing else: do not restate what the diff does, list what you checked, praise it, or ask the person to confirm something you could not read.";
 
 /// `buildReviewAgentPrompt`; a follow-up when the person reviewed before.
-pub fn review_prompt(item: &Item, detail: &Detail, instruction: &str) -> String {
+/// `rules` is the project's, as `rules::section` words them.
+pub fn review_prompt(item: &Item, detail: &Detail, instruction: &str, rules: &str) -> String {
     let follow_up = item
         .forge_login
         .as_deref()
-        .and_then(|login| super::pr_review_follow_up::section(detail, login))
+        .and_then(|login| super::follow_up::section(detail, login))
         .map(|section| format!("\n\n{section}"))
         .unwrap_or_default();
-    let rules = super::project_rules::review_section(&item.repository_root);
     let rules = if rules.is_empty() {
-        rules
+        String::new()
     } else {
         format!("\n\n{}", rules.trim_end())
     };
     // A large pull request also gets its reading guide, in the same answer.
-    let (guide_rules, guide_shape) = if super::pr_review_guide::wanted(detail) {
+    let (guide_rules, guide_shape) = if super::guide::wanted(detail) {
         (
-            format!("\n\n{}", super::pr_review_guide::GUIDE_RULES),
-            super::pr_review_guide::GUIDE_SHAPE,
+            format!("\n\n{}", super::guide::GUIDE_RULES),
+            super::guide::GUIDE_SHAPE,
         )
     } else {
         (String::new(), "")
@@ -237,10 +237,10 @@ pub(crate) fn parse_json(response: &str) -> Result<Value, String> {
     for (start, _) in response.match_indices('{') {
         let mut objects =
             serde_json::Deserializer::from_str(&response[start..]).into_iter::<Value>();
-        if let Some(Ok(value)) = objects.next()
-            && value.is_object()
-        {
-            return Ok(value);
+        if let Some(Ok(value)) = objects.next() {
+            if value.is_object() {
+                return Ok(value);
+            }
         }
     }
     serde_json::from_str(fenced)
@@ -266,9 +266,9 @@ pub struct AgentReview {
     pub summary: String,
     pub comments: Vec<DraftComment>,
     /// Approve, ask for changes, or not decided yet; none from an older answer.
-    pub verdict: Option<super::pr_review_verdict::Verdict>,
+    pub verdict: Option<super::verdict::Verdict>,
     /// The reading guide of a large pull request.
-    pub guide: Option<super::pr_review_guide::ReviewGuide>,
+    pub guide: Option<super::guide::ReviewGuide>,
 }
 
 /// `parseAgentReview`: only comments on lines the patches show stay.
@@ -281,7 +281,7 @@ pub fn parse_review(response: &str, detail: &Detail) -> Result<AgentReview, Stri
             parse_patch(file.patch.as_deref())
                 .into_iter()
                 .filter_map(|row| row.review)
-                .map(|(line, side)| super::pr_review::draft_key(&file.path, line, side))
+                .map(|(line, side)| super::code::draft_key(&file.path, line, side))
                 .collect::<Vec<_>>()
         })
         .collect();
@@ -312,8 +312,8 @@ pub fn parse_review(response: &str, detail: &Detail) -> Result<AgentReview, Stri
                         .and_then(Value::as_str)
                         .unwrap_or("")
                         .trim();
-                    let key = super::pr_review::draft_key(path, line, side);
-                    let start_line = super::pr_review_suggestion::start_line(
+                    let key = super::code::draft_key(path, line, side);
+                    let start_line = super::suggestion::start_line(
                         candidate.get("startLine").and_then(Value::as_u64),
                         path,
                         line,
@@ -332,11 +332,11 @@ pub fn parse_review(response: &str, detail: &Detail) -> Result<AgentReview, Stri
         })
         .unwrap_or_default();
     Ok(AgentReview {
-        guide: super::pr_review_guide::parse_guide(&parsed, detail, &reviewable),
+        guide: super::guide::parse_guide(&parsed, detail, &reviewable),
         verdict: parsed
             .get("verdict")
             .and_then(Value::as_str)
-            .and_then(super::pr_review_verdict::Verdict::parse),
+            .and_then(super::verdict::Verdict::parse),
         summary: parsed
             .get("summary")
             .and_then(Value::as_str)
@@ -350,7 +350,7 @@ pub fn parse_review(response: &str, detail: &Detail) -> Result<AgentReview, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::pr_review::File;
+    use crate::domain::pr_review::code::File;
 
     fn detail() -> Detail {
         Detail {
@@ -396,14 +396,14 @@ mod tests {
         .unwrap();
         assert_eq!(
             review.verdict,
-            Some(super::super::pr_review_verdict::Verdict::RequestChanges)
+            Some(super::super::verdict::Verdict::RequestChanges)
         );
         assert_eq!(parse_review("{}", &detail()).unwrap().verdict, None);
     }
 
     #[test]
     fn a_patch_that_does_not_fit_is_named_never_cut() {
-        use crate::data::pr_review::File;
+        use crate::domain::pr_review::code::File;
         let file = |path: &str, size: usize| File {
             path: path.into(),
             additions: size as u64,
@@ -444,7 +444,7 @@ mod tests {
         assert!(review.summary.contains("const x = 1;"));
         assert_eq!(
             review.verdict,
-            Some(super::super::pr_review_verdict::Verdict::RequestChanges)
+            Some(super::super::verdict::Verdict::RequestChanges)
         );
         // Text around the object, and a brace in prose before it.
         let chatty = "Aqui vai {nota}:\n{\"summary\":\"ok\",\"comments\":[]}\nFim.";
@@ -471,7 +471,7 @@ mod tests {
             base_branch: "main".into(),
             ..Default::default()
         };
-        let prompt = review_prompt(&item, &detail(), "  foque em testes ");
+        let prompt = review_prompt(&item, &detail(), "  foque em testes ", "");
         assert!(
             prompt.starts_with("PR: acme/app#7 — Fix\n\nAuthor: unknown\n\nBranches: feat -> main")
         );
@@ -493,16 +493,16 @@ mod tests {
             path: "src/a.rs".into(),
             line: Some(2),
             body: "Falta teste".into(),
-            author: Some(crate::data::pr_hub::Actor {
+            author: Some(crate::domain::pr_review::hub::Actor {
                 login: "wharley".into(),
                 ..Default::default()
             }),
             ..Default::default()
         }];
         let mut item = Item::default();
-        assert!(!review_prompt(&item, &detail, "").contains("follow-up round"));
+        assert!(!review_prompt(&item, &detail, "", "").contains("follow-up round"));
         item.forge_login = Some("wharley".into());
-        let prompt = review_prompt(&item, &detail, "");
+        let prompt = review_prompt(&item, &detail, "", "");
         assert!(prompt.contains("### src/a.rs:2 (open)\n@wharley: Falta teste"));
         assert!(prompt.contains("follow-up round"));
         assert!(prompt.ends_with("Do not publish or modify anything."));
@@ -527,7 +527,7 @@ mod tests {
         assert_eq!(review.comments[0].line, 4);
         // A range that does not stand keeps the comment on its one line.
         assert_eq!(review.comments[1].start_line, None);
-        let prompt = review_prompt(&Item::default(), &detail, "");
+        let prompt = review_prompt(&Item::default(), &detail, "", "");
         assert!(prompt.contains("```suggestion"));
         assert!(prompt.contains("startLine"));
     }
@@ -544,10 +544,10 @@ mod tests {
                 .collect(),
             ..Default::default()
         };
-        let small = review_prompt(&Item::default(), &many(3), "");
+        let small = review_prompt(&Item::default(), &many(3), "", "");
         assert!(!small.contains("\"guide\""));
-        let large = many(crate::data::pr_review_guide::GUIDE_MIN_FILES);
-        let prompt = review_prompt(&Item::default(), &large, "");
+        let large = many(crate::domain::pr_review::guide::GUIDE_MIN_FILES);
+        let prompt = review_prompt(&Item::default(), &large, "", "");
         assert!(prompt.contains("\"guide\":[{"));
         assert!(prompt.contains("reading tour"));
         let review = parse_review(

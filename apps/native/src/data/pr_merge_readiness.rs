@@ -110,10 +110,11 @@ impl PrAction {
 impl DesktopApi {
     /// Runs it on the forge; `true` when a branch was deleted with it.
     pub fn pr_hub_action(&self, item: &Item, action: &PrAction) -> Result<bool, ApiError> {
-        let value = self.post(
+        let (api, root) = self.of_item(item);
+        let value = api.post(
             "/api/v1/pull-request-hub/action",
             &json!({
-                "repositoryRoot": item.repository_root,
+                "repositoryRoot": root,
                 "number": item.number,
                 "forgeLogin": item.forge_login,
                 "action": action.body(),

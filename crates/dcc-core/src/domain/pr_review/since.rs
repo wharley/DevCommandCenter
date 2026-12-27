@@ -6,8 +6,8 @@
 
 use chrono::{DateTime, Utc};
 
-use super::pr_hub::{Comment, Detail};
-use super::pr_review::InlineComment;
+use super::code::InlineComment;
+use super::hub::{Comment, Detail};
 
 fn at(text: Option<&str>) -> Option<DateTime<Utc>> {
     DateTime::parse_from_rfc3339(text?)
@@ -15,7 +15,7 @@ fn at(text: Option<&str>) -> Option<DateTime<Utc>> {
         .map(|time| time.with_timezone(&Utc))
 }
 
-fn by(author: Option<&super::pr_hub::Actor>, login: &str) -> bool {
+fn by(author: Option<&super::hub::Actor>, login: &str) -> bool {
     author.is_some_and(|actor| actor.login.eq_ignore_ascii_case(login))
 }
 
@@ -126,7 +126,7 @@ pub fn since_review<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::pr_hub::{Actor, Commit, Review};
+    use crate::domain::pr_review::hub::{Actor, Commit, Review};
 
     fn actor(login: &str) -> Option<Actor> {
         Some(Actor {

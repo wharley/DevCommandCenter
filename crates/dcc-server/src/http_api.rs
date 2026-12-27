@@ -179,6 +179,7 @@ mod skills;
 mod task_proposals;
 mod terminals;
 mod turn_review;
+pub(crate) mod unattended;
 mod uploads;
 mod attachments_named;
 mod usage_history;
@@ -385,6 +386,9 @@ pub struct HttpBackend {
     agent_clock: OnceLock<Arc<agent_clock::Clock>>,
     /// The reviewed pull requests' search (`pr_watch`).
     pr_watch: OnceLock<Arc<pr_watch::PrWatch>>,
+    /// What a computer without a window does for its agents (`unattended`);
+    /// none where the app's window does it.
+    unattended: OnceLock<Arc<unattended::Unattended>>,
     fixture_agent_requests: OnceLock<Arc<crate::agent_requests::InMemoryAgentRequests>>,
     // The runtime keeps only a weak reference to its buses.
     _bus: Arc<dyn EventBus>,
@@ -447,6 +451,7 @@ impl HttpBackend {
             agent_requests: OnceLock::new(),
             agent_clock: OnceLock::new(),
             pr_watch: OnceLock::new(),
+            unattended: OnceLock::new(),
             fixture_agent_requests: OnceLock::new(),
             app: OnceLock::new(),
         })
@@ -481,6 +486,7 @@ impl HttpBackend {
             agent_requests: OnceLock::new(),
             agent_clock: OnceLock::new(),
             pr_watch: OnceLock::new(),
+            unattended: OnceLock::new(),
             fixture_agent_requests: OnceLock::new(),
             app: OnceLock::new(),
         }

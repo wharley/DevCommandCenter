@@ -8,30 +8,10 @@ use std::collections::HashMap;
 
 use dcc_core::domain::agent_conversation::home_agent_id;
 use dcc_core::domain::delegation::Delegation;
+pub use dcc_core::domain::task_delivery::OpenedTask;
+use dcc_core::domain::task_delivery::{self, oldest_first};
 
 use super::agents::{AgentRecord, AgentState};
-
-/// A task an agent opened from one of its conversations, and from which:
-/// the team room shows it running in that conversation's room.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OpenedTask {
-    pub agent_id: String,
-    pub session_id: String,
-    /// The task's own conversation, where its turns run.
-    pub task_session_id: Option<String>,
-    /// Another teammate's task this one continued (`agent_chain_work`):
-    /// "→ Frontend continuou na tarefa" instead of "está nisso".
-    pub continued: bool,
-}
-
-/// The delegations oldest first, so the last one into a task wins: a task
-/// a second teammate continued (`agent_chain_work`) is theirs now, its card
-/// in their conversation. The repository lists them newest first.
-fn oldest_first(delegations: &[Delegation]) -> Vec<&Delegation> {
-    let mut sorted: Vec<&Delegation> = delegations.iter().collect();
-    sorted.sort_by(|a, b| a.created_at.cmp(&b.created_at));
-    sorted
-}
 
 /// Task id → who opened it (or continued it last) and from which
 /// conversation.
@@ -48,34 +28,7 @@ pub fn opened_tasks(
                 .map(move |session| (session.session_id.as_str(), agent.id.as_str()))
         })
         .collect();
-    let mut tasks: HashMap<String, OpenedTask> = HashMap::new();
-    for delegation in oldest_first(delegations) {
-        let Some(task) = delegation
-            .budget
-            .new_task
-            .as_ref()
-            .and_then(|target| target.workspace_id.clone())
-        else {
-            continue;
-        };
-        let parent = delegation.parent_session_id.0.as_str();
-        let Some(agent) = owner.get(parent) else {
-            continue;
-        };
-        let continued = tasks
-            .get(&task)
-            .is_some_and(|before| before.agent_id != *agent || before.continued);
-        tasks.insert(
-            task,
-            OpenedTask {
-                agent_id: agent.to_string(),
-                session_id: parent.to_string(),
-                task_session_id: delegation.child_session_id.as_ref().map(|id| id.0.clone()),
-                continued,
-            },
-        );
-    }
-    tasks
+    task_delivery::opened_tasks(&owner, delegations)
 }
 
 /// Task id → agent id.

@@ -25,14 +25,14 @@ pub fn start_line(
         return None;
     }
     (start..=line)
-        .all(|at| reviewable.contains(&super::pr_review::draft_key(path, at, side)))
+        .all(|at| reviewable.contains(&super::code::draft_key(path, at, side)))
         .then_some(start)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::pr_review::draft_key;
+    use crate::domain::pr_review::code::draft_key;
 
     #[test]
     fn a_range_stands_only_inside_what_the_patch_shows() {

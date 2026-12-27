@@ -10,12 +10,13 @@ use crate::data::pr_review_agent::{
 };
 use crate::data::pr_review_follow_up::drop_repeats;
 use crate::data::pr_review_jobs::{JobStatus, PrReviewJob, PrReviewJobs};
+use crate::data::project_rules::review_section;
 use crate::i18n::Translate;
 use crate::screens::pr_hub::{PrHub, message};
 
 impl PrHub {
     pub(crate) fn review_job(&self, cx: &gpui::App) -> Option<PrReviewJob> {
-        PrReviewJobs::job(cx, self.selected.as_deref()?)
+        PrReviewJobs::job_of(cx, &self.selected_item(cx)?)
     }
 
     /// `busyKey`: "review" while the job runs, else the line or reply being prepared.
@@ -90,10 +91,10 @@ impl PrHub {
         self.review.agent_error = None;
         self.review.agent_result = None;
         self.review.agent_panel_open = false;
-        let prompt = review_prompt(&item, &detail, &self.instruction(cx));
-        let (Some(api), Some(run)) = (
+        let instruction = self.instruction(cx);
+        let (Some(api), Some(mut run)) = (
             self.api.clone(),
-            self.agent_run(&item.repository_root, prompt, true),
+            self.agent_run(&item.repository_root, String::new(), true),
         ) else {
             self.review.agent_error = Some(cx.t("pullRequests.code.noReviewProvider").to_string());
             cx.notify();
@@ -107,7 +108,11 @@ impl PrHub {
         cx.spawn(async move |_, cx| {
             let answer = cx
                 .background_executor()
-                .spawn(async move { api.pr_review_agent(&run) })
+                .spawn(async move {
+                    let rules = review_section(&item.repository_root);
+                    run.prompt = review_prompt(&item, &detail, &instruction, &rules);
+                    api.pr_review_agent(&run)
+                })
                 .await;
             cx.update(|cx| {
                 let answer = answer.map_err(|error| message(error, cx));
@@ -127,7 +132,8 @@ impl PrHub {
         let Some(job) = self.review_job(cx) else {
             return;
         };
-        let Some(Ok(detail)) = self.code_read(&job.pr_id).cloned() else {
+        let read = self.selected.as_deref().and_then(|id| self.code_read(id));
+        let Some(Ok(detail)) = read.cloned() else {
             return;
         };
         if job.status == JobStatus::Running || self.review.applied == job.finished {

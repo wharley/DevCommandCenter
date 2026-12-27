@@ -201,7 +201,7 @@ async fn as_it_last_ran(backend: &HttpBackend, input: &mut SendTurnInput) {
 
 /// Sends the request to the task's conversation as it last ran, queued
 /// when a turn is at work there.
-async fn send(backend: &HttpBackend, session: &str, prompt: &str) -> Result<(), String> {
+pub(super) async fn send(backend: &HttpBackend, session: &str, prompt: &str) -> Result<(), String> {
     // Nothing set: the conversation keeps its provider, model and approval
     // mode. Never plan mode: this is to change the code.
     let mut input: SendTurnInput = serde_json::from_value(json!({

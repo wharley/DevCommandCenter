@@ -1,0 +1,15 @@
+//! Reviewing a pull request with an agent: what it is asked, how its answer
+//! is read and what of it may go. The app does it in its window; on a
+//! computer without one, the server does the same.
+
+pub mod agent;
+pub mod code;
+pub mod follow_up;
+pub mod guide;
+pub mod hub;
+pub mod rules;
+pub mod run;
+pub mod send;
+pub mod since;
+pub mod suggestion;
+pub mod verdict;

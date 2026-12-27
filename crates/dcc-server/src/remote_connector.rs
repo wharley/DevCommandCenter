@@ -1416,10 +1416,11 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
             || !(route == "/api/v1/agents"
                 || route.starts_with("/api/v1/agents/")
                 || route.starts_with("/api/v1/agent-changes/")))
-        // Of the hub, a paired desktop reads one pull request's checks: a
-        // task here shows them under its delivery.
+        // The pull requests of the projects only this machine has are in the
+        // paired desktop's Pull Requests, with what its Reviewer wrote. The
+        // person's search is each computer's own.
         && (!route.starts_with("/api/v1/pull-request-hub/")
-            || (client == ClientKind::Desktop && route == "/api/v1/pull-request-hub/detail"))
+            || (client == ClientKind::Desktop && route != "/api/v1/pull-request-hub/reviewed"))
         && !route.starts_with("/api/v1/issue-hub/")
         // A task's forge account here is picked and signed in from the paired
         // desktop's "Contexto de forge".
@@ -2106,8 +2107,11 @@ mod tests {
         assert!(!remote_path_allowed("/api/v1/providers/codex/availability"));
         assert!(!remote_path_allowed("/api/v1/provider-accounts/usage"));
         assert!(path_allowed_for("/api/v1/pull-request-hub/detail", ClientKind::Desktop));
-        assert!(!path_allowed_for("/api/v1/pull-request-hub/merge", ClientKind::Desktop));
-        assert!(!remote_path_allowed("/api/v1/pull-request-hub/detail"));
+        assert!(path_allowed_for("/api/v1/pull-request-hub/submit-review", ClientKind::Desktop));
+        assert!(!path_allowed_for("/api/v1/pull-request-hub/reviewed", ClientKind::Desktop));
+        for route in ["list", "detail", "merge", "submit-review", "review-agent"] {
+            assert!(!remote_path_allowed(&format!("/api/v1/pull-request-hub/{route}")));
+        }
         assert!(path_allowed_for("/api/v1/git/checkout/status", ClientKind::Desktop));
         assert!(path_allowed_for("/api/v1/cli-updates", ClientKind::Desktop));
         // What the paired desktop does in a task here, as in its own.

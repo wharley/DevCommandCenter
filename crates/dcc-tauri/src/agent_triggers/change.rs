@@ -7,7 +7,7 @@ use dcc_core::domain::agent_change::Change;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{apply_grants, AgentTriggers, QuietHours, Trigger};
+use super::{apply_grants, AgentTriggers, QuietHours, ReviewSend, Trigger};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -30,6 +30,42 @@ pub enum TriggerChange {
     Pause {
         on: bool,
     },
+    /// "Passar": another computer's Reviewer takes these repositories
+    /// (`over`), or this one takes them back.
+    #[serde(rename_all = "camelCase")]
+    HandOver {
+        trigger: Trigger,
+        /// `owner/name`
+        repositories: Vec<String>,
+        over: bool,
+    },
+    /// "Enviar sem perguntar": what it may send of a review.
+    ReviewSend {
+        send: ReviewSend,
+    },
+    /// A project that holds in.
+    #[serde(rename_all = "camelCase")]
+    ReviewSendIn {
+        project_id: String,
+        on: bool,
+    },
+    /// Whether a task it opened is sent by itself.
+    Deliver {
+        on: bool,
+    },
+    #[serde(rename_all = "camelCase")]
+    DeliverIn {
+        project_id: String,
+        on: bool,
+    },
+    /// "Ao abrir o PR".
+    DeliverNote {
+        note: String,
+    },
+    /// Whether review comments go straight to the task to be fixed.
+    FixInTask {
+        on: bool,
+    },
     /// "Aplicar" on what the agent would do without asking.
     Grant {
         change: Change,
@@ -44,6 +80,21 @@ impl AgentTriggers {
             TriggerChange::Quiet { hours } => self.set_quiet(hours),
             TriggerChange::Attend => self.attend(agent_id, chrono::Utc::now()),
             TriggerChange::Pause { on } => self.set_paused(on),
+            TriggerChange::HandOver {
+                trigger,
+                repositories,
+                over,
+            } => self.set_handed_over(agent_id, trigger, &repositories, over),
+            TriggerChange::ReviewSend { send } => self.set_review_send(agent_id, send),
+            TriggerChange::ReviewSendIn { project_id, on } => {
+                self.set_review_send_in(agent_id, &project_id, on)
+            }
+            TriggerChange::Deliver { on } => self.set_deliver(agent_id, on),
+            TriggerChange::DeliverIn { project_id, on } => {
+                self.set_deliver_in(agent_id, &project_id, on)
+            }
+            TriggerChange::DeliverNote { note } => self.set_deliver_note(agent_id, &note),
+            TriggerChange::FixInTask { on } => self.set_fix_in_task(agent_id, on),
             TriggerChange::Grant { change } if change.about() == agent_id => {
                 apply_grants(&change, self)
             }
@@ -99,6 +150,22 @@ mod tests {
             TriggerChange::Quiet {
                 hours: Some(QuietHours { from: 22, to: 8 }),
             },
+            TriggerChange::ReviewSend {
+                send: ReviewSend::Decide,
+            },
+            TriggerChange::ReviewSendIn {
+                project_id: "p-1".into(),
+                on: true,
+            },
+            TriggerChange::Deliver { on: true },
+            TriggerChange::DeliverIn {
+                project_id: "p-1".into(),
+                on: true,
+            },
+            TriggerChange::DeliverNote {
+                note: "avise".into(),
+            },
+            TriggerChange::FixInTask { on: true },
             TriggerChange::Pause { on: true },
             TriggerChange::Grant {
                 change: grant("rev"),
@@ -115,6 +182,11 @@ mod tests {
         assert!(here.is_on("rev", Trigger::CiFailed));
         assert_eq!(here.daily_ceiling("rev"), None);
         assert!(here.paused());
+        assert_eq!(here.review_send_choice("rev"), ReviewSend::Decide);
+        assert!(here.review_send_in("rev", "p-1") && !here.review_send_in("rev", "p-2"));
+        assert!(here.deliver_on("rev") && here.deliver_in("rev", "p-1"));
+        assert_eq!(here.deliver_note("rev"), "avise");
+        assert!(here.fix_in_task_choice("rev"));
         assert!(here.is_on("rev", Trigger::ReviewReceived));
         assert!(!here.any_on("dev"));
         assert_eq!(here.quiet(), Some(QuietHours { from: 22, to: 8 }));

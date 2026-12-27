@@ -10,11 +10,15 @@ pub(super) fn routes() -> Router<HttpState> {
 
 async fn task_list(
     State(config): State<Arc<RwLock<HttpConfig>>>,
+    State(backend): State<Arc<HttpBackend>>,
 ) -> Result<Json<crate::task_list::TaskList>, HttpApiError> {
     let db_path = config.read().await.db_path.clone();
-    let read = tokio::task::spawn_blocking(move || crate::task_list::read(&db_path))
+    let mut read = tokio::task::spawn_blocking(move || crate::task_list::read(&db_path))
         .await
         .map_err(|error| HttpApiError::internal(error.to_string()))?
         .map_err(HttpApiError::internal)?;
+    if let Some(care) = &mut read.care {
+        care.works_alone = backend.unattended.get().is_some();
+    }
     Ok(Json(read))
 }

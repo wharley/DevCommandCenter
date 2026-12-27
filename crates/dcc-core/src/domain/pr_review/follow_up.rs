@@ -6,9 +6,9 @@
 
 use std::collections::HashSet;
 
-use super::pr_hub::Detail;
-use super::pr_review::InlineComment;
-use super::pr_review_agent::AgentReview;
+use super::agent::AgentReview;
+use super::code::InlineComment;
+use super::hub::Detail;
 
 /// What the earlier threads may take of a prompt.
 const BOUND: usize = 20_000;
@@ -56,7 +56,7 @@ pub fn section(detail: &Detail, login: &str) -> Option<String> {
             "resolved"
         } else if root.outdated {
             "open, its code changed since"
-        } else if super::pr_since_review::line_unchanged(root, detail) {
+        } else if super::since::line_unchanged(root, detail) {
             "open, its line is unchanged since"
         } else {
             "open"
@@ -72,7 +72,7 @@ pub fn section(detail: &Detail, login: &str) -> Option<String> {
     }
     // What others wrote on the pull request after the review: an author
     // often answers every thread at once there.
-    if let Some(reviewed) = super::pr_since_review::last_review(detail, login) {
+    if let Some(reviewed) = super::since::last_review(detail, login) {
         let replies: Vec<_> = detail
             .comments
             .iter()
@@ -126,8 +126,8 @@ pub fn drop_repeats(review: &mut AgentReview, detail: &Detail, login: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::pr_hub::Actor;
-    use crate::data::pr_review::DraftComment;
+    use crate::domain::pr_review::code::DraftComment;
+    use crate::domain::pr_review::hub::Actor;
 
     fn comment(id: &str, thread: &str, author: &str, line: u32, resolved: bool) -> InlineComment {
         InlineComment {
@@ -149,10 +149,10 @@ mod tests {
     fn detail() -> Detail {
         Detail {
             inline_comments: vec![
-                comment("c1", "t1", "Wharley", 3, false),
+                comment("c1", "t1", "Ana", 3, false),
                 comment("c2", "t1", "dev", 3, false),
                 comment("c3", "t2", "bob", 5, false),
-                comment("c4", "t3", "wharley", 8, true),
+                comment("c4", "t3", "ana", 8, true),
             ],
             ..Default::default()
         }
@@ -161,14 +161,14 @@ mod tests {
     #[test]
     fn the_follow_up_reads_only_the_persons_threads() {
         let detail = detail();
-        let threads = earlier_threads(&detail, "wharley");
+        let threads = earlier_threads(&detail, "ana");
         let ids: Vec<Vec<&str>> = threads
             .iter()
             .map(|thread| thread.iter().map(|c| c.id.as_str()).collect())
             .collect();
         assert_eq!(ids, [vec!["c1", "c2"], vec!["c4"]]);
-        let text = section(&detail, "wharley").unwrap();
-        assert!(text.contains("### src/a.rs:3 (open)\n@Wharley: body c1\n@dev: body c2"));
+        let text = section(&detail, "ana").unwrap();
+        assert!(text.contains("### src/a.rs:3 (open)\n@Ana: body c1\n@dev: body c2"));
         assert!(text.contains("### src/a.rs:8 (resolved)"));
         assert!(!text.contains("body c3"));
         assert!(text.contains("Add a new comment only for a blocking problem"));
@@ -179,13 +179,13 @@ mod tests {
     /// follow-up reads that answer and which threads' code moved.
     #[test]
     fn the_follow_up_reads_the_authors_reply_and_which_code_moved() {
-        use crate::data::pr_hub::{Comment, Commit, Review};
+        use crate::domain::pr_review::hub::{Comment, Commit, Review};
         let mut detail = detail();
         detail.inline_comments[0].created_at = Some("2026-11-01T17:51:50Z".into());
         detail.inline_comments[0].outdated = true;
         detail.reviews = vec![Review {
             author: Some(Actor {
-                login: "wharley".into(),
+                login: "ana".into(),
                 ..Default::default()
             }),
             state: "COMMENTED".into(),
@@ -217,13 +217,10 @@ mod tests {
                 created_at: Some("2026-11-01T19:57:50Z".into()),
             },
         ];
-        let text = section(&detail, "wharley").unwrap();
+        let text = section(&detail, "ana").unwrap();
         assert!(text.contains("### src/a.rs:3 (open, its code changed since)"));
-        assert!(
-            text.contains(
-                "Replies on the pull request since that review:\n\n@dev: Os cinco procedem"
-            )
-        );
+        assert!(text
+            .contains("Replies on the pull request since that review:\n\n@dev: Os cinco procedem"));
         assert!(!text.contains("before the review"));
         assert!(text.contains("when the current diff does not hold it"));
         assert!(text.contains(
@@ -244,7 +241,7 @@ mod tests {
             comments: vec![draft(3), draft(5), draft(8), draft(9)],
             ..AgentReview::default()
         };
-        drop_repeats(&mut review, &detail(), "wharley");
+        drop_repeats(&mut review, &detail(), "ana");
         let lines: Vec<u32> = review.comments.iter().map(|c| c.line).collect();
         assert_eq!(lines, [5, 9]);
 
@@ -255,7 +252,7 @@ mod tests {
             comments: vec![draft(3), draft(8)],
             ..AgentReview::default()
         };
-        drop_repeats(&mut review, &moved, "wharley");
+        drop_repeats(&mut review, &moved, "ana");
         let lines: Vec<u32> = review.comments.iter().map(|c| c.line).collect();
         assert_eq!(lines, [3]);
     }

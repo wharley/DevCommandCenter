@@ -16,6 +16,7 @@ use gpui::Context;
 
 use super::Shell;
 use crate::data::desktop_api::{DesktopApi, TurnOptions};
+use crate::data::machine_care::works_alone;
 use crate::data::task_git;
 use crate::data::task_place::TaskPlace;
 use crate::i18n::{Args, Translate};
@@ -115,6 +116,10 @@ impl Shell {
             .ended_turns()
             .into_iter()
             .filter(|turn| turn.ended_ms >= self.rules.started_ms)
+            // That machine checks its own, with this app closed too.
+            .filter(|turn| {
+                TaskPlace::machine_of(&turn.root).is_none_or(|machine| !works_alone(&machine, cx))
+            })
             .filter(|turn| {
                 let key = format!("{}:{}:{}", turn.task_id, turn.session_id, turn.ended_at);
                 self.rules.seen.insert(key)

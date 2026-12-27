@@ -103,6 +103,8 @@ pub(super) async fn read(
                 (Some(project), Some(dir)) => {
                     dcc_tauri::agent_triggers::AgentTriggers::load(dir.join("agent-triggers.json"))
                         .may_deliver(agent, &project, ended)
+                        // One that could not go is the person's to open.
+                        && !crate::agent_notices::delivery_failed(&dir, &workspace_id, ended)
                 }
                 _ => false,
             }

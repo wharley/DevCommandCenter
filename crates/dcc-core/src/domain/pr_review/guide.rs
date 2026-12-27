@@ -10,9 +10,8 @@ use std::collections::{BTreeMap, HashSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::pr_hub::Detail;
-use super::pr_review::{File, draft_key};
-use super::pr_review_drafts::patch_mark;
+use super::code::{draft_key, File};
+use super::hub::Detail;
 
 /// Below this many changed files the list is short enough to read as is.
 pub const GUIDE_MIN_FILES: usize = 8;
@@ -28,6 +27,16 @@ pub const GUIDE_RULES: &str = "Also return \"guide\": a reading tour of the chan
 
 /// The shape the prompt asks for, after the comments.
 pub const GUIDE_SHAPE: &str = ",\"guide\":[{\"title\":\"...\",\"summary\":\"...\",\"attention\":null,\"files\":[\"exact changed file path\"],\"points\":[{\"path\":\"exact changed file path\",\"line\":123,\"side\":\"right\",\"note\":\"...\"}]}]";
+
+/// A patch's mark: it changes when the file's diff does.
+pub fn patch_mark(patch: Option<&str>) -> String {
+    let patch = patch.unwrap_or_default();
+    // FNV-1a: stable across runs, unlike the standard hasher.
+    let hash = patch.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("{}:{hash:016x}", patch.len())
+}
 
 /// Whether this pull request gets a guide.
 pub fn wanted(detail: &Detail) -> bool {

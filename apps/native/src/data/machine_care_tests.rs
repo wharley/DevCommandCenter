@@ -137,16 +137,28 @@ fn a_change_refused_goes_back(cx: &mut TestAppContext) {
     });
 }
 
-#[test]
-fn a_machine_offers_the_triggers_its_dcc_watches() {
+#[gpui::test]
+fn a_machine_offers_the_triggers_its_dcc_watches(cx: &mut TestAppContext) {
     let agent = |id: &str| AgentRecord {
         id: id.into(),
         preset: Some(REVIEWER_PRESET.into()),
         ..crate::screens::agent_page::blank_agent()
     };
-    assert_eq!(triggers_for(&agent(HERE)).count(), Trigger::ALL.len());
-    let there: Vec<Trigger> = triggers_for(&agent(THERE)).collect();
-    assert_eq!(there, [Trigger::CiFailed, Trigger::ReviewReceived]);
+    set_up(cx);
+    cx.update(|cx| {
+        assert_eq!(triggers_for(&agent(HERE), cx), Trigger::ALL);
+        assert_eq!(
+            triggers_for(&agent(THERE), cx),
+            [Trigger::CiFailed, Trigger::ReviewReceived]
+        );
+        // One that works with nobody at its window watches them all.
+        let alone = TeamCare {
+            works_alone: true,
+            ..care()
+        };
+        sync(&[team(alone)], cx);
+        assert_eq!(triggers_for(&agent(THERE), cx), Trigger::ALL);
+    });
 }
 
 #[test]

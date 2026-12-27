@@ -50,6 +50,16 @@ pub struct CheckIn {
     pub unread: bool,
 }
 
+impl CheckIn {
+    /// The repository (`owner/name`) of what the forge has; none for a task.
+    pub fn repository(&self) -> Option<&str> {
+        (self.kind != CheckInKind::TaskStalled)
+            .then(|| self.place.rsplit_once(" #"))
+            .flatten()
+            .map(|(repository, _)| repository)
+    }
+}
+
 /// The cards of the desktop's `check-ins.json`; none when it is unreadable.
 pub fn stored_cards(raw: &str) -> Vec<CheckIn> {
     #[derive(Deserialize)]
@@ -75,6 +85,13 @@ mod tests {
         let cards = stored_cards(raw);
         assert_eq!(cards.len(), 1);
         assert_eq!(cards[0].kind, CheckInKind::TaskStalled);
+        assert_eq!(cards[0].repository(), None);
+        let issue = CheckIn {
+            kind: CheckInKind::IssueAssigned,
+            place: "acme/app #12".into(),
+            ..cards[0].clone()
+        };
+        assert_eq!(issue.repository(), Some("acme/app"));
         assert_eq!(cards[0].project_id.as_deref(), Some("p-1"));
         assert!(stored_cards("not json").is_empty());
         assert!(stored_cards("{}").is_empty());

@@ -11,6 +11,7 @@ pub(super) fn routes() -> Router<HttpState> {
     Router::new()
         .route("/api/v1/agents/form", get(form))
         .route("/api/v1/agents/:agent_id/triggers", post(change_triggers))
+        .route("/api/v1/agents/reviews/looked", post(looked))
 }
 
 async fn change_triggers(
@@ -26,6 +27,25 @@ async fn change_triggers(
         .ok_or_else(|| HttpApiError::not_found("agent not found"))?;
     agent_clock::with_triggers(&backend, |triggers| triggers.apply(&id, change))
         .ok_or_else(|| HttpApiError::internal("the triggers cannot be written".to_string()))?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct Looked {
+    url: String,
+    /// The person sent it, or it failed and they saw why: nothing waits.
+    #[serde(default)]
+    settled: bool,
+}
+
+/// The person has been on a review this computer ran by itself.
+async fn looked(
+    State(backend): State<Arc<HttpBackend>>,
+    Json(looked): Json<Looked>,
+) -> Result<Json<Value>, HttpApiError> {
+    if let Some(state) = backend.unattended.get() {
+        state.looked(&looked.url, looked.settled);
+    }
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -74,6 +94,7 @@ mod tests {
             "/api/v1/agents/dev",
             "/api/v1/agents/dev/delete",
             "/api/v1/agents/dev/triggers",
+            "/api/v1/agents/reviews/looked",
             "/api/v1/agents/dev/memory",
             "/api/v1/agent-changes/c-1/accept",
         ] {

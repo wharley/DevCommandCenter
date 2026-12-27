@@ -17,6 +17,9 @@ use dcc_tauri::agent_triggers::AgentTriggers;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::agent_notices::{self, AgentNotice};
+use crate::agent_reviews::{self, AgentReview};
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct TeamCare {
@@ -29,6 +32,14 @@ pub struct TeamCare {
     pub replies: Vec<AgentReply>,
     /// The agents past their month's limit, not let through.
     pub over_limit: Vec<String>,
+    /// It works with nobody's window open (`http_api::unattended`): every
+    /// trigger and grant of its agents holds there, and it checks the
+    /// project's rules on its own tasks. False from a DCC older than this.
+    pub works_alone: bool,
+    /// The pull request reviews it ran by itself, newest first.
+    pub reviews: Vec<AgentReview>,
+    /// What it did, or could not do, for its agents' tasks, oldest first.
+    pub notices: Vec<AgentNotice>,
 }
 
 pub fn read(
@@ -54,8 +65,8 @@ pub fn read(
             past.push(agent.id.clone());
         }
     }
-    let triggers = db_path
-        .parent()
+    let dir = db_path.parent();
+    let triggers = dir
         .map(|dir| AgentTriggers::load(dir.join("agent-triggers.json")).to_value())
         .unwrap_or_default();
     Ok(TeamCare {
@@ -66,5 +77,9 @@ pub fn read(
         changes: repo.waiting_agent_changes().map_err(text)?,
         replies: repo.list_pending_agent_replies().map_err(text)?,
         over_limit: past,
+        // Said by the server that answers (`http_api::task_list`).
+        works_alone: false,
+        reviews: dir.map(agent_reviews::read).unwrap_or_default(),
+        notices: dir.map(agent_notices::read).unwrap_or_default(),
     })
 }

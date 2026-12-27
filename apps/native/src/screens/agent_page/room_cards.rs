@@ -8,6 +8,7 @@ use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
 
 use super::room::{RoomEvent, TeamRoom};
 use crate::agent::AgentAvatarView;
+use crate::data::agent_auto_send::InWords;
 use crate::data::agents::AgentRecord;
 use crate::data::machine_care::runs_on;
 use crate::data::room_inbox::{CardKind, InboxCard};

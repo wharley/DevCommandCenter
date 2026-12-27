@@ -60,6 +60,8 @@ pub(super) async fn search(backend: &Arc<HttpBackend>) -> Result<Value, String> 
     // Someone else reviewed one of the person's task pull requests
     // (`review_received`).
     super::review_received::react(backend, &output.received).await;
+    // The rest of what the window does, where there is none (`unattended`).
+    super::unattended::react(backend, &output).await;
     Ok(result)
 }
 

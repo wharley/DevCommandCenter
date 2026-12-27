@@ -10,13 +10,15 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use dcc_core::domain::pr_review::run::Checkout;
+use dcc_core::domain::pr_review::send::sent_prompt;
 use dcc_core::domain::pr_review_request::PrReviewRequest;
 use dcc_core::domain::provider::ProviderDescriptor;
 use gpui::{App, Context, Global};
 
 use super::Shell;
-use super::review_auto_send::{ReviewOutcome, landed, sent_prompt};
-use super::review_trigger::{Checkout, hub_item, local_repository, read_and_review, review_run};
+use super::review_auto_send::{ReviewOutcome, landed};
+use super::review_trigger::{hub_item, local_repository, read_and_review, review_run};
 use crate::data::agent_triggers::AgentTriggers;
 use crate::data::desktop_api::DesktopApi;
 use crate::data::pr_hub::Reviewed;
@@ -117,12 +119,15 @@ impl Shell {
                 .unwrap_or_default();
             let (agent, providers, pick) = (agent.clone(), providers.clone(), pick.clone());
             let (asker, url) = (agent.clone(), request.url.clone());
+            let viewer = self.pr_viewer.clone();
             cx.spawn(async move |shell, cx| {
                 let id = item.id.clone();
                 let name = agent.name.clone();
                 let answer = cx
                     .background_executor()
-                    .spawn(async move { read_and_review(&agent, &providers, &pick, &item, send) })
+                    .spawn(async move {
+                        read_and_review(&agent, &providers, &pick, &item, send, viewer)
+                    })
                     .await;
                 let _ = shell.update(cx, |shell, cx| {
                     // Merged or closed since it was asked: no review, no card.

@@ -67,7 +67,7 @@ impl PrHub {
             place: None,
             link: Some(item.url.clone()).filter(|url| !url.is_empty()),
         }];
-        if let Some(job) = PrReviewJobs::job(cx, &item.id) {
+        if let Some(job) = PrReviewJobs::job_of(cx, item) {
             let verdict = job.response.as_deref().and_then(verdict_of);
             let title = match (job.status, verdict) {
                 (JobStatus::Running, _) => Some(("origin.row.reviewRunning", Vec::new())),

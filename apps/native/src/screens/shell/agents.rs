@@ -170,14 +170,19 @@ impl Shell {
         let Some((hub, ..)) = &self.pr_hub else {
             return;
         };
-        let reviewer = self.sidebar.read(cx).reviewer();
+        let sidebar = self.sidebar.read(cx);
+        let reviewer = sidebar.reviewer();
+        let there = sidebar.machine_reviewers();
         let composer = self.conversation.read(cx).composer.read(cx);
         let providers = composer.catalog.clone().unwrap_or_default();
         let pick = (
             composer.session.provider_id.clone(),
             composer.session.model.clone(),
         );
-        hub.update(cx, |hub, cx| hub.set_sources(reviewer, providers, pick, cx));
+        hub.update(cx, |hub, cx| {
+            hub.set_reviewers_there(there);
+            hub.set_sources(reviewer, providers, pick, cx)
+        });
     }
 
     pub(super) fn pr_hub_element(&self) -> AnyElement {
