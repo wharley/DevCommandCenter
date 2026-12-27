@@ -469,6 +469,7 @@ mod tests {
         let turn = StoppedTurn {
             turn_id: "t".into(),
             reason: Some("exit 1\nmais".into()),
+            by_person: false,
             ended_at: Some("2026-11-10T11:00:00Z".into()),
             retry: Some("corrige o teste".into()),
         };

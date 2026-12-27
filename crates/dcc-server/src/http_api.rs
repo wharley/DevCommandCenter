@@ -3901,7 +3901,7 @@ async fn abort_session_handler(
         &backend.sessions,
         AbortRunInput {
             session_id: SessionId(session_id),
-            reason: Some("Stopped from remote HTTP".to_string()),
+            reason: Some(dcc_core::domain::team_room_live::STOPPED_BY_PERSON.to_string()),
         },
     )
     .await

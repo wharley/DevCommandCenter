@@ -237,6 +237,8 @@ impl TeamRoom {
         if rows.is_empty() && model.rows.is_empty() {
             match self.loading_rows(cx) {
                 Some(loading) => rows.extend(loading),
+                // Its team was never read: the card alone says why.
+                None if self.machine(cx).is_some_and(|team| team.is_old()) => {}
                 None => rows.push(self.empty_line(cx)),
             }
         }

@@ -682,6 +682,7 @@
         "called": "was called by {{from}}",
         "returned": "handed back to {{to}}",
         "stopped": "stopped before finishing",
+        "stoppedByYou": "stopped at your request",
         "onIt": "is on it · {{project}}",
         "onItHere": "is on it",
         "continued": "continued in the task"

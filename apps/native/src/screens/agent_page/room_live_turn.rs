@@ -330,6 +330,7 @@ impl TeamRoom {
             .filter(|why| !why.is_empty());
         let text: SharedString = match why {
             Some(why) => format!("{} · {why}", cx.t("agents.room.sys.stopped")).into(),
+            None if turn.by_person => cx.t("agents.room.sys.stoppedByYou"),
             None => cx.t("agents.room.sys.stopped"),
         };
         let face = agent.avatar.clone();
@@ -357,7 +358,7 @@ impl TeamRoom {
                 face: Some(face),
                 name,
                 text,
-                bad: true,
+                bad: !turn.by_person,
                 action: retry,
             },
             cx,

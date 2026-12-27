@@ -239,6 +239,7 @@ fn a_machine_away_keeps_its_last_reading_and_no_field(cx: &mut TestAppContext) {
     room.read_with(cx, |room, cx| assert!(room.machine(cx).unwrap().is_old()));
     assert!(cx.debug_bounds("room-computer-card").is_some());
     assert!(cx.debug_bounds("team-computer-note").is_none());
+    assert!(cx.debug_bounds("room-empty").is_none());
     // Back: the field, and the conversation as it was.
     feed(&page, team(Reach::Online, there()), cx);
     assert!(cx.debug_bounds("room-computer-card").is_none());

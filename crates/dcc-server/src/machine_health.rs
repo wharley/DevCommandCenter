@@ -445,8 +445,7 @@ fn read_task_folders(db_path: &Path) -> Result<Vec<TaskFolder>, String> {
 
 pub(crate) fn task_folders(conn: &mut Connection) -> Result<Vec<TaskFolder>, rusqlite::Error> {
     // This computer's own: a machine's tasks run on the machine.
-    let local = crate::menu_bar_snapshot::read_local_tasks(conn)?;
-    let running: HashMap<String, String> = crate::menu_bar_snapshot::order(local, 0)
+    let running: HashMap<String, String> = crate::menu_bar_snapshot::read_local_work(conn)?
         .into_iter()
         .map(|task| (task.workspace_id, task.session_id))
         .collect();

@@ -682,6 +682,7 @@
         "called": "foi chamado por {{from}}",
         "returned": "devolveu para {{to}}",
         "stopped": "parou antes de terminar",
+        "stoppedByYou": "parou a seu pedido",
         "onIt": "está nisso · {{project}}",
         "onItHere": "está nisso",
         "continued": "continuou na tarefa"

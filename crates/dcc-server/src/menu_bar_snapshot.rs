@@ -80,6 +80,16 @@ pub(crate) fn read_tasks_with(
 /// own conversations (their homes) and side questions ("À parte") are not
 /// tasks.
 pub(crate) fn read_local_tasks(conn: &mut Connection) -> Result<Vec<Task>, rusqlite::Error> {
+    read_here(conn, false)
+}
+
+/// What needs the person or runs on this computer, an agent's own
+/// conversation too: what an update would cut short.
+pub(crate) fn read_local_work(conn: &mut Connection) -> Result<Vec<Task>, rusqlite::Error> {
+    Ok(order(read_here(conn, true)?, 0))
+}
+
+fn read_here(conn: &mut Connection, homes: bool) -> Result<Vec<Task>, rusqlite::Error> {
     let tx = conn.transaction()?;
     let mut tasks = HashMap::<String, Task>::new();
     let mut sessions = tx.prepare(
@@ -89,11 +99,11 @@ pub(crate) fn read_local_tasks(conn: &mut Connection) -> Result<Vec<Task>, rusql
          JOIN dcc_workspaces w ON w.id = s.workspace_id
          LEFT JOIN dcc_repositories r ON r.project_id = w.project_id
          WHERE t.archived_at IS NULL AND w.state NOT IN ('archived','completed')
-         AND w.project_id NOT LIKE 'dcc-agent-%'
+         AND (?1 OR w.project_id NOT LIKE 'dcc-agent-%')
          AND s.id NOT IN (SELECT session_id FROM dcc_side_questions)",
     )?;
     let candidates = sessions
-        .query_map([], |row| {
+        .query_map([homes], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
@@ -409,6 +419,22 @@ mod tests {
         conn.execute("UPDATE dcc_workspaces SET state='archived'", [])
             .unwrap();
         assert!(read_tasks(&mut conn).unwrap().is_empty());
+    }
+    #[test]
+    fn an_agent_at_work_in_its_own_conversation_is_work_but_not_a_task() {
+        let mut conn = database();
+        conn.execute_batch(
+            "INSERT INTO dcc_workspaces VALUES ('home','dcc-agent-dcc-guide','Coordinator','/home','ready');
+             INSERT INTO dcc_sessions VALUES ('a','home');
+             INSERT INTO dcc_threads VALUES ('a','Coordinator',NULL);",
+        )
+        .unwrap();
+        event(&conn, "a", 1, "turn_started", "t", "");
+        event(&conn, "a", 2, "turn_permission_requested", "t", "p");
+        assert!(read_tasks(&mut conn).unwrap().is_empty());
+        assert_eq!(read_local_work(&mut conn).unwrap()[0].status, "permission");
+        event(&conn, "a", 3, "turn_completed", "t", "");
+        assert!(read_local_work(&mut conn).unwrap().is_empty());
     }
     #[test]
     fn a_late_terminal_event_from_an_old_turn_does_not_hide_current_work() {

@@ -61,11 +61,17 @@ impl LiveTurn {
     }
 }
 
+/// The reason a turn keeps when the person stopped it: on this computer, a
+/// machine or the phone, every "Parar" goes through the same route.
+pub const STOPPED_BY_PERSON: &str = "Stopped from remote HTTP";
+
 /// A last turn that ended before it finished.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoppedTurn {
     pub turn_id: String,
+    /// What went wrong; none when the person stopped it.
     pub reason: Option<String>,
+    pub by_person: bool,
     pub ended_at: Option<String>,
     /// The prompt that started it, when the person sent or passed it; none
     /// for a turn DCC wrote (a routine's or a source's wake, a status).
@@ -120,9 +126,11 @@ pub fn turn_now(messages: &[TimelineMessage]) -> TurnNow {
             .iter()
             .find_map(|row| {
                 let status = row.status.as_ref().filter(|status| !status.usage_limited)?;
+                let by_person = status.reason.as_deref() == Some(STOPPED_BY_PERSON);
                 Some(TurnNow::Stopped(StoppedTurn {
                     turn_id: turn.to_string(),
-                    reason: status.reason.clone(),
+                    reason: status.reason.clone().filter(|_| !by_person),
+                    by_person,
                     ended_at: row.turn_ended_at.clone(),
                     retry: retry_prompt(prompt),
                 }))
@@ -323,6 +331,18 @@ mod tests {
 
     fn now(events: &[SessionEventRecord]) -> TurnNow {
         turn_now(&project_session(events, "s"))
+    }
+
+    #[test]
+    fn a_turn_the_person_stopped_has_nothing_wrong_to_tell() {
+        let ended = |reason| {
+            let events = [started(1, "t1", "oi"), aborted(2, "t1", reason)];
+            now(&events).stopped().cloned().unwrap()
+        };
+        let stopped = ended(STOPPED_BY_PERSON);
+        assert!(stopped.by_person && stopped.reason.is_none());
+        let crashed = ended("provider crashed");
+        assert!(!crashed.by_person && crashed.reason.is_some());
     }
 
     #[test]
