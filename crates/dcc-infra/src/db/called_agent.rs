@@ -3,10 +3,10 @@
 //! lives on this machine. The agent comes with the call, as it is set at
 //! that moment, so its conversation here runs with its role, model and
 //! tools; it keeps its id, which is how the app finds its conversation
-//! again. It is not of this computer's team: no list shows it.
+//! again. It is not of this computer's team: no list shows it. An agent
+//! that lives here is this computer's: a call never writes over it.
 
 use super::*;
-use dcc_core::domain::agent_guide::GUIDE_PRESET;
 use dcc_core::domain::called_agent::CalledAgent;
 
 pub(super) const VISITING_COLUMN: (&str, &str) = ("visiting", "INTEGER NOT NULL DEFAULT 0");
@@ -23,9 +23,10 @@ fn json_list(list: &[String]) -> Result<Option<String>> {
 }
 
 impl SqliteSessionRepo {
-    /// Takes the called agent as it is now. Ids are unique but for the
-    /// Coordinator's, the same on every computer: this one's own stays as
-    /// the person set it here.
+    /// Takes the called agent as it is now. The same id may live on both
+    /// computers (every Coordinator has one id): the one that lives here
+    /// stays as the person set it here. One deleted here comes back as a
+    /// visitor, not to the team.
     pub fn receive_called_agent(&self, called: &CalledAgent) -> Result<()> {
         let id = called.id.trim();
         if id.is_empty() {
@@ -58,9 +59,9 @@ impl SqliteSessionRepo {
                 tool_access_json = excluded.tool_access_json,
                 paths_json = excluded.paths_json, skills_json = excluded.skills_json,
                 updated_at = excluded.updated_at,
-                visiting = MAX(dcc_agents.visiting, dcc_agents.deleted_at IS NOT NULL),
+                visiting = 1,
                 deleted_at = NULL
-             WHERE dcc_agents.visiting = 1 OR dcc_agents.preset IS NOT ?19",
+             WHERE dcc_agents.visiting = 1 OR dcc_agents.deleted_at IS NOT NULL",
             params![
                 id,
                 draft.name,
@@ -80,7 +81,6 @@ impl SqliteSessionRepo {
                 paths,
                 skills,
                 now,
-                GUIDE_PRESET,
             ],
         )
         .map_err(repository_error)?;
@@ -128,5 +128,31 @@ mod tests {
         );
         assert!(team.iter().all(|agent| agent.id != "mac-rev"));
         assert!(repo.receive_called_agent(&called(" ", "x", "")).is_err());
+    }
+
+    #[test]
+    fn a_call_never_writes_over_an_agent_that_lives_here() {
+        let repo = SqliteSessionRepo::from_connection(Arc::new(Mutex::new(
+            Connection::open_in_memory().unwrap(),
+        )))
+        .unwrap();
+        let team = || {
+            repo.list_resident_agents(&ReviewerPresetText::default())
+                .unwrap()
+        };
+        let own = team().remove(0);
+        repo.receive_called_agent(&called(&own.id, "Do Mac", "do Mac"))
+            .unwrap();
+        assert_eq!(team(), vec![own.clone()]);
+
+        // Deleted here, it comes back as a visitor, and this computer makes
+        // a Reviewer of its own.
+        repo.delete_resident_agent(&own.id).unwrap();
+        repo.receive_called_agent(&called(&own.id, "Do Mac", "do Mac"))
+            .unwrap();
+        let visitor = repo.load_resident_agent(&own.id).unwrap().unwrap();
+        assert_eq!(visitor.name, "Do Mac");
+        assert!(team().iter().all(|agent| agent.id != own.id));
+        assert_eq!(team().len(), 1);
     }
 }

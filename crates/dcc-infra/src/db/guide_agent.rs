@@ -2,14 +2,18 @@
 //! app makes it when it starts, makes it again after a deletion, and turns
 //! the Guide it replaces into it once (its name and its face, when the
 //! person never renamed it). Not when the database opens: every reader
-//! beside the app opens it too, and a read should write nothing.
+//! beside the app opens it too, and a read should write nothing. The
+//! Reviewer is made there with it, once: deleted, it stays deleted.
 
 use super::*;
+use dcc_core::domain::agent::ReviewerPresetText;
 use dcc_core::domain::agent_guide::{GUIDE_NAME, GUIDE_PRESET, OLD_GUIDE_NAME, guide_draft};
 
 /// Its row's id: the same everywhere, so two processes opening the database
 /// at once make one Coordinator.
 const GUIDE_ID: &str = "dcc-guide";
+/// The Reviewer's first name, in the Coordinator's language.
+const REVIEWER_NAME: &str = "Revisor";
 
 /// Makes the Coordinator when no row of it exists, brings a deleted one
 /// back, and renames the Guide it replaces.
@@ -73,8 +77,18 @@ fn seed_guide(conn: &rusqlite::Connection) -> Result<()> {
 }
 
 impl SqliteSessionRepo {
-    /// The app starting: the Coordinator is on the team.
-    pub fn ensure_guide(&self) -> Result<()> {
+    /// This computer's DCC starting, with or without a screen: the
+    /// Coordinator is on its team, and its own Reviewer the first time.
+    pub fn ensure_house_team(&self) -> Result<()> {
+        self.ensure_guide()?;
+        self.list_resident_agents(&ReviewerPresetText {
+            name: REVIEWER_NAME.to_string(),
+            ..ReviewerPresetText::default()
+        })
+        .map(|_| ())
+    }
+
+    fn ensure_guide(&self) -> Result<()> {
         let conn = self
             .conn
             .lock()
@@ -86,7 +100,6 @@ impl SqliteSessionRepo {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dcc_core::domain::agent::ReviewerPresetText;
     use dcc_core::domain::agent_guide::GUIDE_ROLE;
 
     #[test]
@@ -130,6 +143,27 @@ mod tests {
         assert!(repo.delete_resident_agent(&coordinator.id).unwrap());
         repo.ensure_guide().unwrap();
         assert!(repo.load_resident_agent(&coordinator.id).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_new_computer_gets_its_own_coordinator_and_reviewer_once() {
+        let repo = SqliteSessionRepo::from_connection(Arc::new(Mutex::new(
+            Connection::open_in_memory().unwrap(),
+        )))
+        .unwrap();
+        let team = || {
+            repo.list_stored_resident_agents(&ReviewerPresetText::default())
+                .unwrap()
+        };
+        repo.ensure_house_team().unwrap();
+        repo.ensure_house_team().unwrap();
+        let made = team();
+        let names: Vec<_> = made.iter().map(|agent| agent.name.as_str()).collect();
+        assert_eq!(names, ["Coordenador", "Revisor"]);
+        // The person deleted the Reviewer: it does not come back.
+        repo.delete_resident_agent(&made[1].id).unwrap();
+        repo.ensure_house_team().unwrap();
+        assert_eq!(team().len(), 1);
     }
 
     #[test]

@@ -11,7 +11,6 @@ pub mod agent_memory;
 pub mod agent_mentions;
 pub mod agent_changes;
 pub mod agent_proposals;
-pub mod guide;
 pub mod agent_reactions;
 pub mod agent_replies;
 pub mod agent_triggers;

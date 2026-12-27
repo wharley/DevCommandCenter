@@ -93,6 +93,10 @@ fn the_host_boots_and_serves_the_api() {
     let snapshot = get(port, "/api/v1/menu-bar", Some(key)).unwrap();
     assert!(snapshot.starts_with("HTTP/1.1 200"), "{snapshot}");
     assert!(snapshot.contains("\"tasks\":[]"), "{snapshot}");
+    // With no app beside it, as on a paired machine: its own team is there.
+    let team = get(port, "/api/v1/mobile/agents", Some(key)).unwrap();
+    assert!(team.contains("Coordenador"), "{team}");
+    assert!(team.contains("Revisor"), "{team}");
     eprintln!("daemon: {:?}", host.daemon.as_ref().map(|info| info.pid));
     host.shutdown();
     if let Ok(info) = &host.daemon {

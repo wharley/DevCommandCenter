@@ -272,6 +272,14 @@ impl Host {
                     backend = backend.with_desktop_shortcuts(shortcuts);
                 }
                 backend.attach_agent_requests(Arc::new(agent_requests.clone()));
+                if !plugin {
+                    // Before anyone reads the team: this computer's own.
+                    if let Err(error) = dcc_infra::db::SqliteSessionRepo::open(&db_path)
+                        .and_then(|sessions| sessions.ensure_house_team())
+                    {
+                        eprintln!("[DCC] the team could not be made: {error}");
+                    }
+                }
                 match http::serve(backend, db_path.clone(), events.clone(), plugin) {
                     Some((server, remote)) => (Some(server), remote),
                     None => (None, None),

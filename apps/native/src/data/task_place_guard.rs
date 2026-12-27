@@ -70,7 +70,6 @@ const THIS_MACS: &[(&str, &[&str])] = &[
         "this Mac's team: its agents, their own conversations and routines",
         &[
             "data/agent_replies.rs",
-            "data/guide.rs",
             "data/routines.rs",
             "data/team_room.rs",
             "data/team_room_poll.rs",
