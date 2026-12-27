@@ -60,7 +60,13 @@ impl Sidebar {
             .try_global::<crate::data::check_ins::CheckIns>()
             .map_or(0, |checks| checks.unread());
         // A reply an agent proposed waits on the person to send it.
-        let replies = self.replies_waiting;
+        let there: usize = self
+            .machine_teams()
+            .iter()
+            .filter(|team| team.reach != crate::data::machine_lists::Reach::Away)
+            .map(|team| crate::data::machine_care::replies_on(Some(&team.machine), cx).len())
+            .sum();
+        let replies = self.replies_waiting + there;
         (count + checks + replies, waiting || replies > 0)
     }
 

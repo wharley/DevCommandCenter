@@ -10,6 +10,8 @@
 pub mod auto_send;
 pub mod brake;
 pub mod ceiling;
+pub mod change;
+pub mod grants;
 pub mod grants_check;
 pub mod quiet;
 pub mod task_limit;
@@ -17,6 +19,8 @@ pub mod task_limit;
 pub use auto_send::{AutoSend, ReviewSend, MAX_DELIVER_NOTE};
 pub use brake::UNATTENDED_LIMIT;
 pub use ceiling::CEILING_CHOICES;
+pub use change::TriggerChange;
+pub use grants::apply_grants;
 pub use quiet::{QuietHours, QUIET_CHOICES};
 
 use std::collections::BTreeMap;

@@ -1,6 +1,6 @@
 //! A resident agent's own conversation for its page: its home folder,
 //! made the first time the team room writes to it (`agent_conversation`).
-//! Local only: the relay never forwards `/api/v1/agents/`.
+//! The phone never has it: the relay does not forward `/api/v1/agents/`.
 use super::*;
 use dcc_tauri::commands::agent_conversation::agent_home_with_state;
 

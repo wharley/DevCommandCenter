@@ -95,7 +95,10 @@ fn parse(value: serde_json::Value) -> Result<AgentMemory, ApiError> {
 
 impl DesktopApi {
     fn memory_path(agent_id: &str) -> String {
-        format!("/api/v1/agents/{}/memory", encode(agent_id))
+        format!(
+            "/api/v1/agents/{}/memory",
+            encode(super::agent_place::own(agent_id))
+        )
     }
 
     pub fn agent_memory(&self, agent_id: &str) -> Result<AgentMemory, ApiError> {

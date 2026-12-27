@@ -179,6 +179,7 @@ pub struct Sidebar {
     /// the sidebar redraws only when their number changes).
     replies_waiting: usize,
     _replies: gpui::Subscription,
+    _machine_care: gpui::Subscription,
     /// The conversation on screen, when the task has several.
     selected_session_id: Option<String>,
     /// Skills and instruction files the open task's agents get (footer badge).
@@ -264,6 +265,8 @@ impl Sidebar {
                 },
             ),
             replies_waiting: 0,
+            _machine_care: cx
+                .observe_global::<crate::data::machine_care::MachineCare>(|_, cx| cx.notify()),
             _replies: cx.observe_global::<crate::data::agent_replies::Replies>(|sidebar, cx| {
                 let waiting = cx
                     .global::<crate::data::agent_replies::Replies>()
@@ -477,6 +480,7 @@ impl Sidebar {
         }
         self.state.data = data;
         crate::data::team::Team::sync(&self.state.data.agents, cx);
+        crate::data::machine_care::sync(&self.state.data.machine_teams, cx);
         let turns = crate::data::lsp::turns::turns_of(&self.state.data);
         crate::data::lsp::turns::turn_checks(cx).update(cx, |checks, cx| checks.observe(turns, cx));
         self.state.now_ms = time::now_ms();

@@ -1,6 +1,6 @@
 //! "Remover" on a watch from the agent's page (`agent_watch`). The agent
 //! asks for watches itself with `dcc_watch`; the app reads them from the
-//! database. Local only: the relay never forwards `/api/v1/agents/`.
+//! database. The phone never has it: the relay does not forward `/api/v1/agents/`.
 use super::*;
 
 pub(super) async fn delete(

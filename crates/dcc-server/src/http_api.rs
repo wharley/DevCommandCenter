@@ -57,6 +57,7 @@ use tower_http::trace::TraceLayer;
 use uuid::Uuid;
 
 pub(crate) mod agent_clock;
+mod agent_care;
 mod agent_watch_clock;
 mod agent_watches;
 mod agent_task_ask;
@@ -1470,6 +1471,7 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .merge(lsp_remote::routes())
         .merge(task_conversation::routes())
         .merge(task_list::routes())
+        .merge(agent_care::routes())
         .merge(room_facts::routes())
         .merge(task_origin::routes())
         .merge(session_text_search::routes())

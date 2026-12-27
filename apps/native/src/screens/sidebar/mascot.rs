@@ -9,19 +9,14 @@ use gpui::{App, Context, Task};
 
 use super::Sidebar;
 use crate::agent::{MascotBlink, Mood};
-use crate::data::agent_triggers::AgentTriggers;
 use crate::data::agents::{AgentRecord, AgentState};
+use crate::data::machine_care::any_trigger_on;
 use crate::data::pr_review_jobs::{JobStatus, PrReviewJob};
 
 /// Between blinks.
 const BLINK_EVERY: Duration = Duration::from_millis(4500);
 /// How long the eyes stay shut.
 const BLINK_FOR: Duration = Duration::from_millis(160);
-
-fn watching(agent: &AgentRecord, cx: &App) -> bool {
-    cx.try_global::<AgentTriggers>()
-        .is_some_and(|triggers| triggers.any_on(&agent.id))
-}
 
 /// The mood of `agent` in `state`: watching with a trigger on, reading
 /// while its only work is a pull request review.
@@ -39,7 +34,11 @@ pub fn agent_mood(
         .sessions
         .iter()
         .any(|session| session.state == AgentState::Working);
-    Mood::of(state, watching(agent, cx), reviewing && !session_working)
+    Mood::of(
+        state,
+        any_trigger_on(&agent.id, cx),
+        reviewing && !session_working,
+    )
 }
 
 impl Sidebar {

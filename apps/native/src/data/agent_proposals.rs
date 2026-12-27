@@ -6,6 +6,7 @@
 use dcc_core::domain::agent_proposal::AgentProposal;
 use serde_json::{Value, json};
 
+use super::agent_place::own;
 use super::agents::AgentRecord;
 use super::desktop_api::{ApiError, DesktopApi, encode};
 
@@ -15,7 +16,7 @@ impl DesktopApi {
         let value = self.post(
             &format!(
                 "/api/v1/agents/{}/proposals/{}/accept",
-                encode(&proposal.agent_id),
+                encode(own(&proposal.agent_id)),
                 encode(&proposal.id)
             ),
             &json!({}),
@@ -31,7 +32,7 @@ impl DesktopApi {
         self.post(
             &format!(
                 "/api/v1/agents/{}/proposals/{}/dismiss",
-                encode(&proposal.agent_id),
+                encode(own(&proposal.agent_id)),
                 encode(&proposal.id)
             ),
             &json!({}),

@@ -80,16 +80,15 @@ impl TeamRoom {
         agents: &[AgentRecord],
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let Some(triggers) = cx.try_global::<crate::data::agent_triggers::AgentTriggers>() else {
-            return Vec::new();
-        };
+        use crate::data::machine_care::triggers_of;
         let now = chrono::Utc::now();
         let held: Vec<AgentRecord> = agents
             .iter()
             .filter(|agent| {
                 self.shows(&agent.id)
-                    && triggers.any_on(&agent.id)
-                    && triggers.at_ceiling(&agent.id, now)
+                    && triggers_of(&agent.id, cx).is_some_and(|(triggers, id)| {
+                        triggers.any_on(id) && triggers.at_ceiling(id, now)
+                    })
             })
             .cloned()
             .collect();
@@ -115,8 +114,8 @@ impl TeamRoom {
                             "agents.room.ceiling",
                             &Args::default().with("agent", agent.name.clone()).with(
                                 "count",
-                                triggers
-                                    .daily_ceiling(&agent.id)
+                                triggers_of(&agent.id, cx)
+                                    .and_then(|(triggers, id)| triggers.daily_ceiling(id))
                                     .unwrap_or_default()
                                     .to_string(),
                             ),

@@ -5,12 +5,14 @@
 //! than one waiting, "Aplicar todos" answers them together.
 
 use dcc_core::domain::agent_change::{AgentChange, Change};
+use dcc_tauri::agent_triggers::TriggerChange;
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
 
-use super::editor_projects::project_options;
 use super::room::TeamRoom;
 use crate::agent::AgentAvatarView;
+use crate::data::agent_place::same_computer;
 use crate::data::agents::AgentRecord;
+use crate::data::machine_care::{of_machine, runs_there};
 use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
 use crate::ui::{Button, ButtonSize, ButtonVariant, Toaster};
@@ -54,12 +56,41 @@ pub(super) fn lines(
     lines
 }
 
+/// Whether a machine's DCC does what `change` grants: sending and
+/// delivering without asking, and the other triggers, still leave by this
+/// app's window.
+fn works_on_a_machine(change: &Change) -> bool {
+    match change {
+        Change::Projects { .. } => true,
+        Change::Grants {
+            review,
+            review_projects,
+            deliver,
+            deliver_projects,
+            fix_in_task,
+            triggers,
+            ..
+        } => {
+            review.is_none()
+                && review_projects.is_none()
+                && deliver.is_none()
+                && deliver_projects.is_none()
+                && fix_in_task.is_none()
+                && triggers.iter().all(|switch| runs_there(switch.trigger))
+        }
+    }
+}
+
 impl TeamRoom {
     /// The changes still waiting, not answered in this room just now.
     fn waiting_adjusts(&self, cx: &gpui::App) -> Vec<AgentChange> {
-        self.sidebar
-            .read(cx)
-            .agent_changes()
+        let waiting = match self.place.as_deref() {
+            None => self.sidebar.read(cx).agent_changes(),
+            Some(machine) => {
+                of_machine(machine, cx).map_or(&[][..], |care| care.changes.as_slice())
+            }
+        };
+        waiting
             .iter()
             .filter(|change| !self.answered_proposals.contains(&change.id))
             .filter(|change| self.shows(&change.agent_id))
@@ -73,15 +104,30 @@ impl TeamRoom {
             Toaster::error(cx.t("native.desktopClosed"), cx);
             return;
         };
+        // What a machine's DCC does not do by itself yet is not promised.
+        let mut changes = changes;
+        if apply && !self.is_here() {
+            let asked = changes.len();
+            changes.retain(|change| works_on_a_machine(&change.change));
+            if changes.len() < asked {
+                Toaster::info(cx.t("agents.computers.grantHereOnly"), cx);
+            }
+            if changes.is_empty() {
+                return;
+            }
+        }
         for change in &changes {
             self.answered_proposals.push(change.id.clone());
         }
         // What goes without asking is written here, by the app, on this
-        // click; the desktop is only told the card was answered.
-        if apply && cx.has_global::<crate::data::agent_triggers::AgentTriggers>() {
+        // click; the desktop is only told the card was answered. A machine
+        // writes its own, on the same click.
+        let there = !self.is_here();
+        if apply && self.is_here() && cx.has_global::<crate::data::agent_triggers::AgentTriggers>()
+        {
             for change in changes.iter().filter(|change| change.change.is_grant()) {
                 cx.update_global::<crate::data::agent_triggers::AgentTriggers, _>(|triggers, _| {
-                    super::room_grant::apply_grants(&change.change, triggers)
+                    dcc_tauri::agent_triggers::apply_grants(&change.change, triggers)
                 });
             }
         }
@@ -93,8 +139,15 @@ impl TeamRoom {
                 .spawn(async move {
                     let mut failed = Vec::new();
                     for change in &sent {
-                        let done = if apply && !change.change.is_grant() {
+                        let grant = change.change.is_grant();
+                        let done = if apply && !grant {
                             api.accept_agent_change(change)
+                        } else if apply && there {
+                            let written = TriggerChange::Grant {
+                                change: change.change.clone(),
+                            };
+                            api.change_triggers(change.change.about(), &written)
+                                .and_then(|()| api.dismiss_agent_change(change))
                         } else {
                             api.dismiss_agent_change(change)
                         };
@@ -102,6 +155,7 @@ impl TeamRoom {
                             failed.push((change.id.clone(), error.to_string()));
                         }
                     }
+                    api.read_back();
                     failed
                 })
                 .await;
@@ -129,7 +183,7 @@ impl TeamRoom {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let colors = cx.theme().colors.clone();
-        let projects = project_options(self.sidebar.read(cx).projects());
+        let projects = self.project_names(cx);
         let project = |id: &str| {
             projects
                 .iter()
@@ -179,7 +233,7 @@ impl TeamRoom {
             };
             let about = agents
                 .iter()
-                .find(|agent| agent.id == waiting.change.about());
+                .find(|agent| agent.id == same_computer(&waiting.agent_id, waiting.change.about()));
             let about_name = about.map_or_else(String::new, |agent| agent.name.clone());
             let title = match &waiting.change {
                 Change::Projects { .. } => cx.t_with(

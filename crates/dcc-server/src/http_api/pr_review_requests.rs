@@ -1,6 +1,6 @@
 //! The app took a pull request an agent asked it to review
-//! (`dcc_review_pull_request`) and runs the hub's review now. Local only:
-//! the relay never forwards `/api/v1/agents/`.
+//! (`dcc_review_pull_request`) and runs the hub's review now. The phone never has it: the
+//! relay does not forward `/api/v1/agents/`.
 use super::*;
 
 pub(super) async fn taken(

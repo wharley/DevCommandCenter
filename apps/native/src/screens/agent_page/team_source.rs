@@ -7,6 +7,7 @@ use gpui::{App, Context};
 
 use super::AgentPage;
 use super::room::TeamRoom;
+use super::team_foot::TeamOnScreen;
 use crate::data::agent_place::machine_of;
 use crate::data::agents::AgentRecord;
 use crate::data::desktop_api::DesktopApi;
@@ -44,6 +45,10 @@ impl AgentPage {
         self.room = self.rooms.remove(&place);
         self.scope.set(place.clone());
         self.place = place;
+        let shown = self
+            .machine(cx)
+            .map(|team| (team.machine.clone(), team.name.clone()));
+        cx.set_global(TeamOnScreen(shown));
         self.editor = None;
         self.info.shown = [0, 0];
         self.connectors_on = None;
@@ -95,8 +100,19 @@ impl TeamRoom {
         self.sidebar.read(cx).machine_team(self.place.as_deref()?)
     }
 
-    /// Whether this computer's own part of the team shows here: its
-    /// triggers, routines, limits, proposals and check-ins.
+    /// The projects of this room's computer, as its agents name them.
+    pub(super) fn project_names(&self, cx: &App) -> Vec<(String, String)> {
+        match self.place.is_some() {
+            true => self
+                .machine(cx)
+                .map(|team| team.projects.clone())
+                .unwrap_or_default(),
+            false => super::editor_projects::project_options(self.sidebar.read(cx).projects()),
+        }
+    }
+
+    /// Whether this room is on this computer: what only its window does
+    /// (check-ins, projects that arrive, what leaves without asking).
     pub(super) fn is_here(&self) -> bool {
         self.place.is_none()
     }

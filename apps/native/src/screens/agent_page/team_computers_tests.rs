@@ -16,6 +16,7 @@ use crate::data::team_room::{HomeFeed, RoomLine, Speaker};
 use crate::test_support::{desktop_done, fake_desktop_routes};
 use dcc_core::domain::agent_conversation::home_project_id;
 use dcc_core::domain::agent_guide::GUIDE_PRESET;
+use dcc_server::team_care::TeamCare;
 
 const VPS: &str = "vps";
 const GUIDE: &str = "dcc-guide";
@@ -46,6 +47,8 @@ fn team(reach: Reach, agents: Option<Vec<AgentRecord>>) -> MachineTeam {
         read_at: (reach == Reach::Away)
             .then(|| (chrono::Utc::now() - chrono::Duration::minutes(12)).to_rfc3339()),
         agents,
+        care: Some(TeamCare::default()),
+        ..MachineTeam::default()
     }
 }
 
@@ -127,10 +130,10 @@ fn each_computer_has_its_own_team_and_conversation(cx: &mut TestAppContext) {
         let shown = page.room_on_screen(cx).unwrap();
         assert!(shown.shows(THERE) && !shown.shows(GUIDE));
     });
-    // Nothing of an agent there is changed from here.
-    assert!(cx.debug_bounds("team-new-agent").is_none());
-    assert!(cx.debug_bounds("room-runs-on").is_none());
-    assert!(cx.debug_bounds("room-machine-engine").is_some());
+    // Its agents are made and changed from here.
+    assert!(cx.debug_bounds("team-new-agent").is_some());
+    assert!(cx.debug_bounds("room-runs-on").is_some());
+    assert!(cx.debug_bounds("room-machine-engine").is_none());
 
     // Back: the draft is where it was.
     click("team-computer-0", cx);
@@ -307,6 +310,9 @@ fn team_pictures() {
         ("lista", Some(VPS), Reach::Online, "VPS Exemplo"),
         ("ponto", None, Reach::Online, "VPS Exemplo"),
         ("fora", Some(VPS), Reach::Away, LONG),
+        ("novo", Some(VPS), Reach::Online, "VPS Exemplo"),
+        ("novo-longo", Some(VPS), Reach::Online, LONG),
+        ("ficha", Some(VPS), Reach::Online, "VPS Exemplo"),
     ] {
         for dark in [false, true] {
             let mut cx = gpui::HeadlessAppContext::with_platform(
@@ -365,9 +371,18 @@ fn team_pictures() {
             ];
             let mut machine = team(reach, Some(there));
             machine.name = name.into();
+            machine.projects = vec![("checkout".into(), "Checkout".into())];
+            let mut machines = vec![machine];
+            if shot.starts_with("novo") {
+                machines.push(MachineTeam {
+                    machine: "casa".into(),
+                    name: "Servidor de casa".into(),
+                    ..team(Reach::Away, None)
+                });
+            }
             let data = SidebarData {
                 agents: here,
-                machine_teams: vec![machine],
+                machine_teams: machines,
                 projects: vec![Project {
                     id: "r".into(),
                     root_path: "/checkout".into(),
@@ -391,8 +406,13 @@ fn team_pictures() {
             };
             let dir = tempfile::tempdir().unwrap();
             let seen = dir.path().join("seen.json");
+            let height = if shot.starts_with("novo") {
+                1000.0
+            } else {
+                620.0
+            };
             let window = cx
-                .open_window(size(px(1000.0), px(620.0)), move |window, cx| {
+                .open_window(size(px(1000.0), px(height)), move |window, cx| {
                     let sidebar = cx.new(|cx| {
                         crate::screens::sidebar::Sidebar::new(false, false, false, seen, cx)
                     });
@@ -447,6 +467,23 @@ fn team_pictures() {
             })
             .unwrap();
             for _ in 0..2 {
+                cx.update_window(window.into(), |_, window, _| window.refresh())
+                    .unwrap();
+                cx.run_until_parked();
+            }
+            if shot.starts_with("novo") || shot == "ficha" {
+                cx.update_window(window.into(), |_, window, cx| {
+                    window.root::<AgentPage>().flatten().unwrap().update(
+                        cx,
+                        |page, cx| match shot {
+                            "ficha" => page.open_sheet("dev@vps".into(), window, cx),
+                            _ => page.open_new_agent(window, cx),
+                        },
+                    );
+                    window.refresh();
+                })
+                .unwrap();
+                cx.run_until_parked();
                 cx.update_window(window.into(), |_, window, _| window.refresh())
                     .unwrap();
                 cx.run_until_parked();

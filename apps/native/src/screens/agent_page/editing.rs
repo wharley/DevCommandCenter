@@ -4,12 +4,13 @@
 
 use gpui::{AppContext, Context, Window};
 
-use super::{
-    AgentPage, agent_sheet, editor, editor_chain, editor_projects, editor_role, editor_sheet,
-};
+use super::editor_place::{Computer, Kit, Ready};
+use super::{AgentPage, agent_sheet, editor, editor_role, editor_sheet};
 use dcc_core::domain::agent_guide::GUIDE_PRESET;
 use dcc_core::domain::agent_proposal::AgentProposal;
+use dcc_core::domain::provider::ProviderDescriptor;
 
+use crate::data::agent_place::machine_of;
 use crate::data::agent_proposals::draft_record;
 use crate::data::agents::AgentRecord;
 
@@ -22,11 +23,10 @@ impl AgentPage {
         }
     }
 
-    /// "Novo agente": the editor on a blank agent of the person's.
+    /// "Novo agente": the editor on a blank agent of the person's, to live
+    /// on the computer on screen unless another is picked.
     pub(crate) fn open_new_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // It is made on this computer.
-        self.set_place(None, cx);
-        self.edit(editor_role::blank_agent(), window, cx);
+        self.edit_on(editor_role::blank_agent(), self.place.clone(), window, cx);
     }
 
     /// "Editar antes" on an agent proposed: the editor filled with it; once
@@ -38,68 +38,88 @@ impl AgentPage {
         cx: &mut Context<Self>,
     ) {
         self.room_open = false;
-        self.edit(draft_record(&proposal), window, cx);
+        // On the computer of who proposed it: its projects are named there.
+        let machine = machine_of(&proposal.agent_id).map(str::to_string);
+        self.edit_on(draft_record(&proposal), machine, window, cx);
         self.editing_proposal = Some(proposal);
     }
 
+    /// The sheet on an agent of the team.
     pub(super) fn edit(&mut self, agent: AgentRecord, window: &mut Window, cx: &mut Context<Self>) {
+        let machine = machine_of(&agent.id).map(str::to_string);
+        self.edit_on(agent, machine, window, cx);
+    }
+
+    fn edit_on(
+        &mut self,
+        agent: AgentRecord,
+        machine: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.editing_proposal = None;
-        let catalog = self
-            .composer
-            .read(cx)
-            .catalog
-            .as_deref()
-            .cloned()
-            .unwrap_or_default();
-        let options = editor_projects::project_options(self.sidebar.read(cx).projects());
-        // The skills of the projects it works in (every one when it works
-        // in all of them), to pin.
-        let roots: Vec<String> = self
-            .sidebar
-            .read(cx)
-            .projects()
-            .iter()
-            .filter(|project| agent.works_in(&project.project_id))
-            .map(|project| project.root_path.clone())
-            .collect();
-        let skills = if cfg!(test) {
-            Vec::new()
-        } else {
-            editor_sheet::skill_options(&roots)
+        let new = agent.id.is_empty();
+        let composer = self.composer.read(cx);
+        let catalog = composer.catalog.as_deref().cloned().unwrap_or_default();
+        // A task being written for a machine: that catalog is the machine's.
+        let ours = composer.machine().is_none();
+        let computers = self.computers(cx);
+        // A machine that cannot take a new agent now leaves it to this one.
+        let machine = machine.filter(|machine| {
+            computers.iter().any(|computer| {
+                computer.machine.as_ref() == Some(machine) && (!new || computer.ready == Ready::Yes)
+            })
+        });
+        let start = |place: &Option<String>| {
+            computers
+                .iter()
+                .find(|computer| computer.machine == *place)
+                .cloned()
+                .unwrap_or_default()
         };
-        // "Novo agente" fills its folders from the template (`editor_paths`):
-        // the scan of each project, read once here.
-        let folders = if cfg!(test) || !agent.id.is_empty() {
-            Vec::new()
-        } else {
-            let mut seen: Vec<(String, dcc_core::domain::agent_suggestions::ProjectFolders)> =
-                Vec::new();
-            for project in self.sidebar.read(cx).projects() {
-                if !seen.iter().any(|(id, _)| *id == project.project_id) {
-                    seen.push((
-                        project.project_id.clone(),
-                        crate::data::team_arrival::scan_folders(std::path::Path::new(
-                            &project.root_path,
-                        )),
-                    ));
-                }
-            }
-            seen
-        };
-        let teammates = editor_chain::callable(self.team(cx), &agent.id);
-        // A new agent starts on the model the composer has now, as its own.
         let mut agent = agent;
-        if agent.id.is_empty() && agent.provider_id.is_none() {
-            let session = &self.composer.read(cx).session;
-            agent.provider_id = session.provider_id.clone();
-            agent.model = session.model.clone();
+        let kit = match &machine {
+            Some(id) => {
+                // Its projects as its own computer names them.
+                if let Some(team) = self.sidebar.read(cx).machine_team(id).filter(|_| !new) {
+                    agent = team.own_record(&agent);
+                }
+                start(&machine).blank_kit(&catalog)
+            }
+            None => self.kit_here(&agent, start(&None), &catalog, ours, cx),
+        };
+        let teammates = kit
+            .teammates
+            .into_iter()
+            .filter(|(id, ..)| *id != agent.id)
+            .collect();
+        // A new agent starts on the model the composer has now (a
+        // machine's, on its Coordinator's), as its own.
+        if new && agent.provider_id.is_none() {
+            (agent.provider_id, agent.model) = (kit.picked.provider_id, kit.picked.model);
         }
+        let here = (new && machine.is_some()).then(|| {
+            self.kit_here(
+                &editor_role::blank_agent(),
+                start(&None),
+                &catalog,
+                ours,
+                cx,
+            )
+        });
         let editor = cx.new(|cx| {
-            editor::AgentEditor::new(agent, catalog, window, cx)
-                .with_projects(options)
+            let mut editor = editor::AgentEditor::new(agent, kit.catalog, window, cx)
+                .with_computers(computers, here)
+                .with_projects(kit.projects)
                 .with_teammates(teammates)
-                .with_skill_options(skills)
-                .with_project_folders(folders)
+                .with_skill_options(kit.skills)
+                .with_project_folders(kit.folders);
+            if new {
+                editor.starts_on(machine, cx);
+            }
+            editor.home.read = kit.read;
+            editor.read_home(cx);
+            editor
         });
         let events = cx.subscribe(&editor, |page, _, event, cx| match event {
             editor::EditorEvent::Closed => {
@@ -130,6 +150,45 @@ impl AgentPage {
         cx.notify();
     }
 
+    /// What the form picks from on this computer.
+    fn kit_here(
+        &self,
+        agent: &AgentRecord,
+        computer: Computer,
+        catalog: &[ProviderDescriptor],
+        ours: bool,
+        cx: &Context<Self>,
+    ) -> Kit {
+        let projects = self.sidebar.read(cx).projects();
+        // The skills of the projects it works in (every one when it works
+        // in all of them), to pin.
+        let roots: Vec<String> = projects
+            .iter()
+            .filter(|project| agent.works_in(&project.project_id))
+            .map(|project| project.root_path.clone())
+            .collect();
+        let mut kit = computer.blank_kit(catalog);
+        kit.read = ours;
+        kit.accounts = crate::data::account_selection::known().unwrap_or_default();
+        if cfg!(test) {
+            return kit;
+        }
+        kit.skills = editor_sheet::skill_options(&roots);
+        // "Novo agente" fills its folders from the template (`editor_paths`):
+        // the scan of each project, read once here.
+        for project in projects.iter().filter(|_| agent.id.is_empty()) {
+            if !kit.folders.iter().any(|(id, _)| *id == project.project_id) {
+                kit.folders.push((
+                    project.project_id.clone(),
+                    crate::data::team_arrival::scan_folders(std::path::Path::new(
+                        &project.root_path,
+                    )),
+                ));
+            }
+        }
+        kit
+    }
+
     /// The Coordinator's id: the page "Excluir agente" falls back on.
     fn coordinator_id(&self, cx: &Context<Self>) -> Option<String> {
         self.team(cx)
@@ -145,7 +204,9 @@ impl AgentPage {
         };
         cx.background_executor()
             .spawn(async move {
+                let api = api.of_agent(&proposal.agent_id);
                 let _ = api.dismiss_agent_proposal(&proposal);
+                api.read_back();
             })
             .detach();
     }

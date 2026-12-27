@@ -10,6 +10,7 @@ use dcc_core::domain::agent_guide::GUIDE_PRESET;
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
 
 use super::editor::{AgentEditor, EditorEvent};
+use crate::data::agent_place::own;
 use crate::data::desktop_api::{ApiError, DesktopApi, encode};
 use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
@@ -21,7 +22,7 @@ impl DesktopApi {
     /// "Excluir agente".
     pub fn delete_agent(&self, id: &str) -> Result<(), ApiError> {
         self.post(
-            &format!("/api/v1/agents/{}/delete", encode(id)),
+            &format!("/api/v1/agents/{}/delete", encode(own(id))),
             &serde_json::json!({}),
         )
         .map(|_| ())
@@ -132,7 +133,11 @@ impl AgentEditor {
         cx.spawn(async move |this, cx| {
             let deleted = cx
                 .background_executor()
-                .spawn(async move { api.delete_agent(&id) })
+                .spawn(async move {
+                    api.delete_agent(&id)?;
+                    api.read_back();
+                    Ok::<_, ApiError>(())
+                })
                 .await;
             let _ = this.update(cx, |editor, cx| {
                 editor.deleting = false;

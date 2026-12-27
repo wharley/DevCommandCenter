@@ -4,11 +4,12 @@
 //! for every agent (`data::agent_quiet`).
 
 use chrono::{Local, Timelike, Utc};
-use gpui::{AnyElement, BorrowAppContext, Context, SharedString, div, prelude::*, px};
+use dcc_tauri::agent_triggers::{AgentTriggers, TriggerChange};
+use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
 
 use super::AgentPage;
 use crate::data::agent_triggers::{QUIET_CHOICES, QuietHours};
-use crate::data::agent_triggers::AgentTriggers;
+use crate::data::machine_care::{change_triggers, triggers_of};
 use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
 use crate::ui::ToggleGroup;
@@ -41,11 +42,11 @@ fn label(quiet: QuietHours) -> SharedString {
 
 impl AgentPage {
     pub(super) fn wake_rows(&self, agent_id: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let Some(triggers) = cx.try_global::<AgentTriggers>() else {
+        let Some((triggers, id)) = triggers_of(agent_id, cx) else {
             return Vec::new();
         };
         let colors = cx.theme().colors.clone();
-        let next = next_wake(triggers, agent_id);
+        let next = next_wake(triggers, id);
         let current = triggers.quiet();
         let picked = match current {
             None => 0,
@@ -57,12 +58,12 @@ impl AgentPage {
         let mut labels: Vec<SharedString> = vec![cx.t("agents.triggers.quiet.off")];
         labels.extend(QUIET_CHOICES.iter().copied().map(label));
         let page = cx.entity().downgrade();
+        let (agent, api) = (agent_id.to_string(), self.api.clone());
         let group = ToggleGroup::new("agent-triggers-quiet", labels, Some(picked)).on_select(
             move |index, _, cx| {
                 let quiet = index.checked_sub(1).map(|index| QUIET_CHOICES[index]);
-                if cx.has_global::<AgentTriggers>() {
-                    cx.update_global::<AgentTriggers, _>(|triggers, _| triggers.set_quiet(quiet));
-                }
+                let change = TriggerChange::Quiet { hours: quiet };
+                change_triggers(&agent, change, api.clone(), cx);
                 let _ = page.update(cx, |_, cx| cx.notify());
             },
         );

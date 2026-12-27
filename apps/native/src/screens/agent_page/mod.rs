@@ -56,7 +56,10 @@ mod editor_look;
 mod editor_new;
 #[cfg(test)]
 mod editor_new_tests;
+#[cfg(test)]
+mod machine_cards_tests;
 mod editor_paths;
+mod editor_place;
 mod editor_projects;
 mod editor_role;
 mod editor_sheet;
@@ -188,7 +191,7 @@ mod runs_on_tests;
 mod spend;
 mod team;
 mod team_computer_cards;
-mod team_computers;
+pub(crate) mod team_computers;
 #[cfg(test)]
 mod team_computers_tests;
 pub(crate) mod team_foot;
@@ -279,7 +282,7 @@ pub struct AgentPage {
     pub(crate) card: agent_card::AgentCards,
     _sidebar: Subscription,
     /// Its mascot follows the blink and the triggers.
-    _mascot: [Subscription; 2],
+    _mascot: [Subscription; 3],
 }
 
 impl EventEmitter<AgentPageEvent> for AgentPage {}
@@ -327,6 +330,7 @@ impl AgentPage {
     ) -> Self {
         let observe = cx.observe(&sidebar, |page, _, cx| {
             page.follow_computers(cx);
+            page.follow_new_agent(cx);
             cx.notify()
         });
         let scope = crate::data::team_scope::TeamScope::load(
@@ -377,6 +381,7 @@ impl AgentPage {
                 cx.observe_global::<crate::data::agent_triggers::AgentTriggers>(|_, cx| {
                     cx.notify()
                 }),
+                cx.observe_global::<crate::data::machine_care::MachineCare>(|_, cx| cx.notify()),
             ],
         }
     }
@@ -398,7 +403,7 @@ impl AgentPage {
             self.agent_id = agent_id;
             self.editor = None;
         }
-        if let Some(memory) = self.memory.as_ref().filter(|_| self.place.is_none()) {
+        if let Some(memory) = &self.memory {
             let agent_id = self.agent_id.clone();
             memory.update(cx, |memory, cx| memory.show(&agent_id, cx));
         }
@@ -413,12 +418,20 @@ impl AgentPage {
             .clone();
         // An agent keeps a layer per project it works in.
         let sidebar = self.sidebar.read(cx);
-        let layers = sidebar
-            .agents()
+        let layers = self
+            .team(cx)
             .iter()
             .find(|agent| agent.id == self.agent_id)
             .map(|agent| {
-                editor_projects::project_options(sidebar.projects())
+                // As its own computer names them: a note goes back there.
+                let (agent, projects) = match self.machine(cx) {
+                    Some(team) => (team.own_record(agent), team.projects.clone()),
+                    None => (
+                        agent.clone(),
+                        editor_projects::project_options(sidebar.projects()),
+                    ),
+                };
+                projects
                     .into_iter()
                     .filter(|(id, _)| agent.works_in(id))
                     .collect()

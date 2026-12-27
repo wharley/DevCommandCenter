@@ -4,20 +4,22 @@
 //! proposed is a card with "Criar" / "Descartar"; and an agent the brake
 //! stopped (`agent_brake`) is a card with "Retomar".
 
-use chrono::Utc;
 use dcc_core::domain::agent_routine::{Routine, routine_request};
-use gpui::{AnyElement, BorrowAppContext, Context, FontWeight, SharedString, div, prelude::*, px};
+use dcc_tauri::agent_triggers::TriggerChange;
+use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
 
 use super::room::TeamRoom;
 use crate::agent::AgentAvatarView;
 use crate::data::agent_triggers::UNATTENDED_LIMIT;
-use crate::data::agent_triggers::AgentTriggers;
 use crate::data::agents::AgentRecord;
-use crate::data::routines::{Routines, schedule_label};
+use crate::data::machine_care::{
+    change_triggers, routines_of, run, show_routines, triggers_of,
+};
+use crate::data::routines::schedule_label;
 use crate::i18n::{Args, I18n, Locale, Translate};
 use crate::theme::ActiveTheme;
 use crate::theme::tailwind as tw;
-use crate::ui::{Button, ButtonSize, ButtonVariant, Icon, Toaster};
+use crate::ui::{Button, ButtonSize, ButtonVariant, Icon};
 
 impl TeamRoom {
     /// A routine's turn, as one line.
@@ -51,51 +53,31 @@ impl TeamRoom {
     }
 
     fn answer_proposal(&mut self, routine: &Routine, accept: bool, cx: &mut Context<Self>) {
-        let Some(api) = self.api.clone() else {
-            Toaster::error(cx.t("native.desktopClosed"), cx);
-            return;
-        };
         let (agent, id) = (routine.agent_id.clone(), routine.id.clone());
-        // Gone from the room at once; the clock reads the table again.
-        if cx.has_global::<Routines>() {
-            cx.update_global::<Routines, _>(|routines, _| {
-                if accept {
-                    for found in routines.list.iter_mut().filter(|found| found.id == id) {
-                        found.proposed = false;
-                        found.enabled = true;
-                    }
-                } else {
-                    routines.list.retain(|found| found.id != id);
+        // Gone from the room at once; its computer's list is read again.
+        show_routines(&agent, cx, |list| {
+            if accept {
+                for found in list.iter_mut().filter(|found| found.id == id) {
+                    found.proposed = false;
+                    found.enabled = true;
                 }
-            });
-        }
-        cx.spawn(async move |_, cx| {
-            let done = cx
-                .background_executor()
-                .spawn(async move {
-                    let answered = if accept {
-                        api.accept_routine(&agent, &id)
-                    } else {
-                        api.delete_routine(&agent, &id)
-                    };
-                    answered.map(|()| crate::data::routines::read())
-                })
-                .await;
-            let _ = cx.update(|cx| match done {
-                Ok(list) => cx.set_global(Routines { list }),
-                Err(error) => Toaster::error(error.to_string(), cx),
-            });
-        })
-        .detach();
+            } else {
+                list.retain(|found| found.id != id);
+            }
+        });
+        let there = agent.clone();
+        run(&agent, self.api.clone(), cx, move |api| {
+            if accept {
+                api.accept_routine(&there, &id)
+            } else {
+                api.delete_routine(&there, &id)
+            }
+        });
         cx.notify();
     }
 
     fn resume(&mut self, agent_id: &str, cx: &mut Context<Self>) {
-        if cx.has_global::<AgentTriggers>() {
-            cx.update_global::<AgentTriggers, _>(|triggers, _| {
-                triggers.attend(agent_id, Utc::now())
-            });
-        }
+        change_triggers(agent_id, TriggerChange::Attend, self.api.clone(), cx);
         cx.notify();
     }
 
@@ -128,10 +110,11 @@ impl TeamRoom {
     ) -> Vec<AnyElement> {
         let colors = cx.theme().colors.clone();
         let english = cx.global::<I18n>().locale() == Locale::En;
-        let proposed: Vec<Routine> = cx
-            .try_global::<Routines>()
-            .map(|routines| routines.proposed().cloned().collect())
-            .unwrap_or_default();
+        let proposed: Vec<Routine> = agents
+            .iter()
+            .flat_map(|agent| routines_of(&agent.id, cx))
+            .filter(|routine| routine.proposed)
+            .collect();
         let mut rows = Vec::new();
         for (index, routine) in proposed.iter().enumerate() {
             let Some(agent) = agents.iter().find(|agent| agent.id == routine.agent_id) else {
@@ -196,15 +179,13 @@ impl TeamRoom {
                     .into_any_element(),
             );
         }
-        let braked: Vec<&AgentRecord> = cx
-            .try_global::<AgentTriggers>()
-            .map(|triggers| {
-                agents
-                    .iter()
-                    .filter(|agent| triggers.brake_check(&agent.id).is_err())
-                    .collect()
+        let braked: Vec<&AgentRecord> = agents
+            .iter()
+            .filter(|agent| {
+                triggers_of(&agent.id, cx)
+                    .is_some_and(|(triggers, id)| triggers.brake_check(id).is_err())
             })
-            .unwrap_or_default();
+            .collect();
         for (index, agent) in braked.into_iter().enumerate() {
             let id = agent.id.clone();
             rows.push(

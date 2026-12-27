@@ -6,17 +6,14 @@ use gpui::{AnyElement, Context, SharedString, prelude::*};
 
 use super::AgentPage;
 use super::agent_info::{info_icon, info_row};
-use crate::data::watches::{Watches, now_line, read, title};
+use crate::data::machine_care::{run, show_watches, watches_of};
+use crate::data::watches::{now_line, title};
 use crate::i18n::{Args, Translate};
-use crate::ui::{Button, ButtonSize, ButtonVariant, Toaster};
+use crate::ui::{Button, ButtonSize, ButtonVariant};
 
 impl AgentPage {
     pub(super) fn watch_rows(&self, agent_id: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let watches: Vec<_> = cx
-            .try_global::<Watches>()
-            .map(|watches| watches.of(agent_id).cloned().collect())
-            .unwrap_or_default();
-        watches
+        watches_of(agent_id, cx)
             .into_iter()
             .enumerate()
             .map(|(index, watch)| {
@@ -64,27 +61,11 @@ impl AgentPage {
     }
 
     fn remove_watch(&self, agent: String, id: String, cx: &mut Context<Self>) {
-        let Some(api) = self.api.clone() else {
-            Toaster::error(cx.t("native.desktopClosed"), cx);
-            return;
-        };
-        if cx.has_global::<Watches>() {
-            let gone = id.clone();
-            cx.update_global::<Watches, _>(|watches, _| {
-                watches.list.retain(|watch| watch.id != gone)
-            });
-        }
+        show_watches(&agent, cx, |list| list.retain(|watch| watch.id != id));
         cx.notify();
-        cx.spawn(async move |_, cx| {
-            let done = cx
-                .background_executor()
-                .spawn(async move { api.delete_watch(&agent, &id).map(|()| read()) })
-                .await;
-            let _ = cx.update(|cx| match done {
-                Ok(list) => cx.set_global(Watches { list }),
-                Err(error) => Toaster::error(error.to_string(), cx),
-            });
-        })
-        .detach();
+        let there = agent.clone();
+        run(&agent, self.api.clone(), cx, move |api| {
+            api.delete_watch(&there, &id)
+        });
     }
 }

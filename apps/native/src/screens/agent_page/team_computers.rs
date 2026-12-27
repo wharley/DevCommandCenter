@@ -30,7 +30,7 @@ fn waits(agents: &[AgentRecord]) -> bool {
 }
 
 /// This computer, as the pills and the conversation's head name it.
-pub(super) fn here(cx: &App) -> SharedString {
+pub(crate) fn here(cx: &App) -> SharedString {
     cx.t(if cfg!(target_os = "macos") {
         "agents.computers.here"
     } else {
@@ -38,24 +38,34 @@ pub(super) fn here(cx: &App) -> SharedString {
     })
 }
 
-/// The machine's name inside a sentence: `machine` as it is, `of` and `with`
-/// after their preposition ("da VPS", "com a VPS Exemplo"; a name whose
-/// gender is not known goes without the article: "de Servidor de casa").
-pub(super) fn machine_args(name: &str) -> Args {
-    let (of, with) = said(name);
+/// The machine's name inside a sentence: `machine` as it is, `of`, `on` and
+/// `with` after their preposition ("da VPS", "na VPS", "com a VPS Exemplo";
+/// a name whose gender is not known goes without the article: "de Servidor
+/// de casa").
+pub(crate) fn machine_args(name: &str) -> Args {
+    let (of, on, with) = said(name);
     Args::default()
         .with("machine", name.to_string())
         .with("of", of)
+        .with("on", on)
         .with("with", with)
 }
 
-fn said(name: &str) -> (String, String) {
+fn said(name: &str) -> (String, String, String) {
     let first = short(name);
     let feminine = ["VPS", "MÁQUINA"].contains(&first.to_uppercase().as_str());
     if feminine {
-        (format!("da {first}"), format!("com a {name}"))
+        (
+            format!("da {first}"),
+            format!("na {first}"),
+            format!("com a {name}"),
+        )
     } else {
-        (format!("de {name}"), format!("com {name}"))
+        (
+            format!("de {name}"),
+            format!("em {name}"),
+            format!("com {name}"),
+        )
     }
 }
 
@@ -244,11 +254,15 @@ mod tests {
     fn a_name_of_unknown_gender_goes_without_the_article() {
         assert_eq!(
             said("VPS Exemplo"),
-            ("da VPS".into(), "com a VPS Exemplo".into())
+            ("da VPS".into(), "na VPS".into(), "com a VPS Exemplo".into())
         );
         assert_eq!(
             said("Servidor de casa"),
-            ("de Servidor de casa".into(), "com Servidor de casa".into())
+            (
+                "de Servidor de casa".into(),
+                "em Servidor de casa".into(),
+                "com Servidor de casa".into()
+            )
         );
     }
 }

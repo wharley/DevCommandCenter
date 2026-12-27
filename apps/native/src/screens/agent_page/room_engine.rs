@@ -10,6 +10,7 @@ use gpui::{
 use super::editor::{AgentEditor, EditorEvent};
 use super::room::{RoomEvent, TeamRoom};
 use crate::data::agents::AgentRecord;
+use crate::data::machine_care::reachable;
 use crate::project::ProviderIcon;
 use crate::theme::ActiveTheme;
 use dcc_core::domain::agent_guide::GUIDE_PRESET;
@@ -56,7 +57,7 @@ impl TeamRoom {
         }
     }
 
-    /// What it runs on there, as it was read: changed on the machine.
+    /// What it runs on there, as it was last read.
     fn machine_engine(&self, agent: &AgentRecord, cx: &gpui::App) -> AnyElement {
         let colors = &cx.theme().colors;
         let (provider, model) = super::agent_card_view::runs_on(agent, self.composer.read(cx), cx);
@@ -94,9 +95,15 @@ impl TeamRoom {
             self.engine = None;
             return None;
         };
-        if !self.is_here() {
+        // A machine that does not answer (or is older) changes nothing now.
+        if !reachable(self.place.as_deref(), cx) || self.is_away(cx) {
+            self.engine = None;
             return Some(self.machine_engine(&agent, cx));
         }
+        let agent = match self.machine(cx) {
+            Some(team) => team.own_record(&agent),
+            None => agent,
+        };
         let catalog = self
             .composer
             .read(cx)

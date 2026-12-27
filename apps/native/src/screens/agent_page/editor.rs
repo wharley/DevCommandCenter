@@ -15,6 +15,7 @@ use gpui::{
 use serde_json::json;
 
 use crate::agent::AgentAvatarView;
+use crate::data::agent_place::{machine_of, on_machine, own};
 use crate::data::agents::AgentRecord;
 use crate::data::desktop_api::{ApiError, DesktopApi, encode};
 use crate::i18n::Translate;
@@ -40,7 +41,7 @@ pub enum EditorEvent {
 impl DesktopApi {
     /// `agents_save`
     pub fn save_agent(&self, id: &str, draft: &serde_json::Value) -> Result<(), ApiError> {
-        self.post(&format!("/api/v1/agents/{}", encode(id)), draft)
+        self.post(&format!("/api/v1/agents/{}", encode(own(id))), draft)
             .map(|_| ())
     }
 
@@ -51,6 +52,15 @@ impl DesktopApi {
             .as_str()
             .map(str::to_string)
             .ok_or_else(|| ApiError::Failed("the new agent has no id".to_string()))
+    }
+
+    /// The same, its id as this app names it: a machine's says which.
+    pub(super) fn create_here(&self, draft: &serde_json::Value) -> Result<String, ApiError> {
+        let id = self.create_agent(draft)?;
+        Ok(match self.machine() {
+            Some(machine) => on_machine(machine, &id),
+            None => id,
+        })
     }
 }
 
@@ -122,6 +132,8 @@ pub struct AgentEditor {
     pub(crate) more: Vec<super::agent_sheet::SheetMore>,
     /// "Acesso" opened under its row.
     pub(crate) access_open: bool,
+    /// The computer it lives on, and the ones it may (`editor_place`).
+    pub(crate) home: super::editor_place::Home,
     _inputs: Vec<Subscription>,
 }
 
@@ -226,6 +238,10 @@ impl AgentEditor {
                 _ => {}
             }),
         ];
+        // Its computer's: a machine's models and accounts are read from it.
+        let agent_id = agent.id.clone();
+        let machine = machine_of(&agent_id).map(str::to_string);
+        let api = if cfg!(test) { None } else { DesktopApi::load() };
         let editor = Self {
             avatar: agent.avatar.clone(),
             provider_id: agent.provider_id.clone(),
@@ -263,12 +279,20 @@ impl AgentEditor {
             tab_account: None,
             favorites: crate::screens::composer::picker_composer::saved_favorites()
                 .unwrap_or_default(),
-            accounts: crate::data::account_selection::known().unwrap_or_default(),
+            accounts: match machine {
+                Some(_) => Vec::new(),
+                None => crate::data::account_selection::known().unwrap_or_default(),
+            },
             saving: false,
             pill: false,
             confirm_delete: false,
             deleting: false,
-            api: if cfg!(test) { None } else { DesktopApi::load() },
+            api: api.map(|api| api.of_agent(&agent_id)),
+            home: super::editor_place::Home {
+                read: machine.is_none(),
+                machine,
+                ..Default::default()
+            },
             _inputs: inputs,
         };
         editor.load_connectors(cx);
@@ -282,13 +306,17 @@ impl AgentEditor {
     /// A skill it keeps that is no longer in its projects still shows, so
     /// it can be dropped.
     pub(crate) fn with_skill_options(mut self, options: Vec<(String, String)>) -> Self {
+        self.set_skill_options(options);
+        self
+    }
+
+    pub(super) fn set_skill_options(&mut self, options: Vec<(String, String)>) {
         self.skill_options = options;
         for skill in self.skills.clone() {
             if !self.skill_options.iter().any(|(name, _)| *name == skill) {
                 self.skill_options.push((skill, String::new()));
             }
         }
-        self
     }
 
     /// The projects the person can pick; a project the agent keeps that is
@@ -338,7 +366,7 @@ impl AgentEditor {
             "monthlyTokenLimit": self.monthly_token_limit,
             "toolAccess": self.tool_access,
             "autoStartTasks": self.auto_start_tasks,
-            "mayCall": self.may_call,
+            "mayCall": self.may_call.iter().map(|id| own(id)).collect::<Vec<_>>(),
             "accountId": self.account_id,
             "paths": dcc_core::domain::agent_specialty::split_paths(self.paths.read(cx).text()),
             "skills": self.skills,
@@ -360,11 +388,14 @@ impl AgentEditor {
             let saved = cx
                 .background_executor()
                 .spawn(async move {
-                    if id.is_empty() {
-                        api.create_agent(&draft).map(Some)
+                    let created = if id.is_empty() {
+                        Some(api.create_here(&draft)?)
                     } else {
-                        api.save_agent(&id, &draft).map(|_| None)
-                    }
+                        api.save_agent(&id, &draft)?;
+                        None
+                    };
+                    api.read_back();
+                    Ok::<_, ApiError>(created)
                 })
                 .await;
             let _ = this.update(cx, |editor, cx| {

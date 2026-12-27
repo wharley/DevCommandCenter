@@ -1,7 +1,7 @@
 //! An agent another agent proposed (`dcc_propose_agent`): "Criar" makes it
 //! from the stored draft and "Descartar" answers the proposal (also after
-//! the person created it from the editor). Local only: the relay never
-//! forwards `/api/v1/agents/`.
+//! the person created it from the editor). The phone never has it: the relay does not
+//! forward `/api/v1/agents/`.
 use super::*;
 
 pub(super) async fn accept(

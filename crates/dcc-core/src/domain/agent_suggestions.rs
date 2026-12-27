@@ -21,7 +21,7 @@ pub const SKIPPED_FOLDERS: &[&str] = &["node_modules", "target", "vendor", "dist
 pub const WORKFLOWS_FOLDER: &str = ".github/workflows";
 
 /// What the scan saw of a project, by folder name.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ProjectFolders {
     /// The folders at the top of the project.
     pub top: Vec<String>,

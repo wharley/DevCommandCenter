@@ -7,11 +7,8 @@
 
 use super::*;
 use dcc_core::domain::agent::ReviewerPresetText;
-use dcc_core::domain::agent_guide::{GUIDE_NAME, GUIDE_PRESET, OLD_GUIDE_NAME, guide_draft};
+use dcc_core::domain::agent_guide::{GUIDE_AGENT_ID, GUIDE_NAME, GUIDE_PRESET, OLD_GUIDE_NAME, guide_draft};
 
-/// Its row's id: the same everywhere, so two processes opening the database
-/// at once make one Coordinator.
-const GUIDE_ID: &str = "dcc-guide";
 /// The Reviewer's first name, in the Coordinator's language.
 const REVIEWER_NAME: &str = "Revisor";
 
@@ -59,7 +56,7 @@ fn seed_guide(conn: &rusqlite::Connection) -> Result<()> {
     conn.execute(
         "INSERT OR IGNORE INTO dcc_agents (id, name, role, kickoff_prompt, provider_id, model, avatar_color, avatar_arms, avatar_eyes, preset, created_at, updated_at, offer_prompt, avatar_shape, avatar_accessory, tool_access_json) VALUES (?1, ?2, ?3, '', NULL, NULL, ?4, ?5, ?6, ?7, ?8, ?8, '', ?9, ?10, ?11)",
         params![
-            GUIDE_ID,
+            GUIDE_AGENT_ID,
             draft.name,
             draft.role,
             draft.avatar.color,
@@ -120,7 +117,7 @@ mod tests {
         let coordinator = agents[0].clone();
         assert_eq!(
             (coordinator.id.as_str(), coordinator.name.as_str()),
-            (GUIDE_ID, "Coordenador")
+            (GUIDE_AGENT_ID, "Coordenador")
         );
         assert_eq!(coordinator.role, GUIDE_ROLE);
         assert_eq!(
@@ -177,12 +174,12 @@ mod tests {
             let conn = repo.conn.lock().unwrap();
             conn.execute(
                 "UPDATE dcc_agents SET name = 'Guia', avatar_color = 'cyan', avatar_shape = 'cloud', avatar_accessory = 'none' WHERE id = ?1",
-                params![GUIDE_ID],
+                params![GUIDE_AGENT_ID],
             )
             .unwrap();
         }
         repo.ensure_guide().unwrap();
-        let agent = repo.load_resident_agent(GUIDE_ID).unwrap().unwrap();
+        let agent = repo.load_resident_agent(GUIDE_AGENT_ID).unwrap().unwrap();
         assert_eq!(agent.name, "Coordenador");
         assert_eq!(
             (agent.avatar.shape.as_str(), agent.avatar.color.as_str()),

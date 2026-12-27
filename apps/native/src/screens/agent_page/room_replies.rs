@@ -7,15 +7,12 @@
 use std::collections::HashSet;
 
 use dcc_core::domain::agent_reply::{AgentReply, MAX_REPLY_CHARS};
-use gpui::{
-    AnyElement, BorrowAppContext, Context, Entity, FontWeight, SharedString, Window, div,
-    prelude::*, px,
-};
+use gpui::{AnyElement, Context, Entity, FontWeight, SharedString, Window, div, prelude::*, px};
 
 use super::room::TeamRoom;
 use crate::agent::AgentAvatarView;
-use crate::data::agent_replies::Replies;
 use crate::data::agents::AgentRecord;
+use crate::data::machine_care::{replies_on, show_replies};
 use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
 use crate::theme::tailwind as tw;
@@ -67,11 +64,9 @@ impl TeamRoom {
     }
 
     fn leave_reply(&mut self, id: &str, cx: &mut Context<Self>) {
-        if cx.has_global::<Replies>() {
-            cx.update_global::<Replies, _>(|replies, _| {
-                replies.list.retain(|reply| reply.id != id)
-            });
-        }
+        show_replies(self.place.as_deref(), cx, |list| {
+            list.retain(|reply| reply.id != id)
+        });
         if self
             .replies
             .editing
@@ -109,15 +104,12 @@ impl TeamRoom {
                     }
                     Err(error) => {
                         let message = error.to_string();
-                        if cx.has_global::<Replies>() {
-                            cx.update_global::<Replies, _>(|replies, _| {
-                                for found in replies.list.iter_mut().filter(|found| found.id == id)
-                                {
-                                    found.error = Some(message.clone());
-                                    found.text = text.clone();
-                                }
-                            });
-                        }
+                        show_replies(room.place.as_deref(), cx, |list| {
+                            for found in list.iter_mut().filter(|found| found.id == id) {
+                                found.error = Some(message.clone());
+                                found.text = text.clone();
+                            }
+                        });
                         Toaster::error(message, cx);
                     }
                 }
@@ -154,10 +146,7 @@ impl TeamRoom {
         agents: &[AgentRecord],
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let waiting: Vec<AgentReply> = cx
-            .try_global::<Replies>()
-            .map(|replies| replies.list.clone())
-            .unwrap_or_default();
+        let waiting: Vec<AgentReply> = replies_on(self.place.as_deref(), cx).to_vec();
         let mut rows = Vec::new();
         for (index, reply) in waiting.iter().enumerate() {
             let Some(agent) = agents.iter().find(|agent| agent.id == reply.agent_id) else {

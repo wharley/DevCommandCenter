@@ -7,12 +7,12 @@
 use chrono::Local;
 use dcc_core::domain::agent_routine::{MAX_ROUTINES, Routine, RoutineDraft};
 use gpui::{
-    AnyElement, AppContext, BorrowAppContext, Context, Entity, FontWeight, SharedString, Window,
-    div, prelude::*, px,
+    AnyElement, AppContext, Context, Entity, FontWeight, SharedString, Window, div, prelude::*, px,
 };
 
 use super::AgentPage;
-use crate::data::routines::{Routines, schedule_label};
+use crate::data::machine_care::{routines_of, run, show_routines};
+use crate::data::routines::schedule_label;
 use crate::data::time::medium_date_time;
 use crate::i18n::{Args, I18n, Locale, Translate};
 use crate::theme::ActiveTheme;
@@ -39,9 +39,7 @@ pub(crate) fn parse_time(text: &str) -> Option<(u8, u8)> {
 
 impl AgentPage {
     fn routines(&self, cx: &gpui::App) -> Vec<Routine> {
-        cx.try_global::<Routines>()
-            .map(|routines| routines.of(&self.agent_id).cloned().collect())
-            .unwrap_or_default()
+        routines_of(&self.agent_id, cx)
     }
 
     fn open_routine_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -64,38 +62,23 @@ impl AgentPage {
         cx.notify();
     }
 
-    /// Changes the list at once; the desktop keeps it and the clock reads it.
+    /// Changes the list at once; the agent's computer keeps it and its clock
+    /// reads it.
     fn update_routines(&self, cx: &mut Context<Self>, change: impl FnOnce(&mut Vec<Routine>)) {
-        if cx.has_global::<Routines>() {
-            cx.update_global::<Routines, _>(|routines, _| change(&mut routines.list));
-        }
+        show_routines(&self.agent_id, cx, change);
     }
 
+    /// The list is read again right after, with the ids that computer gave.
     fn call(
         &self,
         cx: &mut Context<Self>,
         job: impl FnOnce(
-            crate::data::desktop_api::DesktopApi,
+            &crate::data::desktop_api::DesktopApi,
         ) -> Result<(), crate::data::desktop_api::ApiError>
         + Send
         + 'static,
     ) {
-        let Some(api) = self.api.clone() else {
-            Toaster::error(cx.t("native.desktopClosed"), cx);
-            return;
-        };
-        cx.spawn(async move |_, cx| {
-            // The list read again right after, with the ids the desktop gave.
-            let done = cx
-                .background_executor()
-                .spawn(async move { job(api).map(|()| crate::data::routines::read()) })
-                .await;
-            let _ = cx.update(|cx| match done {
-                Ok(list) => cx.set_global(Routines { list }),
-                Err(error) => Toaster::error(error.to_string(), cx),
-            });
-        })
-        .detach();
+        run(&self.agent_id, self.api.clone(), cx, job);
     }
 
     fn save_routine_form(&mut self, cx: &mut Context<Self>) {

@@ -183,13 +183,16 @@ impl TeamRoom {
             .cloned()
             .collect();
         let mut rows: Vec<AnyElement> = Vec::new();
-        // This computer's own: its limits, its routines, what its agents
-        // propose.
-        if self.is_here() {
+        // Its computer's: the limits, the routines, what its agents propose.
+        // One away cannot take an answer now.
+        if !self.is_away(cx) {
             rows.extend(self.limit_rows(&shown, cx));
             rows.extend(self.routine_cards(&shown, cx));
             rows.extend(self.proposal_cards(agents, cx));
-            rows.extend(self.suggestion_card(agents, cx));
+            // A project that arrived on this computer.
+            if self.is_here() {
+                rows.extend(self.suggestion_card(agents, cx));
+            }
             // A change to what exists waits wherever its agent is on screen.
             rows.extend(self.adjust_cards(agents, cx));
             // A reply waits under the answers.
@@ -201,9 +204,7 @@ impl TeamRoom {
         // Agents at work in this project's tasks, however they got there.
         rows.extend(self.at_work_rows(agents, cx));
         // A trigger held for the day, said here.
-        if self.is_here() {
-            rows.extend(self.held_rows(agents, cx));
-        }
+        rows.extend(self.held_rows(agents, cx));
         // The room's own conversations at work, as they go
         // (`room_live_turn`), and the last turn that stopped.
         let (live, working) = self.live_turn_rows(agents, &model.mentions, window, cx);

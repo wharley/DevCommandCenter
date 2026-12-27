@@ -18,6 +18,9 @@ use super::agent_access::{AccessLevel, ToolAccess};
 
 /// The Guide's preset, kept: the rows made before carry it.
 pub const GUIDE_PRESET: &str = "guide";
+/// Its row's id: the same everywhere, so two processes opening the database
+/// at once make one Coordinator.
+pub const GUIDE_AGENT_ID: &str = "dcc-guide";
 /// Its name when it is made; the person may rename it.
 pub const GUIDE_NAME: &str = "Coordenador";
 /// The name it had as the Guide, renamed once.

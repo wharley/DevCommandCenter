@@ -4,11 +4,15 @@
 //! to the app's Agentes menu; paused, the faces dim and a strip over the
 //! field says so (`room_paused`).
 
+use dcc_core::domain::agent_guide::GUIDE_AGENT_ID;
+use dcc_tauri::agent_triggers::TriggerChange;
 use gpui::{AnyElement, App, Context, FontWeight, IntoElement, div, prelude::*, px};
 
 use super::{AgentPage, AgentPageEvent};
-use crate::data::agent_triggers::AgentTriggers;
+use crate::data::agent_place::on_machine;
 use crate::data::agents::AgentState;
+use crate::data::desktop_api::DesktopApi;
+use crate::data::machine_care::{change_triggers, triggers_of};
 use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
 use crate::theme::tailwind as tw;
@@ -16,16 +20,44 @@ use crate::ui::{
     Button, ButtonVariant, Dialog, Icon, Toaster, Tooltip, dialog_footer, dialog_header,
 };
 
-/// Whether no trigger or routine wakes the team now.
-pub(crate) fn paused(cx: &App) -> bool {
-    cx.try_global::<AgentTriggers>()
-        .is_some_and(|triggers| triggers.paused())
+/// The machine whose team Agentes shows, by id and name; none for this
+/// computer's. The menu bar's "Pausar agentes" is about that team, and says
+/// whose it is.
+#[derive(Clone, Default, PartialEq)]
+pub(crate) struct TeamOnScreen(pub Option<(String, String)>);
+
+impl gpui::Global for TeamOnScreen {}
+
+impl TeamOnScreen {
+    pub(crate) fn get(cx: &App) -> Option<(String, String)> {
+        cx.try_global::<Self>().and_then(|shown| shown.0.clone())
+    }
 }
 
-/// Pauses the team, or lets it go again.
-pub(crate) fn set_paused(paused: bool, cx: &mut App) {
-    if cx.try_global::<AgentTriggers>().is_some() {
-        cx.update_global::<AgentTriggers, _>(|triggers, _| triggers.set_paused(paused));
+/// Whether no trigger or routine wakes the team of `place` now.
+pub(crate) fn paused_on(place: Option<&str>, cx: &App) -> bool {
+    let guide = guide_of(place);
+    triggers_of(&guide, cx).is_some_and(|(triggers, _)| triggers.paused())
+}
+
+/// Pauses the team of `place`, or lets it go again (`api`: this
+/// computer's).
+pub(crate) fn set_paused_on(
+    place: Option<&str>,
+    paused: bool,
+    api: Option<DesktopApi>,
+    cx: &mut App,
+) {
+    let change = TriggerChange::Pause { on: paused };
+    change_triggers(&guide_of(place), change, api, cx);
+}
+
+/// Who a change to the whole team is said to: its Coordinator, who is
+/// always there.
+fn guide_of(place: Option<&str>) -> String {
+    match place {
+        Some(machine) => on_machine(machine, GUIDE_AGENT_ID),
+        None => GUIDE_AGENT_ID.to_string(),
     }
 }
 

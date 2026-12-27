@@ -13,6 +13,8 @@ use super::room::{RoomEvent, TeamRoom};
 use super::spend::read_month;
 use crate::agent::AgentAvatarView;
 use crate::data::agents::AgentRecord;
+use crate::data::desktop_api::ApiError;
+use crate::data::machine_care::{of_machine, show};
 use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
 use crate::theme::tailwind as tw;
@@ -26,7 +28,7 @@ pub(crate) fn is_limit_error(error: &str) -> bool {
 impl TeamRoom {
     /// Which agents with a limit are past it now (tests feed it themselves).
     pub(crate) fn read_limits(&mut self, cx: &mut Context<Self>) {
-        // A machine keeps its own.
+        // A machine says its own (`over_limit`).
         if cfg!(test) || !self.is_here() {
             return;
         }
@@ -75,12 +77,21 @@ impl TeamRoom {
                 .background_executor()
                 .spawn({
                     let agent_id = agent_id.clone();
-                    async move { api.let_agent_past_limit(&agent_id) }
+                    async move {
+                        api.let_agent_past_limit(&agent_id)?;
+                        api.read_back();
+                        Ok::<_, ApiError>(())
+                    }
                 })
                 .await;
             let _ = room.update(cx, |room, cx| match done {
                 Ok(()) => {
                     room.limits.retain(|id| *id != agent_id);
+                    if let Some(machine) = &room.place {
+                        show(machine, cx, |care| {
+                            care.over_limit.retain(|id| *id != agent_id)
+                        });
+                    }
                     cx.notify();
                 }
                 Err(error) => Toaster::error(error.to_string(), cx),
@@ -95,8 +106,15 @@ impl TeamRoom {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let colors = cx.theme().colors.clone();
-        self.limits
-            .iter()
+        let over = match self.place.as_deref() {
+            None => &self.limits,
+            Some(machine) => match of_machine(machine, cx) {
+                Some(care) => &care.over_limit,
+                None => return Vec::new(),
+            },
+        }
+        .clone();
+        over.iter()
             .enumerate()
             .filter_map(|(index, id)| {
                 let agent = agents.iter().find(|agent| agent.id == *id)?;

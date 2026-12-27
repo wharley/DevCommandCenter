@@ -24,20 +24,21 @@ actions!(
 
 /// The "Agentes" menu, its pause line as the team is now.
 pub fn menu(cx: &App) -> Menu {
-    let paused = crate::screens::agent_page::team_foot::paused(cx);
+    use crate::screens::agent_page::team_computers::machine_args;
+    use crate::screens::agent_page::team_foot::{TeamOnScreen, paused_on};
+    let there = TeamOnScreen::get(cx);
+    let paused = paused_on(there.as_ref().map(|(machine, _)| machine.as_str()), cx);
+    let pause = match (&there, paused) {
+        (None, true) => cx.t("agents.room.resume"),
+        (None, false) => cx.t("agents.room.pause"),
+        (Some((_, name)), true) => cx.t_with("agents.computers.resume", &machine_args(name)),
+        (Some((_, name)), false) => cx.t_with("agents.computers.pause", &machine_args(name)),
+    };
     Menu::new(cx.t("agents.menu.title").to_string()).items([
         MenuItem::action(cx.t("agents.menu.open").to_string(), OpenAgents),
         MenuItem::action(cx.t("agents.menu.newAgent").to_string(), NewAgent),
         MenuItem::separator(),
-        MenuItem::action(
-            cx.t(if paused {
-                "agents.room.resume"
-            } else {
-                "agents.room.pause"
-            })
-            .to_string(),
-            ToggleAgentsPause,
-        ),
+        MenuItem::action(pause.to_string(), ToggleAgentsPause),
         MenuItem::action(cx.t("agents.menu.stopAll").to_string(), StopAllAgents),
     ])
 }

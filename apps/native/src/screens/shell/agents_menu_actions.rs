@@ -5,8 +5,9 @@
 use gpui::{Context, Window};
 
 use super::Shell;
+use crate::data::desktop_api::DesktopApi;
 use crate::i18n::Translate;
-use crate::screens::agent_page::team_foot::{paused, set_paused};
+use crate::screens::agent_page::team_foot::{TeamOnScreen, paused_on, set_paused_on};
 use crate::ui::Toaster;
 
 impl Shell {
@@ -18,7 +19,9 @@ impl Shell {
     }
 
     pub(super) fn menu_toggle_pause(&mut self, cx: &mut Context<Self>) {
-        set_paused(!paused(cx), cx);
+        let there = TeamOnScreen::get(cx).map(|(machine, _)| machine);
+        let on = !paused_on(there.as_deref(), cx);
+        set_paused_on(there.as_deref(), on, DesktopApi::load(), cx);
         cx.notify();
     }
 

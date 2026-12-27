@@ -30,6 +30,7 @@ impl AgentEditor {
         let Some(api) = self.api.clone() else {
             return;
         };
+        let asked = self.home.machine.clone();
         cx.spawn(async move |editor, cx| {
             let read = cx
                 .background_executor()
@@ -37,6 +38,10 @@ impl AgentEditor {
                 .await;
             if let Ok(list) = read {
                 let _ = editor.update(cx, |editor, cx| {
+                    // Another computer was picked meanwhile.
+                    if editor.home.machine != asked {
+                        return;
+                    }
                     editor.connector_names = list
                         .iter()
                         .map(|item| {

@@ -9,6 +9,8 @@ use gpui::{AnyElement, Context, IntoElement, SharedString};
 use super::AgentPage;
 use super::editor_delete::may_delete;
 use crate::data::agents::AgentState;
+use crate::data::machine_care::reachable;
+use crate::data::machine_lists::Reach;
 use crate::i18n::{Args, Translate};
 use crate::ui::{Menu, MenuEntry, MenuItem, Toaster};
 
@@ -41,8 +43,11 @@ impl AgentPage {
             .find(|agent| agent.id == agent_id)
             .and_then(|agent| agent.preset.clone());
         let working = self.working(agent_id, cx);
-        // A machine's agent is not changed from here.
-        let here = self.place.is_none();
+        // One that does not answer, or is older, changes nothing now.
+        let here = reachable(self.place.as_deref(), cx)
+            && self
+                .machine(cx)
+                .is_none_or(|team| team.reach != Reach::Away);
         let deletable = here && may_delete(agent_id, preset.as_deref());
         let open = cx.t("agents.menu.openConversation");
         let edit = cx.t("agents.menu.edit");

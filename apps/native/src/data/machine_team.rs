@@ -6,13 +6,16 @@
 use std::collections::HashMap;
 
 use dcc_core::domain::agent_conversation::{home_agent_id, home_project_id};
+use dcc_core::domain::project_names::project_names;
 use dcc_infra::db::AgentSessionBinding;
 use dcc_server::task_list::TaskList;
+use dcc_server::team_care::TeamCare;
 
 use super::agent_place::on_machine;
 use super::agents::{AgentRecord, Inputs, inputs_of, records};
+use super::machine_care::marked;
 use super::machine_lists::Reach;
-use super::tasks::Project;
+use super::tasks::{Project, repository_display_name};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MachineTeam {
@@ -23,6 +26,14 @@ pub struct MachineTeam {
     pub read_at: Option<String>,
     /// None from a DCC older than the teams, or before the first read.
     pub agents: Option<Vec<AgentRecord>>,
+    /// Its projects, as its own agents name them: id and name.
+    pub projects: Vec<(String, String)>,
+    /// Where each agent works, by those ids (`AgentRecord::projects` says
+    /// this computer's). What goes back to the machine says these.
+    pub own_projects: HashMap<String, Vec<String>>,
+    /// Its routines, triggers and proposals (`machine_care`); none from a
+    /// DCC older than them.
+    pub care: Option<TeamCare>,
 }
 
 impl MachineTeam {
@@ -31,11 +42,49 @@ impl MachineTeam {
     pub fn is_old(&self) -> bool {
         self.agents.is_none() && self.reach == Reach::Online
     }
+
+    /// Fills the team from the machine's `list`.
+    pub(super) fn fill(&mut self, list: &TaskList, machine_projects: &HashMap<String, Project>) {
+        self.agents = team_of(&self.machine, list, machine_projects);
+        self.projects = project_names(
+            list.repositories
+                .iter()
+                .filter(|repository| home_agent_id(&repository.project_id.0).is_none())
+                .map(|repository| {
+                    (
+                        repository.project_id.0.clone(),
+                        repository_display_name(repository),
+                    )
+                })
+                .collect::<Vec<_>>()
+                .iter()
+                .map(|(id, name)| (id.as_str(), name.as_str())),
+        );
+        self.own_projects = list
+            .team
+            .iter()
+            .flatten()
+            .map(|agent| (on_machine(&self.machine, &agent.id), agent.projects.clone()))
+            .collect();
+        self.care = list.care.clone().map(|care| marked(&self.machine, care));
+    }
+
+    /// The agent as its own computer has it: its projects by their ids there.
+    pub fn own_record(&self, agent: &AgentRecord) -> AgentRecord {
+        AgentRecord {
+            projects: self
+                .own_projects
+                .get(&agent.id)
+                .cloned()
+                .unwrap_or_default(),
+            ..agent.clone()
+        }
+    }
 }
 
 /// The team in `list`, the machine's folders already marked;
 /// `machine_projects` says which project of this computer each one is.
-pub(super) fn team_of(
+fn team_of(
     machine: &str,
     list: &TaskList,
     machine_projects: &HashMap<String, Project>,

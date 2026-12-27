@@ -1411,7 +1411,11 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
         // on that machine; the app the person registered never leaves.
         && (client == ClientKind::Desktop || !route.starts_with("/api/v1/mcp/"))
         && !route.starts_with(crate::http_api::MCP_OWN_CLIENT_PATH)
-        && !route.starts_with("/api/v1/agents/")
+        // Who lives here is looked after from here and from the paired desktop.
+        && (client == ClientKind::Desktop
+            || !(route == "/api/v1/agents"
+                || route.starts_with("/api/v1/agents/")
+                || route.starts_with("/api/v1/agent-changes/")))
         // Of the hub, a paired desktop reads one pull request's checks: a
         // task here shows them under its delivery.
         && (!route.starts_with("/api/v1/pull-request-hub/")
@@ -2029,7 +2033,8 @@ mod tests {
         assert!(path_allowed_for("/api/v1/task-list", ClientKind::Desktop));
         assert!(!remote_path_allowed("/api/v1/task-list"));
         // The paired desktop reads and writes to this machine's agents with
-        // the routes a phone has; who they are stays edited here.
+        // the routes a phone has; looking after them is only its own
+        // (`agent_care`).
         for path in [
             "/api/v1/sessions/s/room-facts",
             "/api/v1/mobile/room/messages",
@@ -2038,7 +2043,6 @@ mod tests {
         ] {
             assert!(path_allowed_for(path, ClientKind::Desktop), "{path}");
         }
-        assert!(!path_allowed_for("/api/v1/agents/dev/memory", ClientKind::Desktop));
         assert!(!path_allowed_for(
             "/api/v1/machine-lists",
             ClientKind::Desktop

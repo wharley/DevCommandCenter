@@ -35,15 +35,25 @@ impl AgentEditor {
         let Some(api) = self.api.clone() else {
             return;
         };
+        let asked = self.home.machine.clone();
         cx.spawn(async move |this, cx| {
             let read = cx
                 .background_executor()
-                .spawn(async move { api.provider_accounts() })
+                .spawn(async move {
+                    match api.machine() {
+                        // Not kept as this computer's list.
+                        Some(_) => api.provider_account_list(),
+                        None => api.provider_accounts(),
+                    }
+                })
                 .await;
             if let Ok(accounts) = read {
                 let _ = this.update(cx, |editor, cx| {
-                    editor.accounts = accounts;
-                    cx.notify();
+                    // Another computer was picked meanwhile.
+                    if editor.home.machine == asked {
+                        editor.accounts = accounts;
+                        cx.notify();
+                    }
                 });
             }
         })
@@ -230,7 +240,9 @@ impl ModelPickerHost for AgentEditor {
     }
 
     fn picker_catalog(&self) -> Option<&[ProviderDescriptor]> {
-        Some(&self.catalog)
+        // A machine's own, once read: nothing of this computer's is offered
+        // there.
+        self.home.read.then_some(self.catalog.as_slice())
     }
 
     fn picker_provider(&self) -> Option<String> {
@@ -293,7 +305,11 @@ impl ModelPickerHost for AgentEditor {
         if let Some(favorites) = crate::screens::composer::picker_composer::saved_favorites() {
             self.favorites = favorites;
         }
-        self.read_accounts(cx);
+        if self.home.read {
+            self.read_accounts(cx);
+        } else {
+            self.read_home(cx);
+        }
     }
 
     /// In the conversation's head, what changed is saved on closing.

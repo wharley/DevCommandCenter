@@ -138,7 +138,7 @@ pub fn load(db_path: &Path, untitled: &str) -> anyhow::Result<SidebarData> {
             // While it answers it is as of now: a time that moves on each
             // read would redraw the app for nothing.
             read_at: machine.read_at.filter(|_| machine.reach != Reach::Online),
-            agents: None,
+            ..MachineTeam::default()
         });
         lists.push(list);
     }
@@ -239,7 +239,7 @@ pub fn load(db_path: &Path, untitled: &str) -> anyhow::Result<SidebarData> {
 
     let agents = super::agents::load(&sessions, &lists[1..])?;
     for (team, list) in machine_teams.iter_mut().zip(&lists[1..]) {
-        team.agents = super::machine_team::team_of(&team.machine, list, &machine_projects);
+        team.fill(list, &machine_projects);
     }
     // Whose each task is, whichever computer its agent lives on.
     let everyone: Vec<AgentRecord> = agents

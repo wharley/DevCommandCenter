@@ -59,6 +59,10 @@ pub fn install(cx: &mut App) {
     // whoever paused it (the menu, the strip over the field).
     cx.observe_global::<crate::data::agent_triggers::AgentTriggers>(refresh)
         .detach();
+    cx.observe_global::<crate::data::machine_care::MachineCare>(refresh)
+        .detach();
+    cx.observe_global::<crate::screens::agent_page::team_foot::TeamOnScreen>(refresh)
+        .detach();
 }
 
 /// Sets the menu bar again, "Agentes" as the team is now.

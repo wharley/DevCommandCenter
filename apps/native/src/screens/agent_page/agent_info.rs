@@ -10,6 +10,7 @@ use super::AgentPage;
 use super::conversation::room_session;
 use crate::agent::Mood;
 use crate::data::agents::{AgentRecord, AgentState, REVIEWER_PRESET};
+use crate::data::machine_care::reachable;
 use crate::i18n::Translate;
 use crate::theme::ActiveTheme;
 use crate::ui::{Button, ButtonSize, ButtonVariant, Icon, ToggleGroup, Tooltip};
@@ -121,7 +122,7 @@ impl AgentPage {
             )
         });
         let agent_id = agent.id.clone();
-        let settings = self.place.is_none().then(|| {
+        let settings = reachable(self.place.as_deref(), cx).then(|| {
             Self::info_button(
                 "agent-info-settings",
                 "settings-2",

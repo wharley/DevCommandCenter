@@ -8,10 +8,11 @@ use gpui::{AnyElement, Context, Hsla, SharedString, div, prelude::*, px};
 
 use super::agent_info::{info_card, info_icon, info_row};
 use super::{AgentPage, AgentPageEvent};
-use crate::data::agent_triggers::{AgentTriggers, Trigger};
-use crate::data::agents::{AgentRecord, AgentState, REVIEWER_PRESET};
+use crate::data::agent_triggers::Trigger;
+use crate::data::agents::{AgentRecord, AgentState};
+use crate::data::machine_care::{routines_of, triggers_for, triggers_of};
 use crate::data::pr_review_jobs::JobStatus;
-use crate::data::routines::{Routines, schedule_label};
+use crate::data::routines::schedule_label;
 use crate::i18n::{I18n, Locale, Translate};
 use crate::theme::ActiveTheme;
 use crate::theme::tailwind as tw;
@@ -168,34 +169,25 @@ impl AgentPage {
     /// "Gatilhos, rotinas e vigias": the triggers on and its routines (a
     /// click opens them in its sheet), then what it asked DCC to watch.
     fn wakes_card(&self, agent: &AgentRecord, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let reviewer = agent.preset.as_deref() == Some(REVIEWER_PRESET);
         let english = cx.global::<I18n>().locale() == Locale::En;
-        let triggers: Vec<Trigger> = cx
-            .try_global::<AgentTriggers>()
-            .map(|triggers| {
-                Trigger::ALL
-                    .into_iter()
-                    .filter(|trigger| reviewer || !trigger.reviewer_only())
-                    .filter(|trigger| triggers.is_on(&agent.id, *trigger))
+        let triggers: Vec<Trigger> = triggers_of(&agent.id, cx)
+            .map(|(triggers, id)| {
+                triggers_for(agent)
+                    .filter(|trigger| triggers.is_on(id, *trigger))
                     .collect()
             })
             .unwrap_or_default();
-        let routines: Vec<(String, String, bool)> = cx
-            .try_global::<Routines>()
-            .map(|routines| {
-                routines
-                    .of(&agent.id)
-                    .filter(|routine| !routine.proposed)
-                    .map(|routine| {
-                        (
-                            routine.prompt.lines().next().unwrap_or("").to_string(),
-                            schedule_label(routine, english),
-                            routine.enabled,
-                        )
-                    })
-                    .collect()
+        let routines: Vec<(String, String, bool)> = routines_of(&agent.id, cx)
+            .iter()
+            .filter(|routine| !routine.proposed)
+            .map(|routine| {
+                (
+                    routine.prompt.lines().next().unwrap_or("").to_string(),
+                    schedule_label(routine, english),
+                    routine.enabled,
+                )
             })
-            .unwrap_or_default();
+            .collect();
         let watches = self.watch_rows(&agent.id, cx);
         if triggers.is_empty() && routines.is_empty() && watches.is_empty() {
             return None;

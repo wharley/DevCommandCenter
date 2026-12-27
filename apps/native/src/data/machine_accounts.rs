@@ -7,7 +7,6 @@
 use std::collections::HashMap;
 
 use dcc_core::domain::provider::{ProviderAccount, ProviderDescriptor};
-use serde_json::Value;
 
 use super::desktop_api::DesktopApi;
 use super::machine_agents::{AgentState, agent_state};
@@ -52,13 +51,7 @@ impl DesktopApi {
     /// one of an installed agent that keeps several is signed in as.
     pub fn machine_accounts(&self, providers: &[ProviderDescriptor]) -> MachineAccounts {
         // Not `provider_accounts`: that one also keeps this Mac's list.
-        let list: Vec<ProviderAccount> = self
-            .get("/api/v1/provider-accounts")
-            .ok()
-            .and_then(|value| {
-                serde_json::from_value(value.get("accounts").cloned().unwrap_or(Value::Null)).ok()
-            })
-            .unwrap_or_default();
+        let list = self.provider_account_list().unwrap_or_default();
         let mut status = HashMap::new();
         for provider in providers.iter().filter(|provider| {
             provider.capabilities.supports_accounts

@@ -12,6 +12,7 @@ use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
 use super::editor::{AgentEditor, EditorEvent, boxed, label};
 use super::editor_fill::{Part, from_template};
 use super::editor_role::Missing;
+use super::team_computers::machine_args;
 use crate::agent::AgentAvatarView;
 use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
@@ -232,7 +233,11 @@ impl AgentEditor {
     /// The sheet.
     pub(super) fn new_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let colors = cx.theme().colors.clone();
-        let mut body = div().flex().flex_col().gap(px(16.0));
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap(px(16.0))
+            .children(self.place_field(cx));
         body = if self.team {
             body.child(self.team_members(cx))
         } else {
@@ -266,7 +271,10 @@ impl AgentEditor {
                 &Args::count(self.team_missing(cx).len() as i64),
             )
         } else {
-            cx.t("agents.newAgent.createAgent")
+            match self.home_name() {
+                Some(machine) => cx.t_with("agents.computers.create", &machine_args(machine)),
+                None => cx.t("agents.newAgent.createAgent"),
+            }
         };
         let foot_hint = div()
             .debug_selector(|| "agent-editor-foot-hint".into())
@@ -339,7 +347,7 @@ impl AgentEditor {
                                     .when(saving, |label| {
                                         label.child(spinner("agent-editor-saving", 16.0))
                                     })
-                                    .child(create_label),
+                                    .child(div().max_w(px(260.0)).truncate().child(create_label)),
                             ),
                     ),
             )
@@ -388,8 +396,9 @@ impl AgentEditor {
                 .spawn(async move {
                     let mut ids = Vec::new();
                     for draft in &drafts {
-                        ids.push(api.create_agent(draft)?);
+                        ids.push(api.create_here(draft)?);
                     }
+                    api.read_back();
                     Ok::<_, crate::data::desktop_api::ApiError>(ids)
                 })
                 .await;

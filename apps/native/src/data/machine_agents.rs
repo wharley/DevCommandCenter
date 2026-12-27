@@ -135,18 +135,23 @@ pub struct MachineCatalog {
 }
 
 impl DesktopApi {
-    /// This API's machine's catalog (`self` is a machine's API). Who each
-    /// ready agent is signed in as is asked one by one; a machine whose DCC
-    /// does not answer that (older than 0.3.26) just does not say.
-    pub fn machine_catalog(&self) -> Result<MachineCatalog, ApiError> {
+    /// The agents of this API's computer, as its own DCC sees them.
+    pub fn machine_providers(&self) -> Result<Vec<ProviderDescriptor>, ApiError> {
         let catalog = self.get("/api/v1/mobile/catalog?own=1")?;
-        let providers: Vec<ProviderDescriptor> = serde_json::from_value(
+        serde_json::from_value(
             catalog
                 .get("providers")
                 .cloned()
                 .unwrap_or(Value::Array(Vec::new())),
         )
-        .map_err(|error| ApiError::Failed(error.to_string()))?;
+        .map_err(|error| ApiError::Failed(error.to_string()))
+    }
+
+    /// This API's machine's catalog (`self` is a machine's API). Who each
+    /// ready agent is signed in as is asked one by one; a machine whose DCC
+    /// does not answer that (older than 0.3.26) just does not say.
+    pub fn machine_catalog(&self) -> Result<MachineCatalog, ApiError> {
+        let providers = self.machine_providers()?;
         let who = providers
             .iter()
             .filter(|provider| {

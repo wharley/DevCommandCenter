@@ -7,6 +7,7 @@ use dcc_core::domain::agent_routine::{Routine, RoutineDraft};
 use gpui::Global;
 use serde_json::json;
 
+use crate::data::agent_place::own;
 use crate::data::desktop_api::{ApiError, DesktopApi, encode};
 
 #[derive(Default)]
@@ -40,7 +41,7 @@ pub fn read() -> Vec<Routine> {
 fn routine_path(agent_id: &str, routine_id: &str, action: &str) -> String {
     format!(
         "/api/v1/agents/{}/routines/{}/{action}",
-        encode(agent_id),
+        encode(own(agent_id)),
         encode(routine_id)
     )
 }
@@ -54,7 +55,7 @@ impl DesktopApi {
         enabled: bool,
     ) -> Result<(), ApiError> {
         self.post(
-            &format!("/api/v1/agents/{}/routines", encode(agent_id)),
+            &format!("/api/v1/agents/{}/routines", encode(own(agent_id))),
             &json!({
                 "id": id,
                 "days": draft.days,

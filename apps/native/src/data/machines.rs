@@ -72,7 +72,7 @@ pub(super) fn machine_of_path(path: &str) -> Option<String> {
 }
 
 /// A machine's own path as this app names it (the inverse of the two above).
-pub(super) fn machine_path(machine: &str, path: &str) -> String {
+pub(crate) fn machine_path(machine: &str, path: &str) -> String {
     format!(
         "{MACHINE_PATH_SCHEME}{machine}/{}",
         path.trim_start_matches('/')

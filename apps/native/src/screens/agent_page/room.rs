@@ -160,7 +160,7 @@ pub struct TeamRoom {
     pub(crate) pr_ask: super::room_pr_ask::PrAskRoom,
     /// The picture open in the viewer (`room_reply_images`).
     pub(crate) image_open: Option<crate::data::reply_images::ReplyImage>,
-    _subscriptions: [Subscription; 7],
+    _subscriptions: [Subscription; 8],
 }
 
 impl EventEmitter<RoomEvent> for TeamRoom {}
@@ -196,6 +196,7 @@ impl TeamRoom {
             cx.observe_global::<crate::data::check_ins::CheckIns>(|_, cx| cx.notify()),
             // The routines proposed, as the clock reads them.
             cx.observe_global::<crate::data::routines::Routines>(|_, cx| cx.notify()),
+            cx.observe_global::<crate::data::machine_care::MachineCare>(|_, cx| cx.notify()),
             // A frame the shared clock alone asked for keeps the rows.
             // So does one the live poll asked for when only a turn at work
             // moved (`room_live_poll`): the tail is drawn fresh anyway.

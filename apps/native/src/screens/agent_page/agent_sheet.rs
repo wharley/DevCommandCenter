@@ -7,9 +7,7 @@
 use gpui::{AnyElement, Context, FontWeight, SharedString, Window, div, prelude::*, px};
 
 use super::AgentPage;
-use crate::data::agent_triggers::{AgentTriggers, Trigger};
-use crate::data::agents::REVIEWER_PRESET;
-use crate::data::routines::Routines;
+use crate::data::machine_care::{routines_of, triggers_for, triggers_of};
 use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
 use crate::ui::{Button, ButtonSize, Dialog, Icon, dialog_footer};
@@ -103,26 +101,15 @@ impl AgentPage {
         cx: &mut Context<Self>,
     ) -> Vec<SheetMore> {
         let agent = &data.agent;
-        let reviewer = agent.preset.as_deref() == Some(REVIEWER_PRESET);
-        let on = cx
-            .try_global::<AgentTriggers>()
-            .map(|triggers| {
-                Trigger::ALL
-                    .into_iter()
-                    .filter(|trigger| reviewer || !trigger.reviewer_only())
-                    .filter(|trigger| triggers.is_on(&agent.id, *trigger))
-                    .count()
-            })
-            .unwrap_or(0);
-        let routines = cx
-            .try_global::<Routines>()
-            .map(|routines| {
-                routines
-                    .of(&agent.id)
-                    .filter(|routine| !routine.proposed)
-                    .count()
-            })
-            .unwrap_or(0);
+        let on = triggers_of(&agent.id, cx).map_or(0, |(triggers, id)| {
+            triggers_for(agent)
+                .filter(|trigger| triggers.is_on(id, *trigger))
+                .count()
+        });
+        let routines = routines_of(&agent.id, cx)
+            .iter()
+            .filter(|routine| !routine.proposed)
+            .count();
         let count = |key: &str, n: usize, none: &str| {
             if n == 0 {
                 cx.t(none)
@@ -142,7 +129,9 @@ impl AgentPage {
                 value: count("agents.sheet.routines", routines, "agents.sheet.none"),
             },
         ];
-        if self.auto_send_card(data, window, cx).is_some() {
+        // What goes without asking still leaves by this app's window: only
+        // for the agents here.
+        if self.place.is_none() && self.auto_send_card(data, window, cx).is_some() {
             more.push(SheetMore {
                 view: SheetView::AutoSend,
                 label: cx.t("agents.autoSend.title"),

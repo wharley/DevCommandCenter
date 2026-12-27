@@ -99,6 +99,7 @@ pub(crate) mod lsp_host;
 pub mod room_facts;
 pub mod task_conversation;
 pub mod task_list;
+pub mod team_care;
 pub mod task_origin;
 pub mod task_actions;
 pub mod review_tools;

@@ -1,6 +1,6 @@
 //! "Enviar" / "Descartar" on a reply an agent proposed (`agent_reply`), the
 //! same for the desktop's room and the phone's (`/api/v1/mobile/room/
-//! replies`, as the relay never forwards `/api/v1/agents/`). Sending calls
+//! replies`, as no phone is forwarded `/api/v1/agents/`). Sending calls
 //! the connector's tool with no model (`dcc_tauri::reply_send`).
 use super::*;
 

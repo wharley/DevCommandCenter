@@ -20,6 +20,14 @@ pub fn own(agent: &str) -> &str {
     agent.rsplit_once('@').map_or(agent, |(id, _)| id)
 }
 
+/// `id`, said by the computer `agent` lives on, as this app names it.
+pub fn same_computer(agent: &str, id: &str) -> String {
+    match machine_of(agent) {
+        Some(machine) => on_machine(machine, id),
+        None => id.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

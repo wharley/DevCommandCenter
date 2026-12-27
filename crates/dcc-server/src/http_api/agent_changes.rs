@@ -1,5 +1,5 @@
 //! A change an agent proposed (`dcc_propose_change`): "Aplicar" writes it
-//! and "Descartar" answers it. Local only: the relay never forwards
+//! and "Descartar" answers it. The phone never has it: the relay does not forward
 //! `/api/v1/agents/`.
 use super::*;
 

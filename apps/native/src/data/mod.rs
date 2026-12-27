@@ -92,6 +92,7 @@ pub mod machine_clone;
 pub mod machine_files;
 pub mod machine_health;
 pub mod machine_places;
+pub mod machine_care;
 pub mod machine_team;
 pub mod task_branch;
 pub mod task_git;

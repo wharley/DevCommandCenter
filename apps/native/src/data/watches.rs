@@ -7,6 +7,7 @@ use dcc_core::domain::agent_watch::{AgentWatch, WatchTarget};
 use gpui::Global;
 use serde_json::json;
 
+use crate::data::agent_place::own;
 use crate::data::desktop_api::{ApiError, DesktopApi, encode};
 
 #[derive(Default)]
@@ -87,7 +88,7 @@ impl DesktopApi {
         self.post(
             &format!(
                 "/api/v1/agents/{}/watches/{}/delete",
-                encode(agent_id),
+                encode(own(agent_id)),
                 encode(id)
             ),
             &json!({}),

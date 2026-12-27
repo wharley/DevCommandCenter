@@ -4,11 +4,12 @@
 //! hours sit below (`triggers_wake`).
 
 use chrono::Utc;
-use dcc_core::domain::agent::REVIEWER_PRESET;
-use gpui::{AnyElement, BorrowAppContext, Context, FontWeight, SharedString, div, prelude::*, px};
+use dcc_tauri::agent_triggers::TriggerChange;
+use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
 
 use super::AgentPage;
-use crate::data::agent_triggers::{AgentTriggers, TARGET_RUNS, Trigger};
+use crate::data::agent_triggers::{TARGET_RUNS, Trigger};
+use crate::data::machine_care::{change_triggers, triggers_for, triggers_of};
 use crate::i18n::{Args, Translate};
 use crate::screens::sidebar::AgentPageData;
 use crate::theme::ActiveTheme;
@@ -17,11 +18,12 @@ use crate::ui::{Icon, Switch};
 impl AgentPage {
     fn trigger_row(&self, agent_id: &str, trigger: Trigger, cx: &mut Context<Self>) -> AnyElement {
         let colors = cx.theme().colors.clone();
-        let on = cx.has_global::<AgentTriggers>()
-            && cx.global::<AgentTriggers>().is_on(agent_id, trigger);
+        let on =
+            triggers_of(agent_id, cx).is_some_and(|(triggers, id)| triggers.is_on(id, trigger));
         let key = trigger.id();
         let agent = agent_id.to_string();
         let page = cx.entity().downgrade();
+        let api = self.api.clone();
         div()
             .flex()
             .items_center()
@@ -53,11 +55,8 @@ impl AgentPage {
             .child(div().flex_shrink_0().child(
                 Switch::new(SharedString::from(format!("agent-trigger-{key}")), on).on_toggle(
                     move |on, _, cx| {
-                        if cx.has_global::<AgentTriggers>() {
-                            cx.update_global::<AgentTriggers, _>(|triggers, _| {
-                                triggers.set(&agent, trigger, on)
-                            });
-                        }
+                        let change = TriggerChange::Switch { trigger, on };
+                        change_triggers(&agent, change, api.clone(), cx);
                         let _ = page.update(cx, |_, cx| cx.notify());
                     },
                 ),
@@ -70,26 +69,18 @@ impl AgentPage {
         data: &AgentPageData,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let reviewer = data.agent.preset.as_deref() == Some(REVIEWER_PRESET);
         let colors = cx.theme().colors.clone();
         let agent_id = data.agent.id.clone();
-        let today = cx
-            .has_global::<AgentTriggers>()
-            .then(|| {
-                cx.global::<AgentTriggers>()
-                    .runs_today(&agent_id, Utc::now())
-            })
+        let today = triggers_of(&agent_id, cx)
+            .map(|(triggers, id)| triggers.runs_today(id, Utc::now()))
             .unwrap_or_default();
-        let rows: Vec<AnyElement> = Trigger::ALL
-            .into_iter()
-            .filter(|trigger| reviewer || !trigger.reviewer_only())
+        let rows: Vec<AnyElement> = triggers_for(&data.agent)
             .map(|trigger| self.trigger_row(&agent_id, trigger, cx))
             .collect();
         let wake = self.wake_rows(&agent_id, cx);
         let ceiling = self.ceiling_row(&agent_id, cx);
-        let daily = cx
-            .try_global::<AgentTriggers>()
-            .and_then(|triggers| triggers.daily_ceiling(&agent_id));
+        let daily =
+            triggers_of(&agent_id, cx).and_then(|(triggers, id)| triggers.daily_ceiling(id));
         let args = Args::default()
             .with("target", TARGET_RUNS.to_string())
             .with("today", today.to_string());

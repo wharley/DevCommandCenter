@@ -35,7 +35,7 @@ pub(crate) fn skill_options(roots: &[String]) -> Vec<(String, String)> {
 /// A row: its name at the left, what it holds at the right, a chevron.
 fn row(
     id: &'static str,
-    label: SharedString,
+    label: impl IntoElement,
     value: AnyElement,
     open: bool,
     cx: &gpui::App,
@@ -150,7 +150,11 @@ impl AgentEditor {
             };
             value(shown, None, cx)
         };
-        let label = cx.t("agents.editor.projects");
+        let label = self.beside(
+            cx.t("agents.editor.projects"),
+            "agents.computers.projects",
+            cx,
+        );
         let editor = cx.entity().downgrade();
         let options = self.project_options.clone();
         let picked = self.projects.clone();
@@ -329,7 +333,11 @@ impl AgentEditor {
             let shown = value(model, self.effort_label(cx).map(SharedString::from), cx);
             let trigger = row(
                 "agent-sheet-runs-on",
-                cx.t("agents.editor.runsOn"),
+                self.beside(
+                    cx.t("agents.editor.runsOn"),
+                    "agents.computers.accounts",
+                    cx,
+                ),
                 shown,
                 false,
                 cx,

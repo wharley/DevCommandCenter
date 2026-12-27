@@ -65,11 +65,15 @@ fn decode<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, ApiError> {
 }
 
 impl DesktopApi {
+    /// The accounts of this API's computer, a machine's included.
+    pub fn provider_account_list(&self) -> Result<Vec<ProviderAccount>, ApiError> {
+        let value = self.get("/api/v1/provider-accounts")?;
+        decode(value.get("accounts").cloned().unwrap_or(Value::Null))
+    }
+
     /// `listProviderAccounts`; the list is also what a pick is checked against.
     pub fn provider_accounts(&self) -> Result<Vec<ProviderAccount>, ApiError> {
-        let value = self.get("/api/v1/provider-accounts")?;
-        let accounts: Vec<ProviderAccount> =
-            decode(value.get("accounts").cloned().unwrap_or(Value::Null))?;
+        let accounts = self.provider_account_list()?;
         super::account_selection::remember(&accounts);
         Ok(accounts)
     }

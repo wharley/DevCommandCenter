@@ -8,10 +8,12 @@
 use dcc_core::domain::agent_proposal::AgentProposal;
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
 
-use super::editor_projects::project_options;
 use super::room::{RoomEvent, TeamRoom};
 use crate::agent::AgentAvatarView;
+use crate::data::agent_place::same_computer;
 use crate::data::agents::AgentRecord;
+use crate::data::desktop_api::ApiError;
+use crate::data::machine_care::of_machine;
 use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
 use crate::ui::{Button, ButtonSize, ButtonVariant, Toaster};
@@ -31,9 +33,13 @@ fn preview(text: &str) -> String {
 impl TeamRoom {
     /// The proposals still waiting, not answered in this room just now.
     fn waiting_proposals(&self, cx: &gpui::App) -> Vec<AgentProposal> {
-        self.sidebar
-            .read(cx)
-            .agent_proposals()
+        let waiting = match self.place.as_deref() {
+            None => self.sidebar.read(cx).agent_proposals(),
+            Some(machine) => {
+                of_machine(machine, cx).map_or(&[][..], |care| care.proposals.as_slice())
+            }
+        };
+        waiting
             .iter()
             .filter(|proposal| !self.answered_proposals.contains(&proposal.id))
             .filter(|proposal| self.shows(&proposal.agent_id))
@@ -59,11 +65,15 @@ impl TeamRoom {
             let done = cx
                 .background_executor()
                 .spawn(async move {
-                    if create {
-                        api.accept_agent_proposal(&sent).map(Some)
+                    let done = if create {
+                        // On the computer of who proposed it.
+                        api.accept_agent_proposal(&sent)
+                            .map(|id| Some(same_computer(&sent.agent_id, &id)))
                     } else {
                         api.dismiss_agent_proposal(&sent).map(|()| None)
-                    }
+                    }?;
+                    api.read_back();
+                    Ok::<_, ApiError>(done)
                 })
                 .await;
             let _ = room.update(cx, |room, cx| {
@@ -94,7 +104,7 @@ impl TeamRoom {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let colors = cx.theme().colors.clone();
-        let projects = project_options(self.sidebar.read(cx).projects());
+        let projects = self.project_names(cx);
         let mut rows = Vec::new();
         for (index, proposal) in self.waiting_proposals(cx).into_iter().enumerate() {
             let Some(proposer) = agents.iter().find(|agent| agent.id == proposal.agent_id) else {

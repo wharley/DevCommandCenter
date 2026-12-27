@@ -109,7 +109,8 @@ impl Shell {
                 .background_executor()
                 .spawn(async move {
                     let api = DesktopApi::load().ok_or_else(|| "DCC is not running".to_string())?;
-                    api.run_routine_now(&routine.agent_id, &routine.id)
+                    api.of_agent(&routine.agent_id)
+                        .run_routine_now(&routine.agent_id, &routine.id)
                         .map_err(|error| error.to_string())
                 })
                 .await;

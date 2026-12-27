@@ -27,6 +27,7 @@ use crate::data::room_notices_pref::RoomNoticesPref;
 use crate::data::room_watch::{BATCH, Notice, Offered, Probe, RoomWatch};
 use crate::i18n::{Args, Translate};
 use crate::screens::agent_page::RoomOnScreen;
+use crate::screens::agent_page::team_foot::paused_on;
 use crate::ui::Toaster;
 
 /// Coming back to DCC this soon after a system notice opens its room.
@@ -94,13 +95,10 @@ impl Shell {
     /// back past its window goes out.
     pub(super) fn watch_rooms(&mut self, cx: &mut Context<Self>) {
         let muted = !RoomNoticesPref::enabled(cx);
-        // This computer's agents are paused; a machine's go on.
-        let paused = cx
-            .try_global::<crate::data::agent_triggers::AgentTriggers>()
-            .is_some_and(|triggers| triggers.paused());
         let sidebar = self.sidebar.read(cx);
         let mut probes = self.room_notices.watch.observe(sidebar.everyone(), muted);
-        probes.retain(|probe| !paused || machine_of(&probe.agent_id).is_some());
+        // Each computer's team is paused on its own.
+        probes.retain(|probe| !paused_on(machine_of(&probe.agent_id), cx));
         if probes.is_empty() {
             return;
         }

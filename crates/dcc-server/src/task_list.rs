@@ -19,6 +19,8 @@ use dcc_infra::db::{AgentSessionBinding, SqliteSessionRepo, SqliteWorkspaceRepo,
 use futures::executor::block_on;
 use serde::{Deserialize, Serialize};
 
+use crate::team_care::TeamCare;
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskList {
@@ -41,6 +43,10 @@ pub struct TaskList {
     /// task here left out; none from a DCC older than this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team: Option<Vec<ResidentAgent>>,
+    /// What goes with the team; none from a DCC older than this, whose
+    /// agents are only talked to from here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub care: Option<TeamCare>,
     /// The tunnels and services this machine keeps up for its tasks.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub always_on: Vec<Shown>,
@@ -76,7 +82,11 @@ pub fn read(db_path: &Path) -> Result<TaskList, String> {
             sessions.list_workspace_sessions(&task.id).map_err(text)?,
         );
     }
+    let team = sessions
+        .list_stored_resident_agents(&ReviewerPresetText::default())
+        .map_err(text)?;
     Ok(TaskList {
+        care: Some(crate::team_care::read(db_path, &sessions, &team)?),
         context_folders: workspaces
             .list_workspace_context_folders()
             .map_err(text)?
@@ -95,11 +105,7 @@ pub fn read(db_path: &Path) -> Result<TaskList, String> {
         delegations: block_on(sessions.list_delegations(None, None)).map_err(text)?,
         issues: sessions.task_issues().map_err(text)?,
         agent_sessions: agent_sessions(&sessions)?,
-        team: Some(
-            sessions
-                .list_stored_resident_agents(&ReviewerPresetText::default())
-                .map_err(text)?,
-        ),
+        team: Some(team),
         always_on: dcc_infra::always_on::shown(),
         workspaces: tasks,
     })

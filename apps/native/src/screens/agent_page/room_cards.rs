@@ -8,8 +8,8 @@ use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
 
 use super::room::{RoomEvent, TeamRoom};
 use crate::agent::AgentAvatarView;
-use crate::data::agent_triggers::AgentTriggers;
 use crate::data::agents::AgentRecord;
+use crate::data::machine_care::runs_on;
 use crate::data::room_inbox::{CardKind, InboxCard};
 use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
@@ -19,10 +19,7 @@ use crate::ui::pulse_spinner;
 impl TeamRoom {
     /// The inbox's cards now, with what woke each agent.
     pub(crate) fn cards(&self, cx: &gpui::App) -> Vec<InboxCard> {
-        let runs = cx
-            .try_global::<AgentTriggers>()
-            .map(|triggers| triggers.runs().to_vec())
-            .unwrap_or_default();
+        let runs = runs_on(self.place.as_deref(), cx);
         let mut cards = self.sidebar.read(cx).inbox(&runs);
         // Each computer's team shows its own.
         cards.retain(|card| self.lives_here(&card.agent_id));

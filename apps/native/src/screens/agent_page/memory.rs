@@ -120,7 +120,7 @@ impl MemoryCard {
             let reading = agent.clone();
             let answer = cx
                 .background_executor()
-                .spawn(async move { call(&api, &reading) })
+                .spawn(async move { call(&api.of_agent(&reading), &reading) })
                 .await;
             let _ = this.update(cx, |card, cx| {
                 card.busy = false;

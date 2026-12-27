@@ -11,7 +11,6 @@ use gpui::{AnyElement, Context};
 use super::room::{RoomEvent, TeamRoom};
 use super::room_family::{Sys, sys_line};
 use super::room_task_live::TaskRun;
-use crate::data::agent_triggers::AgentTriggers;
 use crate::data::agents::AgentRecord;
 use crate::i18n::{Args, Translate};
 use crate::screens::sidebar::{AgentAtWork, RunningTask};
@@ -134,10 +133,7 @@ impl TeamRoom {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let now = chrono::Utc::now().timestamp_millis();
-        let runs = cx
-            .try_global::<AgentTriggers>()
-            .map(|triggers| triggers.runs().to_vec())
-            .unwrap_or_default();
+        let runs = crate::data::machine_care::runs_on(self.place.as_deref(), cx);
         self.at_work_here(cx)
             .into_iter()
             .enumerate()

@@ -9,11 +9,13 @@ use gpui::{
 };
 
 use super::agent_card::card_trigger;
+use super::team_computers::{DIMMED, machine_args};
 use super::team_order::{Place, arrange};
 use super::team_state::{TeamFacts, Tone, state_line};
 use super::{AgentPage, AgentPageEvent, room};
 use crate::agent::{Mood, MoodAvatarView};
 use crate::data::agents::AgentState;
+use crate::data::machine_care::reachable;
 use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
 use crate::ui::Icon;
@@ -245,9 +247,8 @@ impl AgentPage {
         let facts = TeamFacts::read(sidebar);
         // Paused, who only watched sleeps and says so (Synara's paused
         // mate); work already going keeps its own line.
-        // A machine's agents are not paused from here.
         let here = self.place.is_none();
-        let paused = here && super::team_foot::paused(cx);
+        let paused = super::team_foot::paused_on(self.place.as_deref(), cx);
         let agents: Vec<_> = self
             .team(cx)
             .iter()
@@ -329,6 +330,10 @@ impl AgentPage {
             ));
         }
         let creating = !self.editor_is_for_agent(cx);
+        let there = self.machine(cx).map(|team| team.name.clone());
+        let away = self
+            .machine(cx)
+            .is_some_and(|team| team.reach == crate::data::machine_lists::Reach::Away);
         let new_agent = div()
             .id("team-new-agent")
             .debug_selector(|| "team-new-agent".into())
@@ -338,43 +343,48 @@ impl AgentPage {
             .px(px(8.0))
             .h(px(34.0))
             .rounded(cx.theme().radius.control)
-            .cursor_pointer()
             .text_size(px(13.0))
             .text_color(colors.muted_foreground)
+            .when(away, |row| row.opacity(DIMMED))
             .when(creating, |row| {
                 row.bg(colors.accent).text_color(colors.foreground)
             })
-            .when(!creating, |row| {
+            .when(!creating && !away, |row| {
                 row.hover(move |style| {
                     style
                         .bg(colors.accent.opacity(0.5))
                         .text_color(colors.foreground)
                 })
             })
-            .on_click(cx.listener(|page, _, window, cx| page.open_new_agent(window, cx)))
+            .when(!away, |row| {
+                row.cursor_pointer()
+                    .on_click(cx.listener(|page, _, window, cx| page.open_new_agent(window, cx)))
+            })
             .child(
                 div()
                     .flex()
+                    .flex_none()
                     .size(px(30.0))
                     .items_center()
                     .justify_center()
                     .child(Icon::new("plus").size(16.0)),
             )
-            .child(if self.sidebar.read(cx).machine_teams().is_empty() {
+            .child(div().min_w_0().truncate().child(if let Some(name) = there {
+                cx.t_with("agents.computers.newOn", &machine_args(&name))
+            } else if self.sidebar.read(cx).machine_teams().is_empty() {
                 cx.t("agents.team.new")
             } else if cfg!(target_os = "macos") {
                 cx.t("agents.computers.newHere")
             } else {
                 cx.t("agents.computers.newHereOther")
-            });
-        // Only this computer's agents are made here.
-        let last = here.then(|| match self.empty_team_card(cx) {
-            Some(card) => card,
-            None => new_agent.into_any_element(),
+            }));
+        // A machine whose team cannot be looked after from here gets none.
+        let last = reachable(self.place.as_deref(), cx).then(|| {
+            match self.empty_team_card(cx).filter(|_| here) {
+                Some(card) => card,
+                None => new_agent.into_any_element(),
+            }
         });
-        let away = self
-            .machine(cx)
-            .is_some_and(|team| team.reach == crate::data::machine_lists::Reach::Away);
         let pills = self.computer_pills(cx);
         let note = self.computer_note(cx);
         div()

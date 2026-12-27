@@ -7,13 +7,14 @@ use chrono::Local;
 use dcc_core::domain::agent_budget::{AgentSpend, month_start};
 use serde_json::json;
 
+use crate::data::agent_place::own;
 use crate::data::desktop_api::{ApiError, DesktopApi, encode};
 
 impl DesktopApi {
     /// "Continuar mesmo assim".
     pub fn let_agent_past_limit(&self, agent_id: &str) -> Result<(), ApiError> {
         self.post(
-            &format!("/api/v1/agents/{}/limit-override", encode(agent_id)),
+            &format!("/api/v1/agents/{}/limit-override", encode(own(agent_id))),
             &json!({}),
         )
         .map(|_| ())

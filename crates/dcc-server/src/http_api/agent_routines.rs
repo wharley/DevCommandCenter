@@ -1,7 +1,7 @@
 //! A resident agent's routines from its page (`agent_routine`): save one,
 //! delete it, create one the agent proposed, and mark one ran (the app's
-//! scheduler, before it sends the turn). Local only: the relay never
-//! forwards `/api/v1/agents/`.
+//! scheduler, before it sends the turn). The phone never has it: the relay does not
+//! forward `/api/v1/agents/`.
 use super::*;
 use dcc_core::domain::agent_routine::RoutineDraft;
 

@@ -5,14 +5,14 @@
 use gpui::{AnyElement, Context, div, prelude::*, px};
 
 use super::room::TeamRoom;
-use super::team_foot::{paused, set_paused};
+use super::team_foot::{paused_on, set_paused_on};
 use crate::i18n::Translate;
 use crate::theme::ActiveTheme;
 use crate::ui::{Button, ButtonSize, ButtonVariant, Icon};
 
 impl TeamRoom {
     pub(super) fn paused_strip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.is_here() || !paused(cx) {
+        if !paused_on(self.place.as_deref(), cx) {
             return None;
         }
         let colors = cx.theme().colors.clone();
@@ -43,8 +43,8 @@ impl TeamRoom {
                     Button::new("room-resume")
                         .variant(ButtonVariant::Outline)
                         .size(ButtonSize::Xs)
-                        .on_click(cx.listener(|_, _, _, cx| {
-                            set_paused(false, cx);
+                        .on_click(cx.listener(|room, _, _, cx| {
+                            set_paused_on(room.place.as_deref(), false, room.api.clone(), cx);
                             cx.notify();
                         }))
                         .child(cx.t("agents.room.resume")),

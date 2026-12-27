@@ -9,8 +9,8 @@ use gpui::{App, SharedString};
 use super::room_running::elapsed;
 use crate::agent::Mood;
 use crate::data::agent_line::{AgentFacts, AgentLine, line};
-use crate::data::agent_triggers::AgentTriggers;
 use crate::data::agents::{AgentRecord, AgentState};
+use crate::data::machine_care::triggers_of;
 use crate::data::pr_review_jobs::{JobStatus, PrReviewJobs};
 use crate::i18n::{Args, Translate};
 use crate::screens::sidebar::{AgentAtWork, RunningTask, Sidebar};
@@ -80,8 +80,8 @@ pub(super) fn state_line(
             })
             .map(|job| job.label.as_str())
     });
-    let triggers = cx.try_global::<AgentTriggers>();
-    let triggers_on = triggers.is_some_and(|triggers| triggers.any_on(&agent.id));
+    let triggers = triggers_of(&agent.id, cx);
+    let triggers_on = triggers.is_some_and(|(triggers, id)| triggers.any_on(id));
     let facts_of = AgentFacts {
         mood: Some(mood),
         task: facts.task(&agent.id),
@@ -89,7 +89,7 @@ pub(super) fn state_line(
         replying: replying(agent),
         // The ceiling only matters with a trigger on.
         at_ceiling: triggers_on
-            && triggers.is_some_and(|triggers| triggers.at_ceiling(&agent.id, chrono::Utc::now())),
+            && triggers.is_some_and(|(triggers, id)| triggers.at_ceiling(id, chrono::Utc::now())),
         triggers_on,
     };
     let text = |key: &str| cx.t(key);

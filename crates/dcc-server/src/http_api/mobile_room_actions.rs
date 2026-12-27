@@ -1,5 +1,5 @@
 //! What the phone does with a room's cards and answers, through the same
-//! functions the desktop's room calls — the relay never forwards
+//! functions the desktop's room calls — no phone is forwarded
 //! `/api/v1/agents/`, so the phone has these under `/api/v1/mobile/room/`:
 //! 👍 / 👎 on an answer (`reactions`), "Guardar como regra?" after a 👎
 //! (`rules`, the person's note in the agent's memory), "Criar" /
