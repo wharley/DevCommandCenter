@@ -27,6 +27,7 @@ pub mod process_runtime_registry;
 pub mod provider_delta_coalescer;
 pub mod rt;
 pub mod connector_request;
+pub mod reopen_stopped;
 pub mod reply_send;
 pub mod state;
 pub mod task_gate;

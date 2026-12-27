@@ -187,6 +187,7 @@ async fn pass_one(
             crate::agent_conversation_start::start_for_pass(state, session_id, colleague).await?
         }
     };
+    crate::reopen_stopped::reopen_stopped(state, &to_session).await?;
     let input = SendTurnInput {
         approval_policy: Some(ProviderApprovalPolicy::Ask),
         ..serde_json::from_value(serde_json::json!({

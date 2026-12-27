@@ -4,8 +4,9 @@
 //! place; a turn that stopped offers "Tentar de novo" with its prompt.
 
 use dcc_core::domain::session::{SessionEventKind, SessionEventRecord, SessionId};
-use gpui::{Modifiers, TestAppContext};
+use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 
+use super::room::TeamRoom;
 use super::room_list_tests::room_with_lines;
 use crate::data::agents::AgentState;
 use crate::data::team_room::HomeFeed;
@@ -128,7 +129,10 @@ fn a_turn_at_work_shows_live_and_its_answer_takes_its_place(cx: &mut TestAppCont
         waiting.text.clear();
         waiting.steps.clear();
         waiting.doing = dcc_core::domain::team_room_live::Doing::Reading;
-        assert_eq!(room.doing_label(&waiting, 1, cx).to_string(), "Lendo o pedido…");
+        assert_eq!(
+            room.doing_label(&waiting, 1, cx).to_string(),
+            "Lendo o pedido…"
+        );
         assert_eq!(
             room.doing_label(&waiting, 6, cx).to_string(),
             "Abrindo o agente e conectando as ferramentas…"
@@ -195,14 +199,8 @@ fn a_turn_at_work_shows_live_and_its_answer_takes_its_place(cx: &mut TestAppCont
     );
 }
 
-#[gpui::test]
-fn a_turn_that_stopped_offers_its_prompt_again(cx: &mut TestAppContext) {
-    let (_page, room, cx) = room_with_lines(cx, Vec::new(), AgentState::Idle);
-    let mut events = at_work();
-    events.push(event(
-        4,
-        serde_json::json!({ "type": "turn_aborted", "turnId": "t1", "reason": "provider crashed" }),
-    ));
+/// The composer's catalog with Codex on it, which the agent runs on.
+fn with_codex(room: &Entity<TeamRoom>, cx: &mut VisualTestContext) {
     room.update(cx, |room, cx| {
         room.composer.update(cx, |composer, _| {
             let providers: Vec<dcc_core::domain::provider::ProviderDescriptor> =
@@ -223,6 +221,19 @@ fn a_turn_that_stopped_offers_its_prompt_again(cx: &mut TestAppContext) {
                 .unwrap();
             composer.catalog = Some(std::sync::Arc::new(providers));
         });
+    });
+}
+
+#[gpui::test]
+fn a_turn_that_stopped_offers_its_prompt_again(cx: &mut TestAppContext) {
+    let (_page, room, cx) = room_with_lines(cx, Vec::new(), AgentState::Idle);
+    let mut events = at_work();
+    events.push(event(
+        4,
+        serde_json::json!({ "type": "turn_aborted", "turnId": "t1", "reason": "provider crashed" }),
+    ));
+    with_codex(&room, cx);
+    room.update(cx, |room, cx| {
         room.take(vec![feed(events)]);
         cx.notify();
     });
@@ -255,6 +266,41 @@ fn a_turn_that_stopped_offers_its_prompt_again(cx: &mut TestAppContext) {
         cx.debug_bounds("room-stopped-0").is_none(),
         "sent again: the row leaves"
     );
+}
+
+#[gpui::test]
+fn a_message_after_a_stop_opens_the_conversation_again(cx: &mut TestAppContext) {
+    let (_page, room, cx) = room_with_lines(cx, Vec::new(), AgentState::Idle);
+    with_codex(&room, cx);
+    let mut events = at_work();
+    events.push(event(
+        4,
+        serde_json::json!({
+            "type": "turn_aborted", "turnId": "t1",
+            "reason": dcc_core::domain::team_room_live::STOPPED_BY_PERSON
+        }),
+    ));
+    let (port, desktop) = fake_desktop_routes(vec![
+        ("/api/v1/sessions/s-geral/resume", 200, "{}".into()),
+        (
+            "/api/v1/sessions/s-geral/turns",
+            200,
+            r#"{"turn":{"id":"t2"}}"#.into(),
+        ),
+    ]);
+    room.update(cx, |room, cx| {
+        room.api = Some(crate::data::desktop_api::DesktopApi::new(port, "k"));
+        room.take(vec![feed(events)]);
+        let agent = room.team(cx).into_iter().find(|agent| agent.id == "dev");
+        assert!(room.deliver(agent.unwrap().clone(), "e agora?".into(), None, cx));
+    });
+    assert!(
+        crate::test_support::desktop_done(&desktop, || cx.run_until_parked()),
+        "the desktop never got the call"
+    );
+    let seen = desktop.join().unwrap();
+    assert_eq!(seen[0].0, "POST /api/v1/sessions/s-geral/resume");
+    assert_eq!(seen[1].0, "POST /api/v1/sessions/s-geral/turns");
 }
 
 #[gpui::test]

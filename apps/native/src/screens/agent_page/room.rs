@@ -537,6 +537,12 @@ impl TeamRoom {
                 id: None,
             });
         let queue = queued.is_some();
+        // "Parar" closes the conversation: the next message opens it again.
+        let stopped = existing.as_deref().is_some_and(|session| {
+            self.feeds
+                .iter()
+                .any(|feed| feed.session_id == session && feed.now.stopped().is_some())
+        });
         let home_task = self
             .sidebar
             .read(cx)
@@ -595,6 +601,9 @@ impl TeamRoom {
                         if queue {
                             api.queue_turn_for_id(&session, &text, &options).map(Some)
                         } else {
+                            if stopped {
+                                api.resume(&session)?;
+                            }
                             api.send_turn(&session, &text, None, &options).map(|_| None)
                         }
                     }

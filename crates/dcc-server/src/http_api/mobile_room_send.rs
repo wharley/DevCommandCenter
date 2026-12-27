@@ -250,14 +250,9 @@ pub(super) async fn deliver(
                 StartError::Internal(error) => HttpApiError::internal(error),
             })?,
     };
-    if retry_of.is_some() {
-        // Not closed by the stop: nothing to reopen.
-        let _ = super::resume_session_handler(
-            State(backend.clone()),
-            axum::extract::Path(session_id.clone()),
-        )
-        .await;
-    }
+    dcc_tauri::reopen_stopped::reopen_stopped(state, &session_id)
+        .await
+        .map_err(classify_session_error)?;
     let mut input: SendTurnInput = serde_json::from_value(json!({
         "sessionId": session_id,
         "prompt": text,
