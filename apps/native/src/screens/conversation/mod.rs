@@ -593,6 +593,7 @@ impl ConversationView {
             next.task_id.clone(),
             TaskPlace::machine_of_task(&next.task_id),
         );
+        self.follow_origin(&task, machine.as_deref(), cx);
         self.team.update(cx, |team, cx| {
             team.set_busy(busy, cx);
             team.set_project(project, cx);

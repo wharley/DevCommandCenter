@@ -7,6 +7,8 @@
 //! comes from the shell. A task the person made, from no thread and with
 //! no agent in it, shows nothing.
 
+use std::time::Duration;
+
 use dcc_core::domain::agent::AgentAvatar;
 use gpui::{AnyElement, Context, FontWeight, SharedString, Task, div, prelude::*, px};
 
@@ -14,17 +16,22 @@ use super::{ConversationEvent, ConversationView};
 use crate::agent::AgentAvatarView;
 use crate::data::agent_place::machine_of;
 use crate::data::task_origin::{OriginRead, asked};
+use crate::data::task_place::TaskPlace;
 use crate::data::time::at_words;
 use crate::i18n::{Args, I18n, Locale, Translate};
 use crate::theme::ActiveTheme;
 use crate::ui::Icon;
 
+/// The wait before a computer that did not answer is asked again.
+const ASK_AGAIN: Duration = Duration::from_secs(10);
 /// The face on the line.
 const FACE: f32 = 16.0;
 
 #[derive(Default)]
 pub(crate) struct TaskOriginState {
     pub(crate) read: Option<OriginRead>,
+    /// The machine the task was known to be on when it was asked.
+    pub(crate) machine: Option<String>,
     _reading: Option<Task<()>>,
 }
 
@@ -38,17 +45,27 @@ pub(crate) struct WorkingAgent {
 impl ConversationView {
     /// Another task: its origin is read (a test sets its own).
     pub(super) fn read_origin(&mut self, task_id: &str, cx: &mut Context<Self>) {
-        self.origin = TaskOriginState::default();
+        self.origin = TaskOriginState {
+            machine: TaskPlace::machine_of_task(task_id),
+            ..TaskOriginState::default()
+        };
         if cfg!(test) {
             return;
         }
         let task = task_id.to_string();
         self.origin._reading = Some(cx.spawn(async move |view, cx| {
-            let wanted = task.clone();
-            let read = cx
-                .background_executor()
-                .spawn(async move { crate::data::task_origin::read_task(&wanted) })
-                .await;
+            // Until its computer answers; another task opened ends this.
+            let read = loop {
+                let wanted = task.clone();
+                let read = cx
+                    .background_executor()
+                    .spawn(async move { crate::data::task_origin::read_task(&wanted) })
+                    .await;
+                if let Ok(read) = read {
+                    break read;
+                }
+                cx.background_executor().timer(ASK_AGAIN).await;
+            };
             let _ = view.update(cx, |view, cx| {
                 if view.task_id.as_deref() == Some(task.as_str()) && read.is_some() {
                     view.origin.read = read;
@@ -56,6 +73,19 @@ impl ConversationView {
                 }
             });
         }));
+    }
+
+    /// A task opened with the app is asked before the list says which
+    /// machine has it: asked again there once it does.
+    pub(super) fn follow_origin(
+        &mut self,
+        task_id: &str,
+        machine: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.origin.machine.as_deref() != machine {
+            self.read_origin(task_id, cx);
+        }
     }
 
     /// Set by the shell as the task or the team changes.

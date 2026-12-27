@@ -71,7 +71,7 @@ impl Shell {
                         .spawn(async move { crate::data::task_origin::read_task(&task_id) })
                         .await
                 };
-                let Some(thread) = read.and_then(|read| read.thread) else {
+                let Some(thread) = read.ok().flatten().and_then(|read| read.thread) else {
                     return;
                 };
                 let Some(agent) = agent else {

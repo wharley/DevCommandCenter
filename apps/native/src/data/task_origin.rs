@@ -29,16 +29,16 @@ pub fn read(workspace_id: &str) -> anyhow::Result<Option<OriginRead>> {
 }
 
 /// The origin and the Slack thread of task `workspace_id`; none when it
-/// has neither.
-pub fn read_task(workspace_id: &str) -> Option<OriginRead> {
-    let TaskCameFrom { origin, thread } = came_from(workspace_id).ok()?;
+/// has neither. An error is not "none", as in `read`.
+pub fn read_task(workspace_id: &str) -> anyhow::Result<Option<OriginRead>> {
+    let TaskCameFrom { origin, thread } = came_from(workspace_id)?;
     if origin.is_none() && thread.is_none() {
-        return None;
+        return Ok(None);
     }
-    Some(OriginRead {
+    Ok(Some(OriginRead {
         origin: origin.unwrap_or_default(),
         thread,
-    })
+    }))
 }
 
 /// Asked of the computer the task lives on.

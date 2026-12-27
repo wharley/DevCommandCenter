@@ -799,3 +799,15 @@ fn a_task_an_agent_opened_shows_where_it_came_from(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(cx.debug_bounds("task-origin-working").is_some());
 }
+
+#[gpui::test]
+fn an_origin_asked_before_the_machine_was_known_is_asked_again(cx: &mut TestAppContext) {
+    let (view, cx, _events, _server) = open(cx, Vec::new());
+    view.update(cx, |view, cx| {
+        view.origin.read = Some(Default::default());
+        view.follow_origin("t", None, cx);
+        assert!(view.origin.read.is_some(), "the same computer: kept");
+        view.follow_origin("t", Some("vps"), cx);
+        assert!(view.origin.read.is_none(), "asked again, now there");
+    });
+}
