@@ -31,6 +31,10 @@ pub(super) struct RoomMessage {
     /// The conversation it goes to, past the rule ("Tentar de novo").
     #[serde(default, rename = "sessionId")]
     session_id: Option<String>,
+    /// The agent the person picked (the paired desktop's Agentes page), past
+    /// the rule.
+    #[serde(default, rename = "agentId")]
+    agent_id: Option<String>,
     /// The stopped turn it tries again.
     #[serde(default, rename = "retryOf")]
     retry_of: Option<String>,
@@ -123,6 +127,7 @@ fn destination(
     db_path: &Path,
     text: &str,
     session_id: Option<&str>,
+    agent_id: Option<&str>,
 ) -> Result<Result<Destination, HttpApiError>, String> {
     let repo = SqliteSessionRepo::open_read_only(db_path).map_err(|error| error.to_string())?;
     let team = read_team(&repo)?;
@@ -146,6 +151,9 @@ fn destination(
                 json!({ "sessionId": session_id }),
             )),
         });
+    }
+    if let Some(agent_id) = agent_id {
+        return Ok(super::mobile_room_named::named(&team, agent_id));
     }
     let lines = room_lines(&repo, &team.homes())?;
     let Some((agent, reason)) = pick(text, &team.agents, &lines, chrono::Utc::now()) else {
@@ -317,7 +325,7 @@ pub(super) fn sent_json(to: &Destination, delivered: &Delivered) -> Value {
 
 /// `POST /api/v1/mobile/room/messages`: `{text}` to whoever the rule picks
 /// (a `room` an older phone sends is ignored); with `sessionId` (and
-/// `retryOf`) to that conversation.
+/// `retryOf`) to that conversation; with `agentId` to that agent.
 pub(super) async fn send(
     State(config): State<Arc<RwLock<HttpConfig>>>,
     State(backend): State<Arc<HttpBackend>>,
@@ -328,16 +336,20 @@ pub(super) async fn send(
         return Err(HttpApiError::bad_request("empty message".to_string()));
     }
     let db_path = backend.workspace.db_path.clone();
-    let session_id = message
-        .session_id
-        .map(|id| id.trim().to_string())
-        .filter(|id| !id.is_empty());
+    let given = |id: Option<String>| {
+        id.map(|id| id.trim().to_string())
+            .filter(|id| !id.is_empty())
+    };
+    let session_id = given(message.session_id);
+    let agent_id = given(message.agent_id);
     let to = {
         let text = text.clone();
-        tokio::task::spawn_blocking(move || destination(&db_path, &text, session_id.as_deref()))
-            .await
-            .map_err(|error| HttpApiError::internal(error.to_string()))?
-            .map_err(HttpApiError::internal)??
+        tokio::task::spawn_blocking(move || {
+            destination(&db_path, &text, session_id.as_deref(), agent_id.as_deref())
+        })
+        .await
+        .map_err(|error| HttpApiError::internal(error.to_string()))?
+        .map_err(HttpApiError::internal)??
     };
     let retry_of = message.retry_of.filter(|_| to.session_id.is_some());
     let delivered = deliver(config, &backend, &to, &text, retry_of.as_deref()).await?;

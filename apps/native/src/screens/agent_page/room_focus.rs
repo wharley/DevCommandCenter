@@ -21,21 +21,14 @@ impl TeamRoom {
         // Its own draft comes back (`room_drafts`).
         self.swap_draft(before, cx);
         // The new conversation opens at its bottom (`room_list`).
-        let placeholder = self.placeholder_text(cx);
-        self.input
-            .update(cx, |area, cx| area.set_placeholder(placeholder, cx));
+        self.refresh_placeholder(cx);
         cx.notify();
     }
 
     /// The agent the room shows alone.
     pub(crate) fn focused(&self, cx: &gpui::App) -> Option<AgentRecord> {
         let id = self.focus.as_deref()?;
-        self.sidebar
-            .read(cx)
-            .agents()
-            .iter()
-            .find(|agent| agent.id == id)
-            .cloned()
+        self.team(cx).iter().find(|agent| agent.id == id).cloned()
     }
 
     /// Whether what `agent_id` did shows now.

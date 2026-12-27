@@ -186,6 +186,10 @@ pub(super) fn room_with_task(
                 AgentPageEvent::OpenTask(task) => AgentPageEvent::OpenTask(task.clone()),
                 AgentPageEvent::RunRoutine(routine) => AgentPageEvent::RunRoutine(routine.clone()),
                 AgentPageEvent::OpenConnectors => AgentPageEvent::OpenConnectors,
+                AgentPageEvent::OpenMachines => AgentPageEvent::OpenMachines,
+                AgentPageEvent::OpenMachineConnectors(machine) => {
+                    AgentPageEvent::OpenMachineConnectors(machine.clone())
+                }
                 AgentPageEvent::OpenSession {
                     task_id,
                     session_id,

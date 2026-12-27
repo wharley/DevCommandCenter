@@ -24,16 +24,14 @@ const RING: &[&str] = &["frontend", "backend", "qa", "reviewer", "docs", "mobile
 impl AgentPage {
     /// The person made an agent of their own.
     fn has_own_agents(&self, cx: &gpui::App) -> bool {
-        self.sidebar
-            .read(cx)
-            .agents()
+        self.team(cx)
             .iter()
             .any(|agent| agent.preset.as_deref().is_none_or(str::is_empty))
     }
 
     /// The empty team's card, in place of the "Novo agente" row.
     pub(super) fn empty_team_card(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.sidebar.read(cx).agents().is_empty() || self.has_own_agents(cx) {
+        if self.team(cx).is_empty() || self.has_own_agents(cx) {
             return None;
         }
         let colors = cx.theme().colors.clone();
@@ -100,10 +98,10 @@ impl AgentPage {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if self.arrival.hello_seen || self.editor.is_some() {
+        if self.arrival.hello_seen || self.editor.is_some() || self.place.is_some() {
             return None;
         }
-        let agents = self.sidebar.read(cx).agents().to_vec();
+        let agents = self.team(cx).to_vec();
         let coordinator = agents
             .iter()
             .find(|agent| agent.preset.as_deref() == Some(GUIDE_PRESET))?;

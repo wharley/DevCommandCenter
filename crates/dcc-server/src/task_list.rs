@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use dcc_core::domain::agent::{ResidentAgent, ReviewerPresetText};
 use dcc_core::domain::delegation::Delegation;
 use dcc_core::domain::repository::Repository;
 use dcc_core::domain::session::WorkspaceSessionSummary;
@@ -36,6 +37,10 @@ pub struct TaskList {
     /// this leaves it out).
     #[serde(default)]
     pub agent_sessions: Vec<TaskAgentSession>,
+    /// The agents that live on this computer, an agent only called into a
+    /// task here left out; none from a DCC older than this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<Vec<ResidentAgent>>,
     /// The tunnels and services this machine keeps up for its tasks.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub always_on: Vec<Shown>,
@@ -90,6 +95,11 @@ pub fn read(db_path: &Path) -> Result<TaskList, String> {
         delegations: block_on(sessions.list_delegations(None, None)).map_err(text)?,
         issues: sessions.task_issues().map_err(text)?,
         agent_sessions: agent_sessions(&sessions)?,
+        team: Some(
+            sessions
+                .list_stored_resident_agents(&ReviewerPresetText::default())
+                .map_err(text)?,
+        ),
         always_on: dcc_infra::always_on::shown(),
         workspaces: tasks,
     })
@@ -138,5 +148,27 @@ mod tests {
             .is_some());
         let list: TaskList = serde_json::from_value(list).unwrap();
         assert!(list.agent_sessions.is_empty());
+        // Not an empty team: whoever reads it knows that DCC says nothing.
+        assert!(list.team.is_none());
+    }
+
+    #[test]
+    fn the_team_of_this_computer_goes_with_its_tasks() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("database.sqlite");
+        SqliteWorkspaceRepo::open(&db).unwrap();
+        SqliteSessionRepo::open(&db)
+            .unwrap()
+            .ensure_house_team()
+            .unwrap();
+        let list = serde_json::to_vec(&read(&db).unwrap()).unwrap();
+        let list: TaskList = serde_json::from_slice(&list).unwrap();
+        let presets: Vec<_> = list
+            .team
+            .unwrap()
+            .into_iter()
+            .map(|agent| agent.preset)
+            .collect();
+        assert_eq!(presets, [Some("guide".into()), Some("reviewer".into())]);
     }
 }

@@ -24,6 +24,8 @@ impl AgentPage {
 
     /// "Novo agente": the editor on a blank agent of the person's.
     pub(crate) fn open_new_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // It is made on this computer.
+        self.set_place(None, cx);
         self.edit(editor_role::blank_agent(), window, cx);
     }
 
@@ -84,7 +86,7 @@ impl AgentPage {
             }
             seen
         };
-        let teammates = editor_chain::callable(self.sidebar.read(cx).agents(), &agent.id);
+        let teammates = editor_chain::callable(self.team(cx), &agent.id);
         // A new agent starts on the model the composer has now, as its own.
         let mut agent = agent;
         if agent.id.is_empty() && agent.provider_id.is_none() {
@@ -130,9 +132,7 @@ impl AgentPage {
 
     /// The Coordinator's id: the page "Excluir agente" falls back on.
     fn coordinator_id(&self, cx: &Context<Self>) -> Option<String> {
-        self.sidebar
-            .read(cx)
-            .agents()
+        self.team(cx)
             .iter()
             .find(|agent| agent.preset.as_deref() == Some(GUIDE_PRESET))
             .map(|agent| agent.id.clone())

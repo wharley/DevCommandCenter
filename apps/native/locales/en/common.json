@@ -1043,6 +1043,30 @@
         "later": "Not now · the merge stays in Pull Requests",
         "refused": "✕ It did not work: {{reason}} · nothing was done"
       }
+    },
+    "computers": {
+      "here": "This Mac",
+      "hereOther": "This computer",
+      "lastRead": "Read {{when}}",
+      "asking": "Reading {{machine}}'s team…",
+      "machineModel": "The machine's default model",
+      "awayTitle": "Can't reach {{machine}}",
+      "awayBody": "If it is on, the team keeps working there. Reconnect to write.",
+      "reconnect": "Reconnect",
+      "seeMachine": "See machine",
+      "stillAway": "Still can't reach {{machine}}.",
+      "oldTitle": "{{machine}} runs an older DCC",
+      "oldBody": "Its agents show here once it is updated.",
+      "placeholder": "Write to the Coordinator on {{machine}} · @ to call someone",
+      "placeholderHere": "Write to this Mac's Coordinator · @ to call someone",
+      "placeholderHereOther": "Write to this computer's Coordinator · @ to call someone",
+      "newHere": "New agent on this Mac",
+      "newHereOther": "New agent on this computer",
+      "connectors": "{{machine}}'s connectors",
+      "empty": "Nobody spoke yet. Ask for a task: it starts there and goes on with this computer closed.",
+      "threadAway": "The conversation shows once {{machine}} answers.",
+      "taskOpens": "Opens {{machine}}'s task here on the Mac",
+      "taskOpensOther": "Opens {{machine}}'s task on this computer"
     }
   },
   "sidebar": {

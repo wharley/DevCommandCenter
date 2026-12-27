@@ -11,7 +11,7 @@ use crate::data::routines::Routines;
 
 impl TeamRoom {
     pub(crate) fn refresh_proposed(&self, cx: &mut Context<Self>) {
-        if cfg!(test) {
+        if cfg!(test) || !self.is_here() {
             return;
         }
         cx.spawn(async move |_, cx| {

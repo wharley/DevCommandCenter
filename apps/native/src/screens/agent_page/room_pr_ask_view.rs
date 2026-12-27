@@ -168,9 +168,7 @@ impl TeamRoom {
             .and_then(|pr| stored?.answer(task_id, Some(pr.number)))
             .map(|answered| answered.answer);
         let face = self
-            .sidebar
-            .read(cx)
-            .agents()
+            .team(cx)
             .iter()
             .find(|agent| agent.id == ask.agent_id)
             .map(|agent| agent.avatar.clone());

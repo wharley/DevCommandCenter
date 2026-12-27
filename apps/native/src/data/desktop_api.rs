@@ -1129,7 +1129,7 @@ impl DesktopApi {
     pub fn bind_session_agent(&self, session_id: &str, agent_id: &str) -> Result<(), ApiError> {
         self.post(
             &format!("/api/v1/sessions/{}/agent", encode(session_id)),
-            &json!({ "agentId": agent_id }),
+            &json!({ "agentId": super::agent_place::own(agent_id) }),
         )
         .map(|_| ())
     }

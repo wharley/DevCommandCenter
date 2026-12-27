@@ -20,7 +20,15 @@ impl TeamRoom {
         let Some(agent) = super::agent_card::agent_of(&self.sidebar, agent_id, cx) else {
             return false;
         };
-        let Ok((provider, _, _)) = self.agent_turn(&agent, cx) else {
+        let provider = if self.is_here() {
+            self.agent_turn(&agent, cx)
+                .ok()
+                .map(|(provider, ..)| provider)
+        } else {
+            // The machine's default is not known here.
+            agent.provider_id.clone()
+        };
+        let Some(provider) = provider else {
             return false;
         };
         self.composer

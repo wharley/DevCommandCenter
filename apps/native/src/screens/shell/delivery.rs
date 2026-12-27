@@ -119,7 +119,7 @@ impl Shell {
     /// The agent each session runs as, for the header's mascots (only when
     /// the sidebar read something new).
     pub(super) fn sync_session_agents(&mut self, cx: &mut Context<Self>) {
-        let records = self.sidebar.read(cx).agents().to_vec();
+        let records: Vec<_> = self.sidebar.read(cx).everyone().cloned().collect();
         let team = self.conversation.read(cx).team.clone();
         team.update(cx, |team, cx| team.set_agents(records.clone(), cx));
         let agents = crate::data::agents::by_session(&records);

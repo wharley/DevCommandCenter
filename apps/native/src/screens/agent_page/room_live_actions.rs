@@ -94,6 +94,9 @@ impl TeamRoom {
         prompt: String,
         cx: &mut Context<Self>,
     ) {
+        if !self.is_here() {
+            return self.retry_on_machine(session_id, turn_id, prompt, cx);
+        }
         let (_, _, options) = match self.agent_turn(&agent, cx) {
             Ok(turn) => turn,
             Err(reason) => {

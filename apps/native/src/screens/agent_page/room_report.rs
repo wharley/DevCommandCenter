@@ -39,17 +39,23 @@ impl TeamRoom {
         if tasks.is_empty() {
             return None;
         }
-        let agents = sidebar.agents().to_vec();
-        let places: Vec<String> = tasks
+        let agents = self.team(cx).to_vec();
+        let places: Vec<(Option<AnyElement>, SharedString)> = tasks
             .iter()
             .map(|task| {
                 let project = task
                     .task_id
                     .as_deref()
-                    .and_then(|id| sidebar.task_project(id))
-                    .map(|id| self.project_name(&id, cx))
+                    .map(|id| self.project_name(id, cx))
                     .unwrap_or_default();
-                super::room_family::place_text(&project, cx).to_string()
+                match task
+                    .task_id
+                    .as_deref()
+                    .and_then(|id| self.task_machine(id, &project, cx))
+                {
+                    Some((line, foot)) => (Some(line), foot),
+                    None => (None, super::room_family::place_text(&project, cx)),
+                }
             })
             .collect();
         let colors = cx.theme().colors.clone();
@@ -59,7 +65,7 @@ impl TeamRoom {
             .iter()
             .zip(places)
             .enumerate()
-            .map(|(row, (task, place))| {
+            .map(|(row, (task, (sub, place)))| {
                 let agent = task
                     .agent_id
                     .as_deref()
@@ -145,9 +151,10 @@ impl TeamRoom {
                         id: SharedString::from(format!("room-report-card-{index}-{row}")),
                         face,
                         title: task.title.clone().into(),
+                        sub,
                         chip: Some(chip(cx.t(chip_key), tone, cx)),
                         body,
-                        place: place.into(),
+                        place,
                         actions,
                         open: open.map(|(name, click, _)| (name, click)),
                     },

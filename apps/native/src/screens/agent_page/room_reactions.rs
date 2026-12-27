@@ -101,7 +101,7 @@ impl TeamRoom {
         cx.spawn(async move |room, cx| {
             let kept = cx
                 .background_executor()
-                .spawn(async move { api.add_memory_note(&agent, &body, None) })
+                .spawn(async move { api.keep_agent_rule(&agent, &body) })
                 .await;
             let _ = room.update(cx, |_, cx| match kept {
                 Ok(_) => Toaster::success(cx.t("agents.reactions.kept"), cx),

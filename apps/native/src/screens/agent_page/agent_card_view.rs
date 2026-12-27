@@ -20,7 +20,11 @@ const WIDTH: f32 = 288.0;
 
 /// "Roda em": the provider, and its model and account; none when the agent
 /// follows the composer.
-fn runs_on(agent: &AgentRecord, composer: &Composer, cx: &App) -> (Option<String>, SharedString) {
+pub(super) fn runs_on(
+    agent: &AgentRecord,
+    composer: &Composer,
+    cx: &App,
+) -> (Option<String>, SharedString) {
     let provider = agent.provider_id.as_deref().and_then(|id| {
         composer
             .catalog
@@ -29,7 +33,16 @@ fn runs_on(agent: &AgentRecord, composer: &Composer, cx: &App) -> (Option<String
             .find(|provider| provider.id.0 == id)
     });
     let Some(provider) = provider else {
-        return (None, cx.t("agents.page.runsOnCurrent"));
+        // A machine's agent runs on that machine's own default, or on a
+        // provider only it has.
+        let elsewhere = crate::data::agent_place::machine_of(&agent.id).is_some();
+        return match (elsewhere, &agent.model, &agent.provider_id) {
+            (true, Some(name), id @ Some(_)) | (true, None, id @ Some(name)) => {
+                (id.clone(), name.clone().into())
+            }
+            (true, ..) => (None, cx.t("agents.computers.machineModel")),
+            _ => (None, cx.t("agents.page.runsOnCurrent")),
+        };
     };
     let model = agent
         .model

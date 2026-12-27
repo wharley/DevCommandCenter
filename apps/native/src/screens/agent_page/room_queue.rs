@@ -47,9 +47,7 @@ impl TeamRoom {
     /// instead of sent now.
     pub(crate) fn queues_for(&self, agent_id: &str, session_id: &str, cx: &gpui::App) -> bool {
         let state = self
-            .sidebar
-            .read(cx)
-            .agents()
+            .team(cx)
             .iter()
             .filter(|agent| agent.id == agent_id)
             .flat_map(|agent| agent.sessions.iter())

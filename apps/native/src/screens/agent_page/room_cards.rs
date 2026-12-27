@@ -23,7 +23,10 @@ impl TeamRoom {
             .try_global::<AgentTriggers>()
             .map(|triggers| triggers.runs().to_vec())
             .unwrap_or_default();
-        self.sidebar.read(cx).inbox(&runs)
+        let mut cards = self.sidebar.read(cx).inbox(&runs);
+        // Each computer's team shows its own.
+        cards.retain(|card| self.lives_here(&card.agent_id));
+        cards
     }
 
     pub(crate) fn open_card(&mut self, card: &InboxCard, cx: &mut Context<Self>) {

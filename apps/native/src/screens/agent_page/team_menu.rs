@@ -15,9 +15,7 @@ use crate::ui::{Menu, MenuEntry, MenuItem, Toaster};
 impl AgentPage {
     /// The agent's conversations with a turn at work, with their titles.
     fn working(&self, agent_id: &str, cx: &gpui::App) -> Vec<(String, Option<String>)> {
-        self.sidebar
-            .read(cx)
-            .agents()
+        self.team(cx)
             .iter()
             .filter(|agent| agent.id == agent_id)
             .flat_map(|agent| agent.sessions.iter())
@@ -38,14 +36,14 @@ impl AgentPage {
         let page = cx.entity().downgrade();
         let id = agent_id.to_string();
         let preset = self
-            .sidebar
-            .read(cx)
-            .agents()
+            .team(cx)
             .iter()
             .find(|agent| agent.id == agent_id)
             .and_then(|agent| agent.preset.clone());
         let working = self.working(agent_id, cx);
-        let deletable = may_delete(agent_id, preset.as_deref());
+        // A machine's agent is not changed from here.
+        let here = self.place.is_none();
+        let deletable = here && may_delete(agent_id, preset.as_deref());
         let open = cx.t("agents.menu.openConversation");
         let edit = cx.t("agents.menu.edit");
         let stop = match working.as_slice() {
@@ -77,7 +75,7 @@ impl AgentPage {
                         },
                     )));
                 }
-                {
+                if here {
                     let (page, id) = (page.clone(), id.clone());
                     entries.push(MenuEntry::Item(MenuItem::new(
                         edit.clone(),
@@ -125,7 +123,7 @@ impl AgentPage {
 
     /// "Parar": the agent's running turns stop; what ended stays.
     fn stop_sessions(&mut self, sessions: Vec<String>, cx: &mut Context<Self>) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.place_api() else {
             Toaster::error(cx.t("native.desktopClosed"), cx);
             return;
         };

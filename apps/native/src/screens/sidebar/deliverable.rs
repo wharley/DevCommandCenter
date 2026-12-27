@@ -69,6 +69,10 @@ impl Sidebar {
             .iter()
             .filter_map(|task| {
                 let opened = data.opened_tasks.get(&task.id)?;
+                // A machine's agent is not this computer's to deliver for.
+                if crate::data::agent_place::machine_of(&opened.agent_id).is_some() {
+                    return None;
+                }
                 task.worktree_path.as_ref()?;
                 (task.member_workspace_ids.len() <= 1).then_some(())?;
                 let activity = data.activities.get(&task.id)?;

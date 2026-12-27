@@ -25,6 +25,7 @@ pub(crate) mod labels;
 pub use labels::reason_label;
 pub(crate) mod deliverable;
 mod list;
+mod machine_agents;
 pub mod mascot;
 mod memory_watch;
 pub(crate) mod merged;

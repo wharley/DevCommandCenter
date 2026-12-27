@@ -22,6 +22,8 @@ use crate::ui::Icon;
 const FACE: f32 = 18.0;
 /// A bubble's widest, of the column (Synara's 74%).
 pub(super) const BUBBLE_WIDTH: f32 = 0.74;
+/// How much of itself a conversation not read now shows.
+const THREAD_DIMMED: f32 = 0.55;
 /// A bubble's corner.
 pub(super) const BUBBLE_CORNER: f32 = 18.0;
 
@@ -204,6 +206,14 @@ impl Render for TeamRoom {
         let whole = self.focus.is_none();
         let away = if whole { self.away_block(cx) } else { None };
         let engine = self.strip_engine(window, cx);
+        let computer = self.computer(cx);
+        // A machine away keeps its last reading, dimmed, and a card in
+        // place of the field.
+        let away_now = self.is_away(cx);
+        let foot = match self.computer_card(cx) {
+            Some(card) => card,
+            None => self.composer(dock, window, cx),
+        };
         // Synara's thread strip: the agent's face and name (its panel on a
         // click) and, at the right, the model it runs on.
         let hover = colors.foreground.opacity(0.07);
@@ -218,38 +228,47 @@ impl Render for TeamRoom {
                 .gap(px(6.0))
                 .child(
                     div()
-                        .id("room-coordinator-profile")
-                        .debug_selector(|| "room-coordinator-profile".into())
                         .flex()
                         .items_center()
+                        .min_w_0()
                         .gap(px(6.0))
-                        .h(px(32.0))
-                        .pl(px(4.0))
-                        .pr(px(8.0))
-                        .rounded_full()
-                        .cursor_pointer()
-                        .hover(move |pill| pill.bg(hover))
-                        .when(info_open, move |pill| pill.bg(hover))
-                        .on_click(cx.listener(|room, _, _, cx| room.toggle_info(cx)))
-                        .child(MoodAvatarView::new(
-                            "room-coordinator-face",
-                            &agent.avatar,
-                            mood,
-                            22.0,
-                        ))
                         .child(
                             div()
-                                .text_size(px(13.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(colors.foreground)
-                                .debug_selector(|| "room-title".into())
-                                .child(agent.name.clone()),
+                                .id("room-coordinator-profile")
+                                .flex_none()
+                                .debug_selector(|| "room-coordinator-profile".into())
+                                .flex()
+                                .items_center()
+                                .gap(px(6.0))
+                                .h(px(32.0))
+                                .pl(px(4.0))
+                                .pr(px(8.0))
+                                .rounded_full()
+                                .cursor_pointer()
+                                .hover(move |pill| pill.bg(hover))
+                                .when(info_open, move |pill| pill.bg(hover))
+                                .on_click(cx.listener(|room, _, _, cx| room.toggle_info(cx)))
+                                .child(MoodAvatarView::new(
+                                    "room-coordinator-face",
+                                    &agent.avatar,
+                                    mood,
+                                    22.0,
+                                ))
+                                .child(
+                                    div()
+                                        .text_size(px(13.0))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(colors.foreground)
+                                        .debug_selector(|| "room-title".into())
+                                        .child(agent.name.clone()),
+                                )
+                                .child(
+                                    Icon::new("chevron-right")
+                                        .size(12.0)
+                                        .color(colors.muted_foreground),
+                                ),
                         )
-                        .child(
-                            Icon::new("chevron-right")
-                                .size(12.0)
-                                .color(colors.muted_foreground),
-                        ),
+                        .children(computer),
                 )
                 .children(engine)
         });
@@ -294,6 +313,7 @@ impl Render for TeamRoom {
                     .relative()
                     .flex_1()
                     .min_h_0()
+                    .when(away_now, |lines| lines.opacity(THREAD_DIMMED))
                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(Self::select_press))
                     .on_mouse_down(gpui::MouseButton::Right, cx.listener(Self::select_menu))
                     .on_mouse_move(cx.listener(Self::select_drag))
@@ -310,7 +330,7 @@ impl Render for TeamRoom {
                     .children(self.copy_menu(cx))
                     .children(jump),
             )
-            .child(self.composer(dock, window, cx))
+            .child(foot)
             .children(self.image_viewer(window, cx))
     }
 }

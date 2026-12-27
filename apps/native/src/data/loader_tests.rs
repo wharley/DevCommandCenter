@@ -43,6 +43,7 @@ fn the_list_joins_this_macs_tasks_with_each_machines_own() {
         machine: "m-1".into(),
         name: "VPS".into(),
         reach: Reach::Online,
+        read_at: None,
         list: TaskList {
             workspaces: vec![
                 task("on-vps", "/home/dcc/repo", "2026-12-17T02:00:00Z"),

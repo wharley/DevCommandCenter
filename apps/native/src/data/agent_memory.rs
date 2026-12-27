@@ -115,6 +115,18 @@ impl DesktopApi {
         )?)
     }
 
+    /// A rule the person keeps from a 👎, on the agent's own computer.
+    pub fn keep_agent_rule(&self, agent_id: &str, body: &str) -> Result<(), ApiError> {
+        if self.machine().is_none() {
+            return self.add_memory_note(agent_id, body, None).map(|_| ());
+        }
+        self.post(
+            "/api/v1/mobile/room/rules",
+            &json!({ "agentId": super::agent_place::own(agent_id), "body": body }),
+        )
+        .map(|_| ())
+    }
+
     pub fn edit_memory_note(
         &self,
         agent_id: &str,

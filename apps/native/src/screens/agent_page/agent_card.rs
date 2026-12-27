@@ -239,10 +239,5 @@ pub(crate) fn agent_of(
     agent_id: &str,
     cx: &App,
 ) -> Option<crate::data::agents::AgentRecord> {
-    sidebar
-        .read(cx)
-        .agents()
-        .iter()
-        .find(|agent| agent.id == agent_id)
-        .cloned()
+    sidebar.read(cx).agent(agent_id).cloned()
 }

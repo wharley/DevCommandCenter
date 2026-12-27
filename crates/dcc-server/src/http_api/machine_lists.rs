@@ -53,6 +53,8 @@ pub struct MachineTasks {
     pub machine: String,
     pub name: String,
     pub reach: Reach,
+    /// When the list was last read (RFC 3339); none before the first read.
+    pub read_at: Option<String>,
     pub list: TaskList,
 }
 
@@ -192,6 +194,7 @@ impl MachineLists {
                     name.to_string()
                 },
                 reach: Reach::Connecting,
+                read_at: kept_at(machine),
                 list: kept.list,
             },
         );
@@ -331,6 +334,7 @@ pub(crate) async fn read_list(backend: &Arc<HttpBackend>, machine: &str) -> bool
     let mut name = String::new();
     let moved = lists.set(machine, |tasks| {
         tasks.reach = Reach::Online;
+        tasks.read_at = Some(chrono::Utc::now().to_rfc3339());
         tasks.list = list.clone();
         name = tasks.name.clone();
     });
@@ -342,6 +346,8 @@ pub(crate) async fn read_list(backend: &Arc<HttpBackend>, machine: &str) -> bool
         })
         .await;
         announce(backend);
+    } else {
+        still_as_kept(machine);
     }
     true
 }
@@ -426,6 +432,24 @@ pub(super) fn answers_path(machine: &str) -> Option<PathBuf> {
 
 fn read_kept(machine: &str) -> Option<Kept> {
     serde_json::from_slice(&std::fs::read(kept_path(machine)?).ok()?).ok()
+}
+
+/// When the kept list was last read from the machine: the file's own time.
+fn kept_at(machine: &str) -> Option<String> {
+    let at = std::fs::metadata(kept_path(machine)?)
+        .ok()?
+        .modified()
+        .ok()?;
+    Some(chrono::DateTime::<chrono::Utc>::from(at).to_rfc3339())
+}
+
+/// Read again and the same: the kept list stays, as of now.
+fn still_as_kept(machine: &str) {
+    let file =
+        kept_path(machine).and_then(|path| std::fs::File::options().append(true).open(path).ok());
+    if let Some(file) = file {
+        let _ = file.set_modified(std::time::SystemTime::now());
+    }
 }
 
 fn write_kept(machine: &str, kept: &Kept) {
@@ -555,6 +579,7 @@ mod tests {
             machine: "vps".into(),
             name: "VPS".into(),
             reach: Reach::Online,
+            read_at: None,
             list,
         }
     }

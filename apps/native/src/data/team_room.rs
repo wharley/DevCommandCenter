@@ -9,14 +9,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use dcc_core::domain::agent_reaction::Reaction;
-use dcc_core::domain::session::{SessionEventRecord, SessionId};
+use dcc_core::domain::session::SessionEventRecord;
 pub use dcc_core::domain::team_room_lines::{Receipt, RoomLine, Speaker, last_answer, lines_of};
 use dcc_core::domain::team_room_live::{TurnNow, turn_now};
 use dcc_core::domain::timeline::activity::total_turn_tokens;
 use dcc_core::domain::timeline::project_session;
-use dcc_core::ports::UsageRepo;
-use dcc_infra::db::SqliteSessionRepo;
-use futures::executor::block_on;
+
+use super::conversation_source::Source;
 
 /// One agent's conversation as the room has read it.
 #[derive(Clone, Debug, Default)]
@@ -90,34 +89,33 @@ impl HomeFeed {
         dcc_core::domain::team_room_steps::steps_of(&messages, turn)
     }
 
-    /// Reads the events after the ones it has and its turns' tokens.
+    /// Reads the events after the ones it has and its turns' tokens, where
+    /// the agent lives.
     pub fn refresh(mut self, db: &Path, updated_at: &str) -> anyhow::Result<Self> {
-        let sessions = SqliteSessionRepo::open_read_only(db)?;
-        let fresh =
-            super::conversation::events_after(&sessions, &self.session_id, self.last_sequence())?;
-        Arc::make_mut(&mut self.events).extend(fresh);
-        self.read_all(&sessions)?;
+        let source = Source::of_session(db, &self.session_id);
+        let fresh = source.events_after(&self.session_id, self.last_sequence())?;
+        if fresh.reset {
+            self.events = Arc::default();
+        }
+        Arc::make_mut(&mut self.events).extend(fresh.events);
+        self.read_all(&source)?;
         self.read_at = updated_at.to_string();
         Ok(self)
     }
 
     /// The lines, the last turn, the tokens and the reactions from the
     /// events read.
-    pub(crate) fn read_all(&mut self, sessions: &SqliteSessionRepo) -> anyhow::Result<()> {
-        let id = SessionId(self.session_id.clone());
-        let tokens: HashMap<String, u64> = block_on(sessions.list_session_turn_usage(&id))?
+    pub(crate) fn read_all(&mut self, source: &Source) -> anyhow::Result<()> {
+        let facts = source.room_facts(&self.session_id)?;
+        let tokens: HashMap<String, u64> = facts
+            .turn_usage
             .iter()
             .filter_map(|turn| {
                 total_turn_tokens(&turn.models).map(|totals| (turn.turn_id.clone(), totals.total))
             })
             .collect();
         self.project(&tokens);
-        // A database older than the reactions has none yet.
-        self.reactions = sessions
-            .session_reactions(&self.session_id)
-            .unwrap_or_default()
-            .into_iter()
-            .collect();
+        self.reactions = facts.reactions.into_iter().collect();
         Ok(())
     }
 }

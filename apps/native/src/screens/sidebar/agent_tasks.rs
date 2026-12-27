@@ -17,8 +17,6 @@ pub struct RunningTask {
     pub session_id: String,
     /// The task's own conversation, once known: the room follows its turn.
     pub task_session_id: Option<String>,
-    /// The task's project, for its room.
-    pub project_id: String,
     /// When its running turn started.
     pub started_at: Option<String>,
     /// It continues another teammate's task.
@@ -57,9 +55,6 @@ impl Sidebar {
                 name: summary
                     .map(|summary| summary.name.clone())
                     .unwrap_or_default(),
-                project_id: summary
-                    .map(|summary| summary.project_id.clone())
-                    .unwrap_or_default(),
                 agent_id: opened.agent_id.clone(),
                 session_id: opened.session_id.clone(),
                 task_session_id: opened.task_session_id.clone(),
@@ -83,15 +78,13 @@ pub struct AgentAtWork {
     pub task_id: String,
     pub task_name: String,
     pub session_id: String,
-    pub project_id: String,
     pub started_at: Option<String>,
 }
 
 impl Sidebar {
     pub fn agents_at_work(&self) -> Vec<AgentAtWork> {
         let data = &self.state.data;
-        data.agents
-            .iter()
+        self.everyone()
             .flat_map(|agent| agent.sessions.iter().map(move |session| (agent, session)))
             .filter(|(_, session)| {
                 session.state == AgentState::Working && home_agent_id(&session.project_id).is_none()
@@ -106,7 +99,6 @@ impl Sidebar {
                     task_id: task.id.clone(),
                     task_name: task.name.clone(),
                     session_id: session.session_id.clone(),
-                    project_id: task.project_id.clone(),
                     started_at: data
                         .activities
                         .get(&task.id)

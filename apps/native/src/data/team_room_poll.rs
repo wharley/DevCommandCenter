@@ -12,7 +12,6 @@ use std::sync::Arc;
 use dcc_core::domain::agent_reaction::Reaction;
 use dcc_core::domain::session::{SessionEventKind, SessionEventRecord};
 use dcc_core::domain::team_room_live::{TurnNow, moves_only_the_turn, turn_now_of_events};
-use dcc_infra::db::SqliteSessionRepo;
 
 use super::conversation_source::Source;
 use super::team_room::{HomeFeed, RoomLine};
@@ -126,7 +125,8 @@ impl LiveProbe {
             polled: Polled::Same,
         };
         // A task's conversation may run on a machine: read there.
-        let read = Source::of_session(db, &self.session_id).events_after(&self.session_id, base);
+        let source = Source::of_session(db, &self.session_id);
+        let read = source.events_after(&self.session_id, base);
         let fresh = match read {
             Ok(fresh) if fresh.reset || !fresh.events.is_empty() => {
                 if fresh.reset {
@@ -155,10 +155,7 @@ impl LiveProbe {
                 events: self.events.clone(),
                 ..HomeFeed::new(&self.agent_id, &self.session_id)
             };
-            let read = SqliteSessionRepo::open_read_only(db)
-                .map_err(anyhow::Error::from)
-                .and_then(|sessions| feed.read_all(&sessions));
-            if read.is_ok() {
+            if feed.read_all(&source).is_ok() {
                 return LivePoll {
                     session_id: self.session_id,
                     base,

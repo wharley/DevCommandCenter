@@ -8,12 +8,13 @@
 //! approval, a question) goes out at once and is never joined with another;
 //! turns that end within `BATCH` of the first go out together, as one.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use dcc_core::domain::agent_conversation::home_project_id;
 use dcc_core::domain::room_notice::RoomNotice;
 
+use super::agent_place::machine_of;
 use super::agents::{AgentRecord, AgentState};
 
 /// Ends told within this of the first go out as one notice.
@@ -69,6 +70,8 @@ pub enum Offered {
 pub struct RoomWatch {
     /// None until the first read.
     seen: Option<HashMap<String, Seen>>,
+    /// The computers those agents live on.
+    computers: HashSet<Option<String>>,
     /// The request or turn last told, by conversation.
     told: HashMap<String, String>,
     /// Ends waiting for the batch to close.
@@ -89,10 +92,20 @@ fn moved(before: &Seen, now: &Seen) -> Option<bool> {
 impl RoomWatch {
     /// Records the agents' conversations as read now and returns the
     /// ones to read; nothing on the first read or while `muted`.
-    pub fn observe(&mut self, agents: &[AgentRecord], muted: bool) -> Vec<Probe> {
+    pub fn observe<'a>(
+        &mut self,
+        agents: impl IntoIterator<Item = &'a AgentRecord>,
+        muted: bool,
+    ) -> Vec<Probe> {
+        // The computers read before: one read for the first time (paired now,
+        // or answering for the first time) only records.
+        let mut computers: HashSet<Option<String>> = HashSet::new();
         let mut now: HashMap<String, Seen> = HashMap::new();
         let mut probes = Vec::new();
         for agent in agents {
+            let computer = machine_of(&agent.id).map(str::to_string);
+            let known = self.computers.contains(&computer);
+            computers.insert(computer);
             let home = home_project_id(&agent.id);
             for session in agent.sessions.iter().filter(|s| s.project_id == home) {
                 let seen = Seen {
@@ -100,7 +113,7 @@ impl RoomWatch {
                     completed_at: session.completed_at.clone(),
                     updated_at: session.updated_at.clone(),
                 };
-                if let Some(before) = &self.seen {
+                if let Some(before) = self.seen.as_ref().filter(|_| known) {
                     let before = before.get(&session.session_id).cloned().unwrap_or_default();
                     if let Some(waiting) = moved(&before, &seen).filter(|_| !muted) {
                         probes.push(Probe {
@@ -115,8 +128,9 @@ impl RoomWatch {
             }
         }
         // Before the sidebar has read anything there is nothing to record.
-        if self.seen.is_some() || !agents.is_empty() {
+        if self.seen.is_some() || !computers.is_empty() {
             self.seen = Some(now);
+            self.computers = computers;
         }
         probes
     }
@@ -213,6 +227,26 @@ mod tests {
                 .is_empty()
         );
         assert!(watch.observe(&[waiting], false).is_empty(), "nothing moved");
+    }
+
+    #[test]
+    fn a_machine_that_answers_for_the_first_time_only_records() {
+        let mut watch = RoomWatch::default();
+        let here = agent(AgentState::Idle, None, "1");
+        watch.observe([&here], false);
+        let there = |state, completed, at: &str| {
+            let mut agent = agent(state, completed, at);
+            agent.id = "dev@vps".into();
+            agent.sessions[0].session_id = "s-vps".into();
+            agent.sessions[0].project_id = home_project_id("dev@vps");
+            agent
+        };
+        let done = there(AgentState::Done, Some("1"), "1");
+        assert!(watch.observe([&here, &done], false).is_empty());
+        let asks = there(AgentState::NeedsYou, None, "2");
+        let probes = watch.observe([&here, &asks], false);
+        assert_eq!(probes.len(), 1);
+        assert_eq!(probes[0].agent_id, "dev@vps");
     }
 
     #[test]

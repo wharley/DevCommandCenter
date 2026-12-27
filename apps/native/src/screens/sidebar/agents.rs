@@ -26,6 +26,13 @@ impl AgentMarkers {
     }
 }
 
+/// Whether `agent` is this computer's Reviewer, whose pull request reviews
+/// run here.
+pub(super) fn reviews_here(agent: &AgentRecord) -> bool {
+    agent.preset.as_deref() == Some(REVIEWER_PRESET)
+        && crate::data::agent_place::machine_of(&agent.id).is_none()
+}
+
 /// One agent and the state its mascot shows.
 pub struct AgentView<'a> {
     pub agent: &'a AgentRecord,
@@ -37,10 +44,7 @@ impl Sidebar {
     /// reviewer's pull request reviews count too.
     pub(super) fn agent_views(&self) -> Vec<AgentView<'_>> {
         let running = self.running_agent_tasks();
-        self.state
-            .data
-            .agents
-            .iter()
+        self.everyone()
             .map(|agent| {
                 let mut sessions: Vec<(AgentState, bool)> = agent
                     .sessions
@@ -54,7 +58,7 @@ impl Sidebar {
                         (session.state, unread)
                     })
                     .collect();
-                if agent.preset.as_deref() == Some(REVIEWER_PRESET) {
+                if reviews_here(agent) {
                     sessions.extend(self.pr_reviews.iter().map(|job| {
                         let state = if job.status == JobStatus::Running {
                             AgentState::Working
@@ -132,7 +136,7 @@ impl Sidebar {
                 .map(|project| (project.project_id.clone(), project.display_name.clone()))
                 .collect(),
             home_task: data.agent_homes.get(id).cloned(),
-            pr_reviews: if view.agent.preset.as_deref() == Some(REVIEWER_PRESET) {
+            pr_reviews: if reviews_here(view.agent) {
                 self.pr_reviews.clone()
             } else {
                 Vec::new()
@@ -150,15 +154,11 @@ impl Sidebar {
             .cloned()
     }
 
-    /// A listed task's project id.
-    pub fn task_project(&self, id: &str) -> Option<String> {
-        self.state.task(id).map(|task| task.project_id.clone())
-    }
-
-    /// The agent the team's screen opens on: the one that needs the person,
-    /// else one with a result unread, else the first.
+    /// The agent the team's screen opens on: of this computer's, the one that
+    /// needs the person, else one with a result unread, else the first.
     pub fn lead_agent(&self) -> Option<String> {
-        let views = self.agent_views();
+        let mut views = self.agent_views();
+        views.retain(|view| crate::data::agent_place::machine_of(&view.agent.id).is_none());
         lead(&views, |view| view.state)
             .or(views.first())
             .map(|view| view.agent.id.clone())

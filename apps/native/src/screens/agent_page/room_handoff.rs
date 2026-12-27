@@ -39,7 +39,7 @@ impl TeamRoom {
 
     /// "Passar a vez": the request goes to the teammate with what `from` said.
     pub(crate) fn pass_turn(&mut self, line: &RoomLine, from: &str, cx: &mut Context<Self>) {
-        let agents = self.sidebar.read(cx).agents().to_vec();
+        let agents = self.team(cx).to_vec();
         let Some((to, request)) = self.suggested(line, &agents) else {
             return;
         };

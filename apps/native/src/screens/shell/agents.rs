@@ -60,6 +60,14 @@ impl Shell {
                             window,
                             cx,
                         ),
+                        AgentPageEvent::OpenMachineConnectors(machine) => {
+                            shell.open_machine_connectors(machine.clone(), window, cx)
+                        }
+                        AgentPageEvent::OpenMachines => shell.open_place(
+                            crate::screens::settings::SectionId::Connections,
+                            window,
+                            cx,
+                        ),
                         // `requestOpenPullRequest`
                         AgentPageEvent::OpenPullRequest(pr_id) => {
                             PrReviewJobs::request_open(cx, pr_id);
@@ -83,13 +91,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self
-            .sidebar
-            .read(cx)
-            .agents()
-            .iter()
-            .any(|agent| agent.id == agent_id)
-        {
+        if self.sidebar.read(cx).agent(&agent_id).is_none() {
             return;
         }
         self.open_agent(agent_id, window, cx);
@@ -112,7 +114,7 @@ impl Shell {
         };
         self.open_agent(id, window, cx);
         if let Some((page, _)) = &self.agent_page {
-            page.update(cx, |page, cx| page.open_room(None, cx));
+            page.update(cx, |page, cx| page.open_saved_room(cx));
         }
     }
 

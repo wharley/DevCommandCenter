@@ -146,7 +146,9 @@ mod mobile_agents;
 mod mobile_pr_ask;
 mod mobile_room;
 mod mobile_room_actions;
+mod mobile_room_named;
 mod mobile_room_send;
+mod room_facts;
 mod mobile_rooms;
 mod pr_review_requests;
 pub(crate) mod pr_watch;
@@ -1468,6 +1470,7 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .merge(lsp_remote::routes())
         .merge(task_conversation::routes())
         .merge(task_list::routes())
+        .merge(room_facts::routes())
         .merge(task_origin::routes())
         .merge(session_text_search::routes())
         .merge(called_agents::routes())
@@ -7860,6 +7863,18 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
+        // An agent that is not on this computer is said so, never another.
+        let (status, refused) = post_json(
+            &fixture.app,
+            "/api/v1/mobile/room/messages",
+            json!({ "text": "oi", "agentId": "from-elsewhere" }),
+        )
+        .await;
+        assert!(status.is_client_error());
+        assert!(refused.to_string().contains("roomNoAgent"), "{refused}");
+        let (status, facts) = get_json(&fixture.app, "/api/v1/sessions/s-none/room-facts").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(facts["reactions"], json!([]));
         assert!(crate::remote_connector::remote_path_allowed(
             "/api/v1/mobile/room?after=x"
         ));

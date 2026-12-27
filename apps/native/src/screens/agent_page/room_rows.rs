@@ -101,7 +101,7 @@ impl TeamRoom {
 
     /// The room's rows now.
     pub(super) fn build_rows(&self, cx: &mut Context<Self>) -> RoomModel {
-        let agents: Vec<AgentRecord> = self.sidebar.read(cx).agents().to_vec();
+        let agents: Vec<AgentRecord> = self.team(cx).to_vec();
         let mut lines: Vec<Option<RoomLine>> = self
             .lines()
             .into_iter()

@@ -33,9 +33,7 @@ impl AgentPage {
     /// The team's conversations with a turn at work now.
     pub(crate) fn running_sessions(&self, cx: &App) -> Vec<String> {
         let mut sessions: Vec<String> = self
-            .sidebar
-            .read(cx)
-            .agents()
+            .team(cx)
             .iter()
             .flat_map(|agent| agent.sessions.iter())
             .filter(|session| session.state == AgentState::Working)
@@ -67,7 +65,12 @@ impl AgentPage {
             .text_size(px(12.0))
             .text_color(colors.muted_foreground)
             .hover(move |row| row.bg(colors.accent.opacity(0.6)))
-            .on_click(cx.listener(|_, _, _, cx| cx.emit(AgentPageEvent::OpenConnectors)))
+            .on_click(cx.listener(|page, _, _, cx| {
+                cx.emit(match page.place.clone() {
+                    Some(machine) => AgentPageEvent::OpenMachineConnectors(machine),
+                    None => AgentPageEvent::OpenConnectors,
+                })
+            }))
             .child(
                 div()
                     .relative()
@@ -94,11 +97,16 @@ impl AgentPage {
                     } else {
                         colors.muted_foreground
                     })
-                    .child(cx.t(if on > 0 {
-                        "agents.team.mcpOn"
-                    } else {
-                        "agents.team.connectors"
-                    })),
+                    .min_w_0()
+                    .truncate()
+                    .child(match self.machine(cx) {
+                        Some(team) => cx.t_with(
+                            "agents.computers.connectors",
+                            &super::team_computers::machine_args(&team.name),
+                        ),
+                        None if on > 0 => cx.t("agents.team.mcpOn"),
+                        None => cx.t("agents.team.connectors"),
+                    }),
             )
             .child(Icon::new("chevron-right").size(12.0));
         let tip = if on > 0 {
@@ -115,12 +123,13 @@ impl AgentPage {
             .into_any_element()
     }
 
-    /// How many connectors are on, read once (and again when Agentes
+    /// How many connectors are on, on the computer on screen, read once (and again when Agentes
     /// opens).
     pub(crate) fn read_connectors(&self, cx: &mut Context<Self>) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.place_api() else {
             return;
         };
+        let place = self.place.clone();
         cx.spawn(async move |page, cx| {
             let read = cx
                 .background_executor()
@@ -132,8 +141,11 @@ impl AgentPage {
                     .filter(|item| item.bindings.iter().any(|binding| binding.enabled))
                     .count();
                 let _ = page.update(cx, |page, cx| {
-                    page.connectors_on = Some(on);
-                    cx.notify();
+                    // Another computer may be on screen by now.
+                    if page.place == place {
+                        page.connectors_on = Some(on);
+                        cx.notify();
+                    }
                 });
             }
         })
@@ -186,7 +198,7 @@ impl AgentPage {
         self.confirm_stop_all = false;
         cx.notify();
         let sessions = self.running_sessions(cx);
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.place_api() else {
             Toaster::error(cx.t("native.desktopClosed"), cx);
             return;
         };

@@ -28,6 +28,7 @@ pub(super) struct TaskRun<'a> {
     pub key: String,
     pub agent: &'a AgentRecord,
     pub task_name: String,
+    pub task_id: String,
     /// The conversation followed, once known.
     pub session_id: Option<String>,
     /// When the task's turn started, as the sidebar read it: the clock's
@@ -35,8 +36,6 @@ pub(super) struct TaskRun<'a> {
     pub started_at: Option<String>,
     /// A trigger's chip ("Gatilho · CI falhou").
     pub chip: Option<SharedString>,
-    /// The task's project, for the card's foot.
-    pub project_id: String,
 }
 
 impl TeamRoom {
@@ -140,8 +139,13 @@ impl TeamRoom {
                 shimmer(format!("{key}-doing"), label, colors.foreground).into_any_element(),
             );
         }
-        let project = self.project_name(&run.project_id, cx);
-        let mut place = super::room_family::place_text(&project, cx);
+        let project = self.project_name(&run.task_id, cx);
+        let machine = self.task_machine(&run.task_id, &project, cx);
+        let elsewhere = machine.is_some();
+        let (sub, mut place) = match machine {
+            Some((line, foot)) => (Some(line), foot),
+            None => (None, super::room_family::place_text(&project, cx)),
+        };
         if let Some(chip) = run.chip {
             place = format!("{chip} · {place}").into();
         }
@@ -178,7 +182,11 @@ impl TeamRoom {
                     Button::new(SharedString::from(format!("{key}-open-button")))
                         .variant(ButtonVariant::Outline)
                         .size(ButtonSize::Xs)
-                        .child(cx.t("agents.room.task.open")),
+                        .child(cx.t(if elsewhere {
+                            "agents.room.task.openTask"
+                        } else {
+                            "agents.room.task.open"
+                        })),
                 )
                 .into_any_element(),
         );
@@ -193,6 +201,7 @@ impl TeamRoom {
                 )
                 .into_any_element(),
                 title: run.task_name.into(),
+                sub,
                 chip: Some(chip(cx.t("agents.room.task.working"), Tone::Run, cx)),
                 body: vec![
                     div()

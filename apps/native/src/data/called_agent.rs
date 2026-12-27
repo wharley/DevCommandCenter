@@ -1,12 +1,13 @@
 //! An agent of this Mac's team called into a task that lives on a machine:
 //! it goes along as it is set now, so its conversation there runs with the
-//! same role, model and tools (`/api/v1/called-agents`). On this Mac there
-//! is nothing to send.
+//! same role, model and tools (`/api/v1/called-agents`). On this Mac, or for
+//! an agent that lives on that machine, there is nothing to send.
 
 use dcc_core::domain::agent::ResidentAgentDraft;
 use dcc_core::domain::called_agent::CalledAgent;
 use serde_json::json;
 
+use super::agent_place;
 use super::agents::AgentRecord;
 use super::desktop_api::{ApiError, DesktopApi};
 
@@ -42,7 +43,7 @@ fn called(agent: &AgentRecord) -> CalledAgent {
 impl DesktopApi {
     /// The agent as it is set now, where the task runs.
     pub fn send_called_agent(&self, agent: &AgentRecord) -> Result<(), ApiError> {
-        if self.machine().is_none() {
+        if self.machine().is_none() || agent_place::machine_of(&agent.id).is_some() {
             return Ok(());
         }
         self.post("/api/v1/called-agents", &json!(called(agent)))

@@ -45,7 +45,7 @@ impl AgentPage {
     /// The agent the panel is about: the Coordinator on the team's
     /// conversation, else the one shown.
     pub(super) fn info_agent(&self, cx: &gpui::App) -> Option<AgentRecord> {
-        let agents = self.sidebar.read(cx).agents();
+        let agents = self.team(cx);
         if self.room_open {
             agents
                 .iter()
@@ -121,13 +121,15 @@ impl AgentPage {
             )
         });
         let agent_id = agent.id.clone();
-        let settings = Self::info_button(
-            "agent-info-settings",
-            "settings-2",
-            cx.t("agents.info.settings"),
-            move |page, window, cx| page.open_sheet(agent_id.clone(), window, cx),
-            cx,
-        );
+        let settings = self.place.is_none().then(|| {
+            Self::info_button(
+                "agent-info-settings",
+                "settings-2",
+                cx.t("agents.info.settings"),
+                move |page, window, cx| page.open_sheet(agent_id.clone(), window, cx),
+                cx,
+            )
+        });
         let close = Self::info_button(
             "agent-info-close",
             "x",
@@ -190,7 +192,7 @@ impl AgentPage {
                         .px(px(10.0))
                         .pt(px(10.0))
                         .children(whole)
-                        .child(settings)
+                        .children(settings)
                         .child(close),
                 )
                 .child(

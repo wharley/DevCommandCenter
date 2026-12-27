@@ -5,7 +5,6 @@
 
 use std::time::Duration;
 
-use dcc_core::domain::agent::REVIEWER_PRESET;
 use gpui::{App, Context, Task};
 
 use super::Sidebar;
@@ -32,7 +31,7 @@ pub fn agent_mood(
     pr_reviews: &[PrReviewJob],
     cx: &App,
 ) -> Mood {
-    let reviewing = agent.preset.as_deref() == Some(REVIEWER_PRESET)
+    let reviewing = super::agents::reviews_here(agent)
         && pr_reviews
             .iter()
             .any(|job| job.status == JobStatus::Running);

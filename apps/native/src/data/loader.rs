@@ -13,6 +13,11 @@ use futures::executor::block_on;
 use dcc_core::domain::agent_conversation::home_agent_id;
 
 use super::activity::{TaskActivity, provider_id, task_activity};
+use super::agent_place::on_machine;
+use super::agents::AgentRecord;
+use super::machine_lists::Reach;
+use super::machine_team::MachineTeam;
+use super::task_place::TaskPlace;
 use super::tasks::{Project, TaskSummary, fold_bundles};
 
 /// Same folder as the desktop: `DCC_APP_DATA_DIR`, else the app's data dir
@@ -54,7 +59,10 @@ pub struct SidebarData {
     pub review_pending: HashMap<String, usize>,
     /// Resident agents with their sessions' state.
     pub agents: Vec<super::agents::AgentRecord>,
-    /// Each agent's own conversation task (its home), by agent id; not in
+    /// The agents that live on each paired machine, by the machine's id.
+    pub machine_teams: Vec<super::machine_team::MachineTeam>,
+    /// Each agent's own conversation task (its home), by agent id (a
+    /// machine's marked with it); not in
     /// `tasks` nor `projects`.
     pub agent_homes: HashMap<String, String>,
     /// Tasks an agent proposed or started, by the task they hang under.
@@ -119,11 +127,21 @@ pub fn load(db_path: &Path, untitled: &str) -> anyhow::Result<SidebarData> {
     // This Mac's tasks, then each paired machine's as it last listed them.
     let here = dcc_server::task_list::read(db_path).map_err(anyhow::Error::msg)?;
     let mut lists = vec![here];
-    lists.extend(super::machine_lists::current().into_iter().map(|machine| {
+    let mut machine_teams = Vec::new();
+    for machine in super::machine_lists::current() {
         let mut list = machine.list;
         mark(&mut list, &machine.machine);
-        list
-    }));
+        machine_teams.push(MachineTeam {
+            machine: machine.machine,
+            name: machine.name,
+            reach: machine.reach,
+            // While it answers it is as of now: a time that moves on each
+            // read would redraw the app for nothing.
+            read_at: machine.read_at.filter(|_| machine.reach != Reach::Online),
+            agents: None,
+        });
+        lists.push(list);
+    }
 
     let projects: Vec<Project> = lists[0]
         .repositories
@@ -155,10 +173,12 @@ pub fn load(db_path: &Path, untitled: &str) -> anyhow::Result<SidebarData> {
         .iter()
         .filter(|task| task.status.is_selectable())
         .filter_map(|task| {
-            Some((
-                home_agent_id(&task.project_id)?.to_string(),
-                task.id.clone(),
-            ))
+            let agent = home_agent_id(&task.project_id)?;
+            let agent = match TaskPlace::machine_of(&task.root_path) {
+                Some(machine) => on_machine(&machine, agent),
+                None => agent.to_string(),
+            };
+            Some((agent, task.id.clone()))
         })
         .collect();
     let bundles: Vec<_> = lists.iter().flat_map(|list| list.bundles.clone()).collect();
@@ -218,9 +238,22 @@ pub fn load(db_path: &Path, untitled: &str) -> anyhow::Result<SidebarData> {
         .count();
 
     let agents = super::agents::load(&sessions, &lists[1..])?;
-    let task_agents = super::task_agents::by_task(&agents, &delegations);
-    let opened_tasks = super::task_agents::opened_tasks(&agents, &delegations);
-    let task_reports = super::task_reports::by_delegation(&delegations, &agents);
+    for (team, list) in machine_teams.iter_mut().zip(&lists[1..]) {
+        team.agents = super::machine_team::team_of(&team.machine, list, &machine_projects);
+    }
+    // Whose each task is, whichever computer its agent lives on.
+    let everyone: Vec<AgentRecord> = agents
+        .iter()
+        .chain(
+            machine_teams
+                .iter()
+                .flat_map(|team| team.agents.iter().flatten()),
+        )
+        .cloned()
+        .collect();
+    let task_agents = super::task_agents::by_task(&everyone, &delegations);
+    let opened_tasks = super::task_agents::opened_tasks(&everyone, &delegations);
+    let task_reports = super::task_reports::by_delegation(&delegations, &everyone);
     // A small table, empty but for a moment after an agent asks.
     let review_requests = sessions.waiting_pr_review_requests().unwrap_or_default();
     let agent_proposals = sessions.waiting_agent_proposals().unwrap_or_default();
@@ -253,6 +286,7 @@ pub fn load(db_path: &Path, untitled: &str) -> anyhow::Result<SidebarData> {
         open_notes,
         review_pending,
         agents,
+        machine_teams,
         agent_homes,
         child_tasks,
         review_requests,
@@ -272,7 +306,7 @@ fn remember_machines(
     machine_projects: &HashMap<String, Project>,
     projects: &[Project],
 ) {
-    use super::task_place::{MachineTask, Machines, TaskPlace};
+    use super::task_place::{MachineTask, Machines};
     let mut machines = Machines::default();
     for list in &lists[1..] {
         for workspace in &list.workspaces {

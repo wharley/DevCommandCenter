@@ -1358,6 +1358,9 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
             ))
         // So is removing a project: another DCC's "Remover projeto".
         && (client == ClientKind::Desktop || route != "/api/v1/repositories/remove")
+        // The whole list, with this machine's agents as they are set up, is
+        // for the paired desktop that joins it to its own.
+        && (client == ClientKind::Desktop || route != "/api/v1/task-list")
         // An agent of the person's team, called into a task here.
         && (client == ClientKind::Desktop || route != "/api/v1/called-agents")
         // So is the list's own change to a task (rename, pin, complete…).
@@ -2024,6 +2027,18 @@ mod tests {
         assert!(path_allowed_for(action, ClientKind::Desktop));
         assert!(!path_allowed_for(action, ClientKind::Phone));
         assert!(path_allowed_for("/api/v1/task-list", ClientKind::Desktop));
+        assert!(!remote_path_allowed("/api/v1/task-list"));
+        // The paired desktop reads and writes to this machine's agents with
+        // the routes a phone has; who they are stays edited here.
+        for path in [
+            "/api/v1/sessions/s/room-facts",
+            "/api/v1/mobile/room/messages",
+            "/api/v1/mobile/room/reactions",
+            "/api/v1/mobile/room/rules",
+        ] {
+            assert!(path_allowed_for(path, ClientKind::Desktop), "{path}");
+        }
+        assert!(!path_allowed_for("/api/v1/agents/dev/memory", ClientKind::Desktop));
         assert!(!path_allowed_for(
             "/api/v1/machine-lists",
             ClientKind::Desktop

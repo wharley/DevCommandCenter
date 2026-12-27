@@ -44,6 +44,9 @@ pub struct MachineTasks {
     pub machine: String,
     pub name: String,
     pub reach: Reach,
+    /// When it was last read (RFC 3339).
+    #[serde(default)]
+    pub read_at: Option<String>,
     pub list: TaskList,
 }
 
@@ -171,6 +174,10 @@ fn load_kept() {
                     machine: machine.to_string(),
                     name: kept.name,
                     reach: Reach::Connecting,
+                    read_at: std::fs::metadata(&path)
+                        .and_then(|file| file.modified())
+                        .ok()
+                        .map(|at| chrono::DateTime::<chrono::Utc>::from(at).to_rfc3339()),
                     list: kept.list,
                 },
             );

@@ -26,13 +26,12 @@ pub(crate) fn is_limit_error(error: &str) -> bool {
 impl TeamRoom {
     /// Which agents with a limit are past it now (tests feed it themselves).
     pub(crate) fn read_limits(&mut self, cx: &mut Context<Self>) {
-        if cfg!(test) {
+        // A machine keeps its own.
+        if cfg!(test) || !self.is_here() {
             return;
         }
         let limited: Vec<(String, u64)> = self
-            .sidebar
-            .read(cx)
-            .agents()
+            .team(cx)
             .iter()
             .filter_map(|agent| Some((agent.id.clone(), agent.monthly_token_limit?)))
             .collect();

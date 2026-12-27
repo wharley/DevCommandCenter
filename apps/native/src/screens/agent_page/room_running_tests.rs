@@ -114,6 +114,7 @@ fn a_task_opened_from_its_conversation_runs_in_the_team(cx: &mut TestAppContext)
     let mut task = TaskSummary::test("w-dominio");
     task.name = "Corrigir domínio principal".into();
     task.project_id = "checkout".into();
+    task.root_path = "/p/vendeagora-app".into();
     // The Dev opened it from its own conversation.
     let mut dev = revisor();
     dev.id = "dev".into();
@@ -178,6 +179,11 @@ fn a_task_opened_from_its_conversation_runs_in_the_team(cx: &mut TestAppContext)
     });
     cx.run_until_parked();
     assert!(cx.debug_bounds("room-running-0").is_some());
+    // Its project by the task's folder: a project's row and its id differ.
+    let room = page.read_with(cx, |page, _| page.room.as_ref().unwrap().0.clone());
+    room.read_with(cx, |room, cx| {
+        assert_eq!(room.project_name("w-dominio", cx), "Checkout")
+    });
 }
 
 #[gpui::test]

@@ -128,6 +128,8 @@ pub(crate) struct Work {
     pub id: SharedString,
     pub face: AnyElement,
     pub title: SharedString,
+    /// Under the title: where the task is, on a machine.
+    pub sub: Option<AnyElement>,
     pub chip: Option<AnyElement>,
     pub body: Vec<AnyElement>,
     /// "Tarefa · vendeagora-app".
@@ -178,11 +180,15 @@ pub(crate) fn work_card(work: Work, cx: &App) -> gpui::Stateful<Div> {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .truncate()
-                        .text_size(px(13.5))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(colors.foreground)
-                        .child(work.title),
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(px(13.5))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(colors.foreground)
+                                .child(work.title),
+                        )
+                        .children(work.sub),
                 )
                 .children(work.chip),
         )

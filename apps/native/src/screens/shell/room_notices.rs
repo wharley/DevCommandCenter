@@ -18,11 +18,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use dcc_core::domain::room_notice::{RoomNotice, notice_of};
-use dcc_core::domain::session::SessionId;
-use dcc_infra::db::SqliteSessionRepo;
 use gpui::{AnyWindowHandle, App, Context, Window};
 
 use super::{Shell, Surface};
+use crate::data::agent_place::machine_of;
+use crate::data::conversation_source::Source;
 use crate::data::room_notices_pref::RoomNoticesPref;
 use crate::data::room_watch::{BATCH, Notice, Offered, Probe, RoomWatch};
 use crate::i18n::{Args, Translate};
@@ -49,6 +49,8 @@ pub(super) struct View {
 struct Away {
     at: Instant,
     view: View,
+    /// The computer whose team it told of.
+    place: Option<String>,
 }
 
 /// Whether coming back at `now` to `view` opens the room `away` told of.
@@ -79,11 +81,10 @@ impl RoomNotices {
     }
 }
 
-/// The conversation's last turn, read only.
+/// The conversation's last turn, read where it runs.
 fn read(db: &PathBuf, probe: &Probe) -> Option<RoomNotice> {
-    let sessions = SqliteSessionRepo::open_read_only(db).ok()?;
-    let events = sessions
-        .last_turn_events_sync(&SessionId(probe.session_id.clone()))
+    let events = Source::of_session(db, &probe.session_id)
+        .last_turn(&probe.session_id)
         .ok()?;
     notice_of(&events, &probe.session_id, probe.waiting)
 }
@@ -92,12 +93,14 @@ impl Shell {
     /// A sidebar read: what moved in the rooms is read, and what was held
     /// back past its window goes out.
     pub(super) fn watch_rooms(&mut self, cx: &mut Context<Self>) {
-        let muted = !RoomNoticesPref::enabled(cx)
-            || cx
-                .try_global::<crate::data::agent_triggers::AgentTriggers>()
-                .is_some_and(|triggers| triggers.paused());
+        let muted = !RoomNoticesPref::enabled(cx);
+        // This computer's agents are paused; a machine's go on.
+        let paused = cx
+            .try_global::<crate::data::agent_triggers::AgentTriggers>()
+            .is_some_and(|triggers| triggers.paused());
         let sidebar = self.sidebar.read(cx);
-        let probes = self.room_notices.watch.observe(sidebar.agents(), muted);
+        let mut probes = self.room_notices.watch.observe(sidebar.everyone(), muted);
+        probes.retain(|probe| !paused || machine_of(&probe.agent_id).is_some());
         if probes.is_empty() {
             return;
         }
@@ -150,12 +153,11 @@ impl Shell {
             return;
         };
         let asks = first.notice.asks();
+        let place = machine_of(&first.probe.agent_id).map(str::to_string);
         let face = self
             .sidebar
             .read(cx)
-            .agents()
-            .iter()
-            .find(|agent| agent.id == first.probe.agent_id)
+            .agent(&first.probe.agent_id)
             .map(|agent| crate::agent::FaceFile::new(&agent.avatar, asks));
         let (title, body) = batch_text(&notices, cx);
         if !crate::data::foreground::is_foreground(cx) {
@@ -163,6 +165,7 @@ impl Shell {
             self.room_notices.away = Some(Away {
                 at: Instant::now(),
                 view: self.view(cx),
+                place,
             });
             return;
         }
@@ -173,9 +176,11 @@ impl Shell {
             cx.t("agents.notices.openRoom"),
             TOAST_LIFETIME,
             move |cx: &mut App| {
-                let shell = shell.clone();
+                let (shell, place) = (shell.clone(), place.clone());
                 let _ = window.update(cx, |_, window, cx| {
-                    let _ = shell.update(cx, |shell, cx| shell.open_room_from_notice(window, cx));
+                    let _ = shell.update(cx, |shell, cx| {
+                        shell.open_room_from_notice(place, window, cx)
+                    });
                 });
             },
             cx,
@@ -189,15 +194,20 @@ impl Shell {
             return;
         };
         if opens_on_return(away.at, &away.view, Instant::now(), &self.view(cx)) {
-            self.open_room_from_notice(window, cx);
+            self.open_room_from_notice(away.place, window, cx);
         }
     }
 
-    /// The team's conversation.
-    fn open_room_from_notice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The conversation of the team that lives on `place`.
+    fn open_room_from_notice(
+        &mut self,
+        place: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.open_agents(window, cx);
         if let Some((page, _)) = &self.agent_page {
-            page.update(cx, |page, cx| page.open_room(None, cx));
+            page.update(cx, |page, cx| page.open_team(place, cx));
         }
     }
 

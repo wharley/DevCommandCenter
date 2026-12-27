@@ -162,6 +162,9 @@ impl TeamRoom {
     /// The block, on the Coordinator's conversation; none when nothing
     /// happened since the last look.
     pub(super) fn away_block(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.is_here() {
+            return None;
+        }
         if self.focus.is_some() {
             return None;
         }

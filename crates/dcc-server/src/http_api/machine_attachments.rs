@@ -17,11 +17,27 @@ use super::*;
 /// A path is not longer than this (`PATH_MAX` on macOS).
 const MAX_PATH: usize = 1024;
 
-/// Whether a request sends a prompt to a conversation (`prompt` in its
-/// body): a turn, one queued, guidance, or a question on the side.
+/// A message to an agent that lives on the machine, which finds or starts
+/// its conversation there.
+const ROOM: &str = "/api/v1/mobile/room/messages";
+
+/// Where a request's body says the prompt.
+fn prompt_field(path: &str) -> &'static str {
+    if path == ROOM {
+        "text"
+    } else {
+        "prompt"
+    }
+}
+
+/// Whether a request sends a prompt to a conversation: a turn, one queued,
+/// guidance, a question on the side, or a message to one of its agents.
 pub(super) fn carries_prompt(method: &str, path: &str) -> bool {
     if method != "POST" {
         return false;
+    }
+    if path == ROOM {
+        return true;
     }
     let action = |prefix: &str| {
         path.strip_prefix(prefix)
@@ -53,7 +69,8 @@ pub(super) async fn carried(
     let Ok(mut value) = serde_json::from_slice::<Value>(&body) else {
         return Ok(body);
     };
-    let Some(prompt) = value.get("prompt").and_then(Value::as_str) else {
+    let field = prompt_field(path);
+    let Some(prompt) = value.get(field).and_then(Value::as_str) else {
         return Ok(body);
     };
     let named = own_files(prompt, &own_folders());
@@ -63,7 +80,13 @@ pub(super) async fn carried(
     let mut files: Vec<&str> = named.iter().map(|at| &prompt[at.clone()]).collect();
     files.sort_unstable();
     files.dedup();
-    let session = conversation(path);
+    // The first message of an agent has no conversation yet: its file is kept
+    // by the message that names it (`attachments_named`).
+    let session = value
+        .get("sessionId")
+        .and_then(Value::as_str)
+        .filter(|_| path == ROOM)
+        .unwrap_or_else(|| conversation(path));
     let sent = files.into_iter().map(|file| async move {
         match super::machine_files::there(backend, machine, session, file).await {
             Ok(there) => Ok((file.to_string(), there)),
@@ -82,7 +105,8 @@ pub(super) async fn carried(
         .await?
         .into_iter()
         .collect();
-    value["prompt"] = json!(rewrite(prompt, &named, &moved));
+    let text = rewrite(prompt, &named, &moved);
+    value[field] = json!(text);
     serde_json::to_vec(&value).map_err(|error| HttpApiError::internal(error.to_string()))
 }
 
@@ -179,6 +203,7 @@ mod tests {
             "/api/v1/sessions/s-1/steer",
             "/api/v1/sessions/s-1/side-questions",
             "/api/v1/side-questions/s-2/turns",
+            "/api/v1/mobile/room/messages",
         ] {
             assert!(carries_prompt("POST", path), "{path}");
         }

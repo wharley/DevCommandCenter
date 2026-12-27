@@ -9,7 +9,7 @@ use crate::data::agent_triggers::Run;
 use crate::data::room_inbox::{CardKind, InboxCard, InboxSources, cards, unread_count};
 
 impl Sidebar {
-    /// The inbox's cards, oldest first; `runs` say what woke an agent.
+    /// The inbox's cards, of every computer's agents, oldest first; `runs` say what woke an agent.
     pub fn inbox(&self, runs: &[Run]) -> Vec<InboxCard> {
         let data = &self.state.data;
         let task_names: std::collections::HashMap<String, String> = data
@@ -17,11 +17,12 @@ impl Sidebar {
             .iter()
             .map(|task| (task.id.clone(), task.name.clone()))
             .collect();
+        let agents: Vec<_> = self.everyone().cloned().collect();
         let seen = &self.agent_markers.seen;
         let unread = |session: &str, completed: &str| seen.is_unread(session, Some(completed));
         let now_ms = chrono::Utc::now().timestamp_millis();
         let mut all = cards(&InboxSources {
-            agents: &data.agents,
+            agents: &agents,
             task_names: &task_names,
             runs,
             jobs: &self.pr_reviews,
@@ -51,7 +52,10 @@ impl Sidebar {
     /// to send among them), and whether one waits on the
     /// person (amber).
     pub(crate) fn agents_waiting(&self, cx: &gpui::App) -> (usize, bool) {
-        let (count, waiting) = unread_count(&self.inbox(&[]));
+        let mut cards = self.inbox(&[]);
+        // A machine that is away cannot be answered now.
+        cards.retain(|card| self.answers(&card.agent_id));
+        let (count, waiting) = unread_count(&cards);
         let checks = cx
             .try_global::<crate::data::check_ins::CheckIns>()
             .map_or(0, |checks| checks.unread());

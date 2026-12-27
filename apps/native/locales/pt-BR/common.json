@@ -1043,6 +1043,30 @@
         "later": "Agora não · o merge fica em Pull Requests",
         "refused": "✕ Não deu: {{reason}} · nada foi feito"
       }
+    },
+    "computers": {
+      "here": "Este Mac",
+      "hereOther": "Este computador",
+      "lastRead": "Lida {{when}}",
+      "asking": "Lendo a equipe {{of}}…",
+      "machineModel": "Modelo padrão da máquina",
+      "awayTitle": "Não consigo falar {{with}}",
+      "awayBody": "Se ela estiver ligada, a equipe segue trabalhando lá. Reconecte para escrever.",
+      "reconnect": "Reconectar",
+      "seeMachine": "Ver máquina",
+      "stillAway": "Ainda não consegui falar {{with}}.",
+      "oldTitle": "{{machine}} está com um DCC antigo",
+      "oldBody": "Os agentes de lá aparecem aqui depois que ela for atualizada.",
+      "placeholder": "Escreva para o Coordenador {{of}} · @ para chamar alguém",
+      "placeholderHere": "Escreva para o Coordenador deste Mac · @ para chamar alguém",
+      "placeholderHereOther": "Escreva para o Coordenador deste computador · @ para chamar alguém",
+      "newHere": "Novo agente neste Mac",
+      "newHereOther": "Novo agente neste computador",
+      "connectors": "Conectores {{of}}",
+      "empty": "Ninguém falou ainda. Peça uma tarefa: ela nasce lá e segue com este computador fechado.",
+      "threadAway": "A conversa aparece quando {{machine}} responder.",
+      "taskOpens": "Abre na tarefa {{of}}, aqui no Mac",
+      "taskOpensOther": "Abre na tarefa {{of}}, neste computador"
     }
   },
   "sidebar": {

@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use dcc_core::domain::session::{SessionEventRecord, SessionId};
+use dcc_server::room_facts::RoomFacts;
 use dcc_server::task_conversation::TaskConversation;
 use serde_json::Value;
 
@@ -15,6 +16,9 @@ use super::task_place::TaskPlace;
 
 /// Events asked of a machine per page (its server's most is 2000).
 const MACHINE_PAGE: usize = 1_000;
+
+/// How far back a machine's last turn is looked for.
+const LAST_TURN: u64 = 2_000;
 
 /// One GET on the machine's API.
 pub(crate) type Ask = Box<dyn Fn(&str) -> anyhow::Result<Value> + Send + Sync>;
@@ -105,6 +109,39 @@ impl Source {
                 let at = page.pointer("/events/0/occurredAt")?.as_str()?;
                 Some(at.to_string())
             }
+        }
+    }
+
+    /// The events of its last turn. A machine's are looked for among its
+    /// latest ones, never the whole history.
+    pub(crate) fn last_turn(&self, session: &str) -> anyhow::Result<Vec<SessionEventRecord>> {
+        match self {
+            Self::Here(db_path) => Ok(dcc_infra::db::SqliteSessionRepo::open_read_only(db_path)?
+                .last_turn_events_sync(&SessionId(session.to_string()))?),
+            Self::Machine { ask, .. } => {
+                let end = ask(&format!(
+                    "/api/v1/sessions/{}/events?after={}&limit=1",
+                    encode(session),
+                    u32::MAX
+                ))?;
+                let last = end.get("lastSeq").and_then(Value::as_u64).unwrap_or(0);
+                let after = last.saturating_sub(LAST_TURN);
+                Ok(machine_events(ask, session, after)?.events)
+            }
+        }
+    }
+
+    /// What an agent's conversation shows besides its events.
+    pub(crate) fn room_facts(&self, session: &str) -> anyhow::Result<RoomFacts> {
+        match self {
+            Self::Here(db_path) => {
+                let sessions = dcc_infra::db::SqliteSessionRepo::open_read_only(db_path)?;
+                dcc_server::room_facts::read(&sessions, session).map_err(anyhow::Error::msg)
+            }
+            Self::Machine { ask, .. } => Ok(serde_json::from_value(ask(&format!(
+                "/api/v1/sessions/{}/room-facts",
+                encode(session)
+            ))?)?),
         }
     }
 

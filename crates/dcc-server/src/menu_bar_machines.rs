@@ -241,6 +241,7 @@ mod tests {
             machine: "m-1".into(),
             name: "VPS".into(),
             reach: Reach::Online,
+            read_at: None,
             list,
         });
         assert_eq!(tasks.len(), 1);

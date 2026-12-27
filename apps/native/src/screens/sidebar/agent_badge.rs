@@ -23,7 +23,7 @@ impl Sidebar {
     /// The agent task `task_id` belongs to, if one does.
     pub(crate) fn task_agent(&self, task_id: &str) -> Option<&AgentRecord> {
         let agent_id = self.state.data.task_agents.get(task_id)?;
-        self.agents().iter().find(|agent| &agent.id == agent_id)
+        self.agent(agent_id)
     }
 }
 

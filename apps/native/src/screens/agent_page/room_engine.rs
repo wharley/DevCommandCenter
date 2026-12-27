@@ -3,11 +3,15 @@
 //! panel, and what it runs on sits at the right as a pill (`runs_on_pill`),
 //! changed there without leaving the conversation.
 
-use gpui::{AnyElement, AppContext, Context, Entity, Subscription, Window, prelude::*};
+use gpui::{
+    AnyElement, AppContext, Context, Entity, FontWeight, Subscription, Window, div, prelude::*, px,
+};
 
 use super::editor::{AgentEditor, EditorEvent};
 use super::room::{RoomEvent, TeamRoom};
 use crate::data::agents::AgentRecord;
+use crate::project::ProviderIcon;
+use crate::theme::ActiveTheme;
 use dcc_core::domain::agent_guide::GUIDE_PRESET;
 use dcc_core::domain::provider::ProviderDescriptor;
 
@@ -42,7 +46,7 @@ impl TeamRoom {
     /// Who the conversation is with: the agent in focus, or the Coordinator
     /// on the team's.
     pub(super) fn strip_agent(&self, cx: &gpui::App) -> Option<AgentRecord> {
-        let agents = self.sidebar.read(cx).agents();
+        let agents = self.team(cx);
         match &self.focus {
             Some(id) => agents.iter().find(|agent| agent.id == *id).cloned(),
             None => agents
@@ -50,6 +54,34 @@ impl TeamRoom {
                 .find(|agent| agent.preset.as_deref() == Some(GUIDE_PRESET))
                 .cloned(),
         }
+    }
+
+    /// What it runs on there, as it was read: changed on the machine.
+    fn machine_engine(&self, agent: &AgentRecord, cx: &gpui::App) -> AnyElement {
+        let colors = &cx.theme().colors;
+        let (provider, model) = super::agent_card_view::runs_on(agent, self.composer.read(cx), cx);
+        div()
+            .debug_selector(|| "room-machine-engine".into())
+            .flex_none()
+            .max_w(px(260.0))
+            .flex()
+            .h(px(24.0))
+            .items_center()
+            .gap(px(5.0))
+            .rounded_full()
+            .px(px(9.0))
+            .bg(colors.foreground.opacity(0.05))
+            .text_size(px(11.5))
+            .children(provider.map(|provider| ProviderIcon::new(&provider).size(12.0)))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(colors.foreground)
+                    .child(model),
+            )
+            .into_any_element()
     }
 
     /// "Roda em" for who the conversation is with; none while it is gone.
@@ -62,6 +94,9 @@ impl TeamRoom {
             self.engine = None;
             return None;
         };
+        if !self.is_here() {
+            return Some(self.machine_engine(&agent, cx));
+        }
         let catalog = self
             .composer
             .read(cx)

@@ -28,13 +28,15 @@ pub(crate) fn elapsed(started_at: Option<&str>, now_ms: i64) -> Option<String> {
 }
 
 impl TeamRoom {
-    /// A project's name, for the lines and cards that say where.
-    pub(super) fn project_name(&self, id: &str, cx: &gpui::App) -> String {
-        self.sidebar
-            .read(cx)
-            .projects()
+    /// The name of a task's project, by its folder (a machine's too), for
+    /// the lines and cards that say where.
+    pub(super) fn project_name(&self, task_id: &str, cx: &gpui::App) -> String {
+        let sidebar = self.sidebar.read(cx);
+        sidebar
+            .tasks()
             .iter()
-            .find(|project| project.id == id)
+            .find(|task| task.id == task_id)
+            .and_then(|task| sidebar.project_for(task))
             .map(|project| project.display_name.clone())
             .unwrap_or_default()
     }
@@ -66,23 +68,24 @@ impl TeamRoom {
                 continue;
             };
             let id = task.task_id.clone();
+            let open = id.clone();
             let Some(card) = self.task_row(
                 TaskRun {
                     key: format!("room-running-{index}"),
                     agent,
                     task_name: task.name,
+                    task_id: id.clone(),
                     session_id: task.task_session_id,
                     started_at: task.started_at,
                     chip: None,
-                    project_id: task.project_id.clone(),
                 },
-                move |_, cx| cx.emit(RoomEvent::OpenTask(id.clone())),
+                move |_, cx| cx.emit(RoomEvent::OpenTask(open.clone())),
                 cx,
             ) else {
                 continue;
             };
             // "→ Dev está nisso · vendeagora-app", then its card.
-            let project = self.project_name(&task.project_id, cx);
+            let project = self.project_name(&id, cx);
             rows.push(sys_line(
                 Sys {
                     id: format!("room-on-it-{index}").into(),
@@ -154,10 +157,10 @@ impl TeamRoom {
                         key: format!("room-at-work-{index}"),
                         agent,
                         task_name: work.task_name,
+                        task_id: work.task_id,
                         session_id: Some(work.session_id),
                         started_at: work.started_at,
                         chip,
-                        project_id: work.project_id,
                     },
                     move |_, cx| {
                         cx.emit(RoomEvent::OpenSession {

@@ -56,9 +56,7 @@ impl TeamRoom {
     /// stays `@Agent` (what the room routes and sends), only its look changes.
     pub(crate) fn tint_mentions(&mut self, cx: &mut Context<Self>) {
         let names = MentionNames::new(
-            self.sidebar
-                .read(cx)
-                .agents()
+            self.team(cx)
                 .iter()
                 .map(|agent| (agent.name.as_str(), agent.avatar.color.as_str())),
             crate::agent::avatar_rgb,
@@ -80,7 +78,7 @@ impl TeamRoom {
         let Some((range, query)) = found else {
             return self.close_mention(cx);
         };
-        let options = matching(self.sidebar.read(cx).agents(), &query);
+        let options = matching(self.team(cx), &query);
         if options.is_empty() {
             return self.close_mention(cx);
         }
@@ -122,9 +120,7 @@ impl TeamRoom {
         };
         let picked = menu.options.get(index.unwrap_or(menu.selected)).cloned();
         let name = picked.and_then(|id| {
-            self.sidebar
-                .read(cx)
-                .agents()
+            self.team(cx)
                 .iter()
                 .find(|agent| agent.id == id)
                 .map(|agent| agent.name.clone())
@@ -144,7 +140,7 @@ impl TeamRoom {
     ) -> Option<AnyElement> {
         let menu = self.mention.as_ref()?;
         let colors = cx.theme().colors.clone();
-        let agents = self.sidebar.read(cx).agents().to_vec();
+        let agents = self.team(cx).to_vec();
         let rows: Vec<AnyElement> = menu
             .options
             .iter()

@@ -121,6 +121,12 @@ fn message(error: ApiError, cx: &gpui::App) -> String {
 }
 
 impl TeamRoom {
+    /// This computer's DCC, wherever the agent that asks lives: a pull
+    /// request is opened and merged from here.
+    fn pr_api(&self) -> Option<crate::data::desktop_api::DesktopApi> {
+        Some(self.api.as_ref()?.of_this_computer())
+    }
+
     pub(super) fn answer_pr(
         &mut self,
         task_id: &str,
@@ -143,7 +149,7 @@ impl TeamRoom {
     /// "Agora": commit, push and open the pull request.
     pub(super) fn ship_now(&mut self, task_id: String, cx: &mut Context<Self>) {
         let key = ship_key(&task_id);
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.pr_api() else {
             Toaster::error(cx.t("native.desktopClosed"), cx);
             return;
         };
@@ -200,7 +206,7 @@ impl TeamRoom {
         cx: &mut Context<Self>,
     ) {
         let key = merge_key(task_id, number);
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.pr_api() else {
             return;
         };
         if self.pr_ask.looks.contains_key(&key) {
@@ -238,7 +244,7 @@ impl TeamRoom {
     ) {
         let key = merge_key(&task_id, number);
         let (Some(api), Some(Look::Ready(look))) =
-            (self.api.clone(), self.pr_ask.looks.get(&key).cloned())
+            (self.pr_api(), self.pr_ask.looks.get(&key).cloned())
         else {
             return;
         };

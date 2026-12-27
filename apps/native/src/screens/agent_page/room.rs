@@ -53,6 +53,8 @@ pub enum RoomEvent {
         agent_id: String,
         first_request: String,
     },
+    /// "Ver máquina": the Máquinas page.
+    OpenMachines,
     /// "Editar antes" on an agent proposed.
     EditProposal(dcc_core::domain::agent_proposal::AgentProposal),
     /// "Criar…" on a suggested agent: the editor, filled with it.
@@ -72,7 +74,14 @@ pub struct Pending {
 pub struct TeamRoom {
     pub(super) sidebar: Entity<Sidebar>,
     pub(super) composer: Entity<Composer>,
+    /// The machine whose team this is (`team_source`); none: this computer.
+    pub(super) place: Option<String>,
+    /// The DCC the conversations are on: this computer's or the machine's.
     pub(crate) api: Option<DesktopApi>,
+    /// The field's hint now (`room_select`).
+    pub(super) hint: gpui::SharedString,
+    /// "Reconectar" asked and not answered yet (`team_computer_cards`).
+    pub(super) reconnecting: bool,
     pub(crate) db_path: PathBuf,
     pub(crate) feeds: Vec<HomeFeed>,
     reading: bool,
@@ -168,6 +177,7 @@ fn home_sessions(agent: &AgentRecord) -> impl Iterator<Item = &AgentSession> {
 
 impl TeamRoom {
     pub fn new(
+        place: Option<String>,
         sidebar: Entity<Sidebar>,
         composer: Entity<Composer>,
         window: &mut Window,
@@ -179,6 +189,7 @@ impl TeamRoom {
             // Who works and the inbox's cards follow the sidebar as it reads.
             cx.observe(&sidebar, |room, _, cx| {
                 room.sync(cx);
+                room.refresh_placeholder(cx);
                 cx.notify();
             }),
             // The check-in's cards, as `PrWatch` finds them.
@@ -212,10 +223,18 @@ impl TeamRoom {
                 _ => {}
             }),
         ];
+        let here_api = if cfg!(test) { None } else { DesktopApi::load() };
+        let api = match &place {
+            Some(machine) => here_api.map(|api| api.on_machine(machine)),
+            None => here_api,
+        };
         let mut room = Self {
+            place,
+            hint: cx.t("agents.room.placeholder"),
+            reconnecting: false,
             sidebar,
             composer,
-            api: if cfg!(test) { None } else { DesktopApi::load() },
+            api,
             // Tests feed the room themselves, never DCC's own database.
             db_path: if cfg!(test) {
                 PathBuf::new()
@@ -276,18 +295,18 @@ impl TeamRoom {
         room.reload_cleanup();
         room.read_limits(cx);
         room.sync(cx);
+        room.refresh_placeholder(cx);
         room
     }
 
     /// Reads the conversations that changed since they were read.
     pub(crate) fn sync(&mut self, cx: &mut Context<Self>) {
-        if self.reading {
+        // A machine that is away keeps its last reading.
+        if self.reading || self.is_away(cx) {
             return;
         }
         let wanted: Vec<(String, String, String)> = self
-            .sidebar
-            .read(cx)
-            .agents()
+            .team(cx)
             .iter()
             .flat_map(|agent| {
                 home_sessions(agent).map(|session| {
@@ -320,19 +339,22 @@ impl TeamRoom {
         }
         self.reading = true;
         self.start_first_read();
-        let db = self.db_path.clone();
+        let (db, here) = (self.db_path.clone(), self.is_here());
         cx.spawn(async move |this, cx| {
+            let asked = stale.len();
             let read: Vec<HomeFeed> = cx
                 .background_executor()
                 .spawn(async move {
                     // A conversation that cannot be read keeps what it had
-                    // until it changes again.
+                    // until it changes again; a machine's is still to be
+                    // read, once it answers.
                     stale
                         .into_iter()
-                        .map(|(feed, updated)| {
+                        .filter_map(|(feed, updated)| {
                             let mut kept = feed.clone();
                             kept.read_at = updated.clone();
-                            feed.refresh(&db, &updated).unwrap_or(kept)
+                            let read = feed.refresh(&db, &updated).ok();
+                            read.or(here.then_some(kept))
                         })
                         .collect()
                 })
@@ -341,13 +363,17 @@ impl TeamRoom {
                 room.reading = false;
                 room.first_read_since = None;
                 // A turn moved: the cards it may have proposed show now.
+                let failed = read.len() < asked;
                 if !read.is_empty() {
                     room.refresh_proposed(cx);
                 }
                 room.take(read);
                 cx.notify();
-                // It may have changed again meanwhile.
-                room.sync(cx);
+                // It may have changed again meanwhile; what a machine did
+                // not answer waits for the next change of the lists.
+                if !failed {
+                    room.sync(cx);
+                }
             });
         })
         .detach();
@@ -370,13 +396,18 @@ impl TeamRoom {
         }
         self.forget_settled();
         self.drop_unqueued();
+        let here = self.is_here();
         let feeds = &self.feeds;
         self.pending.retain(|pending| {
             !feeds.iter().flat_map(|feed| &feed.lines).any(|line| {
                 line.speaker == Speaker::Person
                     && line.agent_id == pending.agent_id
-                    && line.text == pending.text
-                    && line.at >= pending.at
+                    && if here {
+                        line.text == pending.text && line.at >= pending.at
+                    } else {
+                        super::room_machine_send::same_message(&pending.text, &line.text)
+                            && line.at > pending.at
+                    }
             })
         });
     }
@@ -387,7 +418,7 @@ impl TeamRoom {
 
     /// Who would answer `text` now, and why.
     pub(crate) fn pick(&self, text: &str, cx: &gpui::App) -> Option<(AgentRecord, RouteReason)> {
-        let agents = self.sidebar.read(cx).agents();
+        let agents = self.team(cx);
         let team: Vec<Teammate<'_>> = agents
             .iter()
             .map(|agent| Teammate {
@@ -409,9 +440,7 @@ impl TeamRoom {
 
     /// The agents at work or waiting on the person in their conversation.
     pub(crate) fn busy(&self, cx: &gpui::App) -> Vec<(AgentRecord, AgentState)> {
-        self.sidebar
-            .read(cx)
-            .agents()
+        self.team(cx)
             .iter()
             .filter_map(|agent| {
                 let state = home_sessions(agent)
@@ -426,9 +455,7 @@ impl TeamRoom {
     pub(crate) fn open_conversation(&mut self, agent_id: &str, cx: &mut Context<Self>) {
         let sidebar = self.sidebar.read(cx);
         let Some(session) = sidebar
-            .agents()
-            .iter()
-            .find(|agent| agent.id == agent_id)
+            .agent(agent_id)
             .and_then(|agent| super::conversation::room_session(agent))
         else {
             return;
@@ -484,6 +511,9 @@ impl TeamRoom {
     ) -> bool {
         if self.sending {
             return false;
+        }
+        if !self.is_here() {
+            return self.deliver_on_machine(agent, text, reason, cx);
         }
         let (provider, model, options) = match self.agent_turn(&agent, cx) {
             Ok(turn) => turn,

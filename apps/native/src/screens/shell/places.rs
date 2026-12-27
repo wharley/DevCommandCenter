@@ -40,6 +40,21 @@ impl Shell {
         }
     }
 
+    /// "Conectores da VPS": Conectores on that machine.
+    pub(super) fn open_machine_connectors(
+        &mut self,
+        machine: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_place(SectionId::Integrations, window, cx);
+        if let Some((_, page, _)) = &self.place {
+            page.update(cx, |settings, cx| {
+                settings.set_connectors_place(Some(machine), cx)
+            });
+        }
+    }
+
     pub(super) fn place_element(&self) -> AnyElement {
         self.place
             .as_ref()

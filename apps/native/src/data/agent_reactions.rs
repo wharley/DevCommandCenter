@@ -15,8 +15,14 @@ impl DesktopApi {
         line_key: &str,
         reaction: Option<Reaction>,
     ) -> Result<(), ApiError> {
+        // A machine's own agents are answered as a phone answers them: by
+        // the conversation, which says whose it is.
+        let path = match self.machine() {
+            Some(_) => "/api/v1/mobile/room/reactions".to_string(),
+            None => format!("/api/v1/agents/{}/reactions", encode(agent_id)),
+        };
         self.post(
-            &format!("/api/v1/agents/{}/reactions", encode(agent_id)),
+            &path,
             &json!({ "sessionId": session_id, "lineKey": line_key, "reaction": reaction }),
         )
         .map(|_| ())

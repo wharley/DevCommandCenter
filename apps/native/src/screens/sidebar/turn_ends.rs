@@ -24,9 +24,9 @@ pub struct EndedTurn {
 impl Sidebar {
     pub fn ended_turns(&self) -> Vec<EndedTurn> {
         let data = &self.state.data;
-        let reviewer_sessions: Vec<&str> = data
-            .agents
-            .iter()
+        // Whichever computer the Reviewer lives on.
+        let reviewer_sessions: Vec<&str> = self
+            .everyone()
             .filter(|agent| agent.preset.as_deref() == Some(REVIEWER_PRESET))
             .flat_map(|agent| {
                 agent

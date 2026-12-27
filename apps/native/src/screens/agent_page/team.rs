@@ -49,7 +49,8 @@ impl AgentPage {
             Some((room, _)) => room.clone(),
             None => {
                 let (sidebar, composer) = (self.sidebar.clone(), self.composer.clone());
-                let room = cx.new(|cx| room::TeamRoom::new(sidebar, composer, window, cx));
+                let place = self.place.clone();
+                let room = cx.new(|cx| room::TeamRoom::new(place, sidebar, composer, window, cx));
                 let events =
                     cx.subscribe_in(&room, window, |page, _, event, window, cx| match event {
                         room::RoomEvent::OpenSession {
@@ -77,6 +78,7 @@ impl AgentPage {
                         room::RoomEvent::OpenAgent(agent_id) => {
                             page.show_info(agent_id.clone(), cx)
                         }
+                        room::RoomEvent::OpenMachines => cx.emit(AgentPageEvent::OpenMachines),
                         room::RoomEvent::ToggleInfo => page.toggle_info(cx),
                         room::RoomEvent::OpenAgentConversation(agent_id) => {
                             page.show_conversation(agent_id.clone(), cx)
@@ -243,9 +245,11 @@ impl AgentPage {
         let facts = TeamFacts::read(sidebar);
         // Paused, who only watched sleeps and says so (Synara's paused
         // mate); work already going keeps its own line.
-        let paused = super::team_foot::paused(cx);
-        let agents: Vec<_> = sidebar
-            .agents()
+        // A machine's agents are not paused from here.
+        let here = self.place.is_none();
+        let paused = here && super::team_foot::paused(cx);
+        let agents: Vec<_> = self
+            .team(cx)
             .iter()
             .map(|agent| {
                 let mood = sidebar
@@ -356,7 +360,23 @@ impl AgentPage {
                     .justify_center()
                     .child(Icon::new("plus").size(16.0)),
             )
-            .child(cx.t("agents.team.new"));
+            .child(if self.sidebar.read(cx).machine_teams().is_empty() {
+                cx.t("agents.team.new")
+            } else if cfg!(target_os = "macos") {
+                cx.t("agents.computers.newHere")
+            } else {
+                cx.t("agents.computers.newHereOther")
+            });
+        // Only this computer's agents are made here.
+        let last = here.then(|| match self.empty_team_card(cx) {
+            Some(card) => card,
+            None => new_agent.into_any_element(),
+        });
+        let away = self
+            .machine(cx)
+            .is_some_and(|team| team.reach == crate::data::machine_lists::Reach::Away);
+        let pills = self.computer_pills(cx);
+        let note = self.computer_note(cx);
         div()
             .id("team-column")
             .debug_selector(|| "team-column".into())
@@ -373,11 +393,18 @@ impl AgentPage {
             .pb(px(10.0))
             .border_r_1()
             .border_color(colors.border.opacity(0.7))
-            .children(rows)
-            .child(match self.empty_team_card(cx) {
-                Some(card) => card,
-                None => new_agent.into_any_element(),
-            })
+            .children(pills)
+            .children(note)
+            .child(
+                div()
+                    .debug_selector(|| "team-rows".into())
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .when(away, |rows| rows.opacity(super::team_computers::DIMMED))
+                    .children(rows),
+            )
+            .children(last)
             .child(div().flex_1())
             .child(self.team_foot(cx))
             .into_any_element()

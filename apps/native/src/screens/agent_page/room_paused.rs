@@ -12,7 +12,7 @@ use crate::ui::{Button, ButtonSize, ButtonVariant, Icon};
 
 impl TeamRoom {
     pub(super) fn paused_strip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !paused(cx) {
+        if !self.is_here() || !paused(cx) {
             return None;
         }
         let colors = cx.theme().colors.clone();

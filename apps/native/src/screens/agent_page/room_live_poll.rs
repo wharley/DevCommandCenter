@@ -70,7 +70,7 @@ impl TeamRoom {
     /// events and working as the sidebar sees them (a turn that ended with no
     /// output never keeps one live).
     pub(crate) fn live_feeds(&self, cx: &App) -> Vec<&HomeFeed> {
-        let agents = self.sidebar.read(cx).agents();
+        let agents = self.team(cx);
         self.feeds
             .iter()
             .filter(|feed| {
@@ -94,6 +94,7 @@ impl TeamRoom {
         self.live.drawn_at = Some(Instant::now());
         if self.live.watching
             || self.db_path.as_os_str().is_empty()
+            || self.is_away(cx)
             || (self.live_feeds(cx).is_empty() && self.followed_tasks(cx).is_empty())
         {
             return;
@@ -133,7 +134,8 @@ impl TeamRoom {
         let drawn = self
             .live
             .drawn_at
-            .is_some_and(|at| at.elapsed() < DRAWN_WITHIN);
+            .is_some_and(|at| at.elapsed() < DRAWN_WITHIN)
+            && !self.is_away(cx);
         let mut probes: Vec<LiveProbe> = if drawn {
             self.live_feeds(cx)
                 .into_iter()

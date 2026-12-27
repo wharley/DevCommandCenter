@@ -8,9 +8,7 @@ use super::room::TeamRoom;
 impl TeamRoom {
     /// Whether the agent `id` is the Coordinator.
     pub(super) fn is_coordinator(&self, id: &str, cx: &App) -> bool {
-        self.sidebar
-            .read(cx)
-            .agents()
+        self.team(cx)
             .iter()
             .any(|agent| agent.id == id && agent.preset.as_deref() == Some(GUIDE_PRESET))
     }

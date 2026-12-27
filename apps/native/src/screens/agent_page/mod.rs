@@ -8,6 +8,8 @@ use gpui::{
     Window, div, prelude::*, px,
 };
 
+#[cfg(test)]
+pub(crate) use editor_role::blank_agent;
 pub use on_screen::RoomOnScreen;
 
 use crate::data::agents::AgentRecord;
@@ -127,6 +129,7 @@ mod room_live_tests;
 mod room_live_text;
 mod room_live_turn;
 mod room_loading;
+mod room_machine_send;
 mod room_watches;
 pub(crate) use room_live_turn::step_text;
 pub(crate) use room_waiting::names_list;
@@ -168,6 +171,7 @@ mod room_steer;
 mod room_suggestion;
 mod room_task_answer;
 mod room_task_live;
+mod room_task_place;
 #[cfg(test)]
 mod room_task_live_tests;
 #[cfg(test)]
@@ -183,10 +187,15 @@ mod runs_on_pill;
 mod runs_on_tests;
 mod spend;
 mod team;
+mod team_computer_cards;
+mod team_computers;
+#[cfg(test)]
+mod team_computers_tests;
 pub(crate) mod team_foot;
 mod team_hello;
 mod team_menu;
 mod team_order;
+mod team_source;
 mod team_state;
 #[cfg(test)]
 mod team_state_tests;
@@ -218,6 +227,10 @@ pub enum AgentPageEvent {
     RunRoutine(Box<dcc_core::domain::agent_routine::Routine>),
     /// The foot's line: Configurações › Conectores (`team_foot`).
     OpenConnectors,
+    /// The same line of a machine's team: Conectores on that machine.
+    OpenMachineConnectors(String),
+    /// "Ver máquina" (`team_computer_cards`): the Máquinas page.
+    OpenMachines,
 }
 
 pub struct AgentPage {
@@ -240,6 +253,14 @@ pub struct AgentPage {
     deliver_note: Option<auto_send::NoteField>,
     /// The team room, made the first time it shows.
     pub(crate) room: Option<(Entity<room::TeamRoom>, Subscription)>,
+    /// The machine whose team shows (`team_source`); none: this computer.
+    pub(crate) place: Option<String>,
+    /// The other computers' rooms, as they were left.
+    rooms: std::collections::HashMap<Option<String>, (Entity<room::TeamRoom>, Subscription)>,
+    /// The computer on screen, kept between runs.
+    scope: crate::data::team_scope::TeamScope,
+    /// The computer it was left on, until the page first opens.
+    saved_place: Option<String>,
     /// The room is on screen instead of an agent's page.
     pub(crate) room_open: bool,
     /// "Parar todos os agentes…" asked (`team_foot`).
@@ -304,7 +325,15 @@ impl AgentPage {
         composer: Entity<Composer>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let observe = cx.observe(&sidebar, |_, _, cx| cx.notify());
+        let observe = cx.observe(&sidebar, |page, _, cx| {
+            page.follow_computers(cx);
+            cx.notify()
+        });
+        let scope = crate::data::team_scope::TeamScope::load(
+            (!cfg!(test))
+                .then(|| crate::prefs::native_file("agents-computer.json"))
+                .as_deref(),
+        );
         Self {
             agent_id,
             sidebar,
@@ -321,6 +350,10 @@ impl AgentPage {
             memory: None,
             deliver_note: None,
             room: None,
+            place: None,
+            rooms: Default::default(),
+            saved_place: scope.machine.clone(),
+            scope,
             room_open: false,
             confirm_stop_all: false,
             connectors_on: None,
@@ -355,6 +388,9 @@ impl AgentPage {
 
     /// The agent's conversation.
     pub fn show(&mut self, agent_id: String, cx: &mut Context<Self>) {
+        // On the computer it lives on.
+        let place = crate::data::agent_place::machine_of(&agent_id).map(str::to_string);
+        self.set_place(place, cx);
         self.room_open = false;
         self.info.shown = [0, 0];
         self.routine_form = None;
@@ -362,7 +398,7 @@ impl AgentPage {
             self.agent_id = agent_id;
             self.editor = None;
         }
-        if let Some(memory) = &self.memory {
+        if let Some(memory) = self.memory.as_ref().filter(|_| self.place.is_none()) {
             let agent_id = self.agent_id.clone();
             memory.update(cx, |memory, cx| memory.show(&agent_id, cx));
         }
@@ -424,9 +460,7 @@ impl AgentPage {
         let colors = cx.theme().colors.clone();
         let focus = (!self.room_open).then(|| self.agent_id.clone());
         let known = focus.as_ref().is_none_or(|id| {
-            self.sidebar
-                .read(cx)
-                .agents()
+            self.team(cx)
                 .iter()
                 .any(|agent| agent.id == *id)
         });

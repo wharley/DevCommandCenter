@@ -14,7 +14,28 @@ impl TeamRoom {
                 "agents.room.placeholderAgent",
                 &Args::default().with("agent", agent.name),
             ),
-            None => cx.t("agents.room.placeholder"),
+            None if self.sidebar.read(cx).machine_teams().is_empty() => {
+                cx.t("agents.room.placeholder")
+            }
+            // With more than one computer, whose Coordinator it is.
+            None => match self.machine(cx) {
+                Some(team) => cx.t_with(
+                    "agents.computers.placeholder",
+                    &super::team_computers::machine_args(&team.name),
+                ),
+                None if cfg!(target_os = "macos") => cx.t("agents.computers.placeholderHere"),
+                None => cx.t("agents.computers.placeholderHereOther"),
+            },
+        }
+    }
+
+    /// The hint again once a machine is paired, renamed or removed.
+    pub(crate) fn refresh_placeholder(&mut self, cx: &mut gpui::Context<Self>) {
+        let hint = self.placeholder_text(cx);
+        if hint != self.hint {
+            self.hint = hint.clone();
+            self.input
+                .update(cx, |area, cx| area.set_placeholder(hint, cx));
         }
     }
 
@@ -29,8 +50,7 @@ impl TeamRoom {
             return false;
         };
         sidebar
-            .agents()
-            .iter()
+            .everyone()
             .flat_map(|agent| agent.sessions.iter())
             .any(|session| session.session_id == opened.session_id)
     }

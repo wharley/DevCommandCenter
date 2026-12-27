@@ -589,9 +589,14 @@ impl ConversationView {
         let busy = next.sessions.iter().any(|row| row.running);
         // The agents' projects are this Mac's.
         let project = TaskPlace::project_here(&next.task_id).or_else(|| next.project_id.clone());
+        let (task, machine) = (
+            next.task_id.clone(),
+            TaskPlace::machine_of_task(&next.task_id),
+        );
         self.team.update(cx, |team, cx| {
             team.set_busy(busy, cx);
             team.set_project(project, cx);
+            team.set_task(task, machine, cx);
         });
         self.data = Some(next);
         self.follow_ai_memory(shown, cx);
