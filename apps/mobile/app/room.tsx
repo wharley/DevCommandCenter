@@ -50,6 +50,7 @@ import { QuestionRow, useQuestionAnswer } from "@/screens/roomQuestion";
 import { makeStyles, useTheme } from "@/theme";
 import { AttachButton, AttachmentTray, DictationStatus, MicButton, useAttachments } from "@/ui/ComposerTools";
 import { ConnectionBanner } from "@/ui/ConnectionBanner";
+import { AwayLine, ConversationAway } from "@/ui/DesktopAway";
 import { Glass, GlassButton } from "@/ui/glass";
 import { haptic } from "@/ui/haptics";
 import { Loading } from "@/ui/primitives";
@@ -231,7 +232,8 @@ export default function TeamRoomScreen() {
 
 	const uploading = attachments.items.some((item) => item.status === "uploading");
 	const hasReady = attachments.items.some((item) => item.status === "ready");
-	const desktopAway = useComputers()?.homeAway ?? false;
+	const computers = useComputers();
+	const desktopAway = computers?.homeAway ?? false;
 	const canSend = (text.trim().length > 0 || hasReady) && !uploading && !sending && !desktopAway;
 
 	const send = async () => {
@@ -443,14 +445,18 @@ export default function TeamRoomScreen() {
 	return (
 		<KeyboardAvoidingView style={styles.root} behavior="padding">
 			<View style={styles.frame}>
-				{room.loading && rows.length === 0 ? (
+				{desktopAway && computers && rows.length === 0 ? (
+					<View style={{ flex: 1, paddingTop: headerSpace }}>
+						<ConversationAway name={computers.home.name} />
+					</View>
+				) : room.loading && rows.length === 0 ? (
 					<View style={{ flex: 1, paddingTop: headerSpace }}>
 						<Loading />
 					</View>
 				) : rows.length === 0 ? (
 					<View style={[styles.listContent, { flex: 1, paddingTop: headerSpace }]}>
 						<View style={{ marginBottom: 8 }}>
-							<ConnectionBanner backend={backend} desktop />
+							<ConnectionBanner backend={backend} />
 						</View>
 						<Text style={styles.empty}>
 							Ninguém falou ainda. Peça algo ao Coordenador: ele passa para quem sabe. Com @ você chama alguém direto.
@@ -477,7 +483,7 @@ export default function TeamRoomScreen() {
 						windowSize={9}
 						ListFooterComponent={
 							<View style={{ marginBottom: 8 }}>
-								<ConnectionBanner backend={backend} desktop />
+								<ConnectionBanner backend={backend} />
 							</View>
 						}
 					/>
@@ -517,6 +523,7 @@ export default function TeamRoomScreen() {
 					) : null}
 					<ApprovalDock approvals={room.approvals} answering={room.answering} onAnswer={answer} />
 					<Glass radius={24} style={styles.card}>
+						{desktopAway && computers ? <AwayLine name={computers.home.name} /> : null}
 						<AttachmentTray attachments={attachments} />
 						<DictationStatus dictation={dictation} />
 						<TextInput

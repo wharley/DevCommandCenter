@@ -154,9 +154,12 @@ export function RecentRow({
 	session,
 	status,
 	onPress,
+	dated,
 }: {
 	session: SessionSearchResult;
 	status?: LiveStatus;
+	/** Its time even with its computer away: the screen says once that all are. */
+	dated?: boolean;
 	/** Defaults to opening the thread. */
 	onPress?: () => void;
 }) {
@@ -192,19 +195,19 @@ export function RecentRow({
 				}
 				title={sessionTitle(session)}
 				detail={workspaceLabel(session) || undefined}
-				trailing={<RowMeta session={session} />}
+				trailing={<RowMeta session={session} dated={dated} />}
 			/>
 		</SwipeRow>
 	);
 }
 
-function RowMeta({ session }: { session: SessionSearchResult }) {
+function RowMeta({ session, dated = false }: { session: SessionSearchResult; dated?: boolean }) {
 	const styles = useStyles();
 	const model = shortModelName(session.model) ?? (session.providerId ? normalizeProvider(session.providerId) : null);
 	return (
 		<View style={styles.trail}>
 			{/* Its machine is away: what the row shows is the last it read. */}
-			{isAway(session.machineReach) ? <AwayTag /> : <Mono style={styles.metaText}>{formatAgo(session.updatedAt)}</Mono>}
+			{isAway(session.machineReach) && !dated ? <AwayTag /> : <Mono style={styles.metaText}>{formatAgo(session.updatedAt)}</Mono>}
 			{model ? (
 				<Mono style={styles.metaText} numberOfLines={1}>
 					{model}

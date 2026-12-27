@@ -17,9 +17,9 @@ import { AgentRequestHeader, AttentionCard, NeedsYouCard, openNewTask, RecentRow
 import { alpha, makeStyles, useTheme } from "@/theme";
 import { AgentRequestCard } from "@/ui/AgentRequestCard";
 import { ConnectionBanner } from "@/ui/ConnectionBanner";
-import { DesktopAwayBar } from "@/ui/DesktopAway";
 import { Glass, GlassButton, GlassPill } from "@/ui/glass";
 import { haptic } from "@/ui/haptics";
+import { NobodyLine } from "@/ui/NobodyLine";
 import { EmptyState, Loading, Mono, Panel, SectionLabel } from "@/ui/primitives";
 import { ProjectGlyph } from "@/ui/sprites";
 import { EdgeFade, GroupedList } from "@/ui/surfaces";
@@ -44,7 +44,8 @@ export default function HomeScreen() {
 	const { color } = useTheme();
 	const styles = useStyles();
 	const backend = useBackend();
-	const desktopAway = useComputers()?.homeAway ?? false;
+	const computers = useComputers();
+	const nobody = !!computers?.nobody;
 	const { scan, attention, refreshing, refresh, respond, resolving, showNotice, error, notice, dismissNotice } = useHomeData();
 	const { project, workspaces } = useHomeScope();
 	const diff = useProjectDiff(project);
@@ -82,6 +83,8 @@ export default function HomeScreen() {
 	const needsYouCount = (groups?.needsYou.length ?? 0) + requests.length + proposals.length;
 	const runningCount = groups?.running.length ?? 0;
 	const empty = groups && needsYouCount + runningCount + groups.recent.length === 0;
+	/** Nobody there reads what is written: the team lives on the desktop, a task on any computer. */
+	const unread = page === "team" ? !!computers?.homeAway : nobody;
 	const topSpace = insets.top + 64;
 	const bottomSpace = insets.bottom + 92;
 
@@ -96,8 +99,7 @@ export default function HomeScreen() {
 				}
 			>
 				<ConnectionBanner backend={backend} />
-				<DesktopAwayBar />
-				{error ? (
+				{error && !nobody ? (
 					<Panel tone="danger" style={styles.message}>
 						<Text style={styles.errorText}>{error}</Text>
 					</Panel>
@@ -126,7 +128,8 @@ export default function HomeScreen() {
 					</View>
 					{diff && page === "tasks" ? <DiffLine diff={diff} /> : null}
 					<Text style={styles.title}>{page === "team" ? "Equipe" : "Tarefas"}</Text>
-					{page === "tasks" ? <Summary needsYou={needsYouCount} running={runningCount} loaded={!!groups} /> : null}
+					{nobody && computers ? <NobodyLine computers={computers} list={page === "tasks" && !!groups} /> : null}
+					{page === "tasks" && !nobody ? <Summary needsYou={needsYouCount} running={runningCount} loaded={!!groups} /> : null}
 				</View>
 
 				{page === "team" ? (
@@ -142,7 +145,7 @@ export default function HomeScreen() {
 						<TeamPage />
 					</View>
 				) : !groups ? (
-					<Loading />
+					nobody ? null : <Loading />
 				) : empty ? (
 					<EmptyState icon="sun" title={project ? `Nada em ${project.name} ainda` : "Nada por aqui"}>
 						Peça uma tarefa aqui embaixo, ou comece uma no computador.
@@ -217,7 +220,7 @@ export default function HomeScreen() {
 								<SectionLabel>Recentes</SectionLabel>
 								<GroupedList inset={56}>
 									{groups.recent.map((s) => (
-										<RecentRow key={s.sessionId} session={s} status={scan?.statuses.get(s.sessionId)} />
+										<RecentRow key={s.sessionId} session={s} status={scan?.statuses.get(s.sessionId)} dated={nobody} />
 									))}
 								</GroupedList>
 							</View>
@@ -257,9 +260,8 @@ export default function HomeScreen() {
 						if (page === "team") openConversation();
 						else openNewTask(project?.repositoryId);
 					}}
-					// The team lives on the desktop: nobody there reads it now.
-					disabled={page === "team" && desktopAway}
-					style={page === "team" && desktopAway && { opacity: 0.55 }}
+					disabled={unread}
+					style={unread && { opacity: 0.55 }}
 					accessibilityRole="button"
 					accessibilityLabel={page === "team" ? "Escrever para o Coordenador" : `Nova tarefa${project ? ` em ${project.name}` : ""}`}
 				>

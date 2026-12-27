@@ -1,26 +1,19 @@
-/** One line under the header when the channel is not up, with a retry. */
-import { useEffect, useState } from "react";
+/**
+ * What the person has to act on: the demo, or a computer that no longer knows
+ * this phone. A computer that is off is not one of them (`NobodyLine.tsx`).
+ */
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
-import { useComputers, useConnectionState, useSession } from "../backend/session";
+import { useConnectionState, useSession } from "../backend/session";
 import type { Backend } from "../backend/types";
 import { alpha, makeStyles, useTheme } from "../theme";
 import { Mono, StateDot } from "./primitives";
 
-/** `desktop`: what shows lives on the desktop, so a machine that answers does not do. */
-export function ConnectionBanner({ backend, desktop = false }: { backend: Backend; desktop?: boolean }) {
+export function ConnectionBanner({ backend }: { backend: Backend }) {
 	const { color } = useTheme();
 	const styles = useStyles();
-	const any = useConnectionState(backend);
-	const computers = useComputers();
-	const state = (desktop && computers?.home.state) || any;
+	const state = useConnectionState(backend);
 	const { signOut } = useSession();
-	const [now, setNow] = useState(Date.now());
-	useEffect(() => {
-		if (state.kind !== "offline") return;
-		const timer = setInterval(() => setNow(Date.now()), 1000);
-		return () => clearInterval(timer);
-	}, [state.kind]);
 
 	if (backend.mode === "demo") {
 		return (
@@ -35,34 +28,16 @@ export function ConnectionBanner({ backend, desktop = false }: { backend: Backen
 			</View>
 		);
 	}
-	if (state.kind === "online") return null;
-	if (state.kind === "unpaired") {
-		return (
-			<View style={[styles.bar, { borderColor: alpha(color.danger, 0.4), backgroundColor: alpha(color.danger, 0.06) }]}>
-				<StateDot state="fail" />
-				<Text style={styles.text} numberOfLines={2}>
-					O computador não reconhece mais este aparelho.
-				</Text>
-				<Pressable onPress={() => void signOut()} hitSlop={8}>
-					<Text style={[styles.action, { color: color.danger }]}>Parear de novo</Text>
-				</Pressable>
-			</View>
-		);
-	}
-	const seconds = state.kind === "offline" ? Math.max(0, Math.ceil((state.retryAt - now) / 1000)) : 0;
+	if (state.kind !== "unpaired") return null;
 	return (
-		<View style={[styles.bar, { borderColor: alpha(color.waitFill, 0.35), backgroundColor: alpha(color.waitFill, 0.05) }]}>
-			<StateDot state="wait" />
+		<View style={[styles.bar, { borderColor: alpha(color.danger, 0.4), backgroundColor: alpha(color.danger, 0.06) }]}>
+			<StateDot state="fail" />
 			<Text style={styles.text} numberOfLines={2}>
-				{state.kind === "connecting"
-					? "Conectando ao computador…"
-					: `${state.error} Nova tentativa em ${seconds}s.`}
+				O computador não reconhece mais este aparelho.
 			</Text>
-			{state.kind === "offline" ? (
-				<Pressable onPress={() => backend.reconnectNow()} hitSlop={8}>
-					<Text style={[styles.action, { color: color.wait }]}>Tentar</Text>
-				</Pressable>
-			) : null}
+			<Pressable onPress={() => void signOut()} hitSlop={8}>
+				<Text style={[styles.action, { color: color.danger }]}>Parear de novo</Text>
+			</Pressable>
 		</View>
 	);
 }

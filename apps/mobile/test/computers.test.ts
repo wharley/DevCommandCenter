@@ -1,6 +1,6 @@
 import { toBase64Url, utf8 } from "@dcc/remote-protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { forDisk } from "../src/backend/computerLists";
+import { forDisk, listAge } from "../src/backend/computerLists";
 import { targetOf } from "../src/backend/computerRoutes";
 import { ComputersBackend, MACHINES_PATH, type ComputerStore, type MachineAddress } from "../src/backend/computers";
 import { RemoteBackend, type ChannelClient } from "../src/backend/remote";
@@ -326,14 +326,86 @@ describe("ComputersBackend", () => {
 		expect(backend.computers().homeAway).toBe(false);
 	});
 
-	it("does not call it away when no machine answers either", async () => {
+	it("says nobody answers once each refused a call, with the last lists and when they were read", async () => {
 		const { mac, vps } = pair();
+		const { kept, store } = memory();
+		const before = start(mac, vps, store);
+		await settle();
+		await before.request("GET", `${SESSIONS}?limit=60`);
+		await before.request("GET", ATTENTION);
+		const readAt = Date.now();
+		await settle(2_000);
+		before.dispose();
 		mac.on = false;
 		vps.on = false;
-		const backend = start(mac, vps, memory([VPS]).store);
+		await settle(3_600_000);
+		const backend = start(mac, vps, store);
+		const seen: boolean[] = [];
+		backend.onState(() => seen.push(!!backend.computers().nobody));
+		await settle(1);
+		expect(backend.computers()).toMatchObject({ homeAway: true, nobody: { listsAt: readAt } });
+		const rows = await backend.request<{ sessionId: string; machineReach: string }[]>("GET", `${SESSIONS}?limit=60`);
+		expect(rows.map((r) => [r.sessionId, r.machineReach])).toEqual([
+			["mac", "away"],
+			["vps", "away"],
+		]);
+		await expect(backend.request("GET", ATTENTION)).resolves.toMatchObject({ items: [], running: [], requests: [] });
+		// The retries go on and do not take it back.
+		seen.length = 0;
+		await settle(60_000);
+		expect(seen.length).toBeGreaterThan(0);
+		expect(seen).not.toContain(false);
+		expect(kept.lists.readAt).toBe(readAt);
+		vps.on = true;
+		backend.reconnectNow();
+		await settle();
+		expect(backend.computers()).toMatchObject({ homeAway: true, nobody: null });
+	});
+
+	it("shows the desktop's last lists on a phone that knows only it", async () => {
+		const { mac, vps } = pair();
+		mac.on = false;
+		const lists = { "home:sessions": [row("mac", "2026-01-02")] };
+		const backend = start(mac, vps, memory([], lists).store);
+		await settle(1);
+		expect(backend.computers().nobody).toEqual({ listsAt: null });
+		await expect(backend.request("GET", `${SESSIONS}?limit=60`)).resolves.toMatchObject([{ sessionId: "mac", machineReach: "away" }]);
+	});
+
+	it("says nothing while a machine may still answer, nor right after the app comes back", async () => {
+		const { mac } = pair();
+		mac.on = false;
+		let answer = () => {};
+		const slow = new RemoteBackend({
+			random: () => 1,
+			connect: () => new Promise((_, refuse) => (answer = () => refuse(Object.assign(new Error("no desktop"), { code: 4603 })))),
+		});
+		const backend = new ComputersBackend(mac.link(), () => slow, memory([VPS]).store);
+		open.push(backend);
+		await settle(3_000);
+		expect(backend.computers().nobody).toBeNull();
+		answer();
+		await settle();
+		expect(backend.computers().nobody).not.toBeNull();
+		void backend.foreground();
+		expect(backend.computers().nobody).toBeNull();
 		await settle(5_000);
-		expect(backend.computers().homeAway).toBe(false);
-		expect(backend.state().kind).not.toBe("online");
+		expect(backend.computers().nobody).not.toBeNull();
+	});
+
+	it("tells the screens to read again when the last computer goes away", async () => {
+		const { mac, vps } = pair();
+		const backend = start(mac, vps, memory().store);
+		await settle();
+		mac.off();
+		await settle(3_000);
+		const opened: boolean[] = [];
+		backend.subscribe(() => "/api/v1/events/stream?kinds=lifecycle", { onEvent: () => {}, onOpen: (again) => opened.push(again) });
+		await settle();
+		opened.length = 0;
+		vps.off();
+		await settle(6_000);
+		expect(opened).toContain(true);
 	});
 
 	it("keeps the team's faces, never what it said, with the desktop away", async () => {
@@ -451,6 +523,13 @@ describe("what a path is about", () => {
 		});
 		expect(targetOf("GET", "/api/v1/mobile/room")).toEqual({ kind: "home" });
 		expect(targetOf("GET", "/api/v1/events/stream?kinds=lifecycle")).toEqual({ kind: "home" });
+	});
+
+	it("says how old a list is", () => {
+		const now = new Date(2026, 11, 26, 9, 5).getTime();
+		expect(listAge(new Date(2026, 11, 26, 8, 40).getTime(), now)).toBe("das 08:40");
+		expect(listAge(new Date(2026, 11, 25, 18, 40).getTime(), now)).toBe("de ontem, 18:40");
+		expect(listAge(new Date(2026, 11, 3, 18, 40).getTime(), now)).toBe("de 03/12, 18:40");
 	});
 
 	it("keeps no conversation on the phone's disk", () => {

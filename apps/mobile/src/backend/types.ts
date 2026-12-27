@@ -16,8 +16,10 @@ export type Computers = {
 	/** The desktop this phone paired with. */
 	home: { name: string; state: ConnectionState };
 	machines: Array<{ id: string; name: string; state: ConnectionState }>;
-	/** The desktop does not answer and a machine does: the app goes on with it. */
+	/** The desktop does not answer: what lives on it is the last read. */
 	homeAway: boolean;
+	/** Nobody answers, and when the lists on screen were read (null: never). */
+	nobody: { listsAt: number | null } | null;
 };
 
 export type StreamEvent = {

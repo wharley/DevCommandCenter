@@ -1,43 +1,23 @@
 /**
- * The desktop does not answer and a machine does
- * (`docs/mockups/celular-direto-na-maquina.html`): one line on the home that
- * says so, and what a conversation that lives on the desktop shows meanwhile.
+ * The desktop is off: nothing on the home says so, only what lives on it
+ * (`docs/mockups/celular-mac-desligado.html`).
  */
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { useBackend, useComputers } from "../backend/session";
+import { StyleSheet, Text, View } from "react-native";
 import { makeStyles, useTheme } from "../theme";
-import { haptic } from "./haptics";
 import { PlugOff } from "./MachineAway";
+import { Mono } from "./primitives";
 
-/** "A", "A e B", "A, B e C". */
-function listed(names: string[]): string {
-	return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} e ${names.at(-1)}`;
-}
-
-export function DesktopAwayBar() {
+/** Atop a field that cannot send: whose computer is away. A long name gives way; "fora do ar" never does. */
+export function AwayLine({ name }: { name: string }) {
 	const { color } = useTheme();
 	const styles = useStyles();
-	const backend = useBackend();
-	const computers = useComputers();
-	if (!computers?.homeAway) return null;
-	const up = computers.machines.filter((machine) => machine.state.kind === "online").map((machine) => machine.name);
 	return (
-		<View style={styles.bar} accessibilityRole="alert">
-			<PlugOff size={16} color={color.mute} />
-			<Text style={styles.barText}>
-				{computers.home.name} fora do ar. As tarefas da {listed(up)} seguem normais.
-			</Text>
-			<Pressable
-				onPress={() => {
-					haptic("tap");
-					backend.reconnectNow();
-				}}
-				hitSlop={10}
-				accessibilityRole="button"
-				accessibilityLabel={`Tentar conectar ao ${computers.home.name}`}
-			>
-				<Text style={styles.action}>Tentar</Text>
-			</Pressable>
+		<View style={styles.line} accessibilityLabel={`${name} fora do ar`}>
+			<PlugOff size={13} color={color.mute} />
+			<Mono style={styles.lineText} numberOfLines={1}>
+				{name}
+			</Mono>
+			<Mono style={[styles.lineText, styles.lineWord]}>fora do ar</Mono>
 		</View>
 	);
 }
@@ -57,20 +37,9 @@ export function ConversationAway({ name }: { name: string }) {
 
 const useStyles = makeStyles((color) =>
 	StyleSheet.create({
-		bar: {
-			flexDirection: "row",
-			alignItems: "center",
-			gap: 12,
-			borderWidth: 1,
-			borderRadius: 16,
-			borderColor: color.border,
-			backgroundColor: color.panel,
-			paddingHorizontal: 14,
-			paddingVertical: 11,
-			marginBottom: 12,
-		},
-		barText: { flex: 1, color: color.fg, fontSize: 13, lineHeight: 18 },
-		action: { color: color.fg, fontSize: 13, fontWeight: "600" },
+		line: { flexDirection: "row", alignItems: "center", gap: 5, marginHorizontal: 4, minWidth: 0 },
+		lineText: { fontSize: 11, color: color.mute, flexShrink: 1 },
+		lineWord: { flexShrink: 0 },
 		away: { alignItems: "center", gap: 6, paddingHorizontal: 32, paddingTop: 96 },
 		awayTitle: { color: color.fg, fontSize: 17, fontWeight: "600", marginTop: 8, textAlign: "center" },
 		awayText: { color: color.mute, fontSize: 14, lineHeight: 20, textAlign: "center" },

@@ -334,7 +334,7 @@ export default function NewTaskScreen() {
 
 						{keyboardOpen ? null : (
 							<View style={styles.rows}>
-								{machines.length > 0 ? (
+								{machines.length > 0 || placeAway ? (
 									<ContextRow
 										leading={<Feather name={machine ? "server" : "monitor"} size={17} color={color.mute} />}
 										label={computerName}

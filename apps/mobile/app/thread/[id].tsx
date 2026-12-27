@@ -43,7 +43,7 @@ import { alpha, makeStyles, useTheme } from "@/theme";
 import { AgentRequestCard } from "@/ui/AgentRequestCard";
 import { TaskProposalCard } from "@/ui/TaskProposalCard";
 import { ConnectionBanner } from "@/ui/ConnectionBanner";
-import { ConversationAway } from "@/ui/DesktopAway";
+import { AwayLine, ConversationAway } from "@/ui/DesktopAway";
 import { AttachmentTray, DictationStatus, MicButton, useAttachments } from "@/ui/ComposerTools";
 import { FollowUpToggle, QueueTray } from "@/ui/FollowUp";
 import { ModelPill, ModelSheet, type ModelPick } from "@/ui/ModelSheet";
@@ -52,7 +52,7 @@ import { FileMentionList } from "@/ui/FileMentionList";
 import { useDictation } from "@/dictation/useDictation";
 import { Glass, GlassButton, GlassPill } from "@/ui/glass";
 import { haptic } from "@/ui/haptics";
-import { isAway, PlugOff } from "@/ui/MachineAway";
+import { isAway } from "@/ui/MachineAway";
 import { Button, Loading, Mono, StateDot } from "@/ui/primitives";
 import { EdgeFade } from "@/ui/surfaces";
 import { AgentMascot } from "@/ui/sprites";
@@ -514,7 +514,7 @@ export default function ThreadScreen() {
 	const banner = (
 		<View style={{ gap: 8, marginBottom: 8 }}>
 			<ConnectionBanner backend={backend} />
-			{snapshot.error ? <Text style={styles.error}>{snapshot.error}</Text> : null}
+			{snapshot.error && !machineAway ? <Text style={styles.error}>{snapshot.error}</Text> : null}
 			{notice ? (
 				<Pressable onPress={() => setNotice(null)}>
 					<Text style={styles.notice}>{notice}</Text>
@@ -689,13 +689,7 @@ export default function ThreadScreen() {
 					<QueueTray queue={state.queue} removing={removing} onRemove={(turn) => void removeQueued(turn)} />
 					<Glass radius={26} style={styles.capsule}>
 						{machineAway ? (
-							<View style={styles.awayLine} accessibilityLabel={`${awayName} fora do ar`}>
-								<PlugOff size={13} color={color.mute} />
-								<Mono style={styles.awayText} numberOfLines={1}>
-									{awayName}
-								</Mono>
-								<Mono style={[styles.awayText, styles.awayWord]}>fora do ar</Mono>
-							</View>
+							<AwayLine name={awayName} />
 						) : null}
 						<AttachmentTray attachments={attachments} />
 						{imagesUnsupported ? <Text style={styles.notice}>{t("composer.attachments.imagesUnsupported")}</Text> : null}
@@ -837,8 +831,6 @@ const useStyles = makeStyles((color) =>
 		error: { color: color.danger, fontSize: 12 },
 		notice: { color: color.mute, fontSize: 12 },
 		// Its machine is away: a line of its own at the top of the composer, a long name ends in "…".
-		awayLine: { flexDirection: "row", alignItems: "center", gap: 5, marginHorizontal: 4, minWidth: 0 },
-		awayText: { fontSize: 11, color: color.mute, flexShrink: 1 },
 		awayWord: { flexShrink: 0 },
 		awayDot: { width: 7, height: 7, borderRadius: 4, borderWidth: 1.5, borderColor: color.mute },
 		listContent: { paddingHorizontal: 16 },

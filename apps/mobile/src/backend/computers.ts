@@ -41,7 +41,7 @@ export type ComputerStore = {
 };
 
 type RequestOptions = { timeoutMs?: number };
-type Machine = { address: MachineAddress; link: RemoteBackend; primed: Promise<void> };
+type Machine = { address: MachineAddress; link: RemoteBackend; primed: Promise<void>; missed: boolean };
 type Subscription = { path: () => string; handlers: StreamHandlers; refresh(): void; readAgain(): void; stop(): void };
 
 export const MACHINES_PATH = "/api/v1/phone/machines";
@@ -55,6 +55,11 @@ const MACHINE_READ_MS = 8_000;
 /** The catalog asks each agent on the computer for its models. */
 const CATALOG_READ_MS = 25_000;
 const SAVE_AFTER_MS = 1_000;
+/** Without any computer for this long, or once each refused a call, nobody answers. */
+const NOBODY_MS = 5_000;
+/** When the lists were last read, among them; written again at most this often. */
+const READ_AT = "readAt";
+const READ_AT_EVERY_MS = 60_000;
 
 export function machineTarget(address: MachineAddress): DesktopTarget {
 	return { relay: address.relay, room: address.room, desktopPublicKey: fromBase64Url(address.publicKey) };
@@ -75,6 +80,13 @@ export class ComputersBackend implements Backend {
 	/** Nobody waits for the desktop: a dial failed, or it is gone past the grace. */
 	private homeAway = false;
 	private grace: ReturnType<typeof setTimeout> | null = null;
+	/** What the phone kept is here, its machines among it. */
+	private restored = false;
+	private homeMissed = false;
+	/** Said until somebody answers: a retry does not take it back. */
+	private nobody = false;
+	private nobodyWait: ReturnType<typeof setTimeout> | null = null;
+	private savedReadAt = 0;
 	private saving: ReturnType<typeof setTimeout> | null = null;
 	private asking = false;
 	/** The machines changed while the desktop was being asked. */
@@ -98,6 +110,7 @@ export class ComputersBackend implements Backend {
 			},
 		});
 		if (this.homeWas === "online") void this.askMachines();
+		this.watchNobody();
 	}
 
 	state(): ConnectionState {
@@ -115,7 +128,8 @@ export class ComputersBackend implements Backend {
 		return {
 			home: { name: this.homeName ?? "Computador", state: this.home.state() },
 			machines,
-			homeAway: this.homeAway && this.anyMachineOnline(),
+			homeAway: this.homeAway && (this.nobody || this.anyMachineOnline()),
+			nobody: this.nobody ? { listsAt: this.readAt() } : null,
 		};
 	}
 
@@ -139,6 +153,11 @@ export class ComputersBackend implements Backend {
 	}
 
 	async foreground(): Promise<void> {
+		// Opened again: a call of now says who is there, not the last one.
+		if (this.nobody) {
+			this.forgetMisses();
+			this.changed();
+		}
 		await Promise.all(this.links().map((link) => link.foreground()));
 	}
 
@@ -146,6 +165,7 @@ export class ComputersBackend implements Backend {
 		if (this.disposed) return;
 		this.disposed = true;
 		if (this.grace) clearTimeout(this.grace);
+		this.stopNobodyWait();
 		if (this.saving) {
 			clearTimeout(this.saving);
 			this.saving = null;
@@ -167,10 +187,9 @@ export class ComputersBackend implements Backend {
 	async request<T>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<T> {
 		await this.ready;
 		const target = targetOf(method, path);
+		if (target.kind === "lists") return (await this.requestLists(target.route, path, options)) as T;
 		if (this.machines.size > 0) {
 			switch (target.kind) {
-				case "lists":
-					return (await this.requestLists(target.route, path, options)) as T;
 				case "machine": {
 					const direct = this.machines.get(target.id);
 					const link = await this.pick(direct);
@@ -188,9 +207,7 @@ export class ComputersBackend implements Backend {
 					break;
 			}
 		}
-		const answer = await this.home.request<T>(method, path, body, options);
-		if (target.kind === "lists") this.keep("home", target.route, path, answer);
-		return answer;
+		return this.home.request<T>(method, path, body, options);
 	}
 
 	subscribe(path: () => string, handlers: StreamHandlers): () => void {
@@ -274,7 +291,7 @@ export class ComputersBackend implements Backend {
 				}
 			},
 			readAgain: () => {
-				if (this.anyMachineOnline()) open(true);
+				if (this.nobody || this.anyMachineOnline()) open(true);
 			},
 			stop: () => {
 				for (const cancel of streams.values()) cancel();
@@ -348,17 +365,21 @@ export class ComputersBackend implements Backend {
 				if (this.anyMachineOnline()) void this.home.foreground();
 			}, HOME_SLOW_MS);
 			try {
-				const answer = await this.home.request("GET", path, undefined, options);
-				this.keep("home", route, path, answer);
-				return route === "task-proposals" ? await this.withProposals(path, answer) : answer;
+				return await this.listsFromHome(route, path, options);
 			} catch (error) {
 				if (error instanceof ApiError || over() || !this.anyMachineOnline()) throw error;
 			} finally {
 				clearTimeout(slow);
 			}
 		}
-		await this.until(() => over() || this.anyMachineOnline(), WAIT_ONLINE_MS);
-		return this.listsWithoutHome(route, path);
+		await this.until(() => over() || this.nobody || this.anyMachineOnline(), WAIT_ONLINE_MS);
+		return over() ? this.listsFromHome(route, path, options) : this.listsWithoutHome(route, path);
+	}
+
+	private async listsFromHome(route: ListRoute, path: string, options?: RequestOptions): Promise<unknown> {
+		const answer = await this.home.request("GET", path, undefined, options);
+		this.keep("home", route, path, answer);
+		return route === "task-proposals" ? this.withProposals(path, answer) : answer;
 	}
 
 	/** The desktop lists its own proposals only. */
@@ -373,11 +394,14 @@ export class ComputersBackend implements Backend {
 		if (route === "agents") {
 			// The team lives on the desktop alone: its last faces.
 			const team = this.lists["home:agents"];
-			if (team === undefined || !this.anyMachineOnline()) throw new Error(offlineMessage(this.home.state()));
+			if (team === undefined || !(this.nobody || this.anyMachineOnline())) throw new Error(offlineMessage(this.home.state()));
 			return team;
 		}
 		const machines = await this.readMachines(route, path);
-		if (!machines.some((machine) => machine.reach === "online")) throw new Error(offlineMessage(this.home.state()));
+		if (!machines.some((machine) => machine.reach === "online")) {
+			const kept = this.lists[`home:${route}`] !== undefined || machines.length > 0;
+			if (!this.nobody || !kept) throw new Error(offlineMessage(this.home.state()));
+		}
 		return joinAway(route, path, this.lists[`home:${route}`], machines);
 	}
 
@@ -419,19 +443,34 @@ export class ComputersBackend implements Backend {
 			}
 		}
 		this.refreshStreams();
+		if (route === "attention" || route === "sessions") {
+			this.lists[READ_AT] = Date.now();
+			if (Date.now() - this.savedReadAt >= READ_AT_EVERY_MS) this.save();
+		}
 		// "Nothing changed" says nothing; open requests and proposals do not outlive their moment.
 		if ((value as { unchanged?: unknown } | null)?.unchanged === true) return;
 		if (route === "agent-requests" || route === "task-proposals") return;
 		// A search for words is not the latest conversations.
 		if (new URLSearchParams(path.split("?")[1] ?? "").has("q")) return;
 		this.lists[`${computer}:${route}`] = route === "agents" ? teamFaces(value) : value;
+		this.save();
+	}
+
+	private readAt(): number | null {
+		const at = this.lists[READ_AT];
+		return typeof at === "number" ? at : null;
+	}
+
+	private save() {
 		if (this.saving || this.disposed) return;
 		this.saving = setTimeout(() => {
 			this.saving = null;
 			const lists = forDisk(this.lists) as Record<string, unknown>;
-			const text = JSON.stringify(lists);
-			if (text === this.saved) return;
+			const text = JSON.stringify({ ...lists, [READ_AT]: null });
+			const readAt = this.readAt() ?? 0;
+			if (text === this.saved && readAt - this.savedReadAt < READ_AT_EVERY_MS) return;
 			this.saved = text;
+			this.savedReadAt = readAt;
 			void this.store.saveLists(lists).catch(() => {});
 		}, SAVE_AFTER_MS);
 	}
@@ -444,8 +483,10 @@ export class ComputersBackend implements Backend {
 			this.store.loadLists().catch(() => ({})),
 		]);
 		if (this.disposed) return;
+		this.restored = true;
 		this.lists = { ...lists, ...this.lists };
 		for (const [key, value] of Object.entries(lists)) {
+			if (key === READ_AT) continue;
 			const computer = key.slice(0, key.lastIndexOf(":"));
 			learnOwners(this.owners, value, computer === "home" ? null : computer);
 		}
@@ -456,6 +497,7 @@ export class ComputersBackend implements Backend {
 	private homeChanged(state: ConnectionState) {
 		const was = this.homeWas;
 		this.homeWas = state.kind;
+		if (was === "connecting" && state.kind === "offline") this.homeMissed = true;
 		if (state.kind === "online" || state.kind === "unpaired") {
 			if (this.grace) clearTimeout(this.grace);
 			this.grace = null;
@@ -484,6 +526,41 @@ export class ComputersBackend implements Backend {
 		this.homeAway = true;
 		this.changed();
 		this.computerLost();
+	}
+
+	/** Marks when nobody answers, and takes it back when somebody does. */
+	private watchNobody() {
+		if (["online", "unpaired"].includes(this.home.state().kind) || this.anyMachineOnline()) {
+			this.forgetMisses();
+			return;
+		}
+		if (this.nobody) return;
+		if (this.restored && this.homeMissed && [...this.machines.values()].every((machine) => machine.missed)) {
+			this.markNobody();
+			return;
+		}
+		this.nobodyWait ??= setTimeout(() => this.markNobody(), NOBODY_MS);
+	}
+
+	private markNobody() {
+		this.stopNobodyWait();
+		if (this.nobody || this.disposed) return;
+		this.nobody = true;
+		this.homeAway = true;
+		this.changed();
+		this.computerLost();
+	}
+
+	private forgetMisses() {
+		this.stopNobodyWait();
+		this.nobody = false;
+		this.homeMissed = false;
+		for (const machine of this.machines.values()) machine.missed = false;
+	}
+
+	private stopNobodyWait() {
+		if (this.nobodyWait) clearTimeout(this.nobodyWait);
+		this.nobodyWait = null;
 	}
 
 	/** The desktop revoked this phone: so did the machines it introduced it to. */
@@ -552,7 +629,7 @@ export class ComputersBackend implements Backend {
 			} catch {
 				continue; // an address this version cannot read
 			}
-			const machine: Machine = { address, link, primed: Promise.resolve() };
+			const machine: Machine = { address, link, primed: Promise.resolve(), missed: false };
 			this.machines.set(address.id, machine);
 			const prime = () => {
 				machine.primed = link
@@ -569,6 +646,7 @@ export class ComputersBackend implements Backend {
 				const lost = was === "online" && state.kind !== "online";
 				const arrived = state.kind === "online" && was !== "online";
 				if (arrived) prime();
+				if (was === "connecting" && state.kind === "offline") machine.missed = true;
 				was = state.kind;
 				this.changed();
 				if (arrived) this.arrived();
@@ -594,6 +672,7 @@ export class ComputersBackend implements Backend {
 
 	private changed() {
 		if (this.disposed) return;
+		this.watchNobody();
 		this.refreshStreams();
 		const state = this.state();
 		for (const listener of [...this.listeners]) listener(state);
