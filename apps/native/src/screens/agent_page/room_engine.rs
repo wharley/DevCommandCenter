@@ -8,6 +8,7 @@ use gpui::{
 };
 
 use super::editor::{AgentEditor, EditorEvent};
+use super::editor_place::Computer;
 use super::room::{RoomEvent, TeamRoom};
 use crate::data::agents::AgentRecord;
 use crate::data::machine_care::reachable;
@@ -123,7 +124,12 @@ impl TeamRoom {
                 .as_ref()
                 .is_none_or(|engine| engine.stored != now)
         {
-            let editor = cx.new(|cx| AgentEditor::new(agent, catalog, window, cx).pill_only());
+            let computers: Vec<_> = self.machine(cx).map(Computer::of).into_iter().collect();
+            let editor = cx.new(|cx| {
+                AgentEditor::new(agent, catalog, window, cx)
+                    .with_computers(computers, None)
+                    .pill_only()
+            });
             let saved = cx.subscribe(&editor, |room, _, event, cx| {
                 if matches!(event, EditorEvent::Saved) && !cfg!(test) {
                     room.sidebar

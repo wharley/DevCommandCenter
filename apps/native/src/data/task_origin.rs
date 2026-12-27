@@ -6,6 +6,7 @@ use dcc_core::domain::slack_thread::SlackThread;
 use dcc_core::domain::task_origin::{Started, TaskOrigin};
 use dcc_server::task_origin::TaskCameFrom;
 
+use super::agent_place::on_machine;
 use super::conversation_source::Source;
 use super::desktop_api::encode;
 
@@ -45,11 +46,19 @@ fn came_from(task: &str) -> anyhow::Result<TaskCameFrom> {
     let db = super::loader::database_path();
     match Source::of(&db, task) {
         Source::Here(db) => dcc_server::task_origin::read(&db, task).map_err(anyhow::Error::msg),
-        Source::Machine { ask, .. } => Ok(serde_json::from_value(ask(&format!(
-            "/api/v1/tasks/{}/origin",
-            encode(task)
-        ))?)?),
+        Source::Machine { machine, ask } => {
+            let said = ask(&format!("/api/v1/tasks/{}/origin", encode(task)))?;
+            Ok(from_machine(&machine, serde_json::from_value(said)?))
+        }
     }
+}
+
+/// A machine names its agents by their ids there.
+fn from_machine(machine: &str, mut read: TaskCameFrom) -> TaskCameFrom {
+    for step in read.origin.iter_mut().flat_map(|origin| &mut origin.steps) {
+        step.agent_id = on_machine(machine, &step.agent_id);
+    }
+    read
 }
 
 /// One row of the chain, as it is drawn.
@@ -248,6 +257,23 @@ mod tests {
         assert_eq!(super::rows(&asked).len(), 2);
         assert_eq!(start_label(&asked).unwrap().0, "origin.from.person");
         assert_eq!(start_label(&TaskOrigin::default()), None);
+    }
+
+    #[test]
+    fn an_origin_read_from_a_machine_names_the_agents_that_live_there() {
+        let excerpt = String::new();
+        let read = from_machine(
+            "vps",
+            TaskCameFrom {
+                origin: Some(TaskOrigin {
+                    steps: vec![step("Coordenador", Started::Person { excerpt })],
+                    opened_at: String::new(),
+                }),
+                thread: None,
+            },
+        );
+        let asked = asked(&read.origin.unwrap()).unwrap();
+        assert_eq!(asked.by_id.as_deref(), Some("coordenador@vps"));
     }
 
     #[test]

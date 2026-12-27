@@ -6,6 +6,7 @@ use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, WindowAppearanc
 use super::super::editor::EditorEvent;
 use super::super::editor_role::blank_agent;
 use super::*;
+use crate::screens::composer::picker_host::ModelPickerHost;
 use crate::test_support::{desktop_done, fake_desktop_routes};
 use crate::theme::{Theme, ThemePreference};
 
@@ -182,4 +183,25 @@ fn the_agent_is_made_on_the_computer_marked(cx: &mut TestAppContext) {
     // The machine is told its own ids.
     assert_eq!(body["mayCall"], serde_json::json!(["dev"]));
     assert_eq!(made.borrow().as_deref(), Some("a-1@vps"));
+}
+
+#[gpui::test]
+fn a_machine_never_says_it_follows_this_computers_composer(cx: &mut TestAppContext) {
+    let (editor, cx) = form(computers(), cx);
+    editor.update(cx, |editor, cx| {
+        editor.home.machine = Some("vps".into());
+        editor.home.read = false;
+        assert_eq!(editor.summary(cx), "Lendo os modelos…");
+        // Read, and no provider is ready there.
+        editor.home.read = true;
+        assert_eq!(editor.summary(cx), "Modelo padrão da máquina");
+        editor.provider_id = Some("codex".into());
+        editor.model = Some("m-vps".into());
+        assert_eq!(editor.summary(cx), "m-vps");
+        let line = editor.picker_hidden_line(1).unwrap();
+        assert!(line.contains("VPS Exemplo") && line.contains("Máquinas"));
+
+        editor.home.machine = None;
+        assert!(editor.picker_hidden_line(1).is_none());
+    });
 }

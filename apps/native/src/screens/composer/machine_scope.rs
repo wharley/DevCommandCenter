@@ -97,11 +97,15 @@ pub(super) fn hidden_line(composer: &Composer, count: usize) -> Option<SharedStr
         .name
         .as_deref()
         .unwrap_or("na máquina");
-    Some(if count == 1 {
+    Some(hidden_at(place, count))
+}
+
+pub(crate) fn hidden_at(place: &str, count: usize) -> SharedString {
+    if count == 1 {
         format!("1 agente não está pronto em {place} · veja em Máquinas").into()
     } else {
         format!("{count} agentes não estão prontos em {place} · veja em Máquinas").into()
-    })
+    }
 }
 
 /// "Na VPS Hostinger: wharley@… · Max" under the picker's provider tabs: the

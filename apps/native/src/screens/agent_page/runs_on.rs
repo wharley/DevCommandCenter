@@ -91,7 +91,13 @@ impl AgentEditor {
             .as_deref()
             .and_then(|id| self.catalog.iter().find(|provider| provider.id.0 == id))
         else {
-            return cx.t("agents.editor.providerPick");
+            return match (&self.home.machine, &self.provider_id) {
+                (None, _) => cx.t("agents.editor.providerPick"),
+                // Its models are still on the way, or only it has them.
+                (_, Some(id)) => self.model.as_ref().unwrap_or(id).clone().into(),
+                _ if self.is_new() && !self.home.read => cx.t("agents.computers.readingModels"),
+                _ => cx.t("agents.computers.machineModel"),
+            };
         };
         [
             Some(provider.label.clone()),
@@ -321,5 +327,13 @@ impl ModelPickerHost for AgentEditor {
 
     fn picker_accounts(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.account_strip(cx)
+    }
+
+    /// A machine's providers are set up in Máquinas.
+    fn picker_hidden_line(&self, count: usize) -> Option<SharedString> {
+        Some(crate::screens::composer::machine_scope::hidden_at(
+            self.home_name()?,
+            count,
+        ))
     }
 }

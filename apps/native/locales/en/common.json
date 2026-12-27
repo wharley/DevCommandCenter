@@ -1065,6 +1065,7 @@
       "hereOther": "This computer",
       "lastRead": "Read {{when}}",
       "asking": "Reading {{machine}}'s team…",
+      "readingModels": "Reading the models…",
       "machineModel": "The machine's default model",
       "awayTitle": "Can't reach {{machine}}",
       "awayBody": "If it is on, the team keeps working there. Reconnect to write.",

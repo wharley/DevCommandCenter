@@ -1065,6 +1065,7 @@
       "hereOther": "Este computador",
       "lastRead": "Lida {{when}}",
       "asking": "Lendo a equipe {{of}}…",
+      "readingModels": "Lendo os modelos…",
       "machineModel": "Modelo padrão da máquina",
       "awayTitle": "Não consigo falar {{with}}",
       "awayBody": "Se ela estiver ligada, a equipe segue trabalhando lá. Reconecte para escrever.",

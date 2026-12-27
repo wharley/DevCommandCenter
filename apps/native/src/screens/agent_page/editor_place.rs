@@ -136,7 +136,7 @@ impl DesktopApi {
 }
 
 impl Computer {
-    fn of(team: &MachineTeam) -> Self {
+    pub(super) fn of(team: &MachineTeam) -> Self {
         let agents = team.agents.as_deref().unwrap_or_default();
         // As its Coordinator runs: a login that works there.
         let engine = agents

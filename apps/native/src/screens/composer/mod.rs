@@ -27,7 +27,7 @@ mod launch;
 mod limit_accounts;
 mod local_branch;
 mod machine_away;
-mod machine_scope;
+pub(crate) mod machine_scope;
 pub(crate) mod mentions;
 mod objective;
 pub(crate) mod picker;

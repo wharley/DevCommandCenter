@@ -12,6 +12,7 @@ use gpui::{AnyElement, Context, FontWeight, SharedString, Task, div, prelude::*,
 
 use super::{ConversationEvent, ConversationView};
 use crate::agent::AgentAvatarView;
+use crate::data::agent_place::machine_of;
 use crate::data::task_origin::{OriginRead, asked};
 use crate::data::time::at_words;
 use crate::i18n::{Args, I18n, Locale, Translate};
@@ -82,13 +83,14 @@ impl ConversationView {
         let colors = cx.theme().colors.clone();
         let english = cx.global::<I18n>().locale() == Locale::En;
         let asker = line.as_ref().and_then(|line| {
-            self.team
-                .read(cx)
-                .agents
+            let team = self.team.read(cx);
+            // By its name, among the agents of the computer the task is on.
+            let there = |id: &str| machine_of(id) == team.machine.as_deref();
+            team.agents
                 .iter()
                 .find(|agent| match &line.by_id {
                     Some(id) => &agent.id == id,
-                    None => agent.name == line.by,
+                    None => agent.name == line.by && there(&agent.id),
                 })
                 .cloned()
         });
