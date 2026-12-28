@@ -135,11 +135,15 @@ impl Settings {
         let cards = self.code_cards(&place);
         if let Some(error) = read.and_then(|read| read.error.clone()) {
             let again = place.clone();
+            let whose = match &at {
+                Where::Machine(name) => format!("da {name}"),
+                Where::ThisMac => "deste Mac".into(),
+            };
             return column
                 .child(
                     warning(
                         "wifi-off",
-                        said(format!("{} não respondeu.", at.itself()), error),
+                        said(format!("Não deu para ler as contas {whose}."), error),
                         cx,
                     )
                     .debug_selector(|| "code-accounts-error".into())
