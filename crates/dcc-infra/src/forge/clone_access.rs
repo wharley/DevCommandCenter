@@ -50,21 +50,37 @@ trait Machine {
     ) -> Option<String>;
     fn sign_in(&self, provider: ForgeCliProvider, host: &str, login: &str) -> Option<GitAccess>;
     fn reads(&self, url: &str, access: &GitAccess) -> bool;
+    /// Whether a connection opens to `host` or `host:port` (443 when bare).
     fn reaches(&self, host: &str) -> bool;
 }
 
 /// Where to clone `url` from, and signed in as whom.
 pub fn resolve(url: &str) -> Result<CloneSource, Refusal> {
-    let provider = https_address(url)
-        .or_else(|| Some(url.trim().to_string()))
-        .and_then(|address| detect_provider_for_repo(Some(&address), None));
-    resolve_with(&ThisMachine, url, provider)
+    resolve_with(&ThisMachine, url, || {
+        https_address(url)
+            .or_else(|| Some(url.trim().to_string()))
+            .and_then(|address| detect_provider_for_repo(Some(&address), None))
+    })
+}
+
+/// Where an SSH address connects, as `host:port`.
+fn ssh_door(address: &str, host: &str) -> Option<String> {
+    if address.starts_with("https://") || address.starts_with("http://") {
+        return None;
+    }
+    let host = host.split(':').next().unwrap_or(host);
+    let port = address
+        .strip_prefix("ssh://")
+        .and_then(|rest| rest.split('/').next())
+        .and_then(|authority| authority.rsplit_once(':'))
+        .map_or("22", |(_, port)| port);
+    Some(format!("{host}:{port}"))
 }
 
 fn resolve_with(
     machine: &impl Machine,
     url: &str,
-    provider: Option<ForgeCliProvider>,
+    provider: impl FnOnce() -> Option<ForgeCliProvider>,
 ) -> Result<CloneSource, Refusal> {
     let original = url.trim();
     let address = https_address(original).unwrap_or_else(|| original.to_string());
@@ -80,6 +96,29 @@ fn resolve_with(
             login: None,
         });
     };
+    // Asked first: a host behind a VPN leaves git waiting a minute for each
+    // address, and there is nothing to sign in to.
+    if !machine.reaches(&remote.host) {
+        let open = GitAccess::default();
+        let key = ssh_door(original, &remote.host).is_some_and(|door| machine.reaches(&door))
+            && machine.reads(original, &open);
+        return if key {
+            Ok(CloneSource {
+                url: original.to_string(),
+                access: open,
+                login: None,
+            })
+        } else {
+            Err(Refusal {
+                repository: format!("{}/{}", remote.namespace, remote.repo),
+                host: remote.host,
+                provider: None,
+                logins: Vec::new(),
+                reaches: false,
+            })
+        };
+    }
+    let provider = provider();
     let logins = provider.map_or_else(Vec::new, |provider| machine.logins(provider, &remote.host));
     if let Some(provider) = provider {
         let access = machine
@@ -116,7 +155,7 @@ fn resolve_with(
     }
     Err(Refusal {
         repository: format!("{}/{}", remote.namespace, remote.repo),
-        reaches: machine.reaches(&remote.host),
+        reaches: true,
         host: remote.host,
         provider,
         logins,
@@ -187,8 +226,15 @@ impl Machine for ThisMachine {
     }
 }
 
-/// Whether this computer opens a connection to the host at all.
+/// Whether this computer opens a connection to the host at all. Behind a
+/// proxy only the request itself can tell.
 pub fn reaches(host: &str) -> bool {
+    let proxied = ["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"]
+        .iter()
+        .any(|name| std::env::var(name).is_ok_and(|value| !value.is_empty()));
+    if proxied {
+        return true;
+    }
     let address = if host.contains(':') {
         host.to_string()
     } else {
@@ -210,7 +256,8 @@ mod tests {
         logins: Vec<&'static str>,
         with_access: Option<&'static str>,
         reads: Vec<&'static str>,
-        offline: bool,
+        /// What does not answer: a host, or `host:port`.
+        closed: Vec<&'static str>,
     }
 
     impl Machine for Fake {
@@ -235,10 +282,13 @@ mod tests {
             Some(GitAccess::https(host, login))
         }
         fn reads(&self, url: &str, _: &GitAccess) -> bool {
+            // Git would wait a minute for a host that does not answer.
+            let door = ssh_door(url, "github.com").unwrap_or_else(|| "github.com".into());
+            assert!(!self.closed.contains(&door.as_str()), "{url}");
             self.reads.contains(&url)
         }
-        fn reaches(&self, _: &str) -> bool {
-            !self.offline
+        fn reaches(&self, host: &str) -> bool {
+            !self.closed.contains(&host)
         }
     }
 
@@ -253,7 +303,7 @@ mod tests {
             with_access: Some("ana-acme"),
             ..Fake::default()
         };
-        let source = resolve_with(&machine, SSH, GITHUB).unwrap();
+        let source = resolve_with(&machine, SSH, || GITHUB).unwrap();
         assert_eq!(source.url, HTTPS);
         assert_eq!(source.login.as_deref(), Some("ana-acme"));
         assert!(!source.access.env().is_empty());
@@ -265,7 +315,7 @@ mod tests {
             reads: vec![HTTPS],
             ..Fake::default()
         };
-        let source = resolve_with(&machine, SSH, GITHUB).unwrap();
+        let source = resolve_with(&machine, SSH, || GITHUB).unwrap();
         assert_eq!(source.url, HTTPS);
         assert_eq!(source.login, None);
         assert!(source.access.env().is_empty());
@@ -277,12 +327,32 @@ mod tests {
             reads: vec![SSH],
             ..Fake::default()
         };
-        assert_eq!(resolve_with(&machine, SSH, GITHUB).unwrap().url, SSH);
+        assert_eq!(resolve_with(&machine, SSH, || GITHUB).unwrap().url, SSH);
+    }
+
+    /// HTTPS closed and SSH open: the key still clones.
+    #[test]
+    fn a_key_works_where_only_ssh_answers() {
+        let machine = Fake {
+            reads: vec![SSH],
+            closed: vec!["github.com"],
+            ..Fake::default()
+        };
+        assert_eq!(resolve_with(&machine, SSH, || GITHUB).unwrap().url, SSH);
+        assert_eq!(
+            ssh_door("ssh://git@git.acme.com:2222/acme/app.git", "git.acme.com").as_deref(),
+            Some("git.acme.com:2222")
+        );
+        assert_eq!(ssh_door(HTTPS, "github.com"), None);
     }
 
     #[test]
     fn what_is_missing_is_said_before_cloning() {
-        let said = |machine: Fake| resolve_with(&machine, SSH, GITHUB).unwrap_err().to_string();
+        let said = |machine: Fake| {
+            resolve_with(&machine, SSH, || GITHUB)
+                .unwrap_err()
+                .to_string()
+        };
         assert!(said(Fake::default()).contains("ainda não tem conta em github.com"));
         assert!(said(Fake {
             logins: vec!["ana"],
@@ -296,7 +366,7 @@ mod tests {
         .contains("(ana, bia)"));
         assert!(said(Fake {
             logins: vec!["ana"],
-            offline: true,
+            closed: vec!["github.com", "github.com:22"],
             ..Fake::default()
         })
         .contains("não alcança github.com"));
@@ -304,7 +374,7 @@ mod tests {
 
     #[test]
     fn another_kind_of_address_goes_as_it_is() {
-        let source = resolve_with(&Fake::default(), "/srv/git/app.git", None).unwrap();
+        let source = resolve_with(&Fake::default(), "/srv/git/app.git", || None).unwrap();
         assert_eq!(source.url, "/srv/git/app.git");
     }
 
