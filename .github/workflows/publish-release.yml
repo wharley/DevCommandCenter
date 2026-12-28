@@ -362,7 +362,7 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev curl
+          sudo apt-get install -y --no-install-recommends build-essential cmake pkg-config libssl-dev curl xz-utils
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -390,10 +390,27 @@ jobs:
       - name: Build the engine
         run: node scripts/build-sidecars.mjs
 
-      - name: Setup Zig
-        uses: mlugg/setup-zig@v2
-        with:
-          version: 0.17.1
+      # From its maker and checked here: the repository only allows actions of a
+      # short list, and none of them installs Zig.
+      - name: Install Zig
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+          ZIG_VERSION: 0.17.1
+        run: |
+          set -euo pipefail
+          case "${ARCH}" in
+            x86_64) sha256=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a ;;
+            aarch64) sha256=a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795 ;;
+          esac
+          archive="${RUNNER_TEMP}/zig.tar.xz"
+          curl -fsSL --retry 5 --retry-all-errors -o "${archive}" \
+            "https://ziglang.org/download/${ZIG_VERSION}/zig-${ARCH}-linux-${ZIG_VERSION}.tar.xz"
+          echo "${sha256}  ${archive}" | sha256sum --check
+          mkdir -p "${RUNNER_TEMP}/zig"
+          tar -xJf "${archive}" -C "${RUNNER_TEMP}/zig" --strip-components=1
+          "${RUNNER_TEMP}/zig/zig" version
+          echo "${RUNNER_TEMP}/zig" >> "${GITHUB_PATH}"
 
       - name: Build the audio transcriber
         run: node scripts/build-machine-audio.mjs "${{ matrix.arch }}"
@@ -417,7 +434,8 @@ jobs:
           (cd "${out}" && sha256sum "${asset}" > "${asset}.sha256")
           "${engine}/dcc" project --cwd "${GITHUB_WORKSPACE}"
           "${engine}/ai-memory" --version
-          "${engine}/whisper/whisper-cli" --help 2>&1 | grep -q -- --language
+          options="$("${engine}/whisper/whisper-cli" --help 2>&1)"
+          echo "${options}" | grep -q -- --language
           tools="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | "${engine}/dcc" mcp)"
           echo "${tools}" | grep -q dcc_status
           # A session's first hook, with DCC's backend off so nothing starts.
