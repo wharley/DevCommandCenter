@@ -2,12 +2,13 @@
 //! who is signed in to each code host and how many projects use them, what
 //! a host is before anyone signs in to it, a token pasted or brought from
 //! the person's other computer, and leaving one account. The one-time code
-//! goes through `machine_sign_in`. The operator and a paired desktop only
+//! goes through `machine_sign_in`. It also says which account would clone a
+//! project another computer names. The operator and a paired desktop only
 //! (`remote_connector::path_allowed_for`).
 
 use dcc_core::domain::forge::ForgeCliProvider;
 use dcc_infra::db::SqliteWorkspaceRepo;
-use dcc_infra::forge::{account_sign_in, code_accounts, provider_of_id};
+use dcc_infra::forge::{account_sign_in, clone_access, code_accounts, provider_id, provider_of_id};
 use dcc_tauri::state::WorkspaceCommandState;
 
 use super::*;
@@ -18,6 +19,7 @@ pub(super) fn routes() -> Router<HttpState> {
         .route("/api/v1/machine/code-accounts/check", post(check))
         .route("/api/v1/machine/code-accounts/token", post(token))
         .route("/api/v1/machine/code-accounts/sign-out", post(sign_out))
+        .route("/api/v1/machine/code-accounts/who-clones", post(who_clones))
 }
 
 #[derive(Deserialize)]
@@ -31,6 +33,12 @@ struct TokenInput {
     provider: String,
     host: String,
     token: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WhoClonesInput {
+    repository_url: String,
 }
 
 #[derive(Deserialize)]
@@ -72,10 +80,12 @@ pub(super) fn bind_projects(workspace: &WorkspaceCommandState) {
 
 async fn list(State(backend): State<Arc<HttpBackend>>) -> Result<Json<Value>, HttpApiError> {
     let db_path = backend.workspace.db_path.clone();
-    let accounts = apart(move || {
+    let (accounts, hosts) = apart(move || {
         let repo = SqliteWorkspaceRepo::open(&db_path).map_err(|error| error.to_string())?;
         let used = code_accounts::projects(&repo);
-        Ok(code_accounts::list()
+        let list = code_accounts::list();
+        let hosts = code_accounts::hosts(&repo, &list);
+        let accounts = list
             .into_iter()
             .map(|account| {
                 let projects = used.get(&(account.host.clone(), account.login.clone()));
@@ -83,10 +93,29 @@ async fn list(State(backend): State<Arc<HttpBackend>>) -> Result<Json<Value>, Ht
                 row["projects"] = json!(projects.copied().unwrap_or(0));
                 row
             })
-            .collect::<Vec<_>>())
+            .collect::<Vec<_>>();
+        Ok((accounts, hosts))
     })
     .await?;
-    Ok(Json(json!({ "accounts": accounts })))
+    Ok(Json(json!({ "accounts": accounts, "hosts": hosts })))
+}
+
+async fn who_clones(Json(input): Json<WhoClonesInput>) -> Result<Json<Value>, HttpApiError> {
+    let answer = apart(move || Ok(clone_access::resolve(&input.repository_url))).await?;
+    Ok(Json(said(answer.map(|source| source.login))))
+}
+
+fn said(answer: Result<Option<String>, clone_access::Refusal>) -> Value {
+    match answer {
+        Ok(login) => json!({ "clones": true, "login": login }),
+        Err(refusal) => json!({
+            "clones": false,
+            "provider": refusal.provider.map(provider_id),
+            "host": refusal.host,
+            "logins": refusal.logins,
+            "reaches": refusal.reaches,
+        }),
+    }
 }
 
 async fn check(Json(input): Json<CheckInput>) -> Result<Json<Value>, HttpApiError> {
@@ -135,6 +164,26 @@ async fn sign_out(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn who_clones_says_the_account_or_what_is_missing() {
+        assert_eq!(
+            said(Ok(Some("ana".into()))),
+            json!({ "clones": true, "login": "ana" })
+        );
+        let refusal = clone_access::Refusal {
+            host: "github.com".into(),
+            provider: Some(ForgeCliProvider::Github),
+            repository: "acme/app".into(),
+            logins: vec!["ana".into()],
+            reaches: true,
+        };
+        assert_eq!(
+            said(Err(refusal)),
+            json!({ "clones": false, "provider": "github", "host": "github.com",
+                "logins": ["ana"], "reaches": true })
+        );
+    }
 
     #[test]
     fn only_a_code_host_is_signed_in_to() {

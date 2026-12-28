@@ -130,7 +130,7 @@ impl Settings {
                 let agents = match read {
                     Ok(agents) => {
                         settings.auto_prepare(&id, &agents, cx);
-                        settings.load_machine_github(id.clone(), cx);
+                        settings.load_code_accounts(Some(id.clone()), cx);
                         Agents::Read(agents)
                     }
                     Err(error) => Agents::Failed(super::message(
@@ -596,11 +596,19 @@ impl Settings {
                     .iter()
                     .filter(|agent| agent.state == AgentState::Ready)
                     .count();
-                let installing = snapshot.agents.values().filter(|step| step.running()).count();
+                let installing = snapshot
+                    .agents
+                    .values()
+                    .filter(|step| step.running())
+                    .count();
                 let mut line = format!(
                     "{} {} · {ready} {}",
                     installed.len(),
-                    if installed.len() == 1 { "agente" } else { "agentes" },
+                    if installed.len() == 1 {
+                        "agente"
+                    } else {
+                        "agentes"
+                    },
                     if ready == 1 { "pronto" } else { "prontos" }
                 );
                 if installing > 0 {
@@ -610,16 +618,21 @@ impl Settings {
                     .iter()
                     .map(|agent| {
                         div()
-                            .opacity(if agent.state == AgentState::Ready { 1.0 } else { 0.55 })
+                            .opacity(if agent.state == AgentState::Ready {
+                                1.0
+                            } else {
+                                0.55
+                            })
                             .child(super::machine_sign_in::mark_box(&agent.id, 24.0, cx))
                             .into_any_element()
                     })
                     .collect();
                 (marks, line)
             }
-            Some(Agents::Failed(error)) => {
-                (Vec::new(), format!("Não foi possível ler os agentes: {error}"))
-            }
+            Some(Agents::Failed(error)) => (
+                Vec::new(),
+                format!("Não foi possível ler os agentes: {error}"),
+            ),
             Some(Agents::Reading) => (
                 vec![spinner("machine-agents-reading", 14.0).into_any_element()],
                 "Lendo os agentes da máquina…".into(),

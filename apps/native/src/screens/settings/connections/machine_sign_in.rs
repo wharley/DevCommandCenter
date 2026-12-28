@@ -1,6 +1,6 @@
 //! "Entrar" on a machine (`docs/mockups/provedores-preparar-maquina.html`,
 //! screen 3, local): the machine runs the CLI's own login and this dialog
-//! shows what the person needs here. Codex and GitHub give a one-time code
+//! shows what the person needs here. Codex gives a one-time code
 //! (shown big, copied as the browser opens); Claude a link whose page shows
 //! a code to paste back; Grok and Cursor a link the CLI waits on. It closes
 //! itself once the machine says the login ended. "Usar o terminal da VPS"
@@ -108,9 +108,14 @@ impl MachineSignIn {
     }
 
     /// The new account and the name typed for it.
-    pub(in crate::screens::settings) fn new_account(&self, cx: &gpui::App) -> Option<(String, String)> {
+    pub(in crate::screens::settings) fn new_account(
+        &self,
+        cx: &gpui::App,
+    ) -> Option<(String, String)> {
         match &self.account {
-            Some(ForAccount::New(id)) => Some((id.clone(), self.name.read(cx).text().trim().to_string())),
+            Some(ForAccount::New(id)) => {
+                Some((id.clone(), self.name.read(cx).text().trim().to_string()))
+            }
             _ => None,
         }
     }
@@ -122,10 +127,8 @@ impl MachineSignIn {
         name: &str,
         cx: &mut Context<Self>,
     ) {
-        self.code
-            .update(cx, |input, cx| input.set_text(code, cx));
-        self.name
-            .update(cx, |input, cx| input.set_text(name, cx));
+        self.code.update(cx, |input, cx| input.set_text(code, cx));
+        self.name.update(cx, |input, cx| input.set_text(name, cx));
         cx.notify();
     }
 
@@ -139,7 +142,10 @@ impl MachineSignIn {
         self.opened = false;
         self.sending = false;
         let (api, provider) = (self.api.clone(), self.provider_id.clone());
-        let account = self.account.as_ref().map(|account| account.id().to_string());
+        let account = self
+            .account
+            .as_ref()
+            .map(|account| account.id().to_string());
         self._follow = Some(cx.spawn(async move |this, cx| {
             let started = cx
                 .background_executor()
@@ -324,10 +330,14 @@ fn step_row(number: Option<&'static str>, text: &str, cx: &gpui::App) -> gpui::D
 }
 
 /// The provider's mark in the 40px box of the sheet's header (`.pvbox.lg`).
-pub(in crate::screens::settings) fn mark_box(provider_id: &str, size: f32, cx: &gpui::App) -> AnyElement {
+pub(in crate::screens::settings) fn mark_box(
+    provider_id: &str,
+    size: f32,
+    cx: &gpui::App,
+) -> AnyElement {
     let colors = &cx.theme().colors;
-    let mark = if matches!(provider_id, "github" | "aws") {
-        Icon::new(if provider_id == "aws" { "cloud" } else { "github" })
+    let mark = if provider_id == "aws" {
+        Icon::new("cloud")
             .size(size * 0.5)
             .color(colors.foreground)
             .into_any_element()
@@ -545,12 +555,14 @@ impl MachineSignIn {
         let state = self.flow.as_ref().map(|flow| flow.state.clone());
         let failed = self.error.is_some() || matches!(state, Some(State::Failed { .. }));
         // A shell logs the machine's own login in, not one of its accounts.
-        let terminal = self.account.is_none().then(|| Button::new("machine-sign-in-terminal")
-            .variant(ButtonVariant::Ghost)
-            .size(ButtonSize::Sm)
-            .text_size(11.5)
-            .on_click(cx.listener(|this, _, _, cx| this.use_terminal(cx)))
-            .child(format!("Usar o terminal da {}", self.machine)));
+        let terminal = self.account.is_none().then(|| {
+            Button::new("machine-sign-in-terminal")
+                .variant(ButtonVariant::Ghost)
+                .size(ButtonSize::Sm)
+                .text_size(11.5)
+                .on_click(cx.listener(|this, _, _, cx| this.use_terminal(cx)))
+                .child(format!("Usar o terminal da {}", self.machine))
+        });
         let bar = div()
             .flex()
             .items_center()
@@ -640,9 +652,7 @@ impl Render for MachineSignIn {
         let close = cx.entity().downgrade();
         let close_button = cx.entity().downgrade();
         let adding = matches!(self.account, Some(ForAccount::New(_)));
-        let title = if self.provider_id == "github" {
-            format!("Entrar no GitHub na {}", self.machine)
-        } else if self.provider_id == "aws" {
+        let title = if self.provider_id == "aws" {
             format!("Entrar na AWS na {}", self.machine)
         } else if adding {
             format!("Adicionar conta do {} na {}", self.label, self.machine)
@@ -713,7 +723,7 @@ pub(in crate::screens::settings) struct Open {
 }
 
 impl super::super::Settings {
-    /// "Entrar" for `provider_id` ("github" for `gh`) on the machine: its
+    /// "Entrar" for `provider_id` on the machine: its
     /// own login, shown here; the shell where its DCC cannot.
     pub(in crate::screens::settings) fn sign_in_on_machine(
         &mut self,
@@ -753,56 +763,50 @@ impl super::super::Settings {
             provider_id.to_string(),
             label.to_string(),
         );
-        let events = cx.subscribe_in(&dialog, window, move |settings, dialog, event, window, cx| {
-            settings.connections.machines.sign_in = None;
-            // A new account is named once in, and goes when it never was.
-            if let Some((account, name)) = dialog.read(cx).new_account(cx) {
-                let signed_in = matches!(event, SignInEvent::SignedIn);
-                settings.end_new_machine_account(&id, account, name, signed_in, cx);
-                if !signed_in {
-                    if matches!(event, SignInEvent::UseTerminal) {
-                        crate::ui::Toaster::error(
-                            super::super::providers::older_machine("HTTP 404".into()),
-                            cx,
-                        );
-                    }
-                    cx.notify();
-                    return;
-                }
-            }
-            match event {
-                SignInEvent::SignedIn if kept_on.is_some() => {
-                    let item = kept_on.clone().unwrap_or_default();
-                    settings.turn_always_on(id.clone(), item, true, cx);
-                }
-                SignInEvent::SignedIn => {
-                    let who = if provider == "github" {
-                        "GitHub"
-                    } else {
-                        &label
-                    };
-                    crate::ui::Toaster::success(format!("{who} entrou na {machine}"), cx);
-                    settings.load_machine_agents(id.clone(), cx);
-                    settings.load_machine_github(id.clone(), cx);
-                    if settings.providers.machine.place.as_deref() == Some(id.as_str()) {
-                        settings.load_machine_providers(cx);
+        let events = cx.subscribe_in(
+            &dialog,
+            window,
+            move |settings, dialog, event, window, cx| {
+                settings.connections.machines.sign_in = None;
+                // A new account is named once in, and goes when it never was.
+                if let Some((account, name)) = dialog.read(cx).new_account(cx) {
+                    let signed_in = matches!(event, SignInEvent::SignedIn);
+                    settings.end_new_machine_account(&id, account, name, signed_in, cx);
+                    if !signed_in {
+                        if matches!(event, SignInEvent::UseTerminal) {
+                            crate::ui::Toaster::error(
+                                super::super::providers::older_machine("HTTP 404".into()),
+                                cx,
+                            );
+                        }
+                        cx.notify();
+                        return;
                     }
                 }
-                SignInEvent::UseTerminal => {
-                    if let Some(command) = terminal_login(&provider) {
-                        let verb = "Entrar no";
-                        let shown = if provider == "github" {
-                            "GitHub"
-                        } else {
-                            &label
-                        };
-                        settings.run_on_machine(&id, &provider, shown, verb, command, window, cx);
+                match event {
+                    SignInEvent::SignedIn if kept_on.is_some() => {
+                        let item = kept_on.clone().unwrap_or_default();
+                        settings.turn_always_on(id.clone(), item, true, cx);
                     }
+                    SignInEvent::SignedIn => {
+                        crate::ui::Toaster::success(format!("{label} entrou na {machine}"), cx);
+                        settings.load_machine_agents(id.clone(), cx);
+                        if settings.providers.machine.place.as_deref() == Some(id.as_str()) {
+                            settings.load_machine_providers(cx);
+                        }
+                    }
+                    SignInEvent::UseTerminal => {
+                        if let Some(command) = terminal_login(&provider) {
+                            let verb = "Entrar no";
+                            settings
+                                .run_on_machine(&id, &provider, &label, verb, command, window, cx);
+                        }
+                    }
+                    SignInEvent::Closed => {}
                 }
-                SignInEvent::Closed => {}
-            }
-            cx.notify();
-        });
+                cx.notify();
+            },
+        );
         self.connections.machines.sign_in = Some(Open {
             dialog,
             _events: events,
@@ -903,10 +907,7 @@ impl super::super::Settings {
 
 /// The login in a shell of the machine.
 pub(super) fn terminal_login(provider_id: &str) -> Option<&'static str> {
-    match provider_id {
-        "github" => Some("gh auth login -h github.com -p https --web && gh auth setup-git"),
-        other => crate::data::machine_agents::login_command(other),
-    }
+    crate::data::machine_agents::login_command(provider_id)
 }
 
 #[cfg(test)]
@@ -916,7 +917,7 @@ mod tests {
     #[test]
     fn the_code_reads_with_gaps_and_every_login_has_a_shell() {
         assert_eq!(spaced("AB-1"), "A\u{2009}B\u{2009}-\u{2009}1");
-        for id in ["codex", "github", "claude_code", "grok", "cursor"] {
+        for id in ["codex", "claude_code", "grok", "cursor"] {
             assert!(kind(id).is_some() && terminal_login(id).is_some(), "{id}");
         }
     }

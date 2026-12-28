@@ -670,6 +670,7 @@ impl Render for NewTaskView {
                             )
                             .children(where_row(self, cx))
                             .child(project_menu(self, cx))
+                            .children(self.clone_line(cx))
                             .child(div().mt(px(12.0)).child(worktree))
                             .children(linked)
                             .when(!pairs.is_empty(), |column| {
@@ -685,5 +686,6 @@ impl Render for NewTaskView {
                             }),
                     ),
             )
+            .children(self.entering_dialog())
     }
 }

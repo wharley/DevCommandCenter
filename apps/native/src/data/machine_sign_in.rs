@@ -1,18 +1,19 @@
 //! "Entrar" on a machine from this computer (`docs/mockups/
 //! provedores-preparar-maquina.html`, screen 3, local): the machine runs
 //! the CLI's own login and answers, through `/api/v1/machine/sign-in`, the
-//! link and code the person needs here; GitHub's `gh` the same way.
+//! link and code the person needs here; a code account's the same way.
 
 use serde::Deserialize;
 use serde_json::json;
 
 use super::desktop_api::{ApiError, DesktopApi};
+use super::forge_cli::Forge;
 
 /// How a provider's login reaches the person (`crate::machine_sign_in`
 /// on the machine).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// A code typed on the maker's page: Codex, GitHub, AWS.
+    /// A code typed on the maker's page: Codex, AWS.
     OneTimeCode,
     /// A link whose page shows a code to paste back: Claude.
     PastedCode,
@@ -22,7 +23,7 @@ pub enum Kind {
 
 pub fn kind(provider_id: &str) -> Option<Kind> {
     Some(match provider_id {
-        "codex" | "github" | "aws" => Kind::OneTimeCode,
+        "codex" | "aws" => Kind::OneTimeCode,
         "claude_code" => Kind::PastedCode,
         "grok" | "cursor" => Kind::Link,
         _ => return None,
@@ -65,15 +66,6 @@ pub struct Flow {
     pub state: State,
 }
 
-/// The machine's `gh` and who it is signed in as.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct GitHub {
-    pub installed: bool,
-    pub signed_in: bool,
-    pub user: Option<String>,
-}
-
 fn parsed<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> Result<T, ApiError> {
     serde_json::from_value(value).map_err(|error| ApiError::Failed(error.to_string()))
 }
@@ -89,6 +81,14 @@ impl DesktopApi {
         parsed(self.post(
             "/api/v1/machine/sign-in",
             &json!({ "providerId": provider_id, "accountId": account_id }),
+        )?)
+    }
+
+    /// The same for a code account: `gh` or `glab` on a host.
+    pub fn code_sign_in(&self, forge: Forge, host: &str) -> Result<Flow, ApiError> {
+        parsed(self.post(
+            "/api/v1/machine/sign-in",
+            &json!({ "providerId": forge.key(), "host": host }),
         )?)
     }
 
@@ -110,10 +110,6 @@ impl DesktopApi {
             &json!({}),
         )
         .map(|_| ())
-    }
-
-    pub fn machine_github(&self) -> Result<GitHub, ApiError> {
-        parsed(self.get("/api/v1/machine/github")?)
     }
 
     /// "Mudar": the machine's git name and e-mail become these.
@@ -151,10 +147,5 @@ mod tests {
         }))
         .unwrap();
         assert!(failed.state.ended());
-        let gh: GitHub = serde_json::from_value(json!({
-            "installed": true, "signedIn": true, "user": "wharley"
-        }))
-        .unwrap();
-        assert_eq!(gh.user.as_deref(), Some("wharley"));
     }
 }

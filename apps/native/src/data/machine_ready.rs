@@ -1,13 +1,15 @@
 //! What "Preparar a máquina" lists (`docs/mockups/
 //! provedores-preparar-maquina.html`, screen 2, local), from what is known
 //! of the machine: its agents, what it is installing, this Mac's agents,
-//! its `gh` and its git name. The sheet draws it; the pill counts it.
+//! its code accounts and its git name. The sheet draws it; the pill counts it.
 
+use super::code_accounts::{HostCard, LoginState, Reaches};
+use super::forge_cli::Forge;
 use super::machine_agents::{AgentState, MachineAgent, login_command};
 use super::machine_audio::AudioStep;
 use super::machine_browser::BrowserStep;
-use super::machine_prepare::{GitStep, Snapshot, Step, installable};
-use super::machine_sign_in::{GitHub, Kind, kind};
+use super::machine_prepare::{GitStep, ProgramsStep, Snapshot, Step, installable};
+use super::machine_sign_in::{Kind, kind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
@@ -29,12 +31,31 @@ pub enum Action {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
-    /// The agent, or "github".
+    /// The agent.
     pub id: String,
     pub label: String,
     pub mark: Mark,
     pub detail: String,
     pub action: Option<Action>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CodeAction {
+    /// "Levar deste Mac".
+    Carry,
+    SignIn,
+    /// The machine does not reach it: "Contas de código" says more.
+    See,
+}
+
+/// A host of "Contas de código dos seus projetos".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CodeRow {
+    pub forge: Forge,
+    pub host: String,
+    pub mark: Mark,
+    pub detail: String,
+    pub action: Option<CodeAction>,
 }
 
 /// "A VPS fez sozinha".
@@ -47,6 +68,8 @@ pub struct Alone {
     pub failed: Vec<(String, String, String)>,
     /// Understanding an attached audio, where the machine can.
     pub audio: Option<AudioStep>,
+    /// `gh` and `glab`, where the machine installs them.
+    pub programs: Option<ProgramsStep>,
     /// Agents this Mac does not use that the machine installs itself.
     pub others: Vec<String>,
 }
@@ -56,6 +79,8 @@ pub struct Checklist {
     pub alone: Alone,
     /// "Só você pode fazer".
     pub yours: Vec<Row>,
+    /// "Contas de código dos seus projetos".
+    pub code: Vec<CodeRow>,
     /// "Navegador das tarefas", last of "Só você pode fazer".
     pub browser: Option<BrowserStep>,
     pub git_done: bool,
@@ -76,14 +101,14 @@ fn label_of<'a>(agents: &'a [MachineAgent], id: &'a str) -> &'a str {
         .map_or(id, |agent| agent.label.as_str())
 }
 
-/// Each agent this Mac uses, GitHub and the git name: what the machine
+/// Each agent this Mac uses, each code host of its projects and the git name: what the machine
 /// still needs from the person, in this Mac's order.
 pub fn checklist(
     machine: &str,
     agents: &[MachineAgent],
     snapshot: &Snapshot,
     mac_uses: &[String],
-    github: Option<&GitHub>,
+    hosts: &[HostCard],
 ) -> Checklist {
     let step = |id: &str| snapshot.agents.get(id);
     let alone = Alone {
@@ -117,6 +142,7 @@ pub fn checklist(
             })
             .collect(),
         audio: snapshot.audio.clone(),
+        programs: snapshot.programs.clone(),
         others: agents
             .iter()
             .filter(|agent| {
@@ -128,29 +154,39 @@ pub fn checklist(
             .map(|agent| agent.id.clone())
             .collect(),
     };
-    let mut yours: Vec<Row> = mac_uses
+    let yours: Vec<Row> = mac_uses
         .iter()
         .filter_map(|id| agents.iter().find(|agent| &agent.id == id))
         .map(|agent| agent_row(machine, agent, step(&agent.id)))
         .collect();
-    if let Some(github) = github {
-        yours.push(github_row(machine, github));
-    }
+    let code: Vec<CodeRow> = hosts
+        .iter()
+        .filter(|card| card.projects > 0)
+        .map(|card| code_row(machine, card))
+        .collect();
     let git_done = matches!(
         snapshot.git,
         Some(GitStep::Copied { .. } | GitStep::Kept { .. })
     );
     let audio_done = snapshot.audio == Some(AudioStep::Installed);
     let browser = snapshot.browser.clone();
+    let programs_done = snapshot.programs == Some(ProgramsStep::Installed);
     let done = yours.iter().filter(|row| row.mark == Mark::Done).count()
+        + code.iter().filter(|row| row.mark == Mark::Done).count()
+        + usize::from(programs_done)
         + usize::from(git_done)
         + usize::from(audio_done)
         + usize::from(browser == Some(BrowserStep::Ready));
-    let alone_audio = alone.audio.is_some();
     Checklist {
+        total: yours.len()
+            + code.len()
+            + 1
+            + usize::from(alone.audio.is_some())
+            + usize::from(alone.programs.is_some())
+            + usize::from(browser.is_some()),
         alone,
-        total: yours.len() + 1 + usize::from(alone_audio) + usize::from(browser.is_some()),
         yours,
+        code,
         browser,
         git_done,
         done,
@@ -221,31 +257,39 @@ fn agent_row(machine: &str, agent: &MachineAgent, step: Option<&Step>) -> Row {
     }
 }
 
-fn github_row(machine: &str, github: &GitHub) -> Row {
-    let (mark, detail, action) = if github.signed_in {
-        let who = github
-            .user
-            .as_ref()
-            .map_or("Conta do GitHub".to_string(), |user| {
-                format!("Conta {user}")
-            });
-        (Mark::Done, who, None)
-    } else if github.installed {
+fn code_row(machine: &str, card: &HostCard) -> CodeRow {
+    let (mark, detail, action) = if card.connected() {
+        let who: Vec<String> = card
+            .accounts
+            .iter()
+            .filter(|account| account.state == LoginState::Connected)
+            .map(|account| account.name())
+            .collect();
+        (Mark::Done, who.join(", "), None)
+    } else if card.unreachable() {
         (
             Mark::Todo,
-            "Para clonar, fazer push e abrir PR lá".to_string(),
-            Some(Action::SignIn),
+            format!("A {machine} não alcança"),
+            Some(CodeAction::See),
         )
     } else {
-        (
-            Mark::Todo,
-            format!("Falta o gh na {machine} (instalar pede sudo)"),
-            None,
-        )
+        let detail = match (card.to_carry, card.projects) {
+            (1, _) => "1 conta neste Mac".into(),
+            (0, 1) => "1 projeto deste Mac".into(),
+            (0, n) => format!("{n} projetos deste Mac"),
+            (n, _) => format!("{n} contas neste Mac"),
+        };
+        // Its reach is still being asked: nothing to click yet.
+        let action = (card.reaches != Reaches::Asking).then_some(if card.to_carry > 0 {
+            CodeAction::Carry
+        } else {
+            CodeAction::SignIn
+        });
+        (Mark::Todo, detail, action)
     };
-    Row {
-        id: "github".into(),
-        label: "GitHub".into(),
+    CodeRow {
+        forge: card.provider,
+        host: card.host.clone(),
         mark,
         detail,
         action,
@@ -265,6 +309,21 @@ mod tests {
         }
     }
 
+    fn card(host: &str, projects: usize, to_carry: usize, reaches: Reaches) -> HostCard {
+        HostCard {
+            provider: if host.starts_with("gitlab") {
+                Forge::Gitlab
+            } else {
+                Forge::Github
+            },
+            host: host.into(),
+            accounts: Vec::new(),
+            projects,
+            reaches,
+            to_carry,
+        }
+    }
+
     #[test]
     fn counts_what_the_person_still_does_as_the_mockup_does() {
         let agents = vec![
@@ -281,12 +340,14 @@ mod tests {
             email: "w@x".into(),
         });
         let uses = ["claude_code", "codex", "grok", "gemini"].map(String::from);
-        let github = GitHub {
-            installed: true,
-            signed_in: false,
-            user: None,
-        };
-        let list = checklist("VPS", &agents, &snapshot, &uses, Some(&github));
+        let hosts = [
+            card("github.com", 2, 2, Reaches::Yes),
+            card("gitlab.com", 1, 0, Reaches::Yes),
+            card("gitlab.acme.com", 3, 0, Reaches::No { mac: true }),
+            // Nobody's project is on it.
+            card("git.acme.com", 0, 1, Reaches::Yes),
+        ];
+        let list = checklist("VPS", &agents, &snapshot, &uses, &hosts);
         let marks: Vec<(&str, Mark, Option<Action>)> = list
             .yours
             .iter()
@@ -299,11 +360,31 @@ mod tests {
                 ("codex", Mark::Todo, Some(Action::SignIn)),
                 ("grok", Mark::Todo, Some(Action::SignIn)),
                 ("gemini", Mark::Skip, None),
-                ("github", Mark::Todo, Some(Action::SignIn)),
             ]
         );
-        // Claude and the git name are done; four rows plus the git name.
-        assert_eq!((list.done, list.total, list.left()), (2, 6, 4));
+        let code: Vec<_> = list
+            .code
+            .iter()
+            .map(|row| (row.host.as_str(), row.detail.as_str(), row.action))
+            .collect();
+        assert_eq!(
+            code,
+            [
+                ("github.com", "2 contas neste Mac", Some(CodeAction::Carry)),
+                (
+                    "gitlab.com",
+                    "1 projeto deste Mac",
+                    Some(CodeAction::SignIn)
+                ),
+                (
+                    "gitlab.acme.com",
+                    "A VPS não alcança",
+                    Some(CodeAction::See)
+                ),
+            ]
+        );
+        // Claude and the git name are done; seven rows plus the git name.
+        assert_eq!((list.done, list.total, list.left()), (2, 8, 6));
         assert_eq!(
             list.alone.installing,
             vec![("gemini".into(), "gemini".into())]
@@ -313,14 +394,29 @@ mod tests {
     }
 
     #[test]
-    fn an_older_machine_counts_without_github() {
+    fn a_connected_host_is_done_and_one_being_asked_waits() {
+        let account = |login: &str, state: &str| {
+            serde_json::from_value(serde_json::json!({ "provider": "github",
+                "host": "github.com", "login": login, "state": state }))
+            .unwrap()
+        };
+        let mut signed_in = card("github.com", 2, 0, Reaches::Yes);
+        signed_in.accounts = vec![account("ana", "connected"), account("bia", "expired")];
+        let row = code_row("VPS", &signed_in);
+        assert_eq!((row.mark, row.detail.as_str()), (Mark::Done, "ana"));
+        let asking = code_row("VPS", &card("gitlab.com", 1, 0, Reaches::Asking));
+        assert_eq!((asking.mark, asking.action), (Mark::Todo, None));
+    }
+
+    #[test]
+    fn an_older_machine_counts_without_code_accounts() {
         let agents = vec![agent("codex", AgentState::Ready)];
         let list = checklist(
             "VPS",
             &agents,
             &Snapshot::default(),
             &["codex".to_string()],
-            None,
+            &[],
         );
         assert_eq!((list.done, list.total), (1, 2));
         assert!(!list.git_done);
@@ -334,7 +430,7 @@ mod tests {
                 audio,
                 ..Snapshot::default()
             };
-            let list = checklist("VPS", &agents, &snapshot, &["codex".to_string()], None);
+            let list = checklist("VPS", &agents, &snapshot, &["codex".to_string()], &[]);
             (list.done, list.total)
         };
         assert_eq!(count(None), (1, 2));
@@ -351,7 +447,7 @@ mod tests {
                 browser,
                 ..Snapshot::default()
             };
-            let list = checklist("VPS", &agents, &snapshot, &["codex".to_string()], None);
+            let list = checklist("VPS", &agents, &snapshot, &["codex".to_string()], &[]);
             (list.done, list.total)
         };
         assert_eq!(count(None), (1, 2));

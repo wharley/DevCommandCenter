@@ -3,10 +3,10 @@
 //! arrive one by one (screen 9g); the navigation only lists the ones the
 //! native app has.
 
-pub(crate) mod account;
 mod agents;
 mod appearance;
 mod cleanup_alert;
+mod code_accounts;
 mod computer;
 mod connections;
 mod connectors;
@@ -27,7 +27,9 @@ mod shortcuts;
 #[cfg(test)]
 pub(crate) mod tests;
 #[cfg(test)]
-mod tests_account;
+mod tests_always_on;
+#[cfg(test)]
+mod tests_code_accounts;
 #[cfg(test)]
 mod tests_computer;
 #[cfg(test)]
@@ -35,25 +37,23 @@ mod tests_connections;
 #[cfg(test)]
 mod tests_connectors;
 #[cfg(test)]
+mod tests_machine_browser;
+#[cfg(test)]
+mod tests_machine_health;
+#[cfg(test)]
+mod tests_machine_memory;
+#[cfg(test)]
+mod tests_machine_page;
+#[cfg(test)]
+mod tests_machine_ready;
+#[cfg(test)]
 mod tests_mcp_advanced;
 #[cfg(test)]
 mod tests_providers;
 #[cfg(test)]
-mod tests_servers;
-#[cfg(test)]
-mod tests_always_on;
-#[cfg(test)]
-mod tests_machine_page;
-#[cfg(test)]
-mod tests_machine_memory;
-#[cfg(test)]
-mod tests_machine_browser;
-#[cfg(test)]
-mod tests_machine_ready;
-#[cfg(test)]
-mod tests_machine_health;
-#[cfg(test)]
 mod tests_providers_machine;
+#[cfg(test)]
+mod tests_servers;
 mod version;
 mod view;
 mod voice;
@@ -83,6 +83,8 @@ pub enum SettingsEvent {
     AddMachine,
     /// "Lista de conectores" on Preparar: Conectores on that machine.
     ConnectorsOnMachine(String),
+    /// "Ver" on a host in Preparar: "Contas de código" on that machine.
+    CodeAccountsOnMachine(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -227,7 +229,7 @@ pub struct Settings {
     providers: providers::Providers,
     decision: decision::Decision,
     memory: memory::Memory,
-    account: account::Account,
+    code_accounts: code_accounts::CodeAccounts,
     connectors: connectors::Connectors,
     computer: computer::Computer,
     connections: connections::Connections,
@@ -305,7 +307,7 @@ impl Settings {
             providers: providers::Providers::new(state.default_pick, window, cx),
             decision: decision::Decision::new(window, cx),
             memory: memory::Memory::new(window, cx),
-            account: account::Account::new(window, cx),
+            code_accounts: code_accounts::CodeAccounts::default(),
             connectors: connectors::Connectors::new(window, cx),
             computer: computer::Computer::default(),
             connections: connections::Connections::new(window, cx),
@@ -322,7 +324,7 @@ impl Settings {
         settings.load_decision(cx);
         settings.load_memory(cx);
         if settings.active == SectionId::Account {
-            settings.ensure_account(cx);
+            settings.ensure_code_accounts(cx);
         }
         if settings.active == SectionId::Integrations {
             settings.ensure_connectors(cx);
@@ -361,9 +363,9 @@ impl Settings {
         self.load_providers(cx);
         self.load_decision(cx);
         self.load_memory(cx);
-        self.account.reset();
+        self.code_accounts.reset();
         if self.active == SectionId::Account {
-            self.ensure_account(cx);
+            self.ensure_code_accounts(cx);
         }
         self.connectors.reset();
         if self.active == SectionId::Integrations {
@@ -389,7 +391,7 @@ impl Settings {
     fn select(&mut self, section: SectionId, cx: &mut Context<Self>) {
         self.active = section;
         if section == SectionId::Account {
-            self.ensure_account(cx);
+            self.ensure_code_accounts(cx);
         }
         if section == SectionId::Integrations {
             self.ensure_connectors(cx);

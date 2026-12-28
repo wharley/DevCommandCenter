@@ -14,7 +14,7 @@ use crate::data::forge::ForgeContext;
 use crate::data::forge_cli::{CliAccounts, Forge};
 use crate::data::task_place::TaskPlace;
 use crate::i18n::Translate;
-use crate::screens::settings::account::connect::{ConnectEvent, ForgeConnect, connected_message};
+use crate::screens::code_accounts::{Ask, CodeSignIn, CodeSignInEvent, Where};
 use crate::theme::ActiveTheme;
 use crate::theme::color::hex;
 use crate::ui::{Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, Toaster, Tracked};
@@ -26,7 +26,7 @@ pub(crate) struct ForgeDetails {
     pub(crate) root: Option<String>,
     pub(crate) context: Option<ForgeContext>,
     pub(crate) accounts: Option<CliAccounts>,
-    pub(crate) connect: Option<(gpui::Entity<ForgeConnect>, gpui::Subscription)>,
+    pub(crate) connect: Option<(gpui::Entity<CodeSignIn>, gpui::Subscription)>,
 }
 
 /// `resolveForgeContext`: GitHub unless it says GitLab, its default host.
@@ -107,7 +107,7 @@ impl SessionPanel {
                         .filter(|context| context.provider.is_some() && context.host.is_some());
                     let accounts = accounts.and_then(|context| {
                         let (forge, host) = forge_of(Some(context));
-                        api.forge_cli_accounts(forge, &host, false).ok()
+                        api.forge_cli_accounts(forge, &host, force).ok()
                     });
                     (context, accounts)
                 })
@@ -142,38 +142,48 @@ impl SessionPanel {
         .detach();
     }
 
-    /// "Trocar conta" / "Conectar no app": `gh|glab auth login`; a new login
-    /// binds the task's repository again.
+    /// "Trocar conta" / "Conectar no app": the same sign-in as "Contas de
+    /// código", on the computer that has the task; the new login binds the
+    /// task's repository again.
     fn open_connect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (forge, host) = forge_of(self.forge.context.as_ref());
-        let api = self.forge_api();
+        let Some(api) = self.forge_api() else {
+            return;
+        };
+        let machine = self.forge.root.as_deref().and_then(TaskPlace::machine_of);
+        let place = match machine {
+            Some(id) => Where::Machine(crate::data::machine_places::of_machine(&id).name),
+            None => Where::ThisMac,
+        };
         let repository = self.data(cx).and_then(|data| data.repository_id.clone());
-        let connect = cx.new(|cx| ForgeConnect::new(forge, host, api, window, cx));
-        let events = cx.subscribe(&connect, move |panel, _, event, cx| match event {
-            ConnectEvent::Hidden => cx.notify(),
-            ConnectEvent::Finished(login) => {
-                panel.forge.connect = None;
-                if let Some(login) = login {
-                    Toaster::success(connected_message(forge, login), cx);
-                    if let (Some(api), Some(repository)) = (panel.forge_api(), repository.clone()) {
-                        cx.background_executor()
-                            .spawn(async move {
-                                let _ = api.retry_forge_binding(&repository);
-                            })
-                            .detach();
-                    }
-                }
-                panel.ensure_forge(true, cx);
-                cx.notify();
-            }
+        let connect = cx.new(|cx| CodeSignIn::new(api, place, Ask::Host(forge, host), window, cx));
+        let events = cx.subscribe(&connect, move |panel, _, event, cx| {
+            panel.forge.connect = None;
+            cx.notify();
+            let CodeSignInEvent::SignedIn(host) = event else {
+                return;
+            };
+            Toaster::success(format!("Conta de {host} conectada"), cx);
+            let (Some(api), Some(repository)) = (panel.forge_api(), repository.clone()) else {
+                return panel.ensure_forge(true, cx);
+            };
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .spawn(async move {
+                        let _ = api.retry_forge_binding(&repository);
+                    })
+                    .await;
+                let _ = this.update(cx, |panel, cx| panel.ensure_forge(true, cx));
+            })
+            .detach();
         });
         self.forge.connect = Some((connect, events));
         cx.notify();
     }
 
-    pub(super) fn connect_dialog(&self, cx: &gpui::App) -> Option<AnyElement> {
+    pub(super) fn connect_dialog(&self) -> Option<AnyElement> {
         let (connect, _) = self.forge.connect.as_ref()?;
-        (!connect.read(cx).closing).then(|| connect.clone().into_any_element())
+        Some(connect.clone().into_any_element())
     }
 
     pub(super) fn forge_group(&mut self, cx: &mut Context<Self>) -> AnyElement {

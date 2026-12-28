@@ -10,6 +10,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::db::SqliteWorkspaceRepo;
+use crate::forge::detect::provider_of_host;
+use crate::forge::https_remote::{https_address, without_ssh_alias};
 use crate::forge::{github_cli, gitlab, remote::parse_remote, resolve_cli_binary};
 use crate::forge::{provider_id, run_forge_cli_command};
 
@@ -183,16 +185,39 @@ fn no_answer(said: &str) -> bool {
     .any(|words| said.contains(words))
 }
 
-/// How many projects of this computer use each account: (host, login).
+/// The host of a remote as its web address has it: a name only this
+/// computer's `~/.ssh/config` knows becomes the real one.
+#[derive(Default)]
+struct Hosts(HashMap<String, Option<String>>);
+
+impl Hosts {
+    fn of(&mut self, remote_url: &str) -> Option<String> {
+        let web = |url: &str| {
+            let url = https_address(url).unwrap_or_else(|| url.to_string());
+            parse_remote(&url).map(|remote| remote.host)
+        };
+        let written = web(remote_url)?;
+        // Only an SSH remote goes through that file, once per name.
+        if https_address(remote_url).is_none() {
+            return Some(written);
+        }
+        self.0
+            .entry(written)
+            .or_insert_with(|| web(&without_ssh_alias(remote_url)))
+            .clone()
+    }
+}
+
+/// How many projects use each account, by host and login.
 pub fn projects(repo: &SqliteWorkspaceRepo) -> HashMap<(String, String), usize> {
+    let mut hosts = Hosts::default();
     let mut used = HashMap::new();
     for bound in repo.list_forge_bound_repositories().unwrap_or_default() {
         let repository = futures::executor::block_on(repo.get_repository(&bound.id));
         let host = repository
             .ok()
             .flatten()
-            .and_then(|repository| parse_remote(repository.remote_url.as_deref()?))
-            .map(|remote| remote.host);
+            .and_then(|repository| hosts.of(repository.remote_url.as_deref()?));
         if let Some(host) = host {
             *used.entry((host, bound.login)).or_default() += 1;
         }
@@ -200,10 +225,86 @@ pub fn projects(repo: &SqliteWorkspaceRepo) -> HashMap<(String, String), usize> 
     used
 }
 
+/// A code host this computer's projects are on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodeHost {
+    pub provider: &'static str,
+    pub host: String,
+    pub projects: usize,
+}
+
+/// Every GitHub and GitLab this computer's projects are on, the most used
+/// first. `known` says what a host is without asking it.
+pub fn hosts(repo: &SqliteWorkspaceRepo, known: &[CodeAccount]) -> Vec<CodeHost> {
+    let repositories =
+        futures::executor::block_on(RepositoryRepo::list_repositories(repo)).unwrap_or_default();
+    let urls = repositories
+        .iter()
+        .filter_map(|repository| repository.remote_url.as_deref());
+    hosts_of(urls, |host| {
+        known
+            .iter()
+            .find(|account| account.host == host)
+            .map(|account| account.provider)
+            .or_else(|| provider_of_host(host).map(provider_id))
+    })
+}
+
+fn hosts_of<'a>(
+    urls: impl Iterator<Item = &'a str>,
+    provider: impl Fn(&str) -> Option<&'static str>,
+) -> Vec<CodeHost> {
+    let mut names = Hosts::default();
+    let mut count: HashMap<String, usize> = HashMap::new();
+    for host in urls.filter_map(|url| names.of(url)) {
+        *count.entry(host).or_default() += 1;
+    }
+    let mut list: Vec<CodeHost> = count
+        .into_iter()
+        .filter_map(|(host, projects)| {
+            Some(CodeHost {
+                provider: provider(&host)?,
+                host,
+                projects,
+            })
+        })
+        .collect();
+    list.sort_by(|a, b| b.projects.cmp(&a.projects).then(a.host.cmp(&b.host)));
+    list
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_hosts_of_the_projects_are_counted_however_the_remote_is_written() {
+        let urls = [
+            "https://github.com/acme/app.git",
+            "git@github.com:acme/api.git",
+            "ssh://git@gitlab.acme.com:2222/time/loja.git",
+            "https://bitbucket.org/acme/velho.git",
+            "/srv/git/app.git",
+        ];
+        let list = hosts_of(urls.into_iter(), |host| match host {
+            "github.com" => Some("github"),
+            "gitlab.acme.com" => Some("gitlab"),
+            _ => None,
+        });
+        let said: Vec<_> = list
+            .iter()
+            .map(|host| (host.provider, host.host.as_str(), host.projects))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("github", "github.com", 2),
+                ("gitlab", "gitlab.acme.com", 1)
+            ]
+        );
+    }
 
     #[test]
     fn each_github_account_says_how_its_login_is() {

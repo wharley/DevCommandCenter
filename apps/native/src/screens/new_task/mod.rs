@@ -3,6 +3,7 @@
 //! project's linked folders unless they say no. The desktop creates it (its
 //! own creation, so its window shows it too); the new task then opens.
 
+mod clone_account;
 mod clone_rows;
 #[cfg(test)]
 mod tests;
@@ -55,6 +56,10 @@ pub struct NewTaskView {
     pub(crate) remote: Option<Vec<Project>>,
     /// This computer's projects that machine lacks: "clonar na {máquina}".
     pub(crate) clonable: Vec<crate::data::machine_clone::Clonable>,
+    /// Which account clones the one picked, or why none does.
+    pub(crate) clone_note: Option<clone_account::CloneNote>,
+    /// "Entrar em outra": the sign-in over the screen.
+    entering: Option<clone_account::Entering>,
     /// Tests point the screen at a fake desktop.
     pub(crate) endpoint: Option<DesktopApi>,
     /// "Este Mac só como tela": tasks go to a machine, never here.
@@ -81,6 +86,8 @@ impl NewTaskView {
             place: None,
             remote: None,
             clonable: Vec::new(),
+            clone_note: None,
+            entering: None,
             endpoint: None,
             screen_only: Default::default(),
             fetched: HashMap::new(),
@@ -254,6 +261,7 @@ impl NewTaskView {
         self.place = place.clone();
         self.remote = None;
         self.clonable = Vec::new();
+        self.clone_note = None;
         self.menu_open = false;
         cx.notify();
         let Some(machine) = place else {
@@ -390,6 +398,7 @@ impl NewTaskView {
         if self.busy() {
             return;
         }
+        self.clone_note = None;
         self.pending = Some(project.id.clone());
         self.menu_open = false;
         let request = CreateTaskRequest {
@@ -450,7 +459,7 @@ impl NewTaskView {
 
     /// "clonar na {máquina}": the machine clones the project, then the task
     /// starts there.
-    pub(crate) fn clone_on_machine(
+    fn clone_on_machine(
         &mut self,
         project: &crate::data::machine_clone::Clonable,
         cx: &mut Context<Self>,
@@ -478,6 +487,7 @@ impl NewTaskView {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.pending = None;
+                this.clone_note = None;
                 match result {
                     Ok(created) => {
                         notify(&created, true, cx);

@@ -8,13 +8,14 @@
 mod always_on;
 mod machine_audio;
 mod machine_browser;
+mod machine_code;
 mod machine_health;
 mod machine_health_view;
 mod machine_page;
 mod machine_prepare;
 mod machine_ready;
-mod machine_sign_in;
 mod machine_setup;
+mod machine_sign_in;
 #[cfg(test)]
 pub(super) use machine_page::Agents;
 pub(super) use machine_sign_in::{ForAccount, mark_box};

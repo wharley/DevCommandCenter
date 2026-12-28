@@ -14,7 +14,9 @@ use super::super::Settings;
 use crate::data::machine_agents::MachineAgent;
 use crate::data::machine_audio::{AudioStep, comes_with};
 use crate::data::machine_browser::BrowserStep;
-use crate::data::machine_prepare::{Extras, Snapshot, Step, mac_git_identity, uses, wanted};
+use crate::data::machine_prepare::{
+    Extras, ProgramsStep, Snapshot, Step, mac_git_identity, uses, wanted,
+};
 
 const POLL: Duration = Duration::from_secs(3);
 
@@ -167,6 +169,7 @@ impl Settings {
                     Extras {
                         audio: new,
                         browser: new,
+                        programs: new,
                     },
                     cx,
                 );
@@ -232,6 +235,9 @@ impl Settings {
             )
         {
             prepared.snapshot.browser = Some(BrowserStep::Waiting);
+        }
+        if extras.programs && prepared.snapshot.programs.is_some() {
+            prepared.snapshot.programs = Some(ProgramsStep::Waiting);
         }
         cx.notify();
         let id = machine_id.to_string();

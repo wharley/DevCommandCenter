@@ -22,6 +22,19 @@ const REACH_TIMEOUT: Duration = Duration::from_secs(6);
 pub struct CloneSource {
     pub url: String,
     pub access: GitAccess,
+    /// The account that has access; `None` when it needs none.
+    pub login: Option<String>,
+}
+
+/// Why this machine cannot clone it, for a sentence or for a screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refusal {
+    pub host: String,
+    pub provider: Option<ForgeCliProvider>,
+    pub repository: String,
+    /// Who is signed in there; none of them has access.
+    pub logins: Vec<String>,
+    pub reaches: bool,
 }
 
 /// What the machine can do, so the choice is tested without a network.
@@ -41,7 +54,7 @@ trait Machine {
 }
 
 /// Where to clone `url` from, and signed in as whom.
-pub fn resolve(url: &str) -> Result<CloneSource, String> {
+pub fn resolve(url: &str) -> Result<CloneSource, Refusal> {
     let provider = https_address(url)
         .or_else(|| Some(url.trim().to_string()))
         .and_then(|address| detect_provider_for_repo(Some(&address), None));
@@ -52,7 +65,7 @@ fn resolve_with(
     machine: &impl Machine,
     url: &str,
     provider: Option<ForgeCliProvider>,
-) -> Result<CloneSource, String> {
+) -> Result<CloneSource, Refusal> {
     let original = url.trim();
     let address = https_address(original).unwrap_or_else(|| original.to_string());
     let remote = address
@@ -64,6 +77,7 @@ fn resolve_with(
         return Ok(CloneSource {
             url: original.to_string(),
             access: GitAccess::default(),
+            login: None,
         });
     };
     let logins = provider.map_or_else(Vec::new, |provider| machine.logins(provider, &remote.host));
@@ -76,11 +90,15 @@ fn resolve_with(
                 &remote.namespace,
                 &remote.repo,
             )
-            .and_then(|login| machine.sign_in(provider, &remote.host, &login));
-        if let Some(access) = access {
+            .and_then(|login| {
+                let access = machine.sign_in(provider, &remote.host, &login)?;
+                Some((access, login))
+            });
+        if let Some((access, login)) = access {
             return Ok(CloneSource {
                 url: address,
                 access,
+                login: Some(login),
             });
         }
     }
@@ -92,28 +110,34 @@ fn resolve_with(
             return Ok(CloneSource {
                 url: candidate.to_string(),
                 access: open,
+                login: None,
             });
         }
     }
-    Err(refusal(
-        &remote.host,
-        &format!("{}/{}", remote.namespace, remote.repo),
-        &logins,
-        machine.reaches(&remote.host),
-    ))
+    Err(Refusal {
+        repository: format!("{}/{}", remote.namespace, remote.repo),
+        reaches: machine.reaches(&remote.host),
+        host: remote.host,
+        provider,
+        logins,
+    })
 }
 
-fn refusal(host: &str, repository: &str, logins: &[String], reaches: bool) -> String {
-    if !reaches {
-        return crate::forge::account_sign_in::unreachable(host);
-    }
-    match logins {
-        [] => format!("Esta máquina ainda não tem conta em {host}. Entre na conta que tem acesso a {repository}."),
-        [login] => format!("A conta {login}, desta máquina, não tem acesso a {repository} em {host}. Entre na conta que tem."),
-        many => format!(
-            "Nenhuma conta desta máquina em {host} ({}) tem acesso a {repository}. Entre na conta que tem.",
-            many.join(", ")
-        ),
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (host, repository) = (&self.host, &self.repository);
+        if !self.reaches {
+            return f.write_str(&crate::forge::account_sign_in::unreachable(host));
+        }
+        match self.logins.as_slice() {
+            [] => write!(f, "Esta máquina ainda não tem conta em {host}. Entre na conta que tem acesso a {repository}."),
+            [login] => write!(f, "A conta {login}, desta máquina, não tem acesso a {repository} em {host}. Entre na conta que tem."),
+            many => write!(
+                f,
+                "Nenhuma conta desta máquina em {host} ({}) tem acesso a {repository}. Entre na conta que tem.",
+                many.join(", ")
+            ),
+        }
     }
 }
 
@@ -231,6 +255,7 @@ mod tests {
         };
         let source = resolve_with(&machine, SSH, GITHUB).unwrap();
         assert_eq!(source.url, HTTPS);
+        assert_eq!(source.login.as_deref(), Some("ana-acme"));
         assert!(!source.access.env().is_empty());
     }
 
@@ -242,6 +267,7 @@ mod tests {
         };
         let source = resolve_with(&machine, SSH, GITHUB).unwrap();
         assert_eq!(source.url, HTTPS);
+        assert_eq!(source.login, None);
         assert!(source.access.env().is_empty());
     }
 
@@ -256,7 +282,7 @@ mod tests {
 
     #[test]
     fn what_is_missing_is_said_before_cloning() {
-        let said = |machine: Fake| resolve_with(&machine, SSH, GITHUB).unwrap_err();
+        let said = |machine: Fake| resolve_with(&machine, SSH, GITHUB).unwrap_err().to_string();
         assert!(said(Fake::default()).contains("ainda não tem conta em github.com"));
         assert!(said(Fake {
             logins: vec!["ana"],

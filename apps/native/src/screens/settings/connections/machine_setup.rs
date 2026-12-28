@@ -12,7 +12,7 @@ use super::super::Settings;
 use crate::data::machine_agents::{
     AgentState, MachineAgent, install_command, login_command, machine_line,
 };
-use crate::screens::terminal::command_dialog::{CommandDialog, CommandDialogEvent, Leading};
+use crate::screens::terminal::command_dialog::{CommandDialog, CommandDialogEvent};
 use crate::ui::{Button, ButtonSize, ButtonVariant, Toaster};
 
 /// What runs on the machine.
@@ -170,7 +170,7 @@ impl Settings {
         let title = format!("{verb} {agent_label} em {machine}");
         let detail = Some(SharedString::from(format!("· {command}")));
         let line = machine_line(command);
-        let leading = Leading::Provider(agent_id.to_string());
+        let provider = agent_id.to_string();
         let dialog = cx.new(|cx| {
             CommandDialog::on_machine(
                 "machine-setup",
@@ -179,7 +179,7 @@ impl Settings {
                 line,
                 title,
                 detail,
-                leading,
+                provider,
                 api,
                 window,
                 cx,

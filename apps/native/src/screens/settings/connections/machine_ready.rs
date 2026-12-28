@@ -5,7 +5,7 @@
 //! installing, and again from the pill. The row "Skills e regras pessoais"
 //! comes with the slice that copies them.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use gpui::{AnyElement, Context, Entity, FontWeight, SharedString, Window, div, prelude::*, px};
 
@@ -14,15 +14,12 @@ use super::machine_page::Agents;
 use super::machines::Reach;
 use crate::data::machine_prepare::GitStep;
 use crate::data::machine_ready::{Action, Checklist, Mark, Row, checklist};
-use crate::data::machine_sign_in::GitHub;
 use crate::theme::{ActiveTheme, StateTone};
 use crate::ui::text_input::TextInput;
 use crate::ui::{Button, ButtonSize, ButtonVariant, Dialog, Icon, spinner};
 
 #[derive(Default)]
 pub(in crate::screens::settings) struct Readiness {
-    /// Each machine's `gh`; `None` where its DCC does not say.
-    github: HashMap<String, Option<GitHub>>,
     /// The machine whose sheet is open.
     open: Option<String>,
     /// Open the sheet once the agents are read again.
@@ -54,34 +51,6 @@ impl Settings {
             .unwrap_or_default()
     }
 
-    /// Who `gh` is signed in as on the machine.
-    pub(in crate::screens::settings) fn load_machine_github(
-        &mut self,
-        machine_id: String,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(api) = self.general.api() else {
-            return;
-        };
-        let api = api.on_machine(&machine_id);
-        cx.spawn(async move |this, cx| {
-            let read = cx
-                .background_executor()
-                .spawn(async move { api.machine_github() })
-                .await;
-            let _ = this.update(cx, |settings, cx| {
-                settings
-                    .connections
-                    .machines
-                    .ready
-                    .github
-                    .insert(machine_id, read.ok());
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
     /// What the machine still needs, once its agents and this Mac's are read.
     pub(in crate::screens::settings) fn machine_checklist(
         &self,
@@ -92,13 +61,13 @@ impl Settings {
             return None;
         };
         let uses = machines.prepare.mac_uses.as_deref()?;
-        let github = machines.ready.github.get(machine_id).cloned().flatten();
+        let hosts = self.code_cards(&Some(machine_id.to_string()));
         Some(checklist(
             &self.machine_display_name(machine_id),
             agents,
             &self.prepare_snapshot(machine_id),
             uses,
-            github.as_ref(),
+            &hosts.unwrap_or_default(),
         ))
     }
 
@@ -127,7 +96,11 @@ impl Settings {
         }
     }
 
-    pub(in crate::screens::settings) fn open_ready_sheet(&mut self, machine_id: &str, cx: &mut Context<Self>) {
+    pub(in crate::screens::settings) fn open_ready_sheet(
+        &mut self,
+        machine_id: &str,
+        cx: &mut Context<Self>,
+    ) {
         let ready = &mut self.connections.machines.ready;
         ready.open = Some(machine_id.to_string());
         ready.git_edit = None;
@@ -141,7 +114,7 @@ impl Settings {
         self.open_ready_sheet(machine_id, cx);
     }
 
-    fn close_ready_sheet(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn close_ready_sheet(&mut self, cx: &mut Context<Self>) {
         let ready = &mut self.connections.machines.ready;
         if let Some(id) = ready.open.take() {
             ready.dismissed.insert(id);
@@ -396,6 +369,7 @@ impl Settings {
             .border_t_1()
             .border_color(colors.border)
             .bg(colors.muted.opacity(0.25))
+            .rounded_b(cx.theme().radius.dialog)
             .child(
                 div()
                     .flex_1()
@@ -518,6 +492,9 @@ impl Settings {
                 ),
                 cx,
             ));
+        }
+        if let Some(programs) = &list.alone.programs {
+            rows.push(self.programs_item(id, programs, cx));
         }
         if let Some(audio) = &list.alone.audio {
             rows.push(self.audio_item(id, machine, audio, cx));
@@ -729,6 +706,17 @@ impl Settings {
         if let Some(browser) = &list.browser {
             rows.push(self.browser_item(id, &machine, browser, cx));
         }
+        let first = list
+            .code
+            .iter()
+            .position(|row| row.action.is_some())
+            .filter(|_| first.is_none());
+        let code: Vec<AnyElement> = list
+            .code
+            .iter()
+            .enumerate()
+            .map(|(at, row)| self.code_row(id, row, Some(at) == first, cx))
+            .collect();
         div()
             .flex_1()
             .min_w_0()
@@ -739,6 +727,16 @@ impl Settings {
                 cx,
             ))
             .children(divided(rows, cx))
+            .when(!code.is_empty(), |column| {
+                column
+                    .child(heading(
+                        None,
+                        "Contas de código dos seus projetos",
+                        &machine,
+                        cx,
+                    ))
+                    .children(divided(code, cx))
+            })
             .into_any_element()
     }
 }
@@ -783,7 +781,7 @@ pub(super) fn check(check: &Check, cx: &gpui::App) -> AnyElement {
     }
 }
 
-fn texts(title: String, detail: String, dim: bool, cx: &gpui::App) -> gpui::Div {
+pub(super) fn texts(title: String, detail: String, dim: bool, cx: &gpui::App) -> gpui::Div {
     let colors = &cx.theme().colors;
     div()
         .flex_1()

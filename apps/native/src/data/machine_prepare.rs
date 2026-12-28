@@ -48,6 +48,23 @@ pub enum GitStep {
     Failed { message: String },
 }
 
+/// "Programas do GitHub e do GitLab" on the machine.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", tag = "state")]
+pub enum ProgramsStep {
+    Missing,
+    Waiting,
+    Installing,
+    Installed,
+    Failed { message: String },
+}
+
+impl ProgramsStep {
+    pub fn running(&self) -> bool {
+        matches!(self, ProgramsStep::Waiting | ProgramsStep::Installing)
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 pub struct Snapshot {
     #[serde(default)]
@@ -60,6 +77,9 @@ pub struct Snapshot {
     /// The machine's own browser; `None` from a machine that does not say.
     #[serde(default)]
     pub browser: Option<BrowserStep>,
+    /// `gh` and `glab`; `None` from a machine that does not install them.
+    #[serde(default)]
+    pub programs: Option<ProgramsStep>,
 }
 
 impl Snapshot {
@@ -67,6 +87,7 @@ impl Snapshot {
         self.agents_running()
             || self.audio.as_ref().is_some_and(AudioStep::running)
             || self.browser.as_ref().is_some_and(BrowserStep::running)
+            || self.programs.as_ref().is_some_and(ProgramsStep::running)
     }
 
     pub fn agents_running(&self) -> bool {
@@ -127,6 +148,8 @@ pub struct Extras {
     pub audio: bool,
     /// Its own browser, once its sandbox is allowed.
     pub browser: bool,
+    /// `gh` and `glab`, for the code accounts.
+    pub programs: bool,
 }
 
 impl DesktopApi {
@@ -146,6 +169,7 @@ impl DesktopApi {
                 "git": git,
                 "audio": extras.audio,
                 "browser": extras.browser,
+                "programs": extras.programs,
             }),
         )?;
         serde_json::from_value(value).map_err(|error| ApiError::Failed(error.to_string()))
@@ -238,6 +262,15 @@ mod tests {
         .unwrap();
         assert_eq!(audio.audio, Some(AudioStep::Installing { percent: 42 }));
         assert!(audio.running() && !audio.agents_running());
+        let programs: Snapshot = serde_json::from_value(json!({
+            "programs": { "state": "failed", "message": "sem rede" },
+        }))
+        .unwrap();
+        assert!(!programs.running());
+        assert!(matches!(
+            programs.programs,
+            Some(ProgramsStep::Failed { .. })
+        ));
         // An older machine answers nothing of it.
         let empty: Snapshot = serde_json::from_value(json!({})).unwrap();
         assert!(!empty.running() && empty.audio.is_none());

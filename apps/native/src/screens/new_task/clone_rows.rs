@@ -1,7 +1,7 @@
 //! The project menu's "Só neste Mac" rows while a machine is chosen
 //! (mockup E1, screen 6): a project the machine lacks reads
 //! "só neste Mac · clonar na {máquina}" and, picked, is cloned there before
-//! its task starts.
+//! its task starts (`clone_account` says with which account).
 
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
 
@@ -53,7 +53,7 @@ pub(super) fn rows(view: &NewTaskView, cx: &mut Context<NewTaskView>) -> Vec<Any
                     row.cursor_pointer()
                         .hover(move |style| style.bg(hover))
                         .on_click(
-                            cx.listener(move |view, _, _, cx| view.clone_on_machine(&chosen, cx)),
+                            cx.listener(move |view, _, _, cx| view.pick_to_clone(&chosen, cx)),
                         )
                 })
                 .child(

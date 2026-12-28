@@ -59,9 +59,18 @@ fn liberar_asks_for_the_password_only_when_the_key_is_refused_then_downloads(
             .to_string(),
         ),
         (
-            "/api/v1/machines/m1/proxy/api/v1/machine/github",
+            "/api/v1/machine/code-accounts",
             200,
-            json!({ "installed": true, "signedIn": true, "user": "wharley" }).to_string(),
+            json!({ "accounts": [], "hosts": [
+                { "provider": "github", "host": "github.com", "projects": 2 }] })
+            .to_string(),
+        ),
+        (
+            "/api/v1/machines/m1/proxy/api/v1/machine/code-accounts",
+            200,
+            json!({ "accounts": [{ "provider": "github", "host": "github.com",
+                "login": "ana", "state": "connected" }], "hosts": [] })
+            .to_string(),
         ),
         // This Mac's key as root: refused.
         (

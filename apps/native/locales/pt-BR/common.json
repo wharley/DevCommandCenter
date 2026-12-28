@@ -3378,7 +3378,7 @@
         "aiMemory": "memória ai-memory histórico continuidade sidecar",
         "integrations": "mcp conectores servidores ferramentas credenciais clickup linear notion github sentry",
         "computerUse": "computer use aplicativos gravação de tela acessibilidade permissões",
-        "account": "github gitlab login autenticação coderabbit contas",
+        "account": "github gitlab login autenticação contas código token",
         "connections": "celular tablet remoto pareamento dispositivos",
         "git": "automação tarefas scripts merge push repositório workspace",
         "languages": "lsp linguagens servidor typescript rust python go erros definição completar rust-analyzer vtsls pyright gopls",
@@ -3445,8 +3445,8 @@
         "description": "Sinais locais de UX e opções de preview."
       },
       "account": {
-        "label": "Conta",
-        "description": "GitHub, GitLab e autenticação local no app."
+        "label": "Contas de código",
+        "description": "O DCC escolhe, em cada projeto, a conta que tem acesso a ele."
       },
       "voice": {
         "label": "Voz",
@@ -4400,27 +4400,12 @@
       }
     },
     "account": {
-      "title": "Contas de forge",
-      "hint": "Gerencie autenticação local com GitHub CLI e GitLab CLI sem sair do app.",
-      "sectionBadge": "Login embutido",
-      "cardTitle": "Conectar GitHub ou GitLab",
-      "cardHint": "Abra um terminal embutido para autenticar com `gh auth login` ou `glab auth login` dentro do DCC.",
       "readyBadge": "Conectado",
       "notReadyBadge": "Desconectado",
       "checking": "Verificando…",
       "connect": "Conectar no app",
-      "refresh": "Reverificar",
       "switchAccount": "Trocar conta",
-      "accountLabel": "Conta ativa no DCC",
-      "hostLabel": "Host",
-      "githubHint": "Use `github.com` ou a hostname da sua instância GitHub Enterprise.",
-      "gitlabHint": "Use `gitlab.com` ou a hostname da sua instância GitLab self-hosted.",
-      "knownHosts": "Hosts autenticados detectados: {{hosts}}",
-      "accountsConnected": "{{count}} contas: {{logins}}",
-      "repoNotBound": "Nenhuma conta {{provider}} está associada a este repositório ainda.",
-      "repoBindingExpired": "A conta @{{login}} vinculada a este repositório não está mais autenticada no {{provider}} CLI.",
-      "loadingError": "Não foi possível verificar o CLI do {{provider}}.",
-      "command": "Comando sugerido: `{{command}}`"
+      "accountLabel": "Conta ativa no DCC"
     },
     "codeRabbit": {
       "title": "CodeRabbit CLI",

@@ -8,7 +8,47 @@ use super::machine_tasks::{created_there, machine_json, machine_json_within, ope
 use super::*;
 
 pub(super) fn routes() -> Router<HttpState> {
-    Router::new().route("/api/v1/machines/:id/tasks/clone", post(clone))
+    Router::new()
+        .route("/api/v1/machines/:id/tasks/clone", post(clone))
+        .route("/api/v1/machines/:id/tasks/clone/account", post(account))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AccountInput {
+    repository_url: String,
+}
+
+/// Who would clone this project there, before the person asks for it
+/// (`http_api::code_accounts`, "who-clones").
+async fn account(
+    State(backend): State<Arc<HttpBackend>>,
+    device: Option<axum::Extension<PairedDeviceIdentity>>,
+    Path(machine_id): Path<String>,
+    Json(input): Json<AccountInput>,
+) -> Result<Json<Value>, HttpApiError> {
+    operator(&device)?;
+    let repository_url = as_others_reach(input.repository_url).await?;
+    machine_json_within(
+        &backend,
+        &machine_id,
+        "POST",
+        "/api/v1/machine/code-accounts/who-clones",
+        Some(&json!({ "repositoryUrl": repository_url })),
+        std::time::Duration::from_secs(120),
+    )
+    .await
+    .map(Json)
+    .map_err(HttpApiError::BadGateway)
+}
+
+/// The address without the names only this computer's SSH knows.
+async fn as_others_reach(repository_url: String) -> Result<String, HttpApiError> {
+    tokio::task::spawn_blocking(move || {
+        dcc_infra::forge::https_remote::without_ssh_alias(&repository_url)
+    })
+    .await
+    .map_err(|error| HttpApiError::Internal(error.to_string()))
 }
 
 #[derive(Deserialize)]
@@ -56,11 +96,7 @@ async fn clone(
             "O DCC da máquina ainda não clona projetos daqui. Atualize o DCC lá.".into(),
         ));
     }
-    let repository_url = tokio::task::spawn_blocking(move || {
-        dcc_infra::forge::https_remote::without_ssh_alias(&input.repository_url)
-    })
-    .await
-    .map_err(|error| HttpApiError::Internal(error.to_string()))?;
+    let repository_url = as_others_reach(input.repository_url).await?;
     let body = json!({
         "projectId": input.project_id,
         "repositoryUrl": repository_url,
@@ -111,7 +147,7 @@ pub(super) async fn clone_here(
             tokio::task::spawn_blocking(move || dcc_infra::forge::clone_access::resolve(&url))
                 .await
                 .map_err(|error| HttpApiError::Internal(error.to_string()))?
-                .map_err(HttpApiError::BadRequest)?;
+                .map_err(|refusal| HttpApiError::BadRequest(refusal.to_string()))?;
         workspace.repository_url = source.url;
         access = source.access;
     }

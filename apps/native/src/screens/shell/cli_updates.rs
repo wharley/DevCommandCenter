@@ -23,7 +23,7 @@ use crate::data::desktop_api::DesktopApi;
 use crate::i18n::{Args, Translate};
 use crate::project::ProviderIcon;
 use crate::screens::settings::{ChipTone, chip};
-use crate::screens::terminal::command_dialog::{CommandDialog, CommandDialogEvent, Leading};
+use crate::screens::terminal::command_dialog::{CommandDialog, CommandDialogEvent};
 use crate::theme::{ActiveTheme, Palette};
 use crate::ui::{Button, ButtonSize, ButtonVariant, Icon, spinner};
 
@@ -132,7 +132,12 @@ impl CliUpdates {
     }
 
     /// Each machine with the rows it shows, the empty ones left out.
-    fn machine_rows(&self) -> Vec<(MachineGroup, Vec<(String, crate::data::machine_cli_upkeep::UpkeepEntry)>)> {
+    fn machine_rows(
+        &self,
+    ) -> Vec<(
+        MachineGroup,
+        Vec<(String, crate::data::machine_cli_upkeep::UpkeepEntry)>,
+    )> {
         self.machines
             .iter()
             .map(|group| (group.clone(), group.rows(&self.closed)))
@@ -201,7 +206,7 @@ impl CliUpdates {
             update.terminal_command.clone(),
             self.api.clone(),
         );
-        let leading = Leading::Provider(update.provider_id.clone());
+        let provider = update.provider_id.clone();
         let terminal = cx.new(|cx| {
             CommandDialog::new(
                 "cli-update-terminal",
@@ -209,7 +214,7 @@ impl CliUpdates {
                 command,
                 title,
                 None,
-                leading,
+                provider,
                 api,
                 window,
                 cx,
@@ -315,7 +320,11 @@ impl CliUpdates {
     }
 
     /// Why an update failed, under its row.
-    pub(super) fn failure(error: String, extra: Option<AnyElement>, colors: &Palette) -> AnyElement {
+    pub(super) fn failure(
+        error: String,
+        extra: Option<AnyElement>,
+        colors: &Palette,
+    ) -> AnyElement {
         div()
             .mt(px(4.0))
             .flex()
@@ -447,7 +456,11 @@ impl Render for CliUpdates {
             })
             .map(|(group, _)| group.id.clone())
             .collect();
-        let shown = self.updates.len() + machine_rows.iter().map(|(_, rows)| rows.len()).sum::<usize>();
+        let shown = self.updates.len()
+            + machine_rows
+                .iter()
+                .map(|(_, rows)| rows.len())
+                .sum::<usize>();
         let update_all = (pending.len() + failed_on.len() > 0 && shown > 1).then(|| {
             Button::new("cli-update-all")
                 .variant(ButtonVariant::Default)
@@ -466,7 +479,11 @@ impl Render for CliUpdates {
 
         let mut body: Vec<AnyElement> = Vec::new();
         if !self.updates.is_empty() {
-            body.push(Self::group_head("laptop", cx.t("cliUpdates.thisMac").to_string(), cx));
+            body.push(Self::group_head(
+                "laptop",
+                cx.t("cliUpdates.thisMac").to_string(),
+                cx,
+            ));
             for update in self.updates.clone() {
                 body.push(self.row(&update, cx));
             }
@@ -525,11 +542,14 @@ impl Render for CliUpdates {
                     )
                     .when(open > 0, |header| {
                         header.child(
-                            div().debug_selector(|| "cli-updates-open".into()).child(chip(
-                                cx.t_with("cliUpdates.open", &Args::count(open as i64)).to_string(),
-                                ChipTone::Plain,
-                                cx,
-                            )),
+                            div()
+                                .debug_selector(|| "cli-updates-open".into())
+                                .child(chip(
+                                    cx.t_with("cliUpdates.open", &Args::count(open as i64))
+                                        .to_string(),
+                                    ChipTone::Plain,
+                                    cx,
+                                )),
                         )
                     })
                     .child(

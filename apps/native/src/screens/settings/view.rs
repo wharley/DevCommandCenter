@@ -29,7 +29,7 @@ impl Settings {
             SectionId::Model => self.providers_section(cx),
             SectionId::DecisionProvider => self.decision_section(cx),
             SectionId::AiMemory => self.memory_section(cx),
-            SectionId::Account => self.account_section(cx),
+            SectionId::Account => self.code_accounts_section(cx),
             SectionId::Git => self.git_section(cx),
             SectionId::Languages => self.languages_section(cx),
             SectionId::Integrations => self.connectors_section(cx),
@@ -46,7 +46,6 @@ impl Settings {
         self.confirm_dialog(cx)
             .or_else(|| self.remove_account_dialog(cx))
             .or_else(|| self.reset_dialog(cx))
-            .or_else(|| self.forge_connect_dialog(cx))
             .or_else(|| self.automation_dialog())
             .or_else(|| self.connector_confirm_dialog(cx))
             .or_else(|| self.manage_dialog(cx))
@@ -54,6 +53,7 @@ impl Settings {
             .or_else(|| self.always_on_dialog())
             .or_else(|| self.machine_setup_dialog())
             .or_else(|| self.machine_sign_in_dialog())
+            .or_else(|| self.code_accounts_dialog(cx))
             .or_else(|| self.machine_ready_sheet(cx))
             .or_else(|| {
                 self.connectors
@@ -80,6 +80,7 @@ impl Settings {
         let navigation = self.navigation(window, cx);
         let content = self.section_content(cx);
         let confirm = self.overlay(cx);
+        let actions = (self.active == SectionId::Account).then(|| self.code_accounts_actions(cx));
         let close = cx.entity().downgrade();
         let focus = gpui::Focusable::focus_handle(self.search.read(cx), cx);
         Dialog::new("settings-dialog", move |_: &mut Window, cx| {
@@ -131,21 +132,36 @@ impl Settings {
                                 )
                                 .child(
                                     div()
-                                        .debug_selector(|| "settings-title".into())
-                                        .my(px(8.0))
-                                        .text_size(px(23.0))
-                                        .line_height(px(27.6))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .child(cx.t(&format!("settings.sections.{key}.label"))),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(12.0))
-                                        .line_height(px(19.2))
-                                        .text_color(colors.muted_foreground)
+                                        .flex()
+                                        .flex_wrap()
+                                        .items_center()
+                                        .gap(px(10.0))
                                         .child(
-                                            cx.t(&format!("settings.sections.{key}.description")),
-                                        ),
+                                            div()
+                                                .flex_1()
+                                                .min_w(px(220.0))
+                                                .child(
+                                                    div()
+                                                        .debug_selector(|| "settings-title".into())
+                                                        .my(px(8.0))
+                                                        .text_size(px(23.0))
+                                                        .line_height(px(27.6))
+                                                        .font_weight(FontWeight::MEDIUM)
+                                                        .child(cx.t(&format!(
+                                                            "settings.sections.{key}.label"
+                                                        ))),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_size(px(12.0))
+                                                        .line_height(px(19.2))
+                                                        .text_color(colors.muted_foreground)
+                                                        .child(cx.t(&format!(
+                                                            "settings.sections.{key}.description"
+                                                        ))),
+                                                ),
+                                        )
+                                        .children(actions),
                                 ),
                         )
                         .child(

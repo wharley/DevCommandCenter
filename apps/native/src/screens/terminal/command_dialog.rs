@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use futures::StreamExt;
 use gpui::{
-    AnyElement, AppContext, Context, ElementId, Entity, EventEmitter, FontWeight, Hsla, Render,
-    SharedString, Subscription, Task, Window, div, prelude::*, px,
+    AppContext, Context, ElementId, Entity, EventEmitter, FontWeight, Render, SharedString,
+    Subscription, Task, Window, div, prelude::*, px,
 };
 
 use super::session::{SessionEvent, SessionStatus};
@@ -27,19 +27,12 @@ pub enum CommandDialogEvent {
     Closed,
 }
 
-/// What leads the title.
-pub enum Leading {
-    /// A colored dot (the foreground when `None`).
-    Dot(Option<Hsla>),
-    /// An agent's icon.
-    Provider(String),
-}
-
 pub struct CommandDialog {
     id: SharedString,
     title: SharedString,
     detail: Option<SharedString>,
-    leading: Leading,
+    /// The agent whose icon leads the title.
+    provider: String,
     pub session: Entity<TerminalSession>,
     closed: bool,
     /// The desktop's stream is connected; what came before it was missed.
@@ -96,12 +89,12 @@ impl CommandDialog {
         command: String,
         title: impl Into<SharedString>,
         detail: Option<SharedString>,
-        leading: Leading,
+        provider: String,
         api: Option<DesktopApi>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let parts = (id.into(), owner, title.into(), detail, leading);
+        let parts = (id.into(), owner, title.into(), detail, provider);
         Self::start(parts, spec(command), None, api, window, cx)
     }
 
@@ -116,23 +109,23 @@ impl CommandDialog {
         line: String,
         title: impl Into<SharedString>,
         detail: Option<SharedString>,
-        leading: Leading,
+        provider: String,
         api: DesktopApi,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let parts = (id.into(), owner, title.into(), detail, leading);
+        let parts = (id.into(), owner, title.into(), detail, provider);
         Self::start(parts, machine_spec(home), Some(line), Some(api), window, cx)
     }
 
     #[allow(clippy::type_complexity)]
     fn start(
-        (id, owner, title, detail, leading): (
+        (id, owner, title, detail, provider): (
             SharedString,
             String,
             SharedString,
             Option<SharedString>,
-            Leading,
+            String,
         ),
         spec: ShellSpec,
         line: Option<String>,
@@ -162,7 +155,7 @@ impl CommandDialog {
             id,
             title,
             detail,
-            leading,
+            provider,
             session,
             closed: false,
             listening: false,
@@ -269,18 +262,6 @@ impl CommandDialog {
         cx.emit(CommandDialogEvent::Closed);
         cx.notify();
     }
-
-    fn leading(&self, cx: &Context<Self>) -> AnyElement {
-        match &self.leading {
-            Leading::Dot(color) => div()
-                .flex_none()
-                .size(px(8.0))
-                .rounded_full()
-                .bg(color.unwrap_or(cx.theme().colors.foreground))
-                .into_any_element(),
-            Leading::Provider(id) => ProviderIcon::new(id).size(14.0).into_any_element(),
-        }
-    }
 }
 
 impl Render for CommandDialog {
@@ -328,7 +309,7 @@ impl Render for CommandDialog {
                                 .text_size(px(12.0))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(colors.foreground)
-                                .child(self.leading(cx))
+                                .child(ProviderIcon::new(&self.provider).size(14.0))
                                 .child(self.title.clone())
                                 .children(self.detail.clone().map(|detail| {
                                     div()
@@ -392,7 +373,7 @@ mod tests {
                 "false".into(),
                 "Teste",
                 None,
-                Leading::Dot(None),
+                "codex".into(),
                 None,
                 window,
                 cx,

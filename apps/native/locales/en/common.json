@@ -3378,7 +3378,7 @@
         "aiMemory": "memory ai-memory history continuity sidecar",
         "integrations": "mcp connectors servers tools credentials clickup linear notion github sentry",
         "computerUse": "computer use apps screen recording accessibility permissions",
-        "account": "github gitlab login authentication coderabbit accounts",
+        "account": "github gitlab login authentication accounts",
         "connections": "phone tablet remote pairing devices",
         "git": "automation tasks scripts merge push repository workspace",
         "languages": "lsp languages server typescript rust python go errors definition completion rust-analyzer vtsls pyright gopls",
@@ -3445,8 +3445,8 @@
         "description": "Local UX signals and preview options."
       },
       "account": {
-        "label": "Account",
-        "description": "GitHub, GitLab, and local in-app authentication."
+        "label": "Code accounts",
+        "description": "DCC picks, for each project, the account that has access to it."
       },
       "voice": {
         "label": "Voice",
@@ -4400,27 +4400,12 @@
       }
     },
     "account": {
-      "title": "Forge accounts",
-      "hint": "Manage local authentication with GitHub CLI and GitLab CLI without leaving the app.",
-      "sectionBadge": "Embedded login",
-      "cardTitle": "Connect GitHub or GitLab",
-      "cardHint": "Open an embedded terminal to authenticate with `gh auth login` or `glab auth login` inside DCC.",
       "readyBadge": "Connected",
       "notReadyBadge": "Disconnected",
       "checking": "Checking…",
       "connect": "Connect in app",
-      "refresh": "Re-check",
       "switchAccount": "Switch account",
-      "accountLabel": "Active account in DCC",
-      "hostLabel": "Host",
-      "githubHint": "Use `github.com` or your GitHub Enterprise hostname.",
-      "gitlabHint": "Use `gitlab.com` or your self-hosted GitLab hostname.",
-      "knownHosts": "Detected authenticated hosts: {{hosts}}",
-      "accountsConnected": "{{count}} accounts: {{logins}}",
-      "repoNotBound": "No {{provider}} account is bound to this repository yet.",
-      "repoBindingExpired": "The @{{login}} account bound to this repository is no longer authenticated in the {{provider}} CLI.",
-      "loadingError": "Could not verify the {{provider}} CLI.",
-      "command": "Suggested command: `{{command}}`"
+      "accountLabel": "Active account in DCC"
     },
     "codeRabbit": {
       "title": "CodeRabbit CLI",

@@ -91,9 +91,18 @@ fn the_sheet_lists_what_is_left_and_entrar_signs_in_there(cx: &mut TestAppContex
             .to_string(),
         ),
         (
-            "/api/v1/machines/m1/proxy/api/v1/machine/github",
+            "/api/v1/machine/code-accounts",
             200,
-            json!({ "installed": true, "signedIn": true, "user": "wharley" }).to_string(),
+            json!({ "accounts": [], "hosts": [
+                { "provider": "github", "host": "github.com", "projects": 2 }] })
+            .to_string(),
+        ),
+        (
+            "/api/v1/machines/m1/proxy/api/v1/machine/code-accounts",
+            200,
+            json!({ "accounts": [{ "provider": "github", "host": "github.com",
+                "login": "ana", "state": "connected" }], "hosts": [] })
+            .to_string(),
         ),
         (
             "/api/v1/machines/m1/proxy/api/v1/machine/sign-in",
@@ -131,7 +140,7 @@ fn the_sheet_lists_what_is_left_and_entrar_signs_in_there(cx: &mut TestAppContex
     click(cx, "machine-ready-continue");
     assert!(cx.debug_bounds("machine-ready").is_some());
     assert!(cx.debug_bounds("machine-ready-row-grok").is_some());
-    assert!(cx.debug_bounds("machine-ready-row-github").is_some());
+    assert!(cx.debug_bounds("machine-ready-row-github.com").is_some());
 
     // The audio's row: one click downloads it there, and it counts.
     assert!(cx.debug_bounds("machine-ready-audio-row").is_some());

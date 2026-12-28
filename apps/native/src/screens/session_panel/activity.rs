@@ -169,7 +169,7 @@ impl SessionPanel {
                     .children(tabs),
             )
             .child(content)
-            .children(self.connect_dialog(cx))
+            .children(self.connect_dialog())
             .into_any_element()
     }
 

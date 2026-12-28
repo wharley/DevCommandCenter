@@ -89,7 +89,9 @@ impl Shell {
             SettingsEvent::OpenShortcuts => self.shortcuts_open = true,
             SettingsEvent::DefaultPick(pick) => {
                 let composer = self.conversation.read(cx).composer.clone();
-                composer.update(cx, |composer, cx| composer.set_default_pick(pick.clone(), cx));
+                composer.update(cx, |composer, cx| {
+                    composer.set_default_pick(pick.clone(), cx)
+                });
             }
             SettingsEvent::ProvidersChanged => {
                 let composer = self.conversation.read(cx).composer.clone();
@@ -108,9 +110,25 @@ impl Shell {
             SettingsEvent::ConnectorsOnMachine(machine) => {
                 let machine = machine.clone();
                 cx.defer_in(window, move |shell, window, cx| {
-                    shell.open_place(crate::screens::settings::SectionId::Integrations, window, cx);
+                    shell.open_place(
+                        crate::screens::settings::SectionId::Integrations,
+                        window,
+                        cx,
+                    );
                     if let Some((_, page, _)) = &shell.place {
                         page.update(cx, |page, cx| page.set_connectors_place(Some(machine), cx));
+                    }
+                });
+            }
+            SettingsEvent::CodeAccountsOnMachine(machine) => {
+                let machine = machine.clone();
+                cx.defer_in(window, move |shell, window, cx| {
+                    let section = Some(crate::screens::settings::SectionId::Account);
+                    shell.open_settings(section, window, cx);
+                    if let Some((settings, _)) = &shell.settings {
+                        settings.update(cx, |settings, cx| {
+                            settings.set_code_accounts_place(Some(machine), cx)
+                        });
                     }
                 });
             }

@@ -10,7 +10,7 @@ use crate::data::tasks::Project;
 use crate::test_support::fake_desktop;
 use crate::theme::{Theme, ThemePreference};
 
-fn project(id: &str, name: &str) -> Project {
+pub(super) fn project(id: &str, name: &str) -> Project {
     Project {
         id: format!("/code/{id}"),
         root_path: format!("/code/{id}"),
@@ -288,6 +288,13 @@ fn a_project_only_this_mac_has_is_cloned_on_the_machine(cx: &mut TestAppContext)
         (200, there),
         (200, here),
         (200, r#"{"ok":true}"#.into()),
+        // No account there has it; asked again, one does.
+        (
+            200,
+            r#"{"clones":false,"provider":"github","host":"github.com","logins":["ana"],"reaches":true}"#
+                .into(),
+        ),
+        (200, r#"{"clones":true,"login":"ana-acme"}"#.into()),
         (200, CREATED.into()),
     ]);
     let (view, cx) = open(cx);
@@ -302,11 +309,21 @@ fn a_project_only_this_mac_has_is_cloned_on_the_machine(cx: &mut TestAppContext)
     let offered = view.read_with(cx, |view, _| view.clonable.clone());
     assert_eq!(offered.len(), 1);
     assert_eq!(offered[0].project.project_id, "p-crm");
-    view.update(cx, |view, cx| view.clone_on_machine(&offered[0], cx));
+    view.update(cx, |view, cx| view.pick_to_clone(&offered[0], cx));
     cx.run_until_parked();
+    // It stops there, and says what to do.
+    assert!(cx.debug_bounds("new-task-clone-line").is_some());
+    assert!(cx.debug_bounds("new-task-clone-enter").is_some());
+    view.update(cx, |view, cx| view.pick_to_clone(&offered[0], cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("new-task-clone-line").is_none());
     let requests = server.join().unwrap();
-    assert_eq!(requests[5].0, "POST /api/v1/machines/m-1/tasks/clone");
-    let body: serde_json::Value = serde_json::from_str(&requests[5].1).unwrap();
+    assert_eq!(
+        requests[5].0,
+        "POST /api/v1/machines/m-1/tasks/clone/account"
+    );
+    assert_eq!(requests[7].0, "POST /api/v1/machines/m-1/tasks/clone");
+    let body: serde_json::Value = serde_json::from_str(&requests[7].1).unwrap();
     assert_eq!(
         body,
         serde_json::json!({

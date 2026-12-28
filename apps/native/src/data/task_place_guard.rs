@@ -58,6 +58,7 @@ const THIS_MACS: &[(&str, &[&str])] = &[
         "this Mac's projects, and where a new task starts",
         &[
             "data/notes.rs",
+            "screens/new_task/clone_account.rs",
             "screens/new_task/mod.rs",
             "screens/open_project/mod.rs",
             "screens/open_project/sources.rs",
