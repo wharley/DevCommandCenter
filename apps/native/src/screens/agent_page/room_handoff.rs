@@ -2,10 +2,18 @@
 //! that names a teammate ("@Pesquisador pode comparar as filas?",
 //! `dcc_core::domain::team_room::handoff`); under that answer the room asks
 //! the person "Passar a vez" or "Ignorar". Only the person's click sends it,
-//! to the teammate's own conversation, with what the first agent said, so
-//! nothing chains on its own. The passed message shows as one line.
+//! to the teammate's own conversation, with what the first agent said. A
+//! pass DCC makes itself (`agent_chain`) takes a few seconds: meanwhile the
+//! bar does not ask, and it asks only if that pass did not go. The passed
+//! message shows as one line.
 
+use std::time::Duration;
+
+use dcc_core::domain::agent_chain::next_step;
+use dcc_core::domain::agent_guide::GUIDE_PRESET;
+use dcc_core::domain::session::SessionEventKind;
 use dcc_core::domain::team_room::{Teammate, handoff, handoff_prompt};
+use dcc_tauri::agent_pass_claims::{PassedBy, claim, release};
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
 
 use super::room::TeamRoom;
@@ -17,7 +25,66 @@ use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
 use crate::ui::{Button, ButtonSize, ButtonVariant};
 
+/// How long DCC's own pass may take before the person is asked.
+const OWN_PASS: Duration = Duration::from_secs(60);
+
+/// Whether an answer given at `at` is recent enough for DCC to be passing
+/// it. The clock may be a machine's, a little ahead of this one.
+fn just_answered(at: &str, now: chrono::DateTime<chrono::Utc>) -> bool {
+    chrono::DateTime::parse_from_rfc3339(at).is_ok_and(|at| {
+        (now - at.with_timezone(&chrono::Utc)).num_seconds().abs() < OWN_PASS.as_secs() as i64
+    })
+}
+
 impl TeamRoom {
+    /// Whether DCC passes `line` (an answer of `author`) to `to` itself, by
+    /// the chain's own rule.
+    fn passes_itself(&self, line: &RoomLine, author: &AgentRecord, to: &AgentRecord) -> bool {
+        let prompt = self
+            .feeds
+            .iter()
+            .find(|feed| feed.session_id == line.session_id)
+            .and_then(|feed| {
+                feed.events.iter().find_map(|event| match &event.kind {
+                    SessionEventKind::TurnStarted {
+                        turn_id, prompt, ..
+                    } if line.key == format!("{}:{}", line.session_id, turn_id.0) => {
+                        Some(prompt.as_str())
+                    }
+                    _ => None,
+                })
+            })
+            .unwrap_or_default();
+        // The Coordinator may call every teammate but the Reviewer.
+        let all = [to.id.clone()];
+        let may_call: &[String] = match author.preset.as_deref() {
+            Some(GUIDE_PRESET) => &all,
+            _ => &author.may_call,
+        };
+        next_step(prompt, may_call, &to.id, to.preset.as_deref()).is_some()
+    }
+
+    /// Looks again once DCC's own pass had its time, so the question shows
+    /// if the pass did not go.
+    pub(super) fn look_again_for_passes(&self, cx: &mut Context<Self>) {
+        let now = chrono::Utc::now();
+        let recent = self
+            .feeds
+            .iter()
+            .filter_map(|feed| feed.lines.last())
+            .any(|line| line.text.contains('@') && just_answered(&line.at, now));
+        if !recent {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(OWN_PASS + Duration::from_secs(1))
+                .await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+    }
+
     /// The teammate `line` (an agent's answer) suggests, and its request.
     pub(crate) fn suggested(
         &self,
@@ -44,7 +111,21 @@ impl TeamRoom {
             return;
         };
         let prompt = handoff_prompt(from, &to.name, &request, &line.text);
-        if self.deliver(to, prompt, None, cx) {
+        let sent = if self.is_here() {
+            // DCC may be passing it at this moment (`agent_pass_claims`).
+            if !claim(&line.key, PassedBy::Person) {
+                cx.notify();
+                return;
+            }
+            let sent = self.deliver(to, prompt, None, cx);
+            if !sent {
+                release(&line.key);
+            }
+            sent
+        } else {
+            self.pass_on_machine(to, prompt, line.key.clone(), cx)
+        };
+        if sent {
             self.handoffs.set(&line.key, Handled::Passed);
             cx.notify();
         }
@@ -103,6 +184,12 @@ impl TeamRoom {
                 bar.child(cx.t_with("agents.room.handoff.passed", &args))
                     .into_any_element(),
             ),
+            // On its way: no question meanwhile.
+            None if just_answered(&line.at, chrono::Utc::now())
+                && self.passes_itself(line, author, &to) =>
+            {
+                None
+            }
             None => {
                 let (pass_line, ignore_key) = (line.clone(), line.key.clone());
                 let from = author.name.clone();

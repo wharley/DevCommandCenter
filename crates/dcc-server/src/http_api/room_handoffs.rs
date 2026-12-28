@@ -13,6 +13,7 @@ use dcc_core::domain::agent_chain::passed_answer;
 use dcc_core::domain::team_room::{handoff, handoff_prompt, RouteReason, Teammate};
 use dcc_core::domain::team_room_lines::{RoomLine, Speaker};
 use dcc_infra::db::SqliteSessionRepo;
+use dcc_tauri::agent_pass_claims::{claim, claimed_by, release, taken_by_dcc, PassedBy};
 
 use super::mobile_room_send::{deliver, destination_of, sent_json, Destination};
 use super::room_feed::{read_team, room_lines};
@@ -55,11 +56,15 @@ pub(super) fn save(app_data: &Path, key: &str, handled: Handled) -> Result<(), S
     std::fs::write(app_data.join(FILE), bytes).map_err(|error| error.to_string())
 }
 
-/// What moves the room's lines when the person acts on a suggestion.
+/// What moves the room's lines when the person acts on a suggestion, or
+/// DCC takes one to pass itself, or gives it back.
 pub(super) fn digest(map: &HandledMap, digest: &mut Sha256) {
     for (key, (handled, _)) in map {
         digest.update(key.as_bytes());
         digest.update([*handled as u8]);
+    }
+    for key in taken_by_dcc() {
+        digest.update(key.as_bytes());
     }
 }
 
@@ -84,9 +89,16 @@ pub(super) fn suggestion<'a>(
     Some((agent, request))
 }
 
+/// Whether a teammate's conversation already has the answer `key`.
+fn passed_by_dcc(key: &str, lines: &[RoomLine]) -> bool {
+    lines
+        .iter()
+        .any(|line| line.speaker == Speaker::Person && passed_answer(&line.text) == Some(key))
+}
+
 /// `{to, toName, request, state}` under an answer that suggests a teammate:
-/// `pending` (the bar asks), `passed` or `auto` (DCC passed it itself);
-/// nothing once ignored.
+/// `pending` (the bar asks), `passed` or `auto` (DCC passed it itself, or
+/// is passing it now); nothing once ignored.
 pub(super) fn handoff_json(
     line: &RoomLine,
     agents: &[ResidentAgent],
@@ -94,9 +106,7 @@ pub(super) fn handoff_json(
     lines: &[RoomLine],
 ) -> Option<Value> {
     let (to, request) = suggestion(line, agents)?;
-    let auto = lines.iter().any(|other| {
-        other.speaker == Speaker::Person && passed_answer(&other.text) == Some(line.key.as_str())
-    });
+    let auto = claimed_by(&line.key) == Some(PassedBy::Dcc) || passed_by_dcc(&line.key, lines);
     let state = match (auto, handled.get(&line.key).map(|(handled, _)| *handled)) {
         (true, _) => "auto",
         (false, Some(Handled::Ignored)) => return None,
@@ -119,14 +129,18 @@ pub(super) struct HandoffBody {
     action: String,
 }
 
-/// Where the suggestion of the answer `key` goes, and its message.
-fn passing(
-    db_path: &Path,
-    key: &str,
-) -> Result<Result<(Destination, String), HttpApiError>, String> {
+/// Where the suggestion of the answer `key` goes, and its message; `None`
+/// when it already went.
+type Passing = Result<Option<(Destination, String)>, HttpApiError>;
+
+fn passing(db_path: &Path, app_data: &Path, key: &str) -> Result<Passing, String> {
     let repo = SqliteSessionRepo::open_read_only(db_path).map_err(|error| error.to_string())?;
     let team = read_team(&repo)?;
     let lines = room_lines(&repo, &team.homes())?;
+    let handled = load(app_data).get(key).map(|(handled, _)| *handled);
+    if handled == Some(Handled::Passed) || passed_by_dcc(key, &lines) {
+        return Ok(Ok(None));
+    }
     let found = lines.iter().find(|line| line.key == key).and_then(|line| {
         let (to, request) = suggestion(line, &team.agents)?;
         let from = team.agents.iter().find(|agent| agent.id == line.agent_id)?;
@@ -143,16 +157,18 @@ fn passing(
         )));
     };
     let session = team.conversation(&to.id);
-    Ok(Ok((
+    Ok(Ok(Some((
         destination_of(&team, to, RouteReason::Mention, session),
         prompt,
-    )))
+    ))))
 }
 
 /// `POST /api/v1/mobile/room/handoff`: `{key, action}` — `pass` sends the
 /// suggestion to the teammate's own conversation
 /// (started the first time, queued while it works) with what the first
-/// agent said; `ignore` only keeps the choice.
+/// agent said; `ignore` only keeps the choice. An answer goes once: passing
+/// one that went, or that DCC is passing now, sends nothing and says
+/// `{alreadyPassed: true}`.
 pub(super) async fn act(
     State(config): State<Arc<RwLock<HttpConfig>>>,
     State(backend): State<Arc<HttpBackend>>,
@@ -170,21 +186,45 @@ pub(super) async fn act(
             Ok(Json(json!({ "ignored": true })))
         }
         "pass" => {
-            let (to, prompt) = {
-                let key = key.clone();
-                tokio::task::spawn_blocking(move || passing(&db_path, &key))
-                    .await
-                    .map_err(|error| HttpApiError::internal(error.to_string()))?
-                    .map_err(HttpApiError::internal)??
-            };
-            let delivered = deliver(config, &backend, &to, &prompt, None).await?;
-            save(&app_data, &key, Handled::Passed).map_err(HttpApiError::internal)?;
-            Ok(Json(sent_json(&to, &delivered)))
+            if !claim(&key, PassedBy::Person) {
+                return Ok(Json(json!({ "alreadyPassed": true })));
+            }
+            let sent = pass(config, &backend, db_path, &app_data, &key).await;
+            // It did not go: the person may try again.
+            if sent.is_err() {
+                release(&key);
+            }
+            sent.map(Json)
         }
         other => Err(HttpApiError::bad_request(format!(
             "unknown handoff action {other}"
         ))),
     }
+}
+
+async fn pass(
+    config: Arc<RwLock<HttpConfig>>,
+    backend: &Arc<HttpBackend>,
+    db_path: std::path::PathBuf,
+    app_data: &Path,
+    key: &str,
+) -> Result<Value, HttpApiError> {
+    let found = {
+        let (app_data, key) = (app_data.to_path_buf(), key.to_string());
+        tokio::task::spawn_blocking(move || passing(&db_path, &app_data, &key))
+            .await
+            .map_err(|error| HttpApiError::internal(error.to_string()))?
+            .map_err(HttpApiError::internal)??
+    };
+    let Some((to, prompt)) = found else {
+        return Ok(json!({ "alreadyPassed": true }));
+    };
+    let delivered = deliver(config, backend, &to, &prompt, None).await?;
+    // Sent: failing to keep the mark must not let it go again.
+    if let Err(error) = save(app_data, key, Handled::Passed) {
+        eprintln!("[DCC] room handoffs: {error}");
+    }
+    Ok(sent_json(&to, &delivered))
 }
 
 #[cfg(test)]
@@ -245,6 +285,27 @@ mod tests {
             handoff_json(&answer, &agents, &HandledMap::new(), &lines).unwrap()["state"],
             "auto"
         );
+        // Taken by DCC and not there yet: no button meanwhile; a pass that
+        // did not go gives it back.
+        let lines = vec![RoomLine {
+            key: "claimed:t1".into(),
+            ..answer.clone()
+        }];
+        let state = || {
+            handoff_json(&lines[0], &agents, &HandledMap::new(), &lines).unwrap()["state"].clone()
+        };
+        let room = || {
+            let mut one = Sha256::new();
+            digest(&HandledMap::new(), &mut one);
+            one.finalize()
+        };
+        let before = room();
+        assert_eq!(state(), "pending");
+        assert!(claim("claimed:t1", PassedBy::Dcc));
+        assert_eq!(state(), "auto");
+        assert_ne!(room(), before);
+        release("claimed:t1");
+        assert_eq!(state(), "pending");
         // Naming itself, or the person's own words, suggests nothing.
         let own = said("s:t2", "dev", Speaker::Agent, "@Agente dev faço depois");
         assert!(handoff_json(&own, &agents, &HandledMap::new(), &[]).is_none());

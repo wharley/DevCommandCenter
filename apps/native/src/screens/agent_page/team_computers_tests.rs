@@ -205,6 +205,36 @@ fn a_message_goes_to_the_machine_under_the_agents_own_id(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn a_turn_is_passed_by_the_machine_once(cx: &mut TestAppContext) {
+    let (page, cx) = page_with(vec![guide(GUIDE, "Coordenador", AgentState::Idle)], cx);
+    let there = vec![guide(THERE, "Coordenador", AgentState::Idle)];
+    feed(&page, team(Reach::Online, Some(there)), cx);
+    click("team-computer-1", cx);
+    let (port, desktop) = fake_desktop_routes(vec![(
+        "/api/v1/machines/vps/proxy/api/v1/mobile/room/handoff",
+        200,
+        r#"{"alreadyPassed":true}"#.into(),
+    )]);
+    let room = page.read_with(cx, |page, _| page.room.as_ref().unwrap().0.clone());
+    room.update(cx, |room, cx| {
+        room.api = Some(DesktopApi::new(port, "k").on_machine(VPS));
+        let to = guide(THERE, "Coordenador", AgentState::Idle);
+        assert!(room.pass_on_machine(to, "↪ passa".into(), "s-vps:t-1".into(), cx));
+        assert_eq!(room.pending.len(), 1);
+    });
+    assert!(desktop_done(&desktop, || cx.run_until_parked()));
+    let requests = desktop.join().unwrap();
+    let body: serde_json::Value = serde_json::from_str(&requests[0].1).unwrap();
+    assert_eq!(
+        body,
+        serde_json::json!({ "key": "s-vps:t-1", "action": "pass" })
+    );
+    cx.run_until_parked();
+    // DCC had passed it there: nothing waits here for a second one.
+    room.read_with(cx, |room, _| assert!(room.pending.is_empty()));
+}
+
+#[gpui::test]
 fn a_machine_away_keeps_its_last_reading_and_no_field(cx: &mut TestAppContext) {
     let (page, cx) = page_with(vec![guide(GUIDE, "Coordenador", AgentState::Idle)], cx);
     let there = || Some(vec![guide(THERE, "Coordenador", AgentState::NeedsYou)]);

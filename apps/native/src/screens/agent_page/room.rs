@@ -369,6 +369,7 @@ impl TeamRoom {
                     room.refresh_proposed(cx);
                 }
                 room.take(read);
+                room.look_again_for_passes(cx);
                 cx.notify();
                 // It may have changed again meanwhile; what a machine did
                 // not answer waits for the next change of the lists.

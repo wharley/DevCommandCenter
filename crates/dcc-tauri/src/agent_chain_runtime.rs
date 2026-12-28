@@ -13,8 +13,7 @@
 //! close it with the person. When that agent opened a task for it, the
 //! return waits for the task to end (`agent_chain_tasks`).
 
-use std::collections::{HashMap, HashSet};
-use std::sync::{Mutex, OnceLock};
+use std::collections::HashMap;
 
 use dcc_core::application::SendTurnInput;
 use dcc_core::domain::agent::ReviewerPresetText;
@@ -33,14 +32,8 @@ use dcc_core::domain::team_room_lines::lines_of;
 use dcc_core::domain::timeline::project_session;
 use dcc_core::ports::SessionEventRepo;
 
+use crate::agent_pass_claims::{claim, release, PassedBy};
 use crate::state::SessionCommandState;
-
-/// The answers already passed in this run, so a turn's end seen twice
-/// passes once.
-fn passed() -> &'static Mutex<HashSet<String>> {
-    static PASSED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-    PASSED.get_or_init(|| Mutex::new(HashSet::new()))
-}
 
 /// After a turn of `session_id` ended: the pass, when one is due.
 pub async fn after_agent_turn(state: &SessionCommandState, session_id: &SessionId) {
@@ -141,20 +134,23 @@ async fn pass_if_allowed(
         };
         return return_if_owed(state, session_id, &agent, pass, &answer, &key, &team).await;
     }
-    if !passed()
-        .lock()
-        .map_err(|error| error.to_string())?
-        .insert(key.clone())
-    {
+    // Once: a turn's end may be seen twice, and the person may have passed it.
+    if !claim(&key, PassedBy::Dcc) {
         return Ok(());
     }
     let names: Vec<&str> = handed.iter().map(|(mate, _, _)| mate.name).collect();
+    let mut went = false;
     for (mate, request, step) in &handed {
         let others: Vec<&str> = names.iter().copied().filter(|name| name != &mate.name).collect();
         // One that cannot be passed does not keep the others from going.
-        if let Err(error) = pass_one(state, session_id, &team, mate, request, *step, &agent.name, &answer, &key, &prompt, &others).await {
-            eprintln!("[DCC] agent chain: pass to {}: {error}", mate.name);
+        match pass_one(state, session_id, &team, mate, request, *step, &agent.name, &answer, &key, &prompt, &others).await {
+            Ok(()) => went = true,
+            Err(error) => eprintln!("[DCC] agent chain: pass to {}: {error}", mate.name),
         }
+    }
+    // None went: the person may pass it.
+    if !went {
+        release(&key);
     }
     Ok(())
 }
@@ -286,11 +282,7 @@ async fn return_if_owed(
         Some(group) => format!("return:together:{group}"),
         None => format!("return:{key}"),
     };
-    if !passed()
-        .lock()
-        .map_err(|error| error.to_string())?
-        .insert(once)
-    {
+    if !claim(&once, PassedBy::Dcc) {
         return Ok(());
     }
     let (from, answer) = if others.is_empty() {

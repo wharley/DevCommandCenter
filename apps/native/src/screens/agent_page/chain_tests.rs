@@ -115,6 +115,33 @@ fn a_pass_dcc_made_shows_as_done_and_the_editor_offers_teammates(cx: &mut TestAp
     );
     assert!(cx.debug_bounds("room-passed-1").is_some());
 
+    // An answer just given, for a teammate it calls itself: DCC's pass is on
+    // its way and nothing is asked. One that did not go, or one for a
+    // teammate the person decides on, asks.
+    let show = |at: String, text: &str, cx: &mut gpui::VisualTestContext| {
+        page.update(cx, |page, cx| {
+            let room = page.room.as_ref().unwrap().0.clone();
+            room.update(cx, |room, cx| {
+                let mut support = HomeFeed::new("sup", "s-sup");
+                support.lines = vec![line("s-sup:t-2", "sup", "s-sup", Speaker::Agent, text, &at)];
+                room.feeds.clear();
+                room.take(vec![support]);
+                cx.notify();
+            });
+        });
+        cx.run_until_parked();
+        cx.debug_bounds("room-handoff-pass-0").is_some()
+    };
+    let now = chrono::Utc::now();
+    let before = (now - chrono::Duration::minutes(2)).to_rfc3339();
+    assert!(!show(
+        now.to_rfc3339(),
+        "Achei.\n\n@Dev corrige o campo X",
+        cx
+    ));
+    assert!(show(before, "Achei.\n\n@Dev corrige o campo X", cx));
+    assert!(show(now.to_rfc3339(), "Achei.\n\n@Revisor olha isso", cx));
+
     // The editor offers Dev to call by itself, not the Reviewer.
     page.update_in(cx, |page, window, cx| {
         page.open_sheet("sup".into(), window, cx);

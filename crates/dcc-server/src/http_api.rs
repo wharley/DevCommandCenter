@@ -7936,6 +7936,17 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::CONFLICT, "{refused}");
         assert!(refused.to_string().contains("roomNoHandoff"), "{refused}");
+        // One DCC is passing itself is not sent again.
+        use dcc_tauri::agent_pass_claims::{claim, PassedBy};
+        assert!(claim("handoff-api:t", PassedBy::Dcc));
+        let (status, already) = post_json(
+            &fixture.app,
+            "/api/v1/mobile/room/handoff",
+            json!({ "key": "handoff-api:t", "action": "pass" }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{already}");
+        assert_eq!(already["alreadyPassed"], json!(true));
         let (status, ignored) = post_json(
             &fixture.app,
             "/api/v1/mobile/room/handoff",

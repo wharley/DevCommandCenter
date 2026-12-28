@@ -16,6 +16,7 @@ use crate::i18n::Translate;
 use crate::ui::Toaster;
 
 const MESSAGES: &str = "/api/v1/mobile/room/messages";
+const HANDOFF: &str = "/api/v1/mobile/room/handoff";
 
 /// Whether the machine's line is the message `sent` from here: the same
 /// words, its files' folders aside (they are at another place there).
@@ -30,6 +31,31 @@ pub(super) fn same_message(sent: &str, line: &str) -> bool {
 impl TeamRoom {
     pub(super) fn deliver_on_machine(
         &mut self,
+        agent: AgentRecord,
+        text: String,
+        reason: Option<RouteReason>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let body = json!({ "text": text, "agentId": own(&agent.id) });
+        self.post_on_machine((MESSAGES, body), agent, text, reason, cx)
+    }
+
+    /// "Passar a vez" there: the machine passes the answer `key` itself, once
+    /// (`room_handoffs`), with the same message `text`.
+    pub(super) fn pass_on_machine(
+        &mut self,
+        to: AgentRecord,
+        text: String,
+        key: String,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let body = json!({ "key": key, "action": "pass" });
+        self.post_on_machine((HANDOFF, body), to, text, None, cx)
+    }
+
+    fn post_on_machine(
+        &mut self,
+        (path, body): (&'static str, serde_json::Value),
         agent: AgentRecord,
         text: String,
         reason: Option<RouteReason>,
@@ -68,13 +94,12 @@ impl TeamRoom {
         self.sending = true;
         self.list.follow();
         cx.notify();
-        let body = json!({ "text": text, "agentId": own(&agent.id) });
         let machine = self.place.clone();
         cx.spawn(async move |this, cx| {
             let sent = cx
                 .background_executor()
                 .spawn(async move {
-                    let sent = api.post(MESSAGES, &body);
+                    let sent = api.post(path, &body);
                     // The turn that starts shows at once, not at the list's
                     // next look.
                     if let (Ok(_), Some(machine)) = (&sent, machine) {
@@ -86,6 +111,10 @@ impl TeamRoom {
             let _ = this.update(cx, |room, cx| {
                 room.sending = false;
                 match sent {
+                    // It had gone already: that pass is what shows.
+                    Ok(answer) if answer["alreadyPassed"] == true => {
+                        room.pending.retain(|pending| pending.text != text);
+                    }
                     Ok(answer) => {
                         let word = |key: &str| answer.get(key)?.as_str().map(str::to_string);
                         // What the machine did, not what was expected here.
