@@ -239,6 +239,8 @@ fn parse_glab_authenticated_hosts(text: &str) -> Vec<String> {
 fn looks_like_gitlab_unauthenticated(message: &str) -> bool {
     let normalized = message.to_ascii_lowercase();
     normalized.contains("no token found")
+        // Since 1.96: "… has not been authenticated with glab".
+        || normalized.contains("been authenticated with glab")
         || normalized.contains("not logged in")
         || normalized.contains("not logged into")
         || normalized.contains("unauthenticated")
@@ -266,7 +268,7 @@ fn extract_glab_token(text: &str) -> Option<String> {
             if matches!(
                 label,
                 Some("token" | "access token" | "token found" | "access token found")
-            ) {
+            ) || label.is_some_and(|label| label.starts_with("token found in ")) {
                 let token = value.trim();
                 if !token.is_empty() && !token.chars().all(|c| c == '*') {
                     return Some(token.to_string());
@@ -338,17 +340,38 @@ pub fn list_authenticated_hosts(force_refresh: bool) -> Result<Vec<String>, Stri
     AUTHENTICATED_HOSTS.get_or(force_refresh, || read_authenticated_hosts(force_refresh))
 }
 
-fn read_authenticated_hosts(force_refresh: bool) -> Result<Vec<String>, String> {
+/// `glab auth status` for all its hosts. Without `--all`, one that knows it
+/// answers for the default host only.
+pub(super) fn status_of_every_host() -> Result<(bool, String), String> {
     let glab = resolve_cli_binary("glab")?;
-    let output = run_forge_cli_command(&glab, |command| {
-        command.args(["auth", "status"]);
-    })?;
+    let ask = |args: &[&str]| {
+        run_forge_cli_command(&glab, |command| {
+            command.args(args);
+        })
+        .map(|output| {
+            (
+                output.status.success(),
+                format!(
+                    "{}\n{}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                ),
+            )
+        })
+    };
+    let answer = ask(&["auth", "status", "--all"])?;
+    if answer.1.contains("nknown flag: --all") {
+        return ask(&["auth", "status"]);
+    }
+    Ok(answer)
+}
 
-    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-    let combined = format!("{stdout}\n{stderr}");
+fn read_authenticated_hosts(force_refresh: bool) -> Result<Vec<String>, String> {
+    let (ok, combined) = status_of_every_host()?;
 
-    if !output.status.success() {
+    // One host signed out makes the whole answer a failure: the others are
+    // still signed in.
+    if !ok && parse_glab_authenticated_hosts(&combined).is_empty() {
         if looks_like_gitlab_unauthenticated(&combined) {
             return Ok(Vec::new());
         }

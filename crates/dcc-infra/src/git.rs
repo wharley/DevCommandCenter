@@ -12,6 +12,7 @@ use dcc_core::{
     CoreError, Result,
 };
 
+use crate::git_access::GitAccess;
 pub use crate::git_command::{
     configure_git_command, git_command_succeeds, git_output_detail, git_output_err,
     run_git_network_output, run_git_network_output_with_env, run_git_output, run_git_output_owned,
@@ -34,11 +35,18 @@ pub use crate::workspace_setup_plan::{
 };
 
 #[derive(Clone, Debug, Default)]
-pub struct CommandGitOps;
+pub struct CommandGitOps {
+    /// Who a clone signs in as; nobody leaves it to git's own credentials.
+    access: GitAccess,
+}
 
 impl CommandGitOps {
     pub fn new() -> Self {
-        Self
+        Self::default()
+    }
+
+    pub fn with_access(access: GitAccess) -> Self {
+        Self { access }
     }
 }
 
@@ -104,13 +112,24 @@ pub fn is_git_repo(workspace_root: &Path) -> bool {
     .unwrap_or(false)
 }
 
-fn detect_default_branch(repository_url: &str) -> Result<String> {
-    let stdout = run_git_stdout(
-        ["ls-remote", "--symref", repository_url, "HEAD"],
-        None,
+fn detect_default_branch(repository_url: &str, access: &GitAccess) -> Result<String> {
+    let output = crate::process::run_command_with_timeout(
+        "git",
+        |command| {
+            configure_git_command(command);
+            command.args(["ls-remote", "--symref", repository_url, "HEAD"]);
+            command.envs(access.env().iter().map(|(key, value)| (key, value)));
+        },
         GIT_NETWORK_TIMEOUT,
-        "failed to detect default branch",
-    )?;
+    )
+    .map_err(CoreError::Git)?;
+    if !output.status.success() {
+        return Err(CoreError::Git(git_output_detail(
+            &output,
+            "failed to detect default branch",
+        )));
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
     parse_default_branch_from_ls_remote_output(&stdout)
         .ok_or_else(|| CoreError::Git("failed to detect default branch from remote".to_string()))
 }
@@ -365,12 +384,18 @@ impl GitOps for CommandGitOps {
         }
 
         let resolved_branch = if base_branch.is_empty() {
-            detect_default_branch(repository_url)?
+            detect_default_branch(repository_url, &self.access)?
         } else {
             base_branch.to_string()
         };
 
-        if !consult && crate::kept_clone::reuse(destination_path, repository_url, &resolved_branch)
+        if !consult
+            && crate::kept_clone::reuse(
+                destination_path,
+                repository_url,
+                &resolved_branch,
+                &self.access,
+            )
         {
             return Ok(ClonedRepository {
                 path: destination_path.to_string_lossy().to_string(),
@@ -398,9 +423,12 @@ impl GitOps for CommandGitOps {
             clone_args
         };
 
-        if let Err(error) =
-            crate::git_transfer::run_git_transfer(clone_args, None, "git clone failed")
-        {
+        if let Err(error) = crate::git_transfer::run_git_transfer(
+            clone_args,
+            None,
+            &self.access,
+            "git clone failed",
+        ) {
             // A clone that was stopped leaves a `.git` with no commit behind,
             // which the next attempt cannot use; the folder was ours to make.
             if !destination_existed {

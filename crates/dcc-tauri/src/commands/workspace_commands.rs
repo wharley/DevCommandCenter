@@ -6037,10 +6037,12 @@ pub async fn create_workspace_bundle_with_state(
 
 /// "Clonar": clones the repository and starts a task in it, without Tauri
 /// `State` (shared with the HTTP API).
-pub async fn create_workspace_from_url_with_state(
+/// The clone signs in as `access`.
+pub async fn create_workspace_from_url_with_access(
     state: &WorkspaceCommandState,
     app: &AppEvents,
     input: CreateWorkspaceFromUrlInput,
+    access: dcc_infra::git_access::GitAccess,
 ) -> Result<CreateWorkspaceFromUrlOutput, String> {
     // A consultation's folder is removed with it, so it may only be DCC's own.
     if input.consult {
@@ -6059,7 +6061,7 @@ pub async fn create_workspace_from_url_with_state(
         }
     }
     let repo = SqliteWorkspaceRepo::open(&state.db_path).map_err(|error| error.to_string())?;
-    let git = CommandGitOps::new();
+    let git = CommandGitOps::with_access(access);
     let events = app.clone();
 
     let finalized = run_create_workspace_from_url(&repo, &git, &events, input)

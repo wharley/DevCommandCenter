@@ -1249,7 +1249,7 @@ pub struct ConnectorProjection {
 #[derive(Clone)]
 pub struct SessionCommandState {
     app_data_dir: PathBuf,
-    db_path: PathBuf,
+    pub(crate) db_path: PathBuf,
     session_repo: SqliteSessionRepo,
     _event_bus: Arc<dyn EventBus>,
     store: Arc<Mutex<SessionStore>>,
@@ -4848,7 +4848,15 @@ impl SessionCommandState {
             provider.native_rewind_cut().is_some(),
         );
         let native_resume_armed = native_resume_id.is_some();
-        let run_env = self.task_run_env(&session.workspace_id).await;
+        let mut run_env = self.task_run_env(&session.workspace_id).await;
+        run_env.extend(
+            crate::agent_forge_account::env_for_start(
+                &self.db_path,
+                &session.id,
+                &session.workspace_id,
+            )
+            .await,
+        );
         let handle = match provider
             .prepare_session(SessionConfig {
                 workspace_id: session.workspace_id.clone(),
@@ -5427,6 +5435,8 @@ impl SessionCommandState {
                     .delete_provider_native_sessions(&input.session_id, None)?;
             }
         } else {
+            self.drop_binding_of_another_forge_account(transition, &current)
+                .await?;
             self.mark_cold_attach_if_needed(&input.session_id).await?;
         }
         prepare_session_for_turn(self, input).await

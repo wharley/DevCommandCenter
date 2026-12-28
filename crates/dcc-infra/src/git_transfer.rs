@@ -14,7 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::git_command::configure_git_command;
+use crate::{git_access::GitAccess, git_command::configure_git_command};
 
 /// How long a transfer may go without printing anything.
 pub const GIT_TRANSFER_IDLE_TIMEOUT: Duration = Duration::from_secs(120);
@@ -29,6 +29,7 @@ const STDERR_TAIL_BYTES: usize = 64 * 1024;
 pub fn run_git_transfer(
     mut args: Vec<OsString>,
     current_dir: Option<&Path>,
+    access: &GitAccess,
     fallback: &str,
 ) -> Result<(), String> {
     if !args.is_empty() {
@@ -37,6 +38,7 @@ pub fn run_git_transfer(
     let mut command = Command::new("git");
     configure_git_command(&mut command);
     command.args(&args);
+    command.envs(access.env().iter().map(|(key, value)| (key, value)));
     if let Some(dir) = current_dir {
         command.current_dir(dir);
     }

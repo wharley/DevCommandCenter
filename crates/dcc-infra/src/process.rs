@@ -1,6 +1,7 @@
 //! Process adapters shared by the infrastructure and application layers.
 
 use std::ffi::OsStr;
+use std::io::Write;
 use std::process::{Command, Output, Stdio};
 use std::sync::mpsc;
 use std::thread;
@@ -18,11 +19,41 @@ pub fn run_command_with_timeout<F>(
 where
     F: FnOnce(&mut Command),
 {
+    run(program, configure, None, timeout)
+}
+
+/// The same, with `input` typed into it: what must not show in the command
+/// line, such as a token.
+pub fn run_command_with_input<F>(
+    program: impl AsRef<OsStr>,
+    configure: F,
+    input: &str,
+    timeout: Duration,
+) -> Result<Output, String>
+where
+    F: FnOnce(&mut Command),
+{
+    run(program, configure, Some(input.as_bytes().to_vec()), timeout)
+}
+
+fn run<F>(
+    program: impl AsRef<OsStr>,
+    configure: F,
+    input: Option<Vec<u8>>,
+    timeout: Duration,
+) -> Result<Output, String>
+where
+    F: FnOnce(&mut Command),
+{
     let program = program.as_ref();
     let program_name = program.to_string_lossy().into_owned();
     let mut command = Command::new(program);
     configure(&mut command);
-    command.stdin(Stdio::null());
+    command.stdin(if input.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    });
     command.stdout(Stdio::piped());
     command.stderr(Stdio::piped());
 
@@ -32,10 +63,16 @@ where
         command.process_group(0);
     }
 
-    let child = command
+    let mut child = command
         .spawn()
         .map_err(|error| format!("failed to start `{program_name}`: {error}"))?;
     let child_pid = child.id();
+    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        // Dropped at the end, so the command sees the end of the input.
+        thread::spawn(move || {
+            let _ = stdin.write_all(&input);
+        });
+    }
     let (sender, receiver) = mpsc::channel();
 
     let waiter = thread::spawn(move || {
@@ -82,6 +119,13 @@ fn terminate_process_group(pid: u32) {
 mod tests {
     use super::*;
     use std::time::Instant;
+
+    #[test]
+    fn what_is_typed_reaches_the_command_and_ends() {
+        let output =
+            run_command_with_input("/bin/cat", |_| {}, "segredo", Duration::from_secs(5)).unwrap();
+        assert_eq!(output.stdout, b"segredo");
+    }
 
     #[test]
     fn terminates_a_command_that_exceeds_the_timeout() {

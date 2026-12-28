@@ -1,4 +1,9 @@
+pub mod account_sign_in;
 pub mod accounts;
+pub mod agent_account;
+pub mod clone_access;
+pub mod cli_copy;
+pub mod code_accounts;
 pub mod context;
 pub mod detect;
 pub mod github;
@@ -12,6 +17,7 @@ pub mod github_read;
 pub mod github_read_run;
 pub mod github_shipped;
 pub mod gitlab;
+pub mod https_remote;
 pub mod provider;
 pub mod remote;
 
@@ -21,9 +27,26 @@ use std::process::Command;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+use dcc_core::domain::forge::ForgeCliProvider;
+
 use crate::process::run_command_with_timeout;
 
 pub const FORGE_CLI_COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
+
+pub fn provider_id(provider: ForgeCliProvider) -> &'static str {
+    match provider {
+        ForgeCliProvider::Github => "github",
+        ForgeCliProvider::Gitlab => "gitlab",
+    }
+}
+
+pub fn provider_of_id(id: &str) -> Option<ForgeCliProvider> {
+    match id {
+        "github" => Some(ForgeCliProvider::Github),
+        "gitlab" => Some(ForgeCliProvider::Gitlab),
+        _ => None,
+    }
+}
 
 pub fn run_forge_cli_command<F>(
     program: &std::path::Path,
@@ -92,7 +115,18 @@ pub fn resolve_cli_binary(program: &str) -> Result<PathBuf, String> {
     Ok(found)
 }
 
+/// After DCC installs one: the next use looks for it again.
+pub fn forget_cli_binary(program: &str) {
+    if let Ok(mut resolved) = RESOLVED.lock() {
+        resolved.remove(program);
+    }
+}
+
 fn find_cli_binary(program: &str) -> Result<PathBuf, String> {
+    // DCC's own copy is there only when the computer's was missing or old.
+    if let Some(own) = cli_copy::installed(program) {
+        return Ok(own);
+    }
     let candidates = [
         PathBuf::from(program),
         PathBuf::from(format!("/opt/homebrew/bin/{program}")),

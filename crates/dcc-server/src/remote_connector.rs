@@ -1380,6 +1380,10 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
         && (client == ClientKind::Desktop || route != "/api/v1/machine/cli-upkeep")
         // Signing this machine's CLIs in is the paired desktop's "Entrar".
         && (client == ClientKind::Desktop || !route.starts_with("/api/v1/machine/sign-in"))
+        // This machine's code accounts, and the tokens a paired desktop
+        // brings, are never the phone's.
+        && (client == ClientKind::Desktop
+            || !route.starts_with("/api/v1/machine/code-accounts"))
         // What a machine keeps on (commands, AWS access) is the paired
         // desktop's "Sempre ligados".
         && (client == ClientKind::Desktop || !route.starts_with("/api/v1/machine/always-on"))
@@ -2002,6 +2006,8 @@ mod tests {
             "/api/v1/machine/alerts/handled",
             "/api/v1/machine/sign-in",
             "/api/v1/machine/sign-in/abc/code",
+            "/api/v1/machine/code-accounts",
+            "/api/v1/machine/code-accounts/token",
             "/api/v1/machine/always-on",
             "/api/v1/machine/always-on/abc/output",
             "/api/v1/machine/uploads",

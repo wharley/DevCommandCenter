@@ -58,19 +58,33 @@ pub(super) fn auth_status(gh: &Path, host: Option<&str>) -> Result<AuthAnswer, S
     let mut answer = ask(false)?;
     let hosts = hosts_in_text(&answer.said);
     // It fails as a whole when one of several accounts does.
-    answer.ok |= !hosts.is_empty();
+    answer.ok |= hosts
+        .values()
+        .flatten()
+        .any(|account| account["state"] == "success");
     answer.hosts = json!({ "hosts": hosts }).to_string();
     Ok(answer)
 }
 
-/// The accounts that are signed in, out of the text people read (Orca's
-/// `parseAuthStatus`): "Logged in to HOST account NAME (…)", "… as NAME (…)"
-/// before 2.40, then "Active account: true".
+/// The accounts out of the text people read (Orca's `parseAuthStatus`):
+/// "Logged in to HOST account NAME (…)", "… as NAME (…)" before 2.40, then
+/// "Active account: true"; "Failed to log in to HOST account NAME" is one
+/// whose login no longer works, "Timeout trying to log in to" is the network.
 fn hosts_in_text(text: &str) -> HashMap<String, Vec<Value>> {
     let mut hosts: HashMap<String, Vec<Value>> = HashMap::new();
     let mut current: Option<String> = None;
     for line in text.lines() {
-        if let Some((_, rest)) = line.split_once("Logged in to ") {
+        let said = ["Logged in to ", " log in to "]
+            .iter()
+            .find_map(|words| line.split_once(words));
+        if let Some((before, rest)) = said {
+            let state = if before.contains("Timeout") {
+                "timeout"
+            } else if before.contains("Failed to") {
+                "error"
+            } else {
+                "success"
+            };
             let mut words = rest.split_whitespace();
             current = None;
             if let (Some(host), Some("account" | "as"), Some(login)) =
@@ -79,12 +93,9 @@ fn hosts_in_text(text: &str) -> HashMap<String, Vec<Value>> {
                 hosts
                     .entry(host.to_string())
                     .or_default()
-                    .push(json!({ "state": "success", "login": login, "active": false }));
+                    .push(json!({ "state": state, "login": login, "active": false }));
                 current = Some(host.to_string());
             }
-        } else if line.contains(" log in to ") {
-            // One that failed: what follows is not about the one before it.
-            current = None;
         } else if line.contains("Active account: true") {
             if let Some(account) = current
                 .as_ref()
@@ -179,6 +190,7 @@ ghe.example.com
             [
                 json!({ "state": "success", "login": "octo", "active": false }),
                 json!({ "state": "success", "login": "octo-work", "active": true }),
+                json!({ "state": "error", "login": "gone", "active": true }),
             ]
         );
         assert_eq!(hosts["ghe.example.com"][0]["login"], "octo");

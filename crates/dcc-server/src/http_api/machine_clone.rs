@@ -56,12 +56,18 @@ async fn clone(
             "O DCC da máquina ainda não clona projetos daqui. Atualize o DCC lá.".into(),
         ));
     }
+    let repository_url = tokio::task::spawn_blocking(move || {
+        dcc_infra::forge::https_remote::without_ssh_alias(&input.repository_url)
+    })
+    .await
+    .map_err(|error| HttpApiError::Internal(error.to_string()))?;
     let body = json!({
         "projectId": input.project_id,
-        "repositoryUrl": input.repository_url,
+        "repositoryUrl": repository_url,
         "workspaceRoot": workspace_root(folder),
         "baseBranch": input.base_branch,
         "name": null,
+        "fromAnotherComputer": true,
     });
     // A first clone of a big repository takes minutes.
     let answer = machine_json_within(
@@ -75,6 +81,53 @@ async fn clone(
     .await
     .map_err(HttpApiError::BadGateway)?;
     created_there(&backend, machine_id, answer).await
+}
+
+/// "Clonar" (`POST /api/v1/workspaces/clone`): clones the repository into
+/// the folder chosen and starts a task in it.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct CloneHereInput {
+    #[serde(flatten)]
+    workspace: dcc_core::application::create_workspace_from_url::CreateWorkspaceFromUrlInput,
+    /// The address is the one another computer uses, maybe over its own SSH
+    /// key: this machine finds how it reaches the repository.
+    #[serde(default)]
+    from_another_computer: bool,
+}
+
+pub(super) async fn clone_here(
+    State(backend): State<Arc<HttpBackend>>,
+    Json(input): Json<CloneHereInput>,
+) -> Result<Json<Value>, HttpApiError> {
+    let mut workspace = input.workspace;
+    // A paired desktop clones in this machine's home.
+    workspace.workspace_root = expand_home(&workspace.workspace_root);
+    let app = desktop_app(&backend)?;
+    let mut access = dcc_infra::git_access::GitAccess::default();
+    if input.from_another_computer {
+        let url = workspace.repository_url.clone();
+        let source =
+            tokio::task::spawn_blocking(move || dcc_infra::forge::clone_access::resolve(&url))
+                .await
+                .map_err(|error| HttpApiError::Internal(error.to_string()))?
+                .map_err(HttpApiError::BadRequest)?;
+        workspace.repository_url = source.url;
+        access = source.access;
+    }
+    let output = dcc_tauri::commands::workspace_commands::create_workspace_from_url_with_access(
+        &backend.workspace,
+        &app,
+        workspace,
+        access,
+    )
+    .await
+    .map_err(HttpApiError::bad_request)?;
+    Ok(Json(json!({
+        "workspaceId": output.workspace.id,
+        "setupReport": output.setup_report,
+        "setupHints": output.setup_hints,
+    })))
 }
 
 /// `~/x` on the machine that clones it: its own home.

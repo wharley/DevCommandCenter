@@ -22,6 +22,7 @@ pub mod browser_input;
 pub mod browser_mcp_bridge;
 pub mod browser_pages;
 pub mod chrome_cdp;
+pub mod code_programs;
 pub mod command_api;
 pub mod computer_action_points;
 pub mod computer_requested_apps;

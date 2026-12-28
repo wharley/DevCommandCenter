@@ -91,6 +91,12 @@ struct GhHostStatusEntry {
     active: Option<bool>,
 }
 
+/// `gh` calls a login that no longer works "error" or "refresh_expired"
+/// ("failure" before that); a "timeout" says nothing about the login.
+fn signed_in(entry: &GhHostStatusEntry) -> bool {
+    matches!(entry.state.as_deref(), None | Some("success" | "timeout"))
+}
+
 fn parse_github_logins_for_host(stdout: &str, host: &str) -> Result<Vec<String>, String> {
     let parsed: GhAuthStatusResponse = serde_json::from_str(stdout)
         .map_err(|error| format!("Failed to decode `gh auth status --json hosts`: {error}"))?;
@@ -102,7 +108,7 @@ fn parse_github_logins_for_host(stdout: &str, host: &str) -> Result<Vec<String>,
                 .iter()
                 .filter_map(|entry| {
                     let login = entry.login.as_deref()?.trim();
-                    if login.is_empty() || entry.state.as_deref() == Some("failure") {
+                    if login.is_empty() || !signed_in(entry) {
                         return None;
                     }
                     Some(login.to_string())
@@ -120,7 +126,7 @@ fn parse_github_authenticated_hosts(stdout: &str) -> Result<Vec<String>, String>
         .into_iter()
         .filter_map(|(host, entries)| {
             let authenticated = entries.iter().any(|entry| {
-                entry.state.as_deref() != Some("failure")
+                signed_in(entry)
                     && entry
                         .login
                         .as_deref()
@@ -144,7 +150,7 @@ fn parse_github_active_login_for_host(stdout: &str, host: &str) -> Result<Option
 
     let preferred = entries
         .iter()
-        .find(|entry| entry.active.unwrap_or(false) && entry.state.as_deref() != Some("failure"))
+        .find(|entry| entry.active.unwrap_or(false) && signed_in(entry))
         .and_then(|entry| entry.login.as_deref())
         .map(str::trim)
         .filter(|login| !login.is_empty())
@@ -156,7 +162,7 @@ fn parse_github_active_login_for_host(stdout: &str, host: &str) -> Result<Option
 
     Ok(entries
         .iter()
-        .filter(|entry| entry.state.as_deref() != Some("failure"))
+        .filter(|entry| signed_in(entry))
         .filter_map(|entry| entry.login.as_deref())
         .map(str::trim)
         .find(|login| !login.is_empty())
@@ -243,6 +249,25 @@ pub fn resolve_auth_context(
         ],
         git_http_authorization: auth,
     }))
+}
+
+/// The token `gh` keeps for an account, without asking GitHub anything. One
+/// that renews itself may be renewed by this, and stopping `gh` in the middle
+/// of that loses the login: it gets the time it needs.
+pub fn stored_token(host: &str, login: &str) -> Result<String, String> {
+    let gh = resolve_cli_binary("gh")?;
+    let output = crate::process::run_command_with_timeout(
+        &gh,
+        |command| {
+            command.args(["auth", "token", "--hostname", host, "--user", login]);
+        },
+        Duration::from_secs(60),
+    )?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+    }
+    trim_token(&output.stdout)
+        .ok_or_else(|| "GitHub CLI returned an empty token for the selected account.".to_string())
 }
 
 pub fn auth_status(host: &str) -> Result<GithubCliAuthStatus, String> {

@@ -250,6 +250,26 @@ fn repo_forge_target(repository: &Repository) -> Option<RepoForgeTarget> {
     })
 }
 
+/// The first of `logins` that can push to the repository, else the first
+/// that can read it.
+pub fn login_with_access(
+    backend: &dyn ForgeCliBackend,
+    host: &str,
+    logins: &[String],
+    owner: &str,
+    name: &str,
+) -> Option<String> {
+    let mut readable = None;
+    for login in logins {
+        match backend.repo_access(host, login, owner, name) {
+            Ok(RepoAccess::Push) => return Some(login.clone()),
+            Ok(RepoAccess::Probable) if readable.is_none() => readable = Some(login.clone()),
+            _ => {}
+        }
+    }
+    readable
+}
+
 pub fn auto_bind_repository(
     repo: &SqliteWorkspaceRepo,
     repository_id: &RepositoryId,
@@ -283,22 +303,13 @@ pub fn auto_bind_repository_if_current(
         return Ok(None);
     }
 
-    let mut confirmed = Vec::new();
-    let mut probable = Vec::new();
-    for login in &candidates {
-        match backend.repo_access(&target.host, login, &target.owner, &target.name) {
-            Ok(RepoAccess::Push) => confirmed.push(login.clone()),
-            Ok(RepoAccess::Probable) => probable.push(login.clone()),
-            Ok(RepoAccess::None) => {}
-            Err(_error) => {}
-        }
-    }
-
-    let chosen = confirmed
-        .first()
-        .cloned()
-        .or_else(|| probable.first().cloned());
-    let Some(chosen) = chosen else {
+    let Some(chosen) = login_with_access(
+        backend,
+        &target.host,
+        &candidates,
+        &target.owner,
+        &target.name,
+    ) else {
         return Ok(None);
     };
 

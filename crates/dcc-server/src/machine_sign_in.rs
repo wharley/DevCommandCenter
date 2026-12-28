@@ -5,18 +5,24 @@
 //! passes back a pasted code (Claude) and says when the login ended. The
 //! login is kept here; nothing of the desktop's is copied.
 //!
-//! - one-time code: Codex (`codex login --device-auth`), GitHub (`gh auth
-//!   login --web`);
+//! - one-time code: Codex (`codex login --device-auth`), the code hosts
+//!   (`gh auth login --web`, `glab auth login --device`; `account_id` is
+//!   the host);
 //! - link and pasted code: Claude (`claude auth login --claudeai`);
 //! - also a one-time code: AWS (`aws sso login`), for one of the commands
 //!   this machine keeps on (`always_on`);
 //! - link only, the CLI waits for the browser: Grok, Cursor.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use dcc_core::domain::forge::ForgeCliProvider;
+use dcc_infra::forge::{
+    account_sign_in, clone_access, provider_id, provider_of_id, resolve_cli_binary,
+};
 use serde::Serialize;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::{ChildStdin, Command};
@@ -44,7 +50,7 @@ pub enum Kind {
 
 pub fn kind(provider_id: &str) -> Option<Kind> {
     Some(match provider_id {
-        "codex" | "github" | "aws" => Kind::OneTimeCode,
+        "codex" | "github" | "gitlab" | "aws" => Kind::OneTimeCode,
         "claude_code" => Kind::PastedCode,
         "grok" | "cursor" => Kind::Link,
         _ => return None,
@@ -63,11 +69,6 @@ fn command(provider_id: &str, browser: &str) -> Option<Login> {
     };
     Some(match provider_id {
         "codex" => ("codex", vec!["login", "--device-auth"], Vec::new()),
-        "github" => (
-            "gh",
-            vec!["auth", "login", "-h", "github.com", "-p", "https", "--web"],
-            no_browser(&["GH_BROWSER", "BROWSER"]),
-        ),
         "aws" => (
             "aws",
             vec!["sso", "login", "--no-browser", "--use-device-code"],
@@ -90,6 +91,44 @@ fn command(provider_id: &str, browser: &str) -> Option<Login> {
         ),
         _ => return None,
     })
+}
+
+/// The login of a code host, by the program found (or installed) here.
+async fn forge_command(
+    provider: ForgeCliProvider,
+    host: &str,
+    browser: &str,
+) -> Result<(PathBuf, Vec<String>, Vec<(String, String)>), String> {
+    let program = match provider {
+        ForgeCliProvider::Github => "gh",
+        ForgeCliProvider::Gitlab => "glab",
+    };
+    crate::code_programs::ensure(program).await?;
+    let cli = resolve_cli_binary(program)?;
+    let words = match provider {
+        ForgeCliProvider::Github => format!("auth login -h {host} -p https --web"),
+        ForgeCliProvider::Gitlab => format!(
+            "auth login --hostname {host} --git-protocol https --api-protocol https --device"
+        ),
+    };
+    let mut args: Vec<String> = words.split(' ').map(str::to_string).collect();
+    // A newer `gh` asks for a login that renews itself. Every program here
+    // that holds one would sign the others out at each renewal: the agent
+    // that got it at its start, and the person's other computers.
+    if provider == ForgeCliProvider::Github {
+        let help = Command::new(&cli)
+            .args(["auth", "login", "--help"])
+            .output()
+            .await;
+        if help.is_ok_and(|help| String::from_utf8_lossy(&help.stdout).contains("--no-expiring")) {
+            args.push("--no-expiring".into());
+        }
+    }
+    let env = ["GH_BROWSER", "BROWSER"]
+        .iter()
+        .map(|key| (key.to_string(), browser.to_string()))
+        .collect();
+    Ok((cli, args, env))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -130,6 +169,9 @@ pub struct Flow {
     #[serde(flatten)]
     pub state: State,
 }
+
+/// What follows a login that worked.
+type Done = Box<dyn FnOnce() + Send>;
 
 struct Entry {
     flow: Flow,
@@ -190,6 +232,32 @@ impl SignIns {
         account_id: Option<String>,
         env: Vec<(String, String)>,
     ) -> Result<Flow, String> {
+        self.launch(provider_id, account_id, env, None)
+    }
+
+    /// Signs in to a code host; `done` runs once it worked, before the
+    /// person is told so.
+    pub fn start_forge(
+        self: &Arc<Self>,
+        provider: ForgeCliProvider,
+        host: &str,
+        done: impl FnOnce() + Send + 'static,
+    ) -> Result<Flow, String> {
+        self.launch(
+            provider_id(provider),
+            Some(host.to_string()),
+            Vec::new(),
+            Some(Box::new(done)),
+        )
+    }
+
+    fn launch(
+        self: &Arc<Self>,
+        provider_id: &str,
+        account_id: Option<String>,
+        env: Vec<(String, String)>,
+        done: Option<Done>,
+    ) -> Result<Flow, String> {
         let kind = kind(provider_id)
             .ok_or_else(|| format!("DCC não sabe entrar no {provider_id} daqui."))?;
         let mut flows = self.flows.lock().map_err(|error| error.to_string())?;
@@ -204,7 +272,7 @@ impl SignIns {
         let flow = Flow {
             id: id.clone(),
             provider_id: provider_id.to_string(),
-            account_id,
+            account_id: account_id.clone(),
             state: State::Starting,
         };
         let (code_tx, code_rx) = mpsc::unbounded_channel();
@@ -222,9 +290,16 @@ impl SignIns {
         let this = self.clone();
         let provider = provider_id.to_string();
         tokio::spawn(async move {
-            let outcome = this
-                .run(&id, &provider, kind, env, code_rx, cancel_rx)
-                .await;
+            let outcome = match (provider_of_id(&provider), account_id) {
+                (Some(forge), Some(host)) => {
+                    this.run_forge(&id, forge, &host, code_rx, cancel_rx, done)
+                        .await
+                }
+                _ => {
+                    this.run(&id, &provider, kind, env, code_rx, cancel_rx)
+                        .await
+                }
+            };
             this.set(&id, outcome);
         });
         Ok(flow)
@@ -257,14 +332,65 @@ impl SignIns {
         self.set(id, State::Cancelled);
     }
 
+    async fn run_forge(
+        &self,
+        id: &str,
+        provider: ForgeCliProvider,
+        host: &str,
+        codes: mpsc::UnboundedReceiver<String>,
+        cancel: oneshot::Receiver<()>,
+        done: Option<Done>,
+    ) -> State {
+        let asked = host.to_string();
+        let before = tokio::task::spawn_blocking(move || {
+            if clone_access::reaches(&asked) {
+                Ok(account_sign_in::active_login(provider, &asked))
+            } else {
+                Err(account_sign_in::unreachable(&asked))
+            }
+        })
+        .await
+        .unwrap_or_else(|error| Err(error.to_string()));
+        let ready = before.and_then(|before| Ok((before, no_browser()?)));
+        let (before, browser) = match ready {
+            Ok(ready) => ready,
+            Err(message) => return State::Failed { message },
+        };
+        let login = match forge_command(provider, host, &browser).await {
+            Ok(login) => login,
+            Err(message) => return State::Failed { message },
+        };
+        let outcome = self
+            .drive(id, Reads::Forge(host), login, codes, cancel)
+            .await;
+        if outcome != State::SignedIn {
+            return outcome;
+        }
+        self.set(id, State::Verifying);
+        let host = host.to_string();
+        let settled = tokio::task::spawn_blocking(move || {
+            account_sign_in::settle(provider, &host, before.as_deref())?;
+            if let Some(done) = done {
+                done();
+            }
+            Ok(())
+        })
+        .await
+        .unwrap_or_else(|error| Err(error.to_string()));
+        match settled {
+            Ok(()) => State::SignedIn,
+            Err(message) => State::Failed { message },
+        }
+    }
+
     async fn run(
         &self,
         id: &str,
         provider: &str,
         kind: Kind,
         env: Vec<(String, String)>,
-        mut codes: mpsc::UnboundedReceiver<String>,
-        mut cancel: oneshot::Receiver<()>,
+        codes: mpsc::UnboundedReceiver<String>,
+        cancel: oneshot::Receiver<()>,
     ) -> State {
         let browser = match no_browser() {
             Ok(path) => path,
@@ -275,14 +401,30 @@ impl SignIns {
                 message: format!("DCC não sabe entrar no {provider} daqui."),
             };
         };
+        let login = (
+            PathBuf::from(program),
+            args.into_iter().map(str::to_string).collect(),
+            own_env.into_iter().chain(env).collect(),
+        );
+        self.drive(id, Reads::Cli(kind), login, codes, cancel).await
+    }
+
+    /// Runs a login to its end, telling what the person needs on the way.
+    async fn drive(
+        &self,
+        id: &str,
+        reads: Reads<'_>,
+        (program, args, env): (PathBuf, Vec<String>, Vec<(String, String)>),
+        mut codes: mpsc::UnboundedReceiver<String>,
+        mut cancel: oneshot::Receiver<()>,
+    ) -> State {
         let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
-        let mut child = match Command::new(program)
+        let mut child = match Command::new(&program)
             .args(&args)
-            .envs(own_env)
             .envs(env)
             .env("PATH", crate::always_on::search_path())
             .current_dir(&home)
-            .stdin(if kind == Kind::PastedCode {
+            .stdin(if reads == Reads::Cli(Kind::PastedCode) {
                 Stdio::piped()
             } else {
                 Stdio::null()
@@ -295,7 +437,10 @@ impl SignIns {
             Ok(child) => child,
             Err(error) => {
                 return State::Failed {
-                    message: format!("Não deu para rodar {program} nesta máquina: {error}"),
+                    message: format!(
+                        "Não deu para rodar {} nesta máquina: {error}",
+                        program.display()
+                    ),
                 }
             }
         };
@@ -345,7 +490,7 @@ impl SignIns {
                             printed.drain(..cut);
                         }
                         if !prompted {
-                            if let Some(state) = prompt(kind, &plain(&printed)) {
+                            if let Some(state) = reads.prompt(&plain(&printed)) {
                                 prompted = true;
                                 self.set(id, state);
                             }
@@ -363,14 +508,6 @@ impl SignIns {
                     let ok = status.map(|status| status.success()).unwrap_or(false);
                     if self.state(id) == Some(State::Cancelled) {
                         return State::Cancelled;
-                    }
-                    if ok && provider == "github" {
-                        // Pushes over https then use the login just made.
-                        let _ = Command::new("gh")
-                            .args(["auth", "setup-git", "-h", "github.com"])
-                            .env("PATH", dcc_providers::cli_search_path())
-                            .output()
-                            .await;
                     }
                     return if ok {
                         State::SignedIn
@@ -500,6 +637,36 @@ fn one_time_code(text: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+/// Whose words the login prints.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reads<'a> {
+    Cli(Kind),
+    /// `gh` or `glab`, for this host.
+    Forge(&'a str),
+}
+
+impl Reads<'_> {
+    fn prompt(self, text: &str) -> Option<State> {
+        match self {
+            Reads::Cli(kind) => prompt(kind, text),
+            Reads::Forge(host) => forge_prompt(host, text),
+        }
+    }
+}
+
+/// "First copy your one-time code: CODE", then a link of that host. A
+/// GitLab code has no dash, so it is the word after the marker.
+fn forge_prompt(expected: &str, text: &str) -> Option<State> {
+    let after = text.split_once("one-time code:")?.1.trim_start();
+    let code = &after[..after.find(char::is_whitespace)?];
+    let url = links(after).into_iter().find(|url| host(url) == expected)?;
+    Some(State::Prompt {
+        url,
+        user_code: Some(code.to_string()),
+        needs_code: false,
+    })
+}
+
 /// What the person needs, once the login printed it all.
 fn prompt(kind: Kind, text: &str) -> Option<State> {
     match kind {
@@ -510,7 +677,7 @@ fn prompt(kind: Kind, text: &str) -> Option<State> {
                 .or_else(|| lower.find("enter the code"))?;
             let code = one_time_code(&text[marker..])?;
             let url = links(text).into_iter().find(|url| {
-                matches!(host(url), "auth.openai.com" | "github.com")
+                host(url) == "auth.openai.com"
                     || host(url).ends_with(".amazonaws.com")
                     || host(url).ends_with(".awsapps.com")
             })?;
@@ -619,6 +786,8 @@ mod tests {
     // What each CLI printed on the VPS on 2026-12-17 (codes changed).
     const CODEX: &str = "\u{1b}[0mWelcome to Codex [v\u{1b}[90m0.178.0\u{1b}[0m]\n\nFollow these steps to sign in with ChatGPT using device code authorization:\n\n1. Open this link in your browser and sign in to your account\n   \u{1b}[94mhttps://auth.openai.com/codex/device\u{1b}[0m\n\n2. Enter this one-time code \u{1b}[90m(expires in 15 minutes)\u{1b}[0m\n   \u{1b}[94mAB12-CD34\u{1b}[0m\n\n";
     const GH: &str = "\n! First copy your one-time code: 1A2B-3C4D\nOpen this URL to continue in your web browser: https://github.com/login/device\n";
+    // As glab 1.141 writes it.
+    const GLAB: &str = "\nFirst copy your one-time code: 0A44L90H\nThen open this URL on any device to authorize: https://gitlab.com/oauth/device\n\nWaiting for authorization...\n";
     // As `aws sso login --no-browser --use-device-code` 2.35.1 writes it.
     const AWS: &str = "Browser will not be automatically opened.\nPlease visit the following URL:\n\nhttps://device.sso.us-east-1.amazonaws.com/\n\nThen enter the code:\n\nABCD-EFGH\n\nAlternatively, you may visit the following URL which will autofill the code upon loading:\nhttps://device.sso.us-east-1.amazonaws.com/?user_code=ABCD-EFGH\n";
     const CLAUDE: &str = "Opening browser to sign in…\nIf the browser didn't open, visit:\nhttps://claude.ai/oauth/authorize?code=true&state=x\nPaste code here if prompted > ";
@@ -635,13 +804,23 @@ mod tests {
             })
         );
         assert_eq!(
-            prompt(Kind::OneTimeCode, &plain(GH)),
+            forge_prompt("github.com", &plain(GH)),
             Some(State::Prompt {
                 url: "https://github.com/login/device".into(),
                 user_code: Some("1A2B-3C4D".into()),
                 needs_code: false,
             })
         );
+        assert_eq!(
+            forge_prompt("gitlab.com", &plain(GLAB)),
+            Some(State::Prompt {
+                url: "https://gitlab.com/oauth/device".into(),
+                user_code: Some("0A44L90H".into()),
+                needs_code: false,
+            })
+        );
+        // Another host's link is not where this login goes.
+        assert_eq!(forge_prompt("ghe.acme.com", &plain(GH)), None);
         assert_eq!(
             prompt(Kind::OneTimeCode, AWS),
             Some(State::Prompt {
@@ -704,12 +883,11 @@ mod tests {
 
     #[test]
     fn only_known_logins_start() {
-        for id in ["codex", "github", "claude_code", "grok", "cursor"] {
+        for id in ["codex", "claude_code", "grok", "cursor"] {
             assert!(kind(id).is_some() && command(id, "/x").is_some(), "{id}");
         }
+        assert!(kind("github").is_some() && kind("gitlab").is_some());
         assert!(kind("gemini").is_none());
-        let (_, _, env) = command("github", "/nb").unwrap();
-        assert!(env.contains(&("GH_BROWSER".into(), "/nb".into())));
     }
 
     #[test]

@@ -82,6 +82,11 @@ impl DetectorProbes for LiveDetectorProbes {
     }
 }
 
+/// What answers at a host, known by its name or asked of it.
+pub fn provider_of_host(host: &str) -> Option<ForgeCliProvider> {
+    detect_provider_for_repo(Some(&format!("https://{host}/a/a.git")), None)
+}
+
 pub fn detect_provider_for_repo(
     remote_url: Option<&str>,
     repo_root: Option<&Path>,

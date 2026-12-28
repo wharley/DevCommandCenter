@@ -76,6 +76,8 @@ mod automation;
 mod ci_failing;
 mod browser_bridge;
 mod browser_opens;
+mod code_accounts;
+mod code_accounts_carry;
 mod computer_bridge;
 mod conversation_rewind;
 mod side_questions;
@@ -1021,7 +1023,7 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         )
         .route("/api/v1/workspaces/create", post(create_task_handler))
         .route("/api/v1/workspaces", post(create_workspace_handler))
-        .route("/api/v1/workspaces/clone", post(clone_workspace_handler))
+        .route("/api/v1/workspaces/clone", post(machine_clone::clone_here))
         .route(
             "/api/v1/workspaces/source-url/resolve",
             post(resolve_source_url_handler),
@@ -1493,6 +1495,8 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .merge(machine_alerts::routes())
         .merge(machine_prepare::routes())
         .merge(machine_sign_in::routes())
+        .merge(code_accounts::routes())
+        .merge(code_accounts_carry::routes())
         .merge(machine_clone::routes())
         .merge(machine_ssh::routes())
         .merge(device_lend::routes())
@@ -3640,31 +3644,6 @@ async fn create_workspace_handler(
         .map_err(|error| HttpApiError::internal(error.to_string()))?;
     let output = dcc_tauri::commands::workspace_commands::create_workspace_for_repo_with_repo(
         &repo, &app, input,
-    )
-    .await
-    .map_err(HttpApiError::bad_request)?;
-    Ok(Json(json!({
-        "workspaceId": output.workspace.id,
-        "setupReport": output.setup_report,
-        "setupHints": output.setup_hints,
-    })))
-}
-
-/// "Clonar": clones the repository into the folder chosen and starts a task
-/// in it (`cloneWorkspaceFromUrl`).
-async fn clone_workspace_handler(
-    State(backend): State<Arc<HttpBackend>>,
-    Json(mut input): Json<
-        dcc_core::application::create_workspace_from_url::CreateWorkspaceFromUrlInput,
-    >,
-) -> Result<Json<Value>, HttpApiError> {
-    // A paired desktop clones in this machine's home (`machine_clone`).
-    input.workspace_root = machine_clone::expand_home(&input.workspace_root);
-    let app = desktop_app(&backend)?;
-    let output = dcc_tauri::commands::workspace_commands::create_workspace_from_url_with_state(
-        &backend.workspace,
-        &app,
-        input,
     )
     .await
     .map_err(HttpApiError::bad_request)?;

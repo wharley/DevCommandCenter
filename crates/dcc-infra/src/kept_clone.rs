@@ -8,10 +8,11 @@ use std::path::Path;
 use dcc_core::domain::repository::remote_key;
 
 use crate::git::{is_git_repo, run_git_output_with_timeout, GIT_LOCAL_TIMEOUT};
+use crate::git_access::GitAccess;
 use crate::git_transfer::run_git_transfer;
 
 /// Whether `destination` already holds a clone of `url` with `branch`.
-pub fn reuse(destination: &Path, url: &str, branch: &str) -> bool {
+pub fn reuse(destination: &Path, url: &str, branch: &str, access: &GitAccess) -> bool {
     if !destination.join(".git").exists() || !is_git_repo(destination) {
         return false;
     }
@@ -39,6 +40,7 @@ pub fn reuse(destination: &Path, url: &str, branch: &str) -> bool {
             format!("+refs/heads/{branch}:{tracking}").into(),
         ],
         Some(destination),
+        access,
         "git fetch failed",
     );
     // A clone stopped before any commit arrived has no base to start from.
@@ -74,7 +76,7 @@ mod tests {
         std::fs::write(copy.join("nota.txt"), "minha").unwrap();
         git(&origin, &["commit", "-q", "--allow-empty", "-m", "two"]);
 
-        assert!(reuse(&copy, &url, "trunk"));
+        assert!(reuse(&copy, &url, "trunk", &GitAccess::default()));
         assert_eq!(
             std::fs::read_to_string(copy.join("nota.txt")).unwrap(),
             "minha"
@@ -86,13 +88,23 @@ mod tests {
             .unwrap();
         assert_eq!(String::from_utf8_lossy(&base.stdout).trim(), "two");
 
-        assert!(!reuse(&copy, "https://github.com/acme/app", "trunk"));
-        assert!(!reuse(&copy, &url, "gone"));
-        assert!(!reuse(&dir.path().join("none"), &url, "trunk"));
+        assert!(!reuse(
+            &copy,
+            "https://github.com/acme/app",
+            "trunk",
+            &GitAccess::default()
+        ));
+        assert!(!reuse(&copy, &url, "gone", &GitAccess::default()));
+        assert!(!reuse(
+            &dir.path().join("none"),
+            &url,
+            "trunk",
+            &GitAccess::default()
+        ));
         // A clone that was stopped.
         let empty = dir.path().join("empty");
         std::fs::create_dir_all(&empty).unwrap();
         git(&empty, &["init", "-q"]);
-        assert!(!reuse(&empty, &url, "trunk"));
+        assert!(!reuse(&empty, &url, "trunk", &GitAccess::default()));
     }
 }

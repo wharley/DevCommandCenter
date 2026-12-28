@@ -14,6 +14,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 
+use crate::code_programs::{self, ProgramsStep};
 use crate::machine_audio::{self, AudioStep};
 use crate::machine_browser::{self, BrowserStep};
 use crate::machine_browser_install;
@@ -110,6 +111,8 @@ pub struct Snapshot {
     /// Agent id → its step, for every agent asked so far.
     pub agents: BTreeMap<String, Step>,
     pub git: Option<GitStep>,
+    /// "Programas do GitHub e do GitLab" (`code_programs`).
+    pub programs: Option<ProgramsStep>,
     /// Understanding an attached audio (`machine_audio`); `None` where this
     /// machine's engine cannot.
     pub audio: Option<AudioStep>,
@@ -118,8 +121,10 @@ pub struct Snapshot {
     pub browser: Option<BrowserStep>,
 }
 
-/// What the queue installs next: the agents first, the audio after them.
+/// What the queue installs next: what signs in to the code first, small and
+/// awaited by the person; the agents, and the audio after them.
 enum Job {
+    Programs,
     Agent(String),
     Audio,
     Browser,
@@ -141,6 +146,8 @@ pub struct Request {
     pub agents: Vec<String>,
     #[serde(default)]
     pub git: Option<GitIdentity>,
+    #[serde(default)]
+    pub programs: bool,
     #[serde(default)]
     pub audio: bool,
     /// "Navegador das tarefas": its download, once its sandbox is allowed.
@@ -165,6 +172,7 @@ struct Inner {
 impl Inner {
     fn shown(&self) -> Snapshot {
         Snapshot {
+            programs: Some(code_programs::shown(self.snapshot.programs.as_ref())),
             audio: machine_audio::shown(self.snapshot.audio.as_ref()),
             browser: machine_browser::shown(self.snapshot.browser.as_ref()),
             ..self.snapshot.clone()
@@ -191,9 +199,13 @@ impl Prepare {
     /// installer of Antigravity's verified runtime.
     pub fn ask<F, Fut>(
         self: &Arc<Self>,
-        agents: &[String],
-        audio: bool,
-        browser: bool,
+        &Request {
+            ref agents,
+            programs,
+            audio,
+            browser,
+            ..
+        }: &Request,
         install_antigravity: F,
     ) -> Snapshot
     where
@@ -213,6 +225,14 @@ impl Prepare {
                     inner.snapshot.agents.insert(id.clone(), Step::Waiting);
                 }
             }
+            if programs
+                && matches!(
+                    inner.shown().programs,
+                    Some(ProgramsStep::Missing | ProgramsStep::Failed { .. })
+                )
+            {
+                inner.snapshot.programs = Some(ProgramsStep::Waiting);
+            }
             if audio
                 && matches!(
                     inner.shown().audio,
@@ -229,7 +249,8 @@ impl Prepare {
             {
                 inner.snapshot.browser = Some(BrowserStep::Waiting);
             }
-            let waiting = inner.snapshot.audio == Some(AudioStep::Waiting)
+            let waiting = inner.snapshot.programs == Some(ProgramsStep::Waiting)
+                || inner.snapshot.audio == Some(AudioStep::Waiting)
                 || inner.snapshot.browser == Some(BrowserStep::Waiting)
                 || inner
                     .snapshot
@@ -252,6 +273,10 @@ impl Prepare {
     /// What waits next, now installing; `None` ends the queue.
     fn next(&self) -> Option<Job> {
         let mut inner = self.inner.lock().ok()?;
+        if inner.snapshot.programs == Some(ProgramsStep::Waiting) {
+            inner.snapshot.programs = Some(ProgramsStep::Installing);
+            return Some(Job::Programs);
+        }
         let id = inner
             .snapshot
             .agents
@@ -300,6 +325,16 @@ impl Prepare {
         while let Some(job) = self.next() {
             let id = match job {
                 Job::Agent(id) => id,
+                Job::Programs => {
+                    let step = match code_programs::ensure_both().await {
+                        Ok(()) => ProgramsStep::Installed,
+                        Err(message) => ProgramsStep::Failed { message },
+                    };
+                    if let Ok(mut inner) = self.inner.lock() {
+                        inner.snapshot.programs = Some(step);
+                    }
+                    continue;
+                }
                 Job::Audio => {
                     self.set_audio(match run_installer(&machine_audio::installer()).await {
                         Ok(()) => AudioStep::Installed,
@@ -484,6 +519,13 @@ mod tests {
         tail("  \n ")
     }
 
+    fn only(agent: &str) -> Request {
+        Request {
+            agents: vec![agent.into()],
+            ..Request::default()
+        }
+    }
+
     #[tokio::test]
     async fn one_queue_installs_each_agent_once() {
         let prepare = Arc::new(Prepare::default());
@@ -497,14 +539,15 @@ mod tests {
             }
         };
         let first = prepare.ask(
-            &["antigravity".into(), "nope".into()],
-            false,
-            false,
+            &Request {
+                agents: vec!["antigravity".into(), "nope".into()],
+                ..Request::default()
+            },
             install.clone(),
         );
         assert!(!first.agents.contains_key("nope"));
         // Asked again while queued or done: not installed twice.
-        prepare.ask(&["antigravity".into()], false, false, install);
+        prepare.ask(&only("antigravity"), install);
         for _ in 0..50 {
             if prepare.snapshot().agents.get("antigravity") == Some(&Step::Installed) {
                 break;
@@ -522,7 +565,7 @@ mod tests {
     async fn a_failed_install_can_be_asked_again() {
         let prepare = Arc::new(Prepare::default());
         let fail = || async { Err::<(), String>("sem rede".into()) };
-        prepare.ask(&["antigravity".into()], false, false, fail);
+        prepare.ask(&only("antigravity"), fail);
         for _ in 0..50 {
             if matches!(
                 prepare.snapshot().agents.get("antigravity"),
@@ -532,7 +575,7 @@ mod tests {
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        let again = prepare.ask(&["antigravity".into()], false, false, || async { Ok(()) });
+        let again = prepare.ask(&only("antigravity"), || async { Ok(()) });
         assert!(matches!(
             again.agents.get("antigravity"),
             Some(Step::Waiting | Step::Installing | Step::Installed)

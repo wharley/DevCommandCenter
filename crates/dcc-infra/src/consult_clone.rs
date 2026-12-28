@@ -8,6 +8,7 @@ use std::path::Path;
 use dcc_core::{CoreError, Result};
 
 use crate::git::{is_git_repo, run_git_output_with_timeout, GIT_LOCAL_TIMEOUT};
+use crate::git_access::GitAccess;
 use crate::git_transfer::run_git_transfer;
 
 /// `--depth 1` goes right after `clone`.
@@ -58,6 +59,7 @@ pub fn refresh_existing(destination: &Path) -> Result<Option<String>> {
                 .map(Into::into)
                 .to_vec(),
             Some(destination),
+            &GitAccess::default(),
             "git fetch failed",
         )
         .is_ok();

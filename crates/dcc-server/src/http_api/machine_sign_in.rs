@@ -21,6 +21,9 @@ struct StartInput {
     provider_id: String,
     #[serde(default)]
     account_id: Option<String>,
+    /// The code host; an app before several hosts names none.
+    #[serde(default)]
+    host: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -38,6 +41,20 @@ async fn start(
     if let ("aws", Some(item)) = (provider, &account) {
         return super::always_on::keeper()?
             .sign_in(item)
+            .map(|flow| Json(json!(flow)))
+            .map_err(HttpApiError::bad_request);
+    }
+    if let Some(forge) = dcc_infra::forge::provider_of_id(provider) {
+        let host = match input.host.as_deref() {
+            Some(host) => super::code_accounts::host(host)?,
+            None if provider == "github" => "github.com".into(),
+            None => "gitlab.com".into(),
+        };
+        let workspace = backend.workspace.clone();
+        return machine_sign_in::shared()
+            .start_forge(forge, &host, move || {
+                super::code_accounts::bind_projects(&workspace)
+            })
             .map(|flow| Json(json!(flow)))
             .map_err(HttpApiError::bad_request);
     }
