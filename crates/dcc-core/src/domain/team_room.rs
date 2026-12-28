@@ -1,8 +1,10 @@
 //! The team room (Sala): one conversation with the resident agents. Each
 //! message goes to one agent, picked by rule, never by a model: an
-//! `@mention` first; then a clear sign of the Reviewer's job in the
-//! message (a pull request, CI, a task); then whoever answered last, while
-//! the subject is fresh; else the Reviewer. The agent answers in its own conversation, with its
+//! `@mention` first; then, with a Coordinator on the team, the Reviewer for
+//! a review asked of a pull request and the Coordinator for all else;
+//! without one, a sign of the Reviewer's job in the message (a pull
+//! request, CI), whoever answered last, while the subject is fresh, else
+//! the Reviewer. The agent answers in its own conversation, with its
 //! memory and tools; the room shows them together.
 
 use crate::domain::agent::REVIEWER_PRESET;
@@ -96,6 +98,30 @@ fn reviewer_job(text: &str) -> bool {
             .any(|token| REVIEWER_TOKENS.contains(&token))
 }
 
+/// How many words may stand between the review and what it is of
+/// ("revisa pra mim o PR 12").
+const REVIEW_REACH: usize = 4;
+
+/// Whether the message asks for the review of a pull request or a diff.
+/// Only naming one is not it: "crie o arquivo, não abra PR" is work.
+fn asks_review(text: &str) -> bool {
+    let folded = fold(text);
+    // A link keeps its dots: only one that ends a word ends the phrase.
+    let phrases = folded.split([',', ';', '!', '?', '\n']);
+    phrases.flat_map(|part| part.split(". ")).any(|phrase| {
+        let words: Vec<&str> = phrase
+            .split_whitespace()
+            .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()))
+            .collect();
+        words.iter().enumerate().any(|(at, word)| {
+            (word.starts_with("revis") || word.starts_with("review"))
+                && words[at + 1..].iter().take(REVIEW_REACH).any(|of| {
+                    matches!(*of, "pr" | "prs" | "pull" | "diff") || of.contains("/pull/")
+                })
+        })
+    })
+}
+
 /// Who answers `text`: `last` is the agent that answered last and how many
 /// minutes ago (with no Coordinator on the team, they go on; else the
 /// Reviewer, else the first).
@@ -110,12 +136,17 @@ pub fn route<'a>(
     let reviewer = team
         .iter()
         .find(|mate| mate.preset == Some(REVIEWER_PRESET));
-    if let Some(mate) = reviewer.filter(|_| reviewer_job(text)) {
+    let coordinator = team.iter().find(|mate| mate.preset == Some(GUIDE_PRESET));
+    let reviews = match coordinator {
+        Some(_) => asks_review(text),
+        None => reviewer_job(text),
+    };
+    if let Some(mate) = reviewer.filter(|_| reviews) {
         return Some((*mate, RouteReason::Role));
     }
     // With a Coordinator on the team, it takes everything else: the person
     // talks to it and it passes the work on.
-    if let Some(mate) = team.iter().find(|mate| mate.preset == Some(GUIDE_PRESET)) {
+    if let Some(mate) = coordinator {
         return Some((*mate, RouteReason::Default));
     }
     let continues = last
@@ -240,7 +271,26 @@ mod tests {
             ("coord", RouteReason::Default)
         );
         assert_eq!(who("@QA mobile roda isso", None).0, "qa");
-        assert_eq!(who("revisa o PR 12", None).0, "rev");
+        for asked in [
+            "revisa o PR 12",
+            "Gere a revisão do PR #18 do projeto loja. Não publique nada.",
+            "revisa pra mim o pull request 12",
+            "review https://github.com/acme/app/pull/12",
+            "faz um review desse diff",
+        ] {
+            assert_eq!(who(asked, None), ("rev", RouteReason::Role), "{asked}");
+        }
+        // Naming a pull request, CI or a review is not asking for one.
+        for work in [
+            "crie uma tarefa para adicionar docs/prova.md. Não abra PR",
+            "corrige o frete, sem commit, sem push e sem PR",
+            "o CI falhou no PR 12, corrige",
+            "crie a tela de revisão, sem PR",
+            "adicione a revisão do pedido no checkout e abra um PR",
+            "revise o texto. PR só depois",
+        ] {
+            assert_eq!(who(work, None), ("coord", RouteReason::Default), "{work}");
+        }
     }
 
     #[test]
