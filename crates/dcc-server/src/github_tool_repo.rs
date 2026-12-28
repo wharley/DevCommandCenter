@@ -176,6 +176,13 @@ pub fn resolve_target(db_path: &Path, repo: Option<&str>) -> Result<GithubTarget
     Ok(target)
 }
 
+/// The repositories of `projects` (every project when empty).
+fn repos_of(db_path: &Path, projects: &[String]) -> Result<Vec<KnownRepo>, String> {
+    let mut repos = read_repos(db_path)?;
+    repos.retain(|known| dcc_core::domain::agent_projects::works_in(projects, &known.project_id));
+    Ok(repos)
+}
+
 /// The repository `repo` names, only when it belongs to one of `projects`
 /// (every project when empty): a watch's pull request.
 pub fn project_target(
@@ -183,29 +190,51 @@ pub fn project_target(
     repo: &str,
     projects: &[String],
 ) -> Result<GithubTarget, String> {
-    let repos = read_repos(db_path)?;
-    match pick(&repos, Some(repo))? {
-        Pick::Known(known)
-            if dcc_core::domain::agent_projects::works_in(projects, &known.project_id) =>
-        {
-            known_target(db_path, &known)
-        }
-        _ => Err(format!(
+    match pick(&repos_of(db_path, projects)?, Some(repo))? {
+        Pick::Known(known) => known_target(db_path, &known),
+        Pick::Slug(_) => Err(format!(
             "{repo} is not the repository of one of your projects; watch only those."
         )),
     }
 }
 
-/// Where project `project_id`'s checkout is, when it is one of `projects`.
-pub fn project_root(db_path: &Path, project_id: &str, projects: &[String]) -> Result<String, String> {
-    if !dcc_core::domain::agent_projects::works_in(projects, project_id) {
-        return Err(format!("{project_id} is not one of your projects."));
-    }
-    read_repos(db_path)?
-        .into_iter()
-        .find(|known| known.project_id == project_id && !known.root_path.is_empty())
-        .map(|known| known.root_path)
-        .ok_or_else(|| format!("No DCC project is called {project_id:?}; pass its projectId."))
+/// The project `asked` names, with or without a remote: its id, else what
+/// `dcc_overview` shows of it (its name, its repository, its folder).
+fn named<'a>(repos: &'a [KnownRepo], asked: &str) -> Option<&'a KnownRepo> {
+    let asked = asked.trim();
+    let is = |text: &str| !text.is_empty() && text.eq_ignore_ascii_case(asked);
+    let repository = |known: &KnownRepo| {
+        known
+            .slug()
+            .is_some_and(|(host, slug)| is(&slug.full()) || is(&format!("{host}/{}", slug.full())))
+    };
+    let folder = |known: &KnownRepo| {
+        let name = Path::new(&known.root_path).file_name();
+        name.and_then(|name| name.to_str()).is_some_and(is)
+    };
+    let find = |by: &dyn Fn(&KnownRepo) -> bool| repos.iter().find(|known| by(known));
+    find(&|known| known.project_id == asked)
+        .or_else(|| find(&|known| is(known.label())))
+        .or_else(|| find(&|known| is(&known.name)))
+        .or_else(|| find(&repository))
+        .or_else(|| find(&folder))
+}
+
+/// The project `asked` names among `projects`: its id and its checkout.
+pub fn project_checkout(
+    db_path: &Path,
+    asked: &str,
+    projects: &[String],
+) -> Result<(String, String), String> {
+    let repos = repos_of(db_path, projects)?;
+    let Some(known) = named(&repos, asked) else {
+        let names: Vec<&str> = repos.iter().map(KnownRepo::label).collect();
+        return Err(format!(
+            "{asked:?} is not one of your projects: {}.",
+            names.join(", ")
+        ));
+    };
+    Ok((known.project_id.clone(), known.root_path.clone()))
 }
 
 #[cfg(test)]
@@ -247,5 +276,30 @@ mod tests {
         let error = pick(&repos, Some("Nope")).unwrap_err();
         assert!(error.contains("Checkout") && !error.contains("Notes"));
         assert!(is_host("github.acme.com") && !is_host("a b"));
+    }
+
+    #[test]
+    fn a_project_is_named_as_the_overview_shows_it() {
+        let at = |project: &str, name: &str, folder: &str| KnownRepo {
+            root_path: format!("/home/dev/{folder}"),
+            ..known(project, name, "https://github.com/Acme/shop.git")
+        };
+        let mut repos = vec![
+            at("p-1", "copy", "shop-copy"),
+            at("p-2", "Shop", "shop-web"),
+        ];
+        repos[1].display_name = "Loja".into();
+        repos.push(known("p-3", "Notes", ""));
+        let found = |asked: &str| named(&repos, asked).map(|known| known.project_id.as_str());
+        for asked in ["p-2", "loja", " Shop ", "shop-web"] {
+            assert_eq!(found(asked), Some("p-2"), "{asked}");
+        }
+        assert_eq!(found("notes"), Some("p-3"), "no remote is needed");
+        assert_eq!((found("other"), found("")), (None, None));
+        // Two checkouts of one repository: only the agent's are looked at.
+        for asked in ["acme/shop", "github.com/acme/shop"] {
+            let theirs = named(&repos[1..], asked).map(|known| known.project_id.as_str());
+            assert_eq!(theirs, Some("p-2"), "{asked}");
+        }
     }
 }

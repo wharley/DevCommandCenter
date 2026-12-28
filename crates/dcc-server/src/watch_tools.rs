@@ -142,7 +142,7 @@ pub fn definition() -> Value {
                 "type": {"type": "string", "enum": ["pr-checks", "branch-head", "url", "check-back"], "description": "For add."},
                 "repository": {"type": "string", "maxLength": 200, "description": "pr-checks: owner/name, or the project's name."},
                 "number": {"type": "integer", "minimum": 1, "description": "pr-checks: the pull request's number."},
-                "projectId": {"type": "string", "maxLength": 200, "description": "branch-head: the project, as dcc_overview lists it."},
+                "projectId": {"type": "string", "maxLength": 200, "description": "branch-head: the project's name, as dcc_overview lists it."},
                 "branch": {"type": "string", "maxLength": 250, "description": "branch-head: the branch name."},
                 "remote": {"type": "string", "maxLength": 100, "description": "branch-head: a remote such as origin; omit for the local branch."},
                 "url": {"type": "string", "maxLength": MAX_URL_CHARS, "description": "url: a public https address."},

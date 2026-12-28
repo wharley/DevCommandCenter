@@ -17,7 +17,7 @@ use dcc_infra::forge::github_read_run::run_github_read;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::github_tool_repo::{project_root, project_target};
+use crate::github_tool_repo::{project_checkout, project_target};
 
 const URL_TIMEOUT: Duration = Duration::from_secs(15);
 const URL_MAX_BYTES: u64 = 2 * 1024 * 1024;
@@ -31,8 +31,8 @@ pub fn observe(db_path: &Path, projects: &[String], target: &WatchTarget) -> Obs
             project_id,
             branch,
             remote,
-        } => project_root(db_path, project_id, projects)
-            .and_then(|root| branch_head(Path::new(&root), branch, remote.as_deref())),
+        } => project_checkout(db_path, project_id, projects)
+            .and_then(|(_, root)| branch_head(Path::new(&root), branch, remote.as_deref())),
         WatchTarget::Url { url } => page(url),
         WatchTarget::CheckBack { .. } => Err("a check-back has nothing to check".to_string()),
     };
@@ -43,7 +43,8 @@ pub fn observe(db_path: &Path, projects: &[String], target: &WatchTarget) -> Obs
 }
 
 /// The target as kept: a pull request under its repository's own
-/// owner/name (a project's name resolves to it), so a repeat is the same.
+/// owner/name (a project's name resolves to it) and a branch under its
+/// project's id, so a repeat is the same and a new name changes nothing.
 pub fn canonical(db_path: &Path, projects: &[String], target: WatchTarget) -> Result<WatchTarget, String> {
     match target {
         WatchTarget::PrChecks { repository, number } => {
@@ -51,6 +52,18 @@ pub fn canonical(db_path: &Path, projects: &[String], target: WatchTarget) -> Re
             Ok(WatchTarget::PrChecks {
                 repository: found.repo.full(),
                 number,
+            })
+        }
+        WatchTarget::BranchHead {
+            project_id,
+            branch,
+            remote,
+        } => {
+            let (project_id, _) = project_checkout(db_path, &project_id, projects)?;
+            Ok(WatchTarget::BranchHead {
+                project_id,
+                branch,
+                remote,
             })
         }
         other => Ok(other),

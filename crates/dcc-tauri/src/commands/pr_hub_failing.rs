@@ -79,6 +79,20 @@ pub struct TaskLink {
     pub workspace_path: String,
 }
 
+/// Where the checkouts of `repository` (`owner/name`) are: one repository
+/// may be more than one project.
+pub(super) fn roots_of<'a>(repositories: &'a [Repository], repository: &str) -> Vec<&'a str> {
+    let wanted = repository.to_lowercase();
+    repositories
+        .iter()
+        .filter(|known| {
+            let remote = known.remote_url.as_deref();
+            remote.and_then(github_slug).as_deref() == Some(wanted.as_str())
+        })
+        .map(|known| known.root_path.as_str())
+        .collect()
+}
+
 /// The task of `repository#number` on `head_branch`. `branch_of` reads a
 /// checkout's current branch; it only runs for the repository's tasks the
 /// saved branch did not settle.
@@ -90,19 +104,11 @@ pub fn find_task(
     head_branch: &str,
     branch_of: &impl Fn(&str) -> Option<String>,
 ) -> Option<TaskLink> {
-    let wanted = repository.to_lowercase();
-    let repository = repositories.iter().find(|repository| {
-        repository
-            .remote_url
-            .as_deref()
-            .and_then(github_slug)
-            .as_deref()
-            == Some(wanted.as_str())
-    })?;
+    let roots = roots_of(repositories, repository);
     let active: Vec<&Workspace> = workspaces
         .iter()
         .filter(|workspace| {
-            workspace.root_path == repository.root_path
+            roots.contains(&workspace.root_path.as_str())
                 && !matches!(
                     workspace.state,
                     WorkspaceState::Archived | WorkspaceState::Completed

@@ -7,11 +7,13 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use dcc_core::domain::repository::{github_slug, Repository};
+use dcc_core::domain::repository::Repository;
 use dcc_core::domain::workspace::{Workspace, WorkspaceState};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use specta::Type;
+
+use super::pr_hub_failing::roots_of;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -95,15 +97,11 @@ fn merged_task(
 ) -> Option<String> {
     let at = |text: &str| chrono::DateTime::parse_from_rfc3339(text).ok();
     let merged_at = at(pr.merged_at.as_deref()?)?;
-    let wanted = pr.repository.to_lowercase();
-    let repository = repositories.iter().find(|repository| {
-        let remote = repository.remote_url.as_deref();
-        remote.and_then(github_slug).as_deref() == Some(wanted.as_str())
-    })?;
+    let roots = roots_of(repositories, &pr.repository);
     workspaces
         .iter()
         .filter(|task| {
-            task.root_path == repository.root_path
+            roots.contains(&task.root_path.as_str())
                 && task.state != WorkspaceState::Archived
                 && at(&task.created_at).is_some_and(|created| created < merged_at)
         })
@@ -166,7 +164,10 @@ mod tests {
             task.created_at = created.into();
             task
         };
-        let repositories = [repository("/loja", "git@github.com:acme/app.git")];
+        let repositories = [
+            repository("/copia", "https://github.com/acme/app.git"),
+            repository("/loja", "git@github.com:acme/app.git"),
+        ];
         let mut tasks = vec![
             // The branch's name used again, after the merge.
             task("later", Some("/wt/x"), "2026-12-27T11:00:00Z"),
