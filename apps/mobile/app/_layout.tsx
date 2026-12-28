@@ -130,7 +130,6 @@ function Routes() {
 				<Stack.Screen name="room" />
 				<Stack.Screen name="settings" options={{ presentation: "modal" }} />
 				<Stack.Screen name="notifications" options={{ presentation: "modal" }} />
-				<Stack.Screen name="new-task" options={{ presentation: "modal" }} />
 				{/* A page sheet, not a form sheet: iOS's form sheet drops the file list
 				    when the commit footer floats over it. */}
 				<Stack.Screen name="delivery/[id]" options={{ presentation: "modal", contentStyle: { backgroundColor: color.bg } }} />

@@ -1,7 +1,7 @@
 /**
  * What sits around a composer's text field: the paperclip (photo, camera,
  * file), the thumbnails of what is attached, and the microphone for dictation.
- * Used by the thread and by "Nova tarefa".
+ * Used by the thread and by the home's new-task composer.
  */
 import { formatBytes, MAX_ATTACHMENT_BYTES, t } from "@dcc/mobile-core";
 import Feather from "@expo/vector-icons/Feather";

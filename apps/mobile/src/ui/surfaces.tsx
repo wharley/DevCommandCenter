@@ -56,6 +56,7 @@ export function Row({
 	chevron = false,
 	tone,
 	dimmed = false,
+	compact = false,
 	accessibilityLabel,
 }: {
 	leading?: ReactNode;
@@ -71,6 +72,8 @@ export function Row({
 	tone?: "danger" | "accent";
 	/** Its machine is away: the title and the leading icon fade (the detail and trailing stay). */
 	dimmed?: boolean;
+	/** One 44 pt line, for long lists of things at rest. */
+	compact?: boolean;
 	accessibilityLabel?: string;
 }) {
 	const { color } = useTheme();
@@ -91,7 +94,7 @@ export function Row({
 			accessibilityRole={onPress ? "button" : undefined}
 			accessibilityLabel={accessibilityLabel ?? title}
 			accessibilityHint={onLongPress ? "Toque e segure para mais ações" : undefined}
-			style={({ pressed }) => [styles.row, pressed && { backgroundColor: color.elevated }]}
+			style={({ pressed }) => [styles.row, compact && styles.rowCompact, pressed && { backgroundColor: color.elevated }]}
 		>
 			{dimmed && leading ? <View style={styles.dimmed}>{leading}</View> : leading}
 			<View style={styles.rowBody}>
@@ -201,8 +204,8 @@ export function EdgeFade({
 }
 
 /**
- * The project's dither: a pixel checker in the project color, densest at
- * the top and dissolving downward. Sits behind the new-task hero.
+ * The dither hero: a pixel checker in the given tint, densest at
+ * the top and dissolving downward. Sits behind the pairing screen.
  */
 export function DitherHero({ tint, height = 460 }: { tint: string; height?: number }) {
 	const { scheme } = useTheme();
@@ -358,6 +361,7 @@ const useStyles = makeStyles((color) =>
 		band: { position: "absolute", left: 0, right: 0 },
 		separator: { height: StyleSheet.hairlineWidth, backgroundColor: color.border },
 		row: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 12, minHeight: 56 },
+		rowCompact: { gap: 10, paddingVertical: 6, minHeight: 44 },
 		rowBody: { flex: 1, minWidth: 0, gap: 2 },
 		rowTitle: { color: color.fg, fontSize: 15, fontWeight: "500", letterSpacing: -0.2 },
 		dimmed: { opacity: 0.55 },

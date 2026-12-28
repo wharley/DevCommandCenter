@@ -134,7 +134,7 @@ sample notification without an agent.
 
 ## Dictation and attachments
 
-The composer of a thread and the request in "Nova tarefa" have a microphone
+The composer of a thread and the one the home opens for a new task have a microphone
 and a paperclip.
 
 - **Dictation** uses the phone's own recognizer (`expo-speech-recognition`:

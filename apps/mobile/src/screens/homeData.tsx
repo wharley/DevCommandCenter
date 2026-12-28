@@ -74,6 +74,8 @@ type HomeData = {
 	scopeKey: string | null;
 	setScope(projectKey: string | null): void;
 	refresh(): Promise<void>;
+	/** Reads the projects and agents again; resolves to why it could not, or null. */
+	loadCatalog(): Promise<string | null>;
 	respond(item: PendingItem, choice: string): Promise<void>;
 	showNotice(notice: string): void;
 	dismissNotice(): void;
@@ -188,8 +190,10 @@ export function HomeDataProvider({ children }: { children: ReactNode }) {
 	const loadCatalog = useCallback(async () => {
 		try {
 			setCatalog(await fetchCatalog(backend));
-		} catch {
+			return null;
+		} catch (err) {
 			// Older desktops: the project sheet falls back to the projects seen through workspaces.
+			return errorMessage(err, "Não consegui ler os projetos do computador.");
 		}
 	}, [backend]);
 
@@ -333,11 +337,12 @@ export function HomeDataProvider({ children }: { children: ReactNode }) {
 			scopeKey,
 			setScope,
 			refresh: refreshAll,
+			loadCatalog,
 			respond,
 			showNotice: setNotice,
 			dismissNotice: () => setNotice(null),
 		}),
-		[scan, attention, combs, catalog, error, notice, refreshing, lastSynced, resolving, scopeKey, setScope, refreshAll, respond],
+		[scan, attention, combs, catalog, error, notice, refreshing, lastSynced, resolving, scopeKey, setScope, refreshAll, loadCatalog, respond],
 	);
 	return <HomeDataContext value={value}>{children}</HomeDataContext>;
 }

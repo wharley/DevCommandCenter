@@ -136,6 +136,13 @@ export class DictationController {
 		}, STOP_GRACE_MS);
 	}
 
+	/** Ends now with what was heard: nothing that arrives later is written. */
+	cancel(): void {
+		if (this.state.phase === "idle") return;
+		this.dispose();
+		this.set(IDLE);
+	}
+
 	/** The screen goes away mid-dictation. */
 	dispose(): void {
 		this.clearStopTimer();

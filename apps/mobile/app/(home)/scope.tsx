@@ -1,7 +1,8 @@
 import { latestSessionByWorkspace, projectGroups, searchSessions, sessionTitle, type Comb, type ProjectGroup } from "@dcc/mobile-core";
 import { useHomeData } from "@/screens/homeData";
 import { useHomeScope } from "@/screens/homeScope";
-import { openNewTask, openThread, RecentRow } from "@/screens/rows";
+import { useNewTask } from "@/screens/newTask/NewTaskProvider";
+import { openThread, RecentRow } from "@/screens/rows";
 import { font, makeStyles, useTheme } from "@/theme";
 import { haptic } from "@/ui/haptics";
 import { Loading, SectionLabel, StateDot, type AgentState } from "@/ui/primitives";
@@ -22,6 +23,7 @@ export default function ScopeSheet() {
 	const styles = useStyles();
 	const { scan, attention, combs, catalog } = useHomeData();
 	const { project: current, setScope } = useHomeScope();
+	const newTask = useNewTask();
 	const [query, setQuery] = useState("");
 	const sessions = useMemo(() => scan?.sessions ?? [], [scan]);
 	const latest = useMemo(() => latestSessionByWorkspace(sessions), [sessions]);
@@ -53,7 +55,7 @@ export default function ScopeSheet() {
 	};
 	const startIn = (repositoryId: string) => {
 		router.back();
-		requestAnimationFrame(() => openNewTask(repositoryId));
+		requestAnimationFrame(() => newTask.start(repositoryId));
 	};
 
 	return (

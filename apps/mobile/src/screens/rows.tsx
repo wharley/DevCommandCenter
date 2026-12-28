@@ -10,6 +10,7 @@ import {
 	type LiveStatus,
 	type NeedsYouRow,
 	type PendingItem,
+	type ProjectGroup,
 	type SessionSearchResult,
 } from "@dcc/mobile-core";
 import Feather from "@expo/vector-icons/Feather";
@@ -24,7 +25,7 @@ import { markWorkspaceSeen } from "../backend/seenResults";
 import { alpha, makeStyles, radius, useTheme, type Palette } from "../theme";
 import { Button, Mono } from "../ui/primitives";
 import { AwayTag, isAway } from "../ui/MachineAway";
-import { AgentMascot } from "../ui/sprites";
+import { AgentMascot, ProjectGlyph } from "../ui/sprites";
 import { Row } from "../ui/surfaces";
 
 function statusText(status: LiveStatus, color: Palette): { text: string; tint: string } {
@@ -43,11 +44,6 @@ function statusText(status: LiveStatus, color: Palette): { text: string; tint: s
 
 export function openThread(sessionId: string) {
 	router.push({ pathname: "/thread/[id]", params: { id: sessionId } });
-}
-
-/** "Nova tarefa", optionally with the project already picked. */
-export function openNewTask(repositoryId?: string | null) {
-	router.push(repositoryId ? { pathname: "/new-task", params: { repositoryId } } : "/new-task");
 }
 
 /** Stop, complete, archive and the delivery sheet, from a row's swipe or menu. */
@@ -155,11 +151,14 @@ export function RecentRow({
 	status,
 	onPress,
 	dated,
+	project,
 }: {
 	session: SessionSearchResult;
 	status?: LiveStatus;
 	/** Its time even with its computer away: the screen says once that all are. */
 	dated?: boolean;
+	/** Draws the task in one line, led by its project's mascot (the home). */
+	project?: ProjectGroup | null;
 	/** Defaults to opening the thread. */
 	onPress?: () => void;
 }) {
@@ -186,18 +185,37 @@ export function RecentRow({
 			<Row
 				onLongPress={menu}
 				onPress={onPress ?? (() => openThread(session.sessionId))}
-				accessibilityLabel={`${sessionTitle(session)}${label ? `, ${label.text}` : ""}${isAway(session.machineReach) ? ", fora do ar" : ""}`}
+				accessibilityLabel={`${sessionTitle(session)}${project ? `, ${project.name}` : ""}${label ? `, ${label.text}` : ""}${isAway(session.machineReach) ? ", fora do ar" : ""}`}
 				dimmed={isAway(session.machineReach)}
+				compact={!!project}
 				leading={
-					<View style={styles.glyph}>
-						<Feather name={status ? DONE_ICON[status] : "message-square"} size={13} color={status === "aborted" ? color.danger : color.mute} />
-					</View>
+					project ? (
+						<ProjectGlyph icon={project.icon} color={project.color} seed={project.rootPath} size={20} />
+					) : (
+						<View style={styles.glyph}>
+							<Feather name={status ? DONE_ICON[status] : "message-square"} size={13} color={status === "aborted" ? color.danger : color.mute} />
+						</View>
+					)
 				}
 				title={sessionTitle(session)}
-				detail={workspaceLabel(session) || undefined}
-				trailing={<RowMeta session={session} dated={dated} />}
+				detail={project ? undefined : workspaceLabel(session) || undefined}
+				trailing={project ? <LineMeta session={session} status={status} dated={dated} /> : <RowMeta session={session} dated={dated} />}
 			/>
 		</SwipeRow>
+	);
+}
+
+/** The end of a one-line task: when, and how it ended only if it did not simply finish. */
+function LineMeta({ session, status, dated = false }: { session: SessionSearchResult; status?: LiveStatus; dated?: boolean }) {
+	const { color } = useTheme();
+	const styles = useStyles();
+	return (
+		<View style={styles.lineTrail}>
+			{status === "aborted" || status === "limited" ? (
+				<Feather name={DONE_ICON[status]} size={12} color={status === "aborted" ? color.danger : color.mute} />
+			) : null}
+			{isAway(session.machineReach) && !dated ? <AwayTag /> : <Mono style={styles.metaText}>{formatAgo(session.updatedAt)}</Mono>}
+		</View>
 	);
 }
 
@@ -367,6 +385,7 @@ const useStyles = makeStyles((color) =>
 		detail: { fontSize: 12 },
 		glyph: { width: 30, height: 30, borderRadius: 999, alignItems: "center", justifyContent: "center", backgroundColor: color.chip },
 		trail: { alignItems: "flex-end", gap: 3, maxWidth: 96 },
+		lineTrail: { flexDirection: "row", alignItems: "center", gap: 6 },
 		metaText: { fontSize: 11, color: color.mute },
 		title: { color: color.fg, fontSize: 14, fontWeight: "500", flexShrink: 1 },
 		place: { color: color.faint, fontSize: 11 },

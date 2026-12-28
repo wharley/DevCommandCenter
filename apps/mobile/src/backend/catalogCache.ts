@@ -1,6 +1,6 @@
 /**
  * The last catalog each connection saw. The desktop asks every agent runtime
- * for its models to build it (seconds), so "Nova tarefa" opens with this one
+ * for its models to build it (seconds), so the new-task composer opens with this one
  * and refreshes behind it; the tabs keep it warm.
  */
 import type { MobileCatalog } from "@dcc/mobile-core";

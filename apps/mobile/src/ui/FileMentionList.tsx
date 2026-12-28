@@ -20,6 +20,7 @@ export function FileMentionList({
 	scope,
 	machineId = null,
 	query,
+	maxHeight = 200,
 	onPick,
 }: {
 	backend: Backend;
@@ -28,6 +29,8 @@ export function FileMentionList({
 	machineId?: string | null;
 	/** What follows the `@`. */
 	query: string;
+	/** How tall the list may be before it scrolls. */
+	maxHeight?: number;
 	onPick: (path: string) => void;
 }) {
 	const { color } = useTheme();
@@ -71,7 +74,7 @@ export function FileMentionList({
 			) : files.length === 0 ? (
 				<Text style={styles.empty}>{t("quickOpen.empty")}</Text>
 			) : (
-				<ScrollView style={styles.list} keyboardShouldPersistTaps="always" nestedScrollEnabled>
+				<ScrollView style={{ maxHeight }} keyboardShouldPersistTaps="always" nestedScrollEnabled>
 					{files.map((path) => {
 						const { name, dir } = splitPath(path);
 						return (
@@ -109,7 +112,6 @@ const useStyles = makeStyles((color) =>
 		},
 		head: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 4 },
 		title: { fontSize: 10, letterSpacing: 1.4, textTransform: "uppercase", color: color.mute },
-		list: { maxHeight: 200 },
 		row: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 9 },
 		name: { color: color.fg, fontSize: 14, fontFamily: font.mono, flexShrink: 0, maxWidth: "60%" },
 		dir: { color: color.faint, fontSize: 12, fontFamily: font.mono, flex: 1 },

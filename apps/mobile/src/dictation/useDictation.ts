@@ -45,6 +45,7 @@ export function useDictation(text: string, setText: (text: string) => void) {
 		listening: state.phase !== "idle",
 		toggle: () => void controller.toggle(),
 		stop: () => controller.stop(),
+		cancel: () => controller.cancel(),
 		clearError: () => setState((current) => ({ ...current, error: null, needsSettings: false })),
 	};
 }

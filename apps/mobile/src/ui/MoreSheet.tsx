@@ -1,7 +1,7 @@
 /**
  * The composer's `+`: attach (photo, camera, file), the switches of what is
- * being sent (Nova tarefa: planejar antes, retomar após o limite) and, in a
- * conversation, the access level for the next message. Keeps the field's
+ * being sent (a new task: planejar antes, retomar após o limite) and the
+ * access level. Keeps the field's
  * bar down to `+`, the model, the microphone and send.
  */
 import { accessLabel, formatBytes, MAX_ATTACHMENT_BYTES, t, type AccessPolicy } from "@dcc/mobile-core";
@@ -96,7 +96,7 @@ export function MoreButton({
 						</>
 					) : (
 						<>
-							<Text style={[styles.title, styles.head]} accessibilityRole="header">
+							<Text style={[styles.title, styles.titleAlone]} accessibilityRole="header">
 								Anexar e opções
 							</Text>
 							<View style={styles.tiles}>
@@ -139,7 +139,7 @@ export function MoreButton({
 											style={[styles.row, toggles.length > 0 && styles.rowLine]}
 										>
 											<PolicyIcon policy={access.value} size={16} />
-											<Text style={[styles.rowLabel, { flex: 1 }]}>{t("composer.approval.open")}</Text>
+											<Text style={[styles.rowLabel, { flex: 1 }]}>Acesso</Text>
 											<Text style={styles.rowValue}>
 												{access.available.length > 0 && access.value ? accessLabel(access.value) : t("composer.approval.managed")}
 											</Text>
@@ -174,6 +174,8 @@ const useStyles = makeStyles((color) =>
 		head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
 		back: { width: 32, height: 32, alignItems: "center", justifyContent: "center" },
 		title: { color: color.fg, fontSize: 17, fontWeight: "600", textAlign: "center", flex: 1 },
+		// In the sheet's column there is no row to share: `flex: 1` would leave it no height.
+		titleAlone: { flex: 0 },
 		tiles: { flexDirection: "row", gap: 10 },
 		tile: {
 			flex: 1,

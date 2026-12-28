@@ -109,6 +109,19 @@ describe("dictation", () => {
 		expect(starts[0]).not.toHaveProperty("androidRecognitionServicePackage");
 	});
 
+	it("cancels for good: what the recognizer says later is not written", async () => {
+		const { module, calls } = fakeModule();
+		const d = setup(module, "Corrija");
+		await d.controller.toggle();
+		d.controller.handleStart();
+		d.controller.handleResult("o login", false);
+		d.controller.cancel();
+		expect(calls).toContain("abort");
+		expect(d.state().phase).toBe("idle");
+		d.controller.handleResult("o login quebrado", true);
+		expect(d.text()).toBe("Corrija o login");
+	});
+
 	it("ignores events from a session another composer started, and unsticks a stop with no end", async () => {
 		const { module, calls } = fakeModule({ permission: { granted: true, canAskAgain: true } });
 		const mine = setup(module, "a");

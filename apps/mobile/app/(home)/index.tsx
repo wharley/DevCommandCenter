@@ -13,12 +13,17 @@ import { useTaskProposals } from "@/backend/taskProposals";
 import { pendingKey, useHomeData } from "@/screens/homeData";
 import { loadHomePage, saveHomePage, type HomePage } from "@/screens/homePage";
 import { useHomeScope, useProjectDiff } from "@/screens/homeScope";
+import { NewTaskComposer } from "@/screens/newTask/Composer";
+import { CreatingRow, FailedCreation } from "@/screens/newTask/CreationRows";
+import { Dock } from "@/screens/newTask/Dock";
+import { useNewTask } from "@/screens/newTask/NewTaskProvider";
+import { useNewTaskDraft } from "@/screens/newTask/useNewTaskDraft";
 import { openConversation, TeamPage } from "@/screens/TeamPage";
-import { AgentRequestHeader, AttentionCard, NeedsYouCard, openNewTask, RecentRow, RunningRow } from "@/screens/rows";
+import { AgentRequestHeader, AttentionCard, NeedsYouCard, RecentRow, RunningRow } from "@/screens/rows";
 import { alpha, makeStyles, useTheme } from "@/theme";
 import { AgentRequestCard } from "@/ui/AgentRequestCard";
 import { ConnectionBanner } from "@/ui/ConnectionBanner";
-import { Glass, GlassButton, GlassPill } from "@/ui/glass";
+import { GlassButton, GlassPill } from "@/ui/glass";
 import { haptic } from "@/ui/haptics";
 import { NobodyLine } from "@/ui/NobodyLine";
 import { EmptyState, Loading, Mono, Panel, SectionLabel } from "@/ui/primitives";
@@ -27,7 +32,7 @@ import { EdgeFade, GroupedList } from "@/ui/surfaces";
 import { TaskProposalCard } from "@/ui/TaskProposalCard";
 import Feather from "@expo/vector-icons/Feather";
 import { router } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Animated, { LinearTransition } from "react-native-reanimated";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -49,7 +54,9 @@ export default function HomeScreen() {
 	const nobody = !!computers?.nobody;
 	const { shown } = useTeams();
 	const { scan, attention, refreshing, refresh, respond, resolving, showNotice, error, notice, dismissNotice } = useHomeData();
-	const { project, workspaces } = useHomeScope();
+	const { projects, project, workspaces } = useHomeScope();
+	const newTask = useNewTask();
+	const draft = useNewTaskDraft(project?.repositoryId ?? null);
 	const diff = useProjectDiff(project);
 	const agentRequests = useAgentRequests();
 	const taskProposals = useTaskProposals();
@@ -63,6 +70,11 @@ export default function HomeScreen() {
 		setPage(next);
 		saveHomePage(next);
 	};
+
+	// The composer writes tasks: opened from the project sheet, it brings their page.
+	useEffect(() => {
+		if (newTask.open) setPage("tasks");
+	}, [newTask.open]);
 
 	const groups = useMemo(() => {
 		if (!scan) return null;
@@ -79,20 +91,41 @@ export default function HomeScreen() {
 		return map;
 	}, [scan]);
 	const sessionById = useMemo(() => new Map((scan?.sessions ?? []).map((s) => [s.sessionId, s])), [scan]);
+	const projectOf = useMemo(
+		() => new Map((projects ?? []).flatMap((p) => p.combs.map((c) => [c.id, p] as const))),
+		[projects],
+	);
 	const requests = agentRequests.requests.filter((r) => inScope(workspaceOf.get(r.sessionId), workspaces));
 	const proposals = taskProposals.proposals.filter((p) => inScope(workspaceOf.get(p.parentSessionId), workspaces));
 
 	const needsYouCount = (groups?.needsYou.length ?? 0) + requests.length + proposals.length;
-	const runningCount = groups?.running.length ?? 0;
-	const empty = groups && needsYouCount + runningCount + groups.recent.length === 0;
+	const creating = newTask.creations.filter((c) => c.error === null);
+	const refused = newTask.creations.filter((c) => c.error !== null);
+	const runningCount = (groups?.running.length ?? 0) + creating.length;
+	const empty = groups && needsYouCount + runningCount + refused.length + groups.recent.length === 0;
+	const topSpace = insets.top + 64;
+	// A task just sent shows itself, even under a full "Precisa de você".
+	const list = useRef<ScrollView>(null);
+	const sections = useRef({ all: 0, running: 0 });
+	const sent = creating[0]?.id;
+	const lastRefused = refused[0]?.id;
+	useEffect(() => {
+		if (!sent && !lastRefused) return;
+		// Once its row is laid out. A refused one is said above everything else.
+		const timer = setTimeout(() => {
+			const { all, running } = sections.current;
+			list.current?.scrollTo({ y: Math.max(0, all + (sent ? running : 0) - topSpace - 12), animated: true });
+		}, 300);
+		return () => clearTimeout(timer);
+	}, [sent, lastRefused, topSpace]);
 	/** Nobody there reads what is written: a team lives on one computer, a task goes to any. */
 	const unread = page === "team" ? shown.away : nobody;
-	const topSpace = insets.top + 64;
 	const bottomSpace = insets.bottom + 92;
 
 	return (
 		<View style={styles.root}>
 			<ScrollView
+				ref={list}
 				contentContainerStyle={[styles.content, { paddingTop: topSpace, paddingBottom: bottomSpace + 24 }]}
 				keyboardShouldPersistTaps="handled"
 				scrollIndicatorInsets={{ top: topSpace - insets.top, bottom: bottomSpace - insets.bottom }}
@@ -129,7 +162,6 @@ export default function HomeScreen() {
 						))}
 					</View>
 					{diff && page === "tasks" ? <DiffLine diff={diff} /> : null}
-					<Text style={styles.title}>{page === "team" ? "Equipe" : "Tarefas"}</Text>
 					{nobody && computers ? <NobodyLine computers={computers} list={page === "tasks" && !!groups} /> : null}
 					{page === "tasks" && !nobody ? <Summary needsYou={needsYouCount} running={runningCount} loaded={!!groups} /> : null}
 				</View>
@@ -152,7 +184,23 @@ export default function HomeScreen() {
 						Peça uma tarefa aqui embaixo, ou comece uma no computador.
 					</EmptyState>
 				) : (
-					<Animated.View layout={LinearTransition.duration(220)} style={styles.sections}>
+					<Animated.View
+						layout={LinearTransition.duration(220)}
+						style={styles.sections}
+						onLayout={(event) => (sections.current.all = event.nativeEvent.layout.y)}
+					>
+						{refused.length > 0 ? (
+							<View style={styles.cards}>
+								{refused.map((creation) => (
+									<FailedCreation
+										key={creation.id}
+										creation={creation}
+										onRetry={() => newTask.retry(creation)}
+										onDiscard={() => newTask.discard(creation.id)}
+									/>
+								))}
+							</View>
+						) : null}
 						{needsYouCount > 0 ? (
 							<View>
 								<SectionLabel tone="wait" count={needsYouCount}>
@@ -207,9 +255,12 @@ export default function HomeScreen() {
 							</View>
 						) : null}
 						{runningCount > 0 ? (
-							<View>
+							<View onLayout={(event) => (sections.current.running = event.nativeEvent.layout.y)}>
 								<SectionLabel tone="live">Rodando</SectionLabel>
 								<GroupedList inset={56}>
+									{creating.map((creation) => (
+										<CreatingRow key={creation.id} creation={creation} />
+									))}
 									{groups.running.map((s) => (
 										<RunningRow key={s.sessionId} session={s} />
 									))}
@@ -219,9 +270,9 @@ export default function HomeScreen() {
 						{groups.recent.length > 0 ? (
 							<View>
 								<SectionLabel>Recentes</SectionLabel>
-								<GroupedList inset={56}>
+								<GroupedList inset={44}>
 									{groups.recent.map((s) => (
-										<RecentRow key={s.sessionId} session={s} status={scan?.statuses.get(s.sessionId)} dated={nobody} />
+										<RecentRow key={s.sessionId} session={s} status={scan?.statuses.get(s.sessionId)} dated={nobody} project={s.workspaceId ? projectOf.get(s.workspaceId) : null} />
 									))}
 								</GroupedList>
 							</View>
@@ -254,33 +305,30 @@ export default function HomeScreen() {
 				<GlassButton icon="settings" tint={color.mute} accessibilityLabel="Ajustes" onPress={() => router.push("/settings")} />
 			</View>
 
-			<View style={[styles.dock, { bottom: insets.bottom + 10 }]}>
-				<Pressable
-					onPress={() => {
-						haptic("tap");
-						if (page === "team") openConversation(shown.id);
-						else openNewTask(project?.repositoryId);
-					}}
-					disabled={unread}
-					style={unread && { opacity: 0.55 }}
-					accessibilityRole="button"
-					accessibilityLabel={page === "team" ? "Escrever para o Coordenador" : `Nova tarefa${project ? ` em ${project.name}` : ""}`}
-				>
-					<Glass interactive style={styles.composer}>
-						<View style={styles.plus}>
-							<Feather name={page === "team" ? "message-circle" : "plus"} size={18} color={color.fg} />
-						</View>
-						<Text style={styles.placeholder} numberOfLines={1}>
-							{page === "team"
-								? "Escreva para o Coordenador"
-								: project
-									? `Pedir algo em ${project.name}…`
-									: "Pedir uma nova tarefa…"}
-						</Text>
-						<Feather name="arrow-up-right" size={18} color={color.mute} />
-					</Glass>
-				</Pressable>
-			</View>
+			{newTask.open ? null : (
+				<View style={[styles.dock, { bottom: insets.bottom + 10 }]}>
+					{page === "team" ? (
+						<Dock
+							icon="message-circle"
+							text="Escreva para o Coordenador"
+							trailing="arrow-up-right"
+							disabled={unread}
+							accessibilityLabel="Escrever para o Coordenador"
+							onPress={() => openConversation(shown.id)}
+						/>
+					) : (
+						<Dock
+							icon="plus"
+							text={project ? `Pedir algo em ${project.name}…` : "Pedir uma nova tarefa…"}
+							draft={draft.empty ? null : draft.prompt.trim() || "Anexos sem texto"}
+							disabled={unread}
+							accessibilityLabel={`Nova tarefa${project ? ` em ${project.name}` : ""}`}
+							onPress={() => newTask.start()}
+						/>
+					)}
+				</View>
+			)}
+			{newTask.open ? <NewTaskComposer draft={draft} /> : null}
 		</View>
 	);
 }
@@ -362,7 +410,6 @@ const useStyles = makeStyles((color) =>
 		pageTabOn: { backgroundColor: color.panel, shadowColor: "#000", shadowOpacity: 0.12, shadowRadius: 3, shadowOffset: { width: 0, height: 1 } },
 		pageText: { color: color.mute, fontSize: 13, fontWeight: "500" },
 		pageTextOn: { color: color.fg },
-		title: { color: color.fg, fontSize: 28, lineHeight: 34, fontWeight: "700", letterSpacing: -0.6 },
 		summary: { color: color.mute, fontSize: 14 },
 		diffLine: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 2 },
 		diffText: { color: color.mute, fontSize: 12, flexShrink: 1 },
@@ -383,8 +430,5 @@ const useStyles = makeStyles((color) =>
 		scopeText: { color: color.fg, fontSize: 15, fontWeight: "600", letterSpacing: -0.2, flexShrink: 1 },
 		allGlyph: { width: 26, height: 26, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: color.chip },
 		dock: { position: "absolute", left: 16, right: 16, gap: 8 },
-		composer: { flexDirection: "row", alignItems: "center", gap: 12, height: 56, paddingLeft: 8, paddingRight: 18 },
-		plus: { width: 40, height: 40, borderRadius: 999, alignItems: "center", justifyContent: "center", backgroundColor: color.chip },
-		placeholder: { flex: 1, color: color.mute, fontSize: 15 },
 	}),
 );
