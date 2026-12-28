@@ -28,6 +28,8 @@ use crate::ui::Toaster;
 /// A review that ran, and what became of sending it: `None` when sending
 /// was not granted.
 pub(super) struct ReviewOutcome {
+    /// The pull request's, as read; empty when it was not.
+    pub title: String,
     pub answer: Result<String, String>,
     pub sent: Option<Result<SentReview, NotSent>>,
 }

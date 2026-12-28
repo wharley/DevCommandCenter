@@ -111,6 +111,7 @@ pub(super) fn read_and_review(
         Ok(read) => read,
         Err(error) => {
             return Some(ReviewOutcome {
+                title: item.title.clone(),
                 answer: Err(error),
                 sent: None,
             });
@@ -119,6 +120,7 @@ pub(super) fn read_and_review(
     if detail.settled() {
         return None;
     }
+    let reader = detail.named(reader);
     let prompt = review_prompt(&reader, &detail, "", &review_section(&item.repository_root));
     let answer = review_run(agent, providers, pick, &item.repository_root, prompt)
         .ok_or_else(|| "no provider can review".to_string())
@@ -127,7 +129,11 @@ pub(super) fn read_and_review(
         .as_ref()
         .ok()
         .and_then(|response| send_review(&api, item, &reader, &detail, response, send, started));
-    Some(ReviewOutcome { answer, sent })
+    Some(ReviewOutcome {
+        title: reader.title,
+        answer,
+        sent,
+    })
 }
 
 /// "Revisor revisou de novo" — "acme/app #1014 · 3 comentários para revisar".
@@ -258,7 +264,7 @@ impl Shell {
                     })
                     .await;
                 let _ = cx.update(|cx| match answer {
-                    Some(ReviewOutcome { answer, sent }) => {
+                    Some(ReviewOutcome { answer, sent, .. }) => {
                         let told = answer.clone();
                         PrReviewJobs::finish(cx, &id, answer);
                         // Sent: that is the news, not drafts to look at.

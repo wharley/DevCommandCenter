@@ -123,10 +123,16 @@ impl AgentPage {
             } else {
                 crate::data::pr_hub::relative_date(Some(at.as_str()), now_ms, english)
             };
+            // Asked for by its link, and not read yet.
+            let title = if job.title.is_empty() {
+                &job.label
+            } else {
+                &job.title
+            };
             Entry {
                 at,
                 id: SharedString::from(format!("agent-pr-review-{index}")),
-                title: SharedString::from(job.title.clone()),
+                title: SharedString::from(title.clone()),
                 sub: SharedString::from(format!("{} · {}", cx.t(state), job.label)),
                 tone,
                 when,

@@ -90,6 +90,8 @@ pub struct MergeCapabilities {
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Detail {
+    /// None from a desktop that does not say.
+    pub title: Option<String>,
     pub body: Option<String>,
     pub comments: Vec<Comment>,
     pub checks: Vec<Check>,
@@ -114,6 +116,18 @@ impl Detail {
     /// does not say.
     pub fn settled(&self) -> bool {
         matches!(self.state.as_deref(), Some("merged" | "closed"))
+    }
+
+    /// `item` with its title, when it came without one: a pull request
+    /// known by its link only.
+    pub fn named(&self, item: Item) -> Item {
+        match &self.title {
+            Some(title) if item.title.is_empty() => Item {
+                title: title.clone(),
+                ..item
+            },
+            _ => item,
+        }
     }
 }
 
@@ -140,6 +154,21 @@ pub struct Commit {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_item_without_a_title_takes_the_one_read() {
+        let read = Detail {
+            title: Some("Fix login".into()),
+            ..Detail::default()
+        };
+        assert_eq!(read.named(Item::default()).title, "Fix login");
+        let known = Item {
+            title: "Known".into(),
+            ..Item::default()
+        };
+        assert_eq!(read.named(known).title, "Known");
+        assert_eq!(Detail::default().named(Item::default()).title, "");
+    }
 
     #[test]
     fn a_merged_or_closed_pull_request_has_nothing_left_to_review() {

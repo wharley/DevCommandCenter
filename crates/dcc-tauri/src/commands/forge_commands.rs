@@ -373,6 +373,9 @@ pub struct PullRequestHubDetailInput {
 #[derive(Clone, Debug, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PullRequestHubDetailOutput {
+    /// As the forge has it now: a review asked for by link knows no other.
+    #[serde(default)]
+    pub title: Option<String>,
     pub body: Option<String>,
     pub comments: Vec<PullRequestHubComment>,
     pub checks: Vec<PullRequestHubCheck>,
@@ -1649,6 +1652,10 @@ fn hub_items_for_repository(
 
 /// The pull request's state as both forges' detail gives it, lowercased,
 /// GitLab's `opened` read as `open`.
+fn hub_detail_title(raw: &Value) -> Option<String> {
+    raw.get("title").and_then(Value::as_str).map(str::to_string)
+}
+
 fn hub_detail_state(raw: &Value) -> Option<String> {
     let state = raw.get("state").and_then(Value::as_str)?.to_lowercase();
     Some(if state == "opened" {
@@ -2132,6 +2139,7 @@ pub async fn pull_request_hub_detail_with_state(
                 (Vec::new(), Vec::new())
             };
             let mut detail = PullRequestHubDetailOutput {
+                title: hub_detail_title(&raw),
                 body: raw
                     .get("body")
                     .and_then(Value::as_str)
@@ -2228,6 +2236,7 @@ pub async fn pull_request_hub_detail_with_state(
             };
             let changed_paths = files.iter().map(|file| file.path.clone()).collect();
             Ok(PullRequestHubDetailOutput {
+                title: hub_detail_title(&detail),
                 body: detail
                     .get("description")
                     .and_then(Value::as_str)
@@ -4485,6 +4494,12 @@ mod tests {
         assert_eq!(state("opened").as_deref(), Some("open"));
         assert_eq!(state("closed").as_deref(), Some("closed"));
         assert_eq!(hub_detail_state(&serde_json::json!({})), None);
+        let title = |raw| super::hub_detail_title(&raw);
+        assert_eq!(
+            title(serde_json::json!({ "title": "Fix" })).as_deref(),
+            Some("Fix")
+        );
+        assert_eq!(title(serde_json::json!({})), None);
     }
 
     #[test]

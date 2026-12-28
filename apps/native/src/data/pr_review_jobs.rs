@@ -201,6 +201,14 @@ impl PrReviewJobs {
         }
     }
 
+    /// The title of a job started from a link, once read.
+    pub fn named(cx: &mut App, pr_id: &str, title: String) {
+        let jobs = &mut cx.default_global::<Self>().jobs;
+        if let Some(job) = jobs.iter_mut().find(|job| job.pr_id == pr_id) {
+            job.title = title;
+        }
+    }
+
     /// The job of `pr_id` was asked for by `agent_id` from its conversation.
     pub fn asked_by(cx: &mut App, pr_id: &str, agent_id: &str) {
         if let Some(job) = cx
@@ -306,8 +314,10 @@ mod tests {
                 "acme#1".into(),
                 "Fix".into()
             ));
+            PrReviewJobs::named(cx, "pr-1", "Fix login".into());
             PrReviewJobs::finish(cx, "pr-1", Ok("{}".into()));
             let job = PrReviewJobs::job(cx, "pr-1").unwrap();
+            assert_eq!(job.title, "Fix login");
             assert_eq!(
                 (job.status, job.finished, job.unread()),
                 (JobStatus::Done, Some(1), true)

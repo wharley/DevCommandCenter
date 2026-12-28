@@ -328,4 +328,24 @@ fn a_pull_request_asked_from_the_agents_page_opens_on_its_code(cx: &mut TestAppC
     assert_eq!(filter, crate::data::pr_hub::Filter::All);
     assert_eq!(requested, None);
     assert!(cx.debug_bounds("pr-code-empty").is_some());
+    // A machine's Reviewer reads it: what it leaves is signed by that one.
+    let there = AgentRecord {
+        id: crate::data::agent_place::on_machine("vps", "rev"),
+        ..reviewer()
+    };
+    hub.update(cx, |hub, cx| {
+        hub.set_sources(Some(reviewer()), Arc::default(), (None, None), cx);
+        hub.set_reviewers_there(vec![there.clone()]);
+        assert_eq!(hub.who_reviewed(cx).unwrap().id, "rev");
+        PrReviewJobs::start(cx, "pr-1", "app#1".into(), String::new());
+        let ours = PrReviewJobs::job(cx, "pr-1").unwrap();
+        assert_eq!(hub.who_reviewed(cx).unwrap().id, "rev");
+        PrReviewJobs::dismiss(cx, "pr-1");
+        let theirs = crate::data::pr_review_jobs::PrReviewJob {
+            machine: Some("vps".into()),
+            ..ours
+        };
+        PrReviewJobs::set_there(cx, vec![theirs]);
+        assert_eq!(hub.who_reviewed(cx).unwrap().id, there.id);
+    });
 }

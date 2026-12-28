@@ -36,7 +36,7 @@ pub fn is_review_tool(name: &str) -> bool {
 pub fn definition() -> Value {
     json!({
         "name": REVIEW_PR_TOOL,
-        "description": "Only when you run as a DCC resident agent: review pull requests the person names, links or asks you to find. DCC runs the same review as Pull Requests › Gerar revisão in the person's checkout of each repository: the team room shows it working and, when done, its draft comments wait in Pull Requests for the person to send. Nothing is published and no task is opened — use this instead of opening a task to review. Tell the person in a line which pull requests went and stop; the results arrive in the room.",
+        "description": "Only when you run as a DCC resident agent: review pull requests the person names, links or asks you to find. DCC runs the same review as Pull Requests › Gerar revisão in the person's checkout of each repository: your page shows it under Atividade and, when done, its draft comments wait in Pull Requests for the person to send. Nothing is published and no task is opened — use this instead of opening a task to review. Tell the person in a line which pull requests went and stop; the results arrive in Pull Requests.",
         "inputSchema": {
             "type": "object",
             "additionalProperties": false,
@@ -92,7 +92,7 @@ pub fn dispatch(
             };
             text(
                 format!(
-                    "DCC is reviewing {} pull request(s) now, as Pull Requests › Gerar revisão does; the team room shows each one working and then its result, and the drafts wait in Pull Requests.{note} Tell the person in a line which ones went and stop; do not open a task for it.",
+                    "DCC is reviewing {} pull request(s) now, as Pull Requests › Gerar revisão does; your page shows each one under Atividade, and the drafts wait in Pull Requests.{note} Tell the person in a line which ones went and stop; do not open a task for it.",
                     urls.len()
                 ),
                 false,

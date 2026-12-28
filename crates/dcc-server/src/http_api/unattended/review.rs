@@ -236,6 +236,8 @@ async fn run(
         Ok(read) => read,
         Err(error) => return Ended::Failed(error),
     };
+    let item = read.named(item);
+    state.reviews(|reviews| reviews.named(&review.url, &item.title, Utc::now()));
     // Whose reviews are the person's own: the project's account, else the
     // one the search is made with.
     let reader = Item {

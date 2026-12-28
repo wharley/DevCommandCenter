@@ -162,6 +162,15 @@ impl AgentReviews {
         self.save(now);
     }
 
+    /// The title of one asked for by its link, once read.
+    pub fn named(&mut self, url: &str, title: &str, now: DateTime<Utc>) {
+        let at = |review: &&mut AgentReview| review.url == url && review.title.is_empty();
+        if let Some(review) = self.list.iter_mut().find(at) {
+            review.title = title.to_string();
+            self.save(now);
+        }
+    }
+
     /// The person has been on it, wherever they are.
     pub fn mark_seen(&mut self, url: &str, now: DateTime<Utc>) {
         if let Some(review) = self.list.iter_mut().find(|review| review.url == url) {
@@ -216,6 +225,19 @@ mod tests {
         // Another one, days later: the old one goes.
         assert!(again.start(review("u/2"), at("2027-01-05T10:00:00Z")));
         assert_eq!(read(dir.path()).len(), 1);
+    }
+
+    #[test]
+    fn one_asked_for_by_its_link_takes_the_title_once_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = at("2026-12-27T10:00:00Z");
+        let mut reviews = AgentReviews::load(dir.path());
+        reviews.start(review("u/1"), now);
+        reviews.named("u/1", "Desconto", now);
+        assert_eq!(read(dir.path())[0].title, "Desconto");
+        // One the search already named keeps its name.
+        reviews.named("u/1", "Outro", now);
+        assert_eq!(read(dir.path())[0].title, "Desconto");
     }
 
     #[test]

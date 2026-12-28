@@ -131,9 +131,15 @@ impl Shell {
                     .await;
                 let _ = shell.update(cx, |shell, cx| {
                     // Merged or closed since it was asked: no review, no card.
-                    let Some(ReviewOutcome { answer, sent }) = answer else {
+                    let Some(ReviewOutcome {
+                        title,
+                        answer,
+                        sent,
+                    }) = answer
+                    else {
                         return PrReviewJobs::dismiss(cx, &id);
                     };
+                    PrReviewJobs::named(cx, &id, title);
                     let ok = answer.is_ok();
                     PrReviewJobs::finish(cx, &id, answer);
                     let went = sent.as_ref().and_then(|sent| sent.as_ref().ok()).cloned();

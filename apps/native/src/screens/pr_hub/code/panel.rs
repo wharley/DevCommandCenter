@@ -6,7 +6,8 @@
 use gpui::{AnyElement, Context, FontWeight, div, prelude::*, px};
 
 use crate::agent::AgentAvatarView;
-use crate::data::agents::AgentState;
+use crate::data::agent_place::machine_of;
+use crate::data::agents::{AgentRecord, AgentState};
 use crate::i18n::{Args, Translate};
 use crate::screens::pr_hub::PrHub;
 use crate::theme::ActiveTheme;
@@ -21,13 +22,32 @@ impl PrHub {
             .map(|reviewer| reviewer.name.clone())
     }
 
+    /// The Reviewer of the computer the shown review ran on.
+    pub(super) fn who_reviewed(&self, cx: &gpui::App) -> Option<AgentRecord> {
+        let there = self.review_job(cx).and_then(|job| {
+            let machine = job.machine?;
+            let mut there = self.sources.there.iter();
+            there.find(|agent| machine_of(&agent.id) == Some(machine.as_str()))
+        });
+        there.or(self.sources.reviewer.as_ref()).cloned()
+    }
+
     /// The panel, else the strip while it reviews, else what it left.
     pub(super) fn agent_section(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let colors = cx.theme().colors.clone();
         let busy = self.agent_busy(cx);
         let reviewing = busy.as_deref() == Some("review");
-        let reviewer = self.sources.reviewer.clone();
-        let name = self.reviewer_name().unwrap_or_default();
+        // A new review is asked of this computer's Reviewer; one a machine's
+        // did is that agent's.
+        let reviewer = if self.review.agent_panel_open {
+            self.sources.reviewer.clone()
+        } else {
+            self.who_reviewed(cx)
+        };
+        let name = reviewer
+            .as_ref()
+            .map(|reviewer| reviewer.name.clone())
+            .unwrap_or_default();
         let violet = tw::VIOLET_500.hsla();
         let strip = |tint: gpui::Hsla| {
             div()
