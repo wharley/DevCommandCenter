@@ -263,7 +263,7 @@ fn a_machine_says_what_it_does_not_reach_and_takes_this_macs_accounts(cx: &mut T
     assert!(cx.debug_bounds("code-carry-0").is_some());
     assert!(cx.debug_bounds("code-carry-1").is_some());
     // The one that renews itself is shown, not offered.
-    assert!(cx.debug_bounds("code-carry-2").is_none());
+    assert!(cx.debug_bounds("code-carry-stays-2").is_some());
     click(cx, "code-carry-send");
     assert!(cx.debug_bounds("code-carry-again-0").is_none());
     inside(cx, "code-carry-done", "code-carry-again-1");
@@ -316,4 +316,33 @@ fn a_companys_address_is_checked_before_going_on(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("code-account-token-sheet").is_some());
     click(cx, "code-account-cancel");
     assert!(cx.debug_bounds("code-account-token-sheet").is_none());
+}
+
+/// A host the machine does not reach: its account is shown, never sent.
+#[gpui::test]
+fn an_account_the_machine_cannot_reach_is_not_offered(cx: &mut TestAppContext) {
+    let (settings, cx, _) = open(Some(SectionId::Account), cx);
+    let mut company = account("gitlab", COMPANY, "ana.souza", "connected", 3);
+    company["stays"] = Value::Null;
+    let (port, _server) = fake_desktop_routes(vec![
+        (
+            "/api/v1/machines/m1/code-accounts/carry",
+            200,
+            json!({ "accounts": [company] }).to_string(),
+        ),
+        (
+            "/api/v1/machines/m1/proxy/api/v1/machine/code-accounts/check",
+            200,
+            reach(COMPANY, false),
+        ),
+        ("/nunca", 200, "{}".into()),
+    ]);
+    ask(&settings, port, cx);
+    cx.update(|_, cx| settings.update(cx, |settings, cx| settings.carry_code_accounts("m1", cx)));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("code-carry-stays-0").is_some());
+    assert!(cx.debug_bounds("code-carry-0").is_none());
+    // Nothing to send: the click does nothing.
+    click(cx, "code-carry-send");
+    assert!(cx.debug_bounds("code-carry-stays-0").is_some());
 }

@@ -1,12 +1,13 @@
 //! "Levar contas para a VPS" (the mockup's screen 6): the accounts of this
 //! Mac the person marks go to the machine, which tries each one. One that
-//! cannot go says why.
+//! cannot go says why, and one whose host the machine does not reach right
+//! now is shown without being offered.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use gpui::{AnyElement, Context, EventEmitter, Render, SharedString, Window, div, prelude::*, px};
 
-use super::view::count;
+use super::view::{count, tag};
 use crate::data::code_accounts::{Carried, CodeAccount, LoginState, Stays};
 use crate::data::desktop_api::DesktopApi;
 use crate::data::forge_cli::Forge;
@@ -40,6 +41,9 @@ pub(super) struct CarrySheet {
     there: Vec<CodeAccount>,
     /// `None` while this Mac's are read.
     list: Option<Vec<CodeAccount>>,
+    /// Whether the machine reaches each host, asked each time this opens;
+    /// none yet while it is asked.
+    reaches: HashMap<String, bool>,
     /// The ones the person took off.
     off: HashSet<Key>,
     /// What each one is doing on its way.
@@ -64,6 +68,7 @@ impl CarrySheet {
             machine,
             there,
             list: None,
+            reaches: HashMap::new(),
             off: HashSet::new(),
             sending: HashSet::new(),
             results: Vec::new(),
@@ -91,6 +96,7 @@ impl CarrySheet {
                         });
                         // The ones that stay come last.
                         list.sort_by_key(|account| account.stays.is_some());
+                        this.ask_reach(&list, cx);
                         this.list = Some(list);
                     }
                     Err(error) => this.error = Some(words(&error, cx)),
@@ -102,11 +108,48 @@ impl CarrySheet {
         cx.notify();
     }
 
+    /// Each host apart: one that takes long does not hold the others.
+    fn ask_reach(&mut self, list: &[CodeAccount], cx: &mut Context<Self>) {
+        self.reaches.clear();
+        let hosts: HashSet<String> = list
+            .iter()
+            .filter(|account| account.stays.is_none())
+            .map(|account| account.host.clone())
+            .collect();
+        for host in hosts {
+            let machine = self.api.on_machine(&self.machine_id);
+            cx.spawn(async move |this, cx| {
+                let asked = host.clone();
+                let check = cx
+                    .background_executor()
+                    .spawn(async move { machine.check_code_host(&asked) })
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    // Not told: the machine says it when the account arrives.
+                    let reaches = check.map_or(true, |check| check.reaches);
+                    this.reaches.insert(host, reaches);
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn refused_for_test(&mut self, host: &str) {
+        self.reaches.insert(host.into(), false);
+    }
+
+    /// It can go: nothing keeps it here and the machine reaches its host.
+    fn goes(&self, account: &CodeAccount) -> bool {
+        account.stays.is_none() && self.reaches.get(&account.host) == Some(&true)
+    }
+
     fn chosen(&self) -> Vec<CodeAccount> {
         self.list
             .iter()
             .flatten()
-            .filter(|account| account.stays.is_none() && !self.off.contains(&key(account)))
+            .filter(|account| self.goes(account) && !self.off.contains(&key(account)))
             .cloned()
             .collect()
     }
@@ -175,7 +218,10 @@ impl CarrySheet {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = key(account);
-        let on = account.stays.is_none() && !self.off.contains(&id);
+        let goes = self.goes(account);
+        let on = goes && !self.off.contains(&id);
+        let asking = account.stays.is_none() && !self.reaches.contains_key(&account.host);
+        let refused = account.stays.is_none() && !goes && !asking;
         let detail = match account.stays {
             None => account.host.clone(),
             Some(Stays::Renews) => {
@@ -189,9 +235,18 @@ impl CarrySheet {
         let row = option(on, cx)
             .child(mark(forge_icon(account.provider), cx))
             .child(two_lines(account.name(), detail, cx))
-            .when(on, |row| row.child(Icon::new("check").size(14.0)));
-        if account.stays.is_some() {
-            return row.opacity(0.6).into_any_element();
+            .when(on, |row| row.child(Icon::new("check").size(14.0)))
+            .when(asking, |row| {
+                row.child(spinner(("code-carry-asking", index), 12.0))
+            })
+            .when(refused, |row| {
+                row.child(tag("Não conectou", StateTone::NeedsYou, cx))
+            });
+        if !goes {
+            return row
+                .debug_selector(move || format!("code-carry-stays-{index}"))
+                .when(account.stays.is_some(), |row| row.opacity(0.6))
+                .into_any_element();
         }
         row.id(("code-carry", index))
             .debug_selector(move || format!("code-carry-{index}"))
@@ -222,6 +277,23 @@ impl CarrySheet {
                         .enumerate()
                         .map(|(index, account)| self.choose_row(index, account, cx)),
                 );
+                let mut refused: Vec<&str> = self
+                    .reaches
+                    .iter()
+                    .filter(|(_, reaches)| !**reaches)
+                    .map(|(host, _)| host.as_str())
+                    .collect();
+                refused.sort_unstable();
+                if !refused.is_empty() {
+                    body.push(quiet(
+                        format!(
+                            "A {} não conectou em {}. Pode ser VPN, túnel ou bloqueio de rede. A conta continua neste Mac.",
+                            self.machine,
+                            refused.join(", ")
+                        ),
+                        cx,
+                    ));
+                }
                 if let Some(account) = list
                     .iter()
                     .find(|account| account.stays == Some(Stays::Renews))
@@ -248,6 +320,8 @@ impl CarrySheet {
                 .disabled(chosen.is_empty() || busy)
                 .child(if busy {
                     "Levando".to_string()
+                } else if chosen.is_empty() {
+                    "Levar contas".to_string()
                 } else {
                     format!("Levar {}", count(chosen.len(), "conta", "contas"))
                 })

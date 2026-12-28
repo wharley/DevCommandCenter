@@ -41,15 +41,18 @@ fn about(card: &HostCard) -> String {
     }
 }
 
-/// `.chip`
 fn chip(state: LoginState, cx: &Context<Settings>) -> AnyElement {
-    let theme = cx.theme();
     let (text, tone) = match state {
         LoginState::Connected => ("Conectada", StateTone::Done),
         LoginState::Expired => ("Login venceu", StateTone::NeedsYou),
         LoginState::Unreachable => ("Sem resposta", StateTone::Quiet),
     };
-    let color = tone.text(theme);
+    tag(text, tone, cx)
+}
+
+/// `.chip`
+pub(super) fn tag(text: &'static str, tone: StateTone, cx: &gpui::App) -> AnyElement {
+    let color = tone.text(cx.theme());
     div()
         .flex_none()
         .flex()

@@ -264,6 +264,13 @@ fn code_account_pictures() {
                             .update(cx, |sheet, cx| sheet.company_for_test(check, window, cx));
                     }
                 }
+                "levar" => {
+                    if let Some(super::Open::Carry { sheet, .. }) = &settings.code_accounts.open {
+                        sheet
+                            .clone()
+                            .update(cx, |sheet, _| sheet.refused_for_test(COMPANY));
+                    }
+                }
                 "levadas" => {
                     if let Some(super::Open::Carry { sheet, .. }) = &settings.code_accounts.open {
                         sheet.clone().update(cx, |sheet, cx| sheet.send_chosen(cx));
