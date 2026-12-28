@@ -41,13 +41,21 @@ export type ComputerStore = {
 };
 
 type RequestOptions = { timeoutMs?: number };
-type Machine = { address: MachineAddress; link: RemoteBackend; primed: Promise<void>; missed: boolean };
+type Machine = {
+	address: MachineAddress;
+	link: RemoteBackend;
+	primed: Promise<void>;
+	missed: boolean;
+	/** Without a connection past the grace; `grace` runs until then. */
+	away: boolean;
+	grace: ReturnType<typeof setTimeout> | null;
+};
 type Subscription = { path: () => string; handlers: StreamHandlers; refresh(): void; readAgain(): void; stop(): void };
 
 export const MACHINES_PATH = "/api/v1/phone/machines";
 const LIFECYCLE = "/api/v1/events/stream?kinds=lifecycle";
-/** Without a connection for this long the desktop is away; a blip shows nothing. */
-const HOME_GRACE_MS = 2_500;
+/** Without a connection for this long a computer is away; a blip shows nothing. */
+const AWAY_GRACE_MS = 2_500;
 /** A desktop asleep keeps its socket for a while: past this, it is asked if it is there. */
 const HOME_SLOW_MS = 5_000;
 const WAIT_ONLINE_MS = 12_000;
@@ -120,10 +128,11 @@ export class ComputersBackend implements Backend {
 	}
 
 	computers(): Computers {
-		const machines = [...this.machines.values()].map(({ address, link }) => ({
+		const machines = [...this.machines.values()].map(({ address, link, away }) => ({
 			id: address.id,
 			name: address.name,
 			state: link.state(),
+			away,
 		}));
 		return {
 			home: { name: this.homeName ?? "Computador", state: this.home.state() },
@@ -171,6 +180,7 @@ export class ComputersBackend implements Backend {
 			this.saving = null;
 		}
 		for (const subscription of [...this.subscriptions]) subscription.stop();
+		for (const machine of this.machines.values()) this.stopGrace(machine);
 		for (const link of this.links()) link.dispose();
 		this.machines.clear();
 		this.listeners.clear();
@@ -187,6 +197,7 @@ export class ComputersBackend implements Backend {
 	async request<T>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<T> {
 		await this.ready;
 		const target = targetOf(method, path);
+		if (target.kind === "team") return (await this.requestTeam(target.id, method, target.path, body, options)) as T;
 		if (target.kind === "lists") return (await this.requestLists(target.route, path, options)) as T;
 		if (this.machines.size > 0) {
 			switch (target.kind) {
@@ -352,6 +363,34 @@ export class ComputersBackend implements Backend {
 		});
 	}
 
+	// ---------- teams ----------
+
+	/**
+	 * A machine's own team and conversation, from it alone: through the
+	 * desktop, one that does not know the name would answer with its own.
+	 */
+	private async requestTeam(id: string, method: string, path: string, body?: unknown, options?: RequestOptions): Promise<unknown> {
+		const machine = this.machines.get(id);
+		if (!machine) throw new Error("Essa máquina não está mais ligada a este celular.");
+		const online = () => machine.link.state().kind === "online";
+		const faces = method === "GET" && path.split("?")[0] === "/api/v1/mobile/agents";
+		await this.until(() => online() || machine.away || this.machines.get(id) !== machine, WAIT_ONLINE_MS);
+		if (online()) {
+			try {
+				const answer = await machine.link.request(method, path, body, options);
+				if (faces) this.keep(id, "agents", path, answer);
+				else learnOwners(this.owners, answer, id);
+				return answer;
+			} catch (error) {
+				// Gone while answering: who was in the team is still known.
+				if (!faces || online()) throw error;
+			}
+		}
+		const kept = faces ? this.lists[`${id}:agents`] : undefined;
+		if (kept === undefined) throw new Error(offlineMessage(machine.link.state()));
+		return kept;
+	}
+
 	// ---------- lists ----------
 
 	private async requestLists(route: ListRoute, path: string, options?: RequestOptions): Promise<unknown> {
@@ -392,7 +431,7 @@ export class ComputersBackend implements Backend {
 
 	private async listsWithoutHome(route: ListRoute, path: string): Promise<unknown> {
 		if (route === "agents") {
-			// The team lives on the desktop alone: its last faces.
+			// This route is the desktop's own team: its last faces.
 			const team = this.lists["home:agents"];
 			if (team === undefined || !(this.nobody || this.anyMachineOnline())) throw new Error(offlineMessage(this.home.state()));
 			return team;
@@ -516,7 +555,7 @@ export class ComputersBackend implements Backend {
 
 	private waitForHome() {
 		if (this.grace) clearTimeout(this.grace);
-		this.grace = setTimeout(() => this.lostHome(), HOME_GRACE_MS);
+		this.grace = setTimeout(() => this.lostHome(), AWAY_GRACE_MS);
 	}
 
 	private lostHome() {
@@ -618,8 +657,10 @@ export class ComputersBackend implements Backend {
 				machine.address = next;
 				continue;
 			}
+			this.stopGrace(machine);
 			machine.link.dispose();
 			this.machines.delete(id);
+			if (!next) delete this.lists[`${id}:agents`];
 		}
 		for (const address of addresses) {
 			if (this.machines.has(address.id)) continue;
@@ -629,8 +670,9 @@ export class ComputersBackend implements Backend {
 			} catch {
 				continue; // an address this version cannot read
 			}
-			const machine: Machine = { address, link, primed: Promise.resolve(), missed: false };
+			const machine: Machine = { address, link, primed: Promise.resolve(), missed: false, away: false, grace: null };
 			this.machines.set(address.id, machine);
+			this.watchMachine(machine);
 			const prime = () => {
 				machine.primed = link
 					.request("GET", ownPath("/api/v1/sessions/search?limit=120"), undefined, { timeoutMs: MACHINE_READ_MS })
@@ -648,6 +690,7 @@ export class ComputersBackend implements Backend {
 				if (arrived) prime();
 				if (was === "connecting" && state.kind === "offline") machine.missed = true;
 				was = state.kind;
+				this.watchMachine(machine);
 				this.changed();
 				if (arrived) this.arrived();
 				// While the desktop is on, it says so itself.
@@ -655,6 +698,26 @@ export class ComputersBackend implements Backend {
 			});
 		}
 		this.changed();
+	}
+
+	/** Away once the grace is over; back as soon as it answers. */
+	private watchMachine(machine: Machine) {
+		const { kind } = machine.link.state();
+		if (kind === "online") {
+			this.stopGrace(machine);
+			machine.away = false;
+		} else if (!machine.away) {
+			machine.grace ??= setTimeout(() => {
+				machine.grace = null;
+				machine.away = true;
+				this.changed();
+			}, AWAY_GRACE_MS);
+		}
+	}
+
+	private stopGrace(machine: Machine) {
+		if (machine.grace) clearTimeout(machine.grace);
+		machine.grace = null;
 	}
 
 	private arrived() {

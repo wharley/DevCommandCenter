@@ -7,6 +7,7 @@ import {
 	type SessionSearchResult,
 } from "@dcc/mobile-core";
 import { useAgentRequests } from "@/backend/agentRequests";
+import { useTeams } from "@/backend/residentAgents";
 import { useBackend, useComputers } from "@/backend/session";
 import { useTaskProposals } from "@/backend/taskProposals";
 import { pendingKey, useHomeData } from "@/screens/homeData";
@@ -46,6 +47,7 @@ export default function HomeScreen() {
 	const backend = useBackend();
 	const computers = useComputers();
 	const nobody = !!computers?.nobody;
+	const { shown } = useTeams();
 	const { scan, attention, refreshing, refresh, respond, resolving, showNotice, error, notice, dismissNotice } = useHomeData();
 	const { project, workspaces } = useHomeScope();
 	const diff = useProjectDiff(project);
@@ -83,8 +85,8 @@ export default function HomeScreen() {
 	const needsYouCount = (groups?.needsYou.length ?? 0) + requests.length + proposals.length;
 	const runningCount = groups?.running.length ?? 0;
 	const empty = groups && needsYouCount + runningCount + groups.recent.length === 0;
-	/** Nobody there reads what is written: the team lives on the desktop, a task on any computer. */
-	const unread = page === "team" ? !!computers?.homeAway : nobody;
+	/** Nobody there reads what is written: a team lives on one computer, a task goes to any. */
+	const unread = page === "team" ? shown.away : nobody;
 	const topSpace = insets.top + 64;
 	const bottomSpace = insets.bottom + 92;
 
@@ -133,7 +135,7 @@ export default function HomeScreen() {
 				</View>
 
 				{page === "team" ? (
-					<View style={styles.sections}>
+					<TeamPage>
 						{needsYouCount > 0 ? (
 							<Pressable onPress={() => show("tasks")} accessibilityRole="button" style={styles.moreWaiting}>
 								<Text style={styles.moreWaitingText}>
@@ -142,8 +144,7 @@ export default function HomeScreen() {
 								<Feather name="chevron-right" size={15} color={color.wait} />
 							</Pressable>
 						) : null}
-						<TeamPage />
-					</View>
+					</TeamPage>
 				) : !groups ? (
 					nobody ? null : <Loading />
 				) : empty ? (
@@ -257,7 +258,7 @@ export default function HomeScreen() {
 				<Pressable
 					onPress={() => {
 						haptic("tap");
-						if (page === "team") openConversation();
+						if (page === "team") openConversation(shown.id);
 						else openNewTask(project?.repositoryId);
 					}}
 					disabled={unread}
@@ -271,7 +272,7 @@ export default function HomeScreen() {
 						</View>
 						<Text style={styles.placeholder} numberOfLines={1}>
 							{page === "team"
-								? "Escreva para o Coordenador…"
+								? "Escreva para o Coordenador"
 								: project
 									? `Pedir algo em ${project.name}…`
 									: "Pedir uma nova tarefa…"}

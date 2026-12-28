@@ -15,7 +15,8 @@ export type ConnectionState =
 export type Computers = {
 	/** The desktop this phone paired with. */
 	home: { name: string; state: ConnectionState };
-	machines: Array<{ id: string; name: string; state: ConnectionState }>;
+	/** `away`: gone for longer than a blip. */
+	machines: Array<{ id: string; name: string; state: ConnectionState; away: boolean }>;
 	/** The desktop does not answer: what lives on it is the last read. */
 	homeAway: boolean;
 	/** Nobody answers, and when the lists on screen were read (null: never). */

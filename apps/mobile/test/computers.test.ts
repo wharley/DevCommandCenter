@@ -408,9 +408,10 @@ describe("ComputersBackend", () => {
 		expect(opened).toContain(true);
 	});
 
+	const team = "/api/v1/mobile/agents";
+
 	it("keeps the team's faces, never what it said, with the desktop away", async () => {
 		const { mac, vps } = pair();
-		const team = "/api/v1/mobile/agents";
 		const face = { id: "a", name: "Revisor", preset: null, avatar: { shape: "block" } };
 		mac.answers[team] = { snapshotId: "t", agents: [{ ...face, state: "working", said: { text: "secret" } }] };
 		const backend = start(mac, vps, memory().store);
@@ -419,6 +420,61 @@ describe("ComputersBackend", () => {
 		mac.off();
 		await settle(3_000);
 		await expect(backend.request("GET", `${team}?after=t`)).resolves.toEqual({ agents: [face] });
+	});
+
+	const ofVps = (path: string) => `${path}${path.includes("?") ? "&" : "?"}machineId=m-1`;
+	const agent = (name: string) => ({ id: "same-id", name, preset: null, avatar: { shape: "block" } });
+
+	it("asks a machine's team and conversation of that machine alone", async () => {
+		const { mac, vps } = pair();
+		mac.answers[team] = { snapshotId: "a", agents: [agent("On the Mac")] };
+		vps.answers[team] = { snapshotId: "b", agents: [agent("On the VPS")] };
+		vps.answers["/api/v1/mobile/room"] = { lines: [{ sessionId: "talk" }] };
+		vps.answers["/api/v1/sessions/talk/abort"] = {};
+		const backend = start(mac, vps, memory().store);
+		await settle();
+		await expect(backend.request("GET", team)).resolves.toMatchObject({ agents: [{ name: "On the Mac" }] });
+		await expect(backend.request("GET", ofVps(team))).resolves.toMatchObject({ agents: [{ name: "On the VPS" }] });
+		await backend.request("GET", ofVps("/api/v1/mobile/room?after=x"));
+		expect(vps.asked).toContain("GET /api/v1/mobile/room?after=x");
+		// Its conversation is known to be there: "Parar" goes to it.
+		await backend.request("POST", "/api/v1/sessions/talk/abort", {});
+		expect(vps.asked).toContain("POST /api/v1/sessions/talk/abort");
+		mac.asked = [];
+		vps.off();
+		await settle(3_000);
+		// The Mac is there, and would answer with its own team.
+		await expect(backend.request("GET", ofVps(team))).resolves.toEqual({ agents: [agent("On the VPS")] });
+		await expect(backend.request("POST", ofVps("/api/v1/mobile/room/messages"), { text: "oi" })).rejects.toThrow("Sem conexão");
+		expect(mac.asked.filter((path) => path.includes("/agents") || path.includes("/room"))).toEqual([]);
+		await expect(backend.request("GET", `${team}?machineId=gone`)).rejects.toThrow("não está mais ligada");
+	});
+
+	it("talks to the machine's team with the desktop off", async () => {
+		const { mac, vps } = pair();
+		vps.answers["/api/v1/mobile/room/messages"] = { sessionId: "talk", agentName: "Coordenador" };
+		const backend = start(mac, vps, memory().store);
+		await settle();
+		mac.off();
+		await settle(3_000);
+		await expect(backend.request("POST", ofVps("/api/v1/mobile/room/messages"), { text: "oi" })).resolves.toMatchObject({ sessionId: "talk" });
+		expect(vps.asked.filter((path) => path.startsWith("POST"))).toEqual(["POST /api/v1/mobile/room/messages"]);
+	});
+
+	it("says a machine is away only past a blip", async () => {
+		const { mac, vps } = pair();
+		const backend = start(mac, vps, memory().store);
+		await settle();
+		const away = () => backend.computers().machines[0]!.away;
+		vps.off();
+		await settle(1_000);
+		expect(away()).toBe(false);
+		await settle(2_000);
+		expect(away()).toBe(true);
+		vps.on = true;
+		backend.reconnectNow();
+		await settle();
+		expect(away()).toBe(false);
 	});
 
 	it("moves a task's stream back to its machine, once", async () => {

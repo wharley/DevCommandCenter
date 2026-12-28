@@ -14,6 +14,7 @@
  */
 import {
 	keepUnchanged,
+	onMachine,
 	parseRoom,
 	parseRoomSent,
 	parseRoomSteps,
@@ -108,8 +109,13 @@ function sameIds(left: string[] | null, right: string[] | null): boolean {
 	return left === right || (!!left && !!right && left.length === right.length && left.every((id, i) => id === right[i]));
 }
 
-/** The team's one conversation; `focused` while its screen is in front (it polls only then). */
-export function useTeamRoom(backend: Backend, focused = true): TeamRoomState {
+/**
+ * A computer's one conversation (`computer` null: the desktop's), asked of
+ * it alone; `online` reads it again when it comes back, `focused` while its
+ * screen is in front (it polls only then).
+ */
+export function useTeamRoom(backend: Backend, computer: string | null, online: boolean, focused: boolean): TeamRoomState {
+	const at = useCallback((path: string) => onMachine(path, computer), [computer]);
 	const [lines, setLines] = useState<RoomLine[]>([]);
 	const [approvals, setApprovals] = useState<RoomApproval[]>([]);
 	const [questions, setQuestions] = useState<RoomQuestion[]>([]);
@@ -137,7 +143,7 @@ export function useTeamRoom(backend: Backend, focused = true): TeamRoomState {
 		].filter(Boolean);
 		const query = params.length > 0 ? `?${params.join("&")}` : "";
 		backend
-			.request("GET", `/api/v1/mobile/room${query}`)
+			.request("GET", at(`/api/v1/mobile/room${query}`))
 			.then((data) => {
 				const read = parseRoom(data, after);
 				if (!read) {
@@ -166,7 +172,11 @@ export function useTeamRoom(backend: Backend, focused = true): TeamRoomState {
 				reading.current = false;
 				setLoading(false);
 			});
-	}, [backend]);
+	}, [backend, at]);
+
+	useEffect(() => {
+		if (online) refresh();
+	}, [online, refresh]);
 
 	useEffect(() => {
 		refresh();
@@ -216,13 +226,13 @@ export function useTeamRoom(backend: Backend, focused = true): TeamRoomState {
 
 	const send = useCallback(
 		async (text: string) => {
-			const data = await backend.request("POST", "/api/v1/mobile/room/messages", { text });
+			const data = await backend.request("POST", at("/api/v1/mobile/room/messages"), { text });
 			const sent = parseRoomSent(data);
 			if (!sent) throw new Error("Resposta inesperada do computador.");
 			refresh();
 			return sent;
 		},
-		[backend, refresh],
+		[backend, at, refresh],
 	);
 
 	const answer = useCallback(
@@ -232,7 +242,7 @@ export function useTeamRoom(backend: Backend, focused = true): TeamRoomState {
 					const why = reason?.trim();
 					if (choice === "deny" && why) {
 						// The desktop sends the reason as the next message where the provider cannot read it.
-						await backend.request("POST", "/api/v1/mobile/room/approvals/respond", {
+						await backend.request("POST", at("/api/v1/mobile/room/approvals/respond"), {
 							sessionId: approval.sessionId,
 							requestId: approval.requestId,
 							behavior: "deny",
@@ -256,7 +266,7 @@ export function useTeamRoom(backend: Backend, focused = true): TeamRoomState {
 					return errorMessage(error, "Não foi possível responder.");
 				}
 			}),
-		[backend, busy, refresh],
+		[backend, at, busy, refresh],
 	);
 
 	const reply = useCallback(
@@ -278,7 +288,7 @@ export function useTeamRoom(backend: Backend, focused = true): TeamRoomState {
 					return errorMessage(error, "Não foi possível responder.");
 				}
 			}),
-		[backend, busy, refresh],
+		[backend, at, busy, refresh],
 	);
 
 	const retry = useCallback(
@@ -286,7 +296,7 @@ export function useTeamRoom(backend: Backend, focused = true): TeamRoomState {
 			busy(`retry:${turn.turnId}`, async () => {
 				if (!turn.retry) return null;
 				try {
-					await backend.request("POST", "/api/v1/mobile/room/messages", {
+					await backend.request("POST", at("/api/v1/mobile/room/messages"), {
 						text: turn.retry.prompt,
 						sessionId: turn.retry.sessionId,
 						retryOf: turn.retry.turnId,
@@ -298,7 +308,7 @@ export function useTeamRoom(backend: Backend, focused = true): TeamRoomState {
 					return `Não deu para tentar de novo: ${sendError(error)}`;
 				}
 			}),
-		[backend, busy, refresh],
+		[backend, at, busy, refresh],
 	);
 
 	const stop = useCallback(
@@ -312,21 +322,21 @@ export function useTeamRoom(backend: Backend, focused = true): TeamRoomState {
 					return `Não deu para parar: ${errorMessage(error, "falhou")}`;
 				}
 			}),
-		[backend, busy, refresh],
+		[backend, at, busy, refresh],
 	);
 
 	const handoff = useCallback(
 		(line: RoomLine, action: "pass" | "ignore") =>
 			busy(`handoff:${line.key}`, async () => {
 				try {
-					await backend.request("POST", "/api/v1/mobile/room/handoff", { key: line.key, action });
+					await backend.request("POST", at("/api/v1/mobile/room/handoff"), { key: line.key, action });
 					refresh();
 					return null;
 				} catch (error) {
 					return sendError(error);
 				}
 			}),
-		[backend, busy, refresh],
+		[backend, at, busy, refresh],
 	);
 
 	const steps = useCallback(
@@ -334,13 +344,13 @@ export function useTeamRoom(backend: Backend, focused = true): TeamRoomState {
 			const turn = line.turnId ?? line.key.slice(line.sessionId.length + 1);
 			const data = await backend.request(
 				"GET",
-				`/api/v1/mobile/room/steps?sessionId=${encodeURIComponent(line.sessionId)}&turn=${encodeURIComponent(turn)}`,
+				at(`/api/v1/mobile/room/steps?sessionId=${encodeURIComponent(line.sessionId)}&turn=${encodeURIComponent(turn)}`),
 			);
 			const read = parseRoomSteps(data);
 			if (!read) throw new Error("Resposta inesperada do computador.");
 			return read;
 		},
-		[backend],
+		[backend, at],
 	);
 
 	const react = useCallback(
@@ -350,7 +360,7 @@ export function useTeamRoom(backend: Backend, focused = true): TeamRoomState {
 				// Shown at once; the next read confirms it.
 				setLines((current) => current.map((item) => (item.key === line.key ? { ...item, reaction } : item)));
 				try {
-					await backend.request("POST", "/api/v1/mobile/room/reactions", { sessionId: line.sessionId, lineKey: line.key, reaction });
+					await backend.request("POST", at("/api/v1/mobile/room/reactions"), { sessionId: line.sessionId, lineKey: line.key, reaction });
 					refresh();
 					return null;
 				} catch (error) {
@@ -358,20 +368,20 @@ export function useTeamRoom(backend: Backend, focused = true): TeamRoomState {
 					return errorMessage(error, "Não foi possível reagir.");
 				}
 			}),
-		[backend, busy, refresh],
+		[backend, at, busy, refresh],
 	);
 
 	const keepRule = useCallback(
 		(agentId: string, body: string) =>
 			busy(`rule:${agentId}`, async () => {
 				try {
-					await backend.request("POST", "/api/v1/mobile/room/rules", { agentId, body });
+					await backend.request("POST", at("/api/v1/mobile/room/rules"), { agentId, body });
 					return null;
 				} catch (error) {
 					return errorMessage(error, "Não foi possível guardar a regra.");
 				}
 			}),
-		[backend, busy],
+		[backend, at, busy],
 	);
 
 	const answerProposal = useCallback(
@@ -381,7 +391,7 @@ export function useTeamRoom(backend: Backend, focused = true): TeamRoomState {
 				const id = card.proposal?.id ?? card.routine?.id;
 				if (!id) return null;
 				try {
-					await backend.request("POST", "/api/v1/mobile/room/proposals", { kind, id, agentId: card.agentId, action });
+					await backend.request("POST", at("/api/v1/mobile/room/proposals"), { kind, id, agentId: card.agentId, action });
 					// Gone from the room at once; the next read confirms it.
 					setCards((current) => current.filter((item) => item.key !== card.key));
 					refresh();
@@ -391,7 +401,7 @@ export function useTeamRoom(backend: Backend, focused = true): TeamRoomState {
 					return errorMessage(error, "Não foi possível responder à proposta.");
 				}
 			}),
-		[backend, busy, refresh],
+		[backend, at, busy, refresh],
 	);
 
 	const answerReply = useCallback(
@@ -399,7 +409,7 @@ export function useTeamRoom(backend: Backend, focused = true): TeamRoomState {
 			busy(`card:${card.key}`, async () => {
 				if (!card.reply) return null;
 				try {
-					await backend.request("POST", "/api/v1/mobile/room/replies", { id: card.reply.id, action });
+					await backend.request("POST", at("/api/v1/mobile/room/replies"), { id: card.reply.id, action });
 					setCards((current) => current.filter((item) => item.key !== card.key));
 					refresh();
 					return null;
@@ -409,14 +419,14 @@ export function useTeamRoom(backend: Backend, focused = true): TeamRoomState {
 					return errorMessage(error, action === "send" ? "Não foi possível enviar a resposta." : "Não foi possível descartar.");
 				}
 			}),
-		[backend, busy, refresh],
+		[backend, at, busy, refresh],
 	);
 
 	const continueLimit = useCallback(
 		(card: RoomCard) =>
 			busy(`card:${card.key}`, async () => {
 				try {
-					await backend.request("POST", "/api/v1/mobile/room/limit", { agentId: card.agentId });
+					await backend.request("POST", at("/api/v1/mobile/room/limit"), { agentId: card.agentId });
 					setCards((current) => current.filter((item) => item.key !== card.key));
 					refresh();
 					return null;
@@ -424,7 +434,7 @@ export function useTeamRoom(backend: Backend, focused = true): TeamRoomState {
 					return errorMessage(error, "Não foi possível liberar o agente.");
 				}
 			}),
-		[backend, busy, refresh],
+		[backend, at, busy, refresh],
 	);
 
 	return {

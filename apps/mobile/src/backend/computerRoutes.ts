@@ -6,12 +6,14 @@
  */
 
 export type Target =
-	/** The desktop's own: the team, the phone itself, anything not below. */
+	/** The desktop's own: the phone itself, its team's conversation, anything not below. */
 	| { kind: "home" }
 	/** By the id of a session, a workspace, a request or a proposal. */
 	| { kind: "owner"; id: string }
 	/** Named in the path; `path` without the name, as that machine is asked. */
 	| { kind: "machine"; id: string; path: string }
+	/** A machine's team or its conversation: that machine alone answers, never another in its place. */
+	| { kind: "team"; id: string; path: string }
 	/** A list with every computer's rows. */
 	| { kind: "lists"; route: ListRoute }
 	/** The same setting on any computer. */
@@ -29,6 +31,8 @@ const LISTS: Record<string, ListRoute> = {
 	"/api/v1/mobile/agents": "agents",
 };
 
+const TEAM = /^\/api\/v1\/mobile\/(agents|room(\/.+)?)$/;
+
 const OWNED = [
 	/^\/api\/v1\/sessions\/([^/]+)\/.+$/,
 	/^\/api\/v1\/mobile\/sessions\/([^/]+)\/.+$/,
@@ -44,7 +48,7 @@ export function targetOf(method: string, path: string): Target {
 	if (machineId) {
 		params.delete("machineId");
 		const rest = params.toString();
-		return { kind: "machine", id: machineId, path: rest ? `${route}?${rest}` : route };
+		return { kind: TEAM.test(route) ? "team" : "machine", id: machineId, path: rest ? `${route}?${rest}` : route };
 	}
 	const list = method === "GET" ? LISTS[route] : undefined;
 	if (list) return { kind: "lists", route: list };

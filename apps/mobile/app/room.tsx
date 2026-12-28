@@ -38,8 +38,8 @@ import {
 	type RoomStopped,
 	type RoomTask,
 } from "@dcc/mobile-core";
-import { useResidentAgents } from "@/backend/residentAgents";
-import { useBackend, useComputers } from "@/backend/session";
+import { useTeams } from "@/backend/residentAgents";
+import { useBackend } from "@/backend/session";
 import { sendError, useTeamRoom, type ApprovalChoice } from "@/backend/teamRoom";
 import { useDictation } from "@/dictation/useDictation";
 import { AgentLine, ApprovalDock, DayPill, MentionList, PersonLine, WorkingLine } from "@/screens/roomParts";
@@ -53,7 +53,7 @@ import { ConnectionBanner } from "@/ui/ConnectionBanner";
 import { AwayLine, ConversationAway } from "@/ui/DesktopAway";
 import { Glass, GlassButton } from "@/ui/glass";
 import { haptic } from "@/ui/haptics";
-import { Loading } from "@/ui/primitives";
+import { Loading, Mono } from "@/ui/primitives";
 import { ResidentMascot } from "@/ui/ResidentMascot";
 import { EdgeFade } from "@/ui/surfaces";
 import Feather from "@expo/vector-icons/Feather";
@@ -136,23 +136,33 @@ function roomRows(
 	return [...lines, ...after].reverse();
 }
 
+/** `on`: the computer the team lives on (none: the desktop). The conversation never changes computers. */
 export default function TeamRoomScreen() {
+	const { on, to } = useLocalSearchParams<{ on?: string; to?: string }>();
+	return <TeamRoom key={on ?? "home"} on={on ?? null} to={to} />;
+}
+
+function TeamRoom({ on, to }: { on: string | null; to?: string }) {
 	const backend = useBackend();
 	const { color } = useTheme();
 	const styles = useStyles();
 	const insets = useSafeAreaInsets();
-	const params = useLocalSearchParams<{ to?: string }>();
-	const agents = useResidentAgents();
+	const { computers, team } = useTeams();
+	const { agents } = team(on);
+	const computer = computers.find((one) => one.id === on);
+	/** Gone from this phone's computers reads as away, too. */
+	const away = computer?.away ?? true;
+	const computerName = computer?.name ?? "Máquina";
 	const coordinator = agents.find(isCoordinator) ?? null;
 	const focused = useIsFocused();
-	const room = useTeamRoom(backend, focused);
-	const [text, setText] = useState(params.to ? `@${params.to} ` : "");
+	const room = useTeamRoom(backend, on, computer?.online ?? false, focused);
+	const [text, setText] = useState(to ? `@${to} ` : "");
 	const [selection, setSelection] = useState({ start: text.length, end: text.length });
 	const [forced, setForced] = useState<{ start: number; end: number } | undefined>(undefined);
 	const [sending, setSending] = useState(false);
 	const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
 	const [dockHeight, setDockHeight] = useState(120);
-	const attachments = useAttachments(backend);
+	const attachments = useAttachments(backend, on);
 	const dictation = useDictation(text, setText);
 	const input = useRef<TextInput>(null);
 	const list = useRef<FlatList<Row>>(null);
@@ -232,9 +242,7 @@ export default function TeamRoomScreen() {
 
 	const uploading = attachments.items.some((item) => item.status === "uploading");
 	const hasReady = attachments.items.some((item) => item.status === "ready");
-	const computers = useComputers();
-	const desktopAway = computers?.homeAway ?? false;
-	const canSend = (text.trim().length > 0 || hasReady) && !uploading && !sending && !desktopAway;
+	const canSend = (text.trim().length > 0 || hasReady) && !uploading && !sending && !away;
 
 	const send = async () => {
 		if (!canSend) return;
@@ -364,9 +372,7 @@ export default function TeamRoomScreen() {
 		(name): name is string => !!name,
 	);
 	const askingNames = [...new Set([...room.questions.map((question) => question.agentName), ...room.approvals.map((approval) => approval.agentName)])].filter(Boolean);
-	const subtitle =
-		[...busyNames.map((name) => `${name} trabalhando`), ...askingNames.map((name) => `${name} pergunta`)].join(" · ") ||
-		"Recebe seus pedidos e passa para quem sabe";
+	const doing = [...busyNames.map((name) => `${name} trabalhando`), ...askingNames.map((name) => `${name} pergunta`)].join(" · ");
 
 	const answering = room.answering;
 	const renderItem = useCallback(
@@ -445,9 +451,9 @@ export default function TeamRoomScreen() {
 	return (
 		<KeyboardAvoidingView style={styles.root} behavior="padding">
 			<View style={styles.frame}>
-				{desktopAway && computers && rows.length === 0 ? (
+				{away && rows.length === 0 ? (
 					<View style={{ flex: 1, paddingTop: headerSpace }}>
-						<ConversationAway name={computers.home.name} />
+						<ConversationAway name={computerName} />
 					</View>
 				) : room.loading && rows.length === 0 ? (
 					<View style={{ flex: 1, paddingTop: headerSpace }}>
@@ -499,9 +505,23 @@ export default function TeamRoomScreen() {
 						<Text style={styles.title} accessibilityRole="header" numberOfLines={1}>
 							{coordinator?.name ?? "Equipe"}
 						</Text>
-						<Text style={[styles.subtitle, asking && { color: color.wait }]} numberOfLines={1}>
-							{subtitle}
-						</Text>
+						{computer && computers.length > 1 ? (
+							<View style={styles.where} accessible accessibilityLabel={[`Em ${computerName}`, doing].filter(Boolean).join(", ")}>
+								<Feather name={computer.icon} size={12} color={color.mute} />
+								<Mono style={[styles.whereText, !!doing && styles.whereName]} numberOfLines={1}>
+									{computerName}
+								</Mono>
+								{doing ? (
+									<Text style={[styles.subtitle, styles.doing, asking && { color: color.wait }]} numberOfLines={1}>
+										· {doing}
+									</Text>
+								) : null}
+							</View>
+						) : (
+							<Text style={[styles.subtitle, asking && { color: color.wait }]} numberOfLines={1}>
+								{doing || "Recebe seus pedidos e passa para quem sabe"}
+							</Text>
+						)}
 					</View>
 				</View>
 
@@ -523,7 +543,7 @@ export default function TeamRoomScreen() {
 					) : null}
 					<ApprovalDock approvals={room.approvals} answering={room.answering} onAnswer={answer} />
 					<Glass radius={24} style={styles.card}>
-						{desktopAway && computers ? <AwayLine name={computers.home.name} /> : null}
+						{away ? <AwayLine name={computerName} /> : null}
 						<AttachmentTray attachments={attachments} />
 						<DictationStatus dictation={dictation} />
 						<TextInput
@@ -535,12 +555,12 @@ export default function TeamRoomScreen() {
 								setSelection(event.nativeEvent.selection);
 								setForced(undefined);
 							}}
-							placeholder={asked.part ? "Ou escreva outra resposta…" : `Escreva para ${coordinator ? `o ${coordinator.name}` : "a equipe"}…`}
+							placeholder={asked.part ? "Ou escreva outra resposta…" : `Mensagem para ${coordinator ? `o ${coordinator.name}` : "a equipe"}`}
 							placeholderTextColor={color.faint}
 							style={styles.input}
 							multiline
 							autoCorrect={false}
-							autoFocus={!!params.to}
+							autoFocus={!!to}
 							editable={!sending && !dictation.listening}
 							accessibilityLabel={asked.part ? "Outra resposta" : "Mensagem para a equipe"}
 						/>
@@ -579,6 +599,11 @@ const useStyles = makeStyles((color) =>
 		titleBlock: { flex: 1, minWidth: 0 },
 		title: { color: color.fg, fontSize: 16, fontWeight: "600", letterSpacing: -0.2 },
 		subtitle: { fontSize: 12.5, color: color.mute, marginTop: 1 },
+		where: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 3, minWidth: 0 },
+		whereText: { fontSize: 11, color: color.mute, flexShrink: 1 },
+		// What the team does keeps at least half the line.
+		whereName: { maxWidth: "50%", flexShrink: 0 },
+		doing: { flexShrink: 1, marginTop: 0 },
 		listContent: { paddingHorizontal: 16 },
 		empty: { color: color.mute, fontSize: 14, lineHeight: 20, marginTop: 24 },
 		dock: { position: "absolute", left: 12, right: 12, gap: 8 },

@@ -10,7 +10,7 @@ import { generateKeyPair, parsePairingOffer, RemoteClient } from "@dcc/remote-pr
 import { describe, expect, it } from "vitest";
 import { ComputersBackend, machineTarget, type MachineAddress } from "../src/backend/computers";
 import { RemoteBackend } from "../src/backend/remote";
-import type { StreamEvent } from "../src/backend/types";
+import { ApiError, type StreamEvent } from "../src/backend/types";
 
 type Config = { link: string; signals: string; onComputer: string; onMachine: string };
 type Row = { sessionId: string; machineId?: string; machineReach?: string };
@@ -76,6 +76,14 @@ describe.skipIf(!config)("a phone with a computer and a machine", () => {
 		expect(await find(onComputer)).toMatchObject({ machineReach: "away" });
 		const events = await backend.request<unknown[]>("GET", `/api/v1/sessions/${onMachine}/events`);
 		expect(events.length).toBeGreaterThan(0);
+
+		// The machine's own team, and what is said to it, with the computer off.
+		const there = (path: string) => `${path}?machineId=${encodeURIComponent(known[0]!.id)}`;
+		const team = await backend.request<{ agents: unknown[] }>("GET", there("/api/v1/mobile/agents"));
+		expect(Array.isArray(team.agents)).toBe(true);
+		expect(await backend.request("GET", there("/api/v1/mobile/room"))).toHaveProperty("lines");
+		// Refused by the machine itself: it has nobody to answer.
+		await expect(backend.request("POST", there("/api/v1/mobile/room/messages"), { text: "" })).rejects.toBeInstanceOf(ApiError);
 
 		await signal("computer-on");
 		backend.reconnectNow();
