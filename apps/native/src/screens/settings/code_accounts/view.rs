@@ -116,7 +116,8 @@ impl Settings {
                     .size(ButtonSize::Sm)
                     .text_size(12.5)
                     .on_click(cx.listener(move |settings, _, window, cx| {
-                        settings.sign_in_to_code(place.clone(), Ask::Any, window, cx)
+                        let ask = Ask::Any(settings.hosts_in_use());
+                        settings.sign_in_to_code(place.clone(), ask, window, cx)
                     }))
                     .child(plus("Adicionar conta")),
             )

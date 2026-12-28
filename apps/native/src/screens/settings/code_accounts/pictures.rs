@@ -226,7 +226,10 @@ fn code_account_pictures() {
             });
             step(&mut cx, &|settings, window, cx| match shot {
                 "preparar" => settings.load_machine_agents("m1".into(), cx),
-                "adicionar" => settings.sign_in_to_code(m1(), Ask::Any, window, cx),
+                "adicionar" => {
+                    let ask = Ask::Any(settings.hosts_in_use());
+                    settings.sign_in_to_code(m1(), ask, window, cx)
+                }
                 "codigo" => settings.sign_in_to_code(
                     m1(),
                     Ask::Host(Forge::Github, "github.com".into()),

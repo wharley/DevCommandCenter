@@ -17,24 +17,53 @@ use crate::ui::{Button, ButtonSize, ButtonVariant, Icon, spinner};
 
 impl CodeSignIn {
     fn choose_sheet(&self, cx: &mut Context<Self>) -> Sheet {
-        let choices = [
-            (Choice::Github, "github", "GitHub", "github.com"),
-            (Choice::Gitlab, "gitlab", "GitLab", "gitlab.com"),
+        let mut choices: Vec<(Choice, String, &'static str, String, String)> = vec![
             (
-                Choice::Company,
-                "server",
-                "Servidor da empresa",
-                "GitHub Enterprise ou GitLab próprio",
+                Choice::Github,
+                "github".into(),
+                "github",
+                "GitHub".into(),
+                "github.com".into(),
+            ),
+            (
+                Choice::Gitlab,
+                "gitlab".into(),
+                "gitlab",
+                "GitLab".into(),
+                "gitlab.com".into(),
             ),
         ];
+        choices.extend(self.known.iter().enumerate().map(|(index, used)| {
+            (
+                Choice::Known(index),
+                format!("known-{index}"),
+                forge_icon(used.provider),
+                used.host.clone(),
+                match used.projects {
+                    1 => "1 projeto deste Mac usa este servidor".into(),
+                    many => format!("{many} projetos deste Mac usam este servidor"),
+                },
+            )
+        }));
+        choices.push((
+            Choice::Company,
+            "server".into(),
+            "server",
+            if self.known.is_empty() {
+                "Servidor da empresa".into()
+            } else {
+                "Outro servidor".into()
+            },
+            "GitHub Enterprise ou GitLab próprio".into(),
+        ));
         let mut body: Vec<AnyElement> = choices
             .into_iter()
-            .map(|(choice, icon, name, detail)| {
+            .map(|(choice, key, icon, name, detail)| {
                 let on = self.choice == choice;
                 let hover = cx.theme().colors.muted.opacity(0.4);
                 option(on, cx)
-                    .id(name)
-                    .debug_selector(move || format!("code-account-option-{icon}"))
+                    .id(SharedString::from(format!("code-account-option-{key}")))
+                    .debug_selector(move || format!("code-account-option-{key}"))
                     .cursor_pointer()
                     .hover(move |option| option.bg(hover))
                     .on_click(

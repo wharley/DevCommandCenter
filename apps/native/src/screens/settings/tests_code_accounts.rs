@@ -318,6 +318,50 @@ fn a_companys_address_is_checked_before_going_on(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("code-account-token-sheet").is_none());
 }
 
+/// The company's host has its own option, and leads to its own page: never
+/// to the public GitLab.
+#[gpui::test]
+fn a_host_of_the_projects_is_offered_by_its_address(cx: &mut TestAppContext) {
+    let (settings, cx, _) = open(Some(SectionId::Account), cx);
+    let (port, _server) = fake_desktop_routes(vec![
+        (
+            "/api/v1/machine/code-accounts",
+            200,
+            json!({ "accounts": [], "hosts": [
+                { "provider": "github", "host": "github.com", "projects": 2 },
+                { "provider": "gitlab", "host": COMPANY, "projects": 3 },
+            ] })
+            .to_string(),
+        ),
+        (
+            "/api/v1/machine/code-accounts/check",
+            200,
+            reach("github.com", true),
+        ),
+        (
+            "/api/v1/machine/code-accounts/check",
+            200,
+            reach(COMPANY, true),
+        ),
+        (
+            "/api/v1/machine/code-accounts/check",
+            200,
+            reach(COMPANY, true),
+        ),
+        ("/nunca", 200, "{}".into()),
+    ]);
+    ask(&settings, port, cx);
+    click(cx, "code-accounts-add");
+    // github.com has its own option already.
+    assert!(cx.debug_bounds("code-account-option-known-1").is_none());
+    inside(cx, "code-account-add", "code-account-option-known-0");
+    click(cx, "code-account-option-known-0");
+    click(cx, "code-account-continue");
+    assert!(cx.debug_bounds("code-account-token-sheet").is_some());
+    let page = settings.read_with(cx, |settings, cx| settings.token_page_for_test(cx));
+    assert_eq!(page, Some(format!("https://{COMPANY}/tokens")));
+}
+
 /// A host the machine does not reach: its account is shown, never sent.
 #[gpui::test]
 fn an_account_the_machine_cannot_reach_is_not_offered(cx: &mut TestAppContext) {

@@ -10,7 +10,7 @@ use gpui::{
 };
 
 use super::Where;
-use crate::data::code_accounts::{HostCheck, Way};
+use crate::data::code_accounts::{CodeHost, HostCheck, Way};
 use crate::data::desktop_api::{ApiError, DesktopApi};
 use crate::data::forge_cli::Forge;
 use crate::data::machine_sign_in::{Flow, State};
@@ -29,8 +29,8 @@ pub(crate) enum CodeSignInEvent {
 /// What the sheet opens on.
 #[derive(Clone, Debug)]
 pub(crate) enum Ask {
-    /// "Adicionar conta".
-    Any,
+    /// "Adicionar conta", with the hosts this Mac's projects use.
+    Any(Vec<CodeHost>),
     /// "Entrar", "Outra conta", "Entrar de novo".
     Host(Forge, String),
 }
@@ -39,6 +39,8 @@ pub(crate) enum Ask {
 pub(super) enum Choice {
     Github,
     Gitlab,
+    /// A company's host some project uses, by its place in `known`.
+    Known(usize),
     Company,
 }
 
@@ -68,6 +70,7 @@ pub(crate) struct CodeSignIn {
     pub(super) place: Where,
     pub(super) step: Step,
     pub(super) choice: Choice,
+    pub(super) known: Vec<CodeHost>,
     pub(super) typed: Typed,
     pub(super) forge: Forge,
     pub(super) host: String,
@@ -126,6 +129,7 @@ impl CodeSignIn {
             place,
             step: Step::Choose,
             choice: Choice::Github,
+            known: Vec::new(),
             typed: Typed::Nothing,
             forge: Forge::Github,
             host: String::new(),
@@ -138,10 +142,25 @@ impl CodeSignIn {
             _work: None,
             _inputs: inputs,
         };
-        if let Ask::Host(forge, host) = ask {
-            sheet.enter(forge, host, cx);
+        match ask {
+            Ask::Host(forge, host) => sheet.enter(forge, host, cx),
+            // The public ones have their own options.
+            Ask::Any(hosts) => {
+                sheet.known = hosts
+                    .into_iter()
+                    .filter(|used| used.host != used.provider.default_host())
+                    .collect()
+            }
         }
         sheet
+    }
+
+    #[cfg(test)]
+    pub(crate) fn token_page(&self) -> Option<String> {
+        match &self.step {
+            Step::Token { page, .. } => page.clone(),
+            _ => None,
+        }
     }
 
     pub(super) fn choose(&mut self, choice: Choice, window: &mut Window, cx: &mut Context<Self>) {
@@ -210,6 +229,11 @@ impl CodeSignIn {
         match (self.choice, self.typed.clone()) {
             (Choice::Github, _) => self.enter(Forge::Github, "github.com".into(), cx),
             (Choice::Gitlab, _) => self.enter(Forge::Gitlab, "gitlab.com".into(), cx),
+            (Choice::Known(index), _) => {
+                if let Some(used) = self.known.get(index).cloned() {
+                    self.enter(used.provider, used.host, cx);
+                }
+            }
             (Choice::Company, Typed::Found(check)) => self.found(check, cx),
             _ => {}
         }

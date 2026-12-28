@@ -16,7 +16,9 @@ use gpui::{AnyElement, AppContext, Context, Entity, IntoElement, Subscription, W
 
 use super::Settings;
 use super::connections::Reach;
-use crate::data::code_accounts::{Accounts, HostCard, Reaches, cards, check_all, to_check};
+use crate::data::code_accounts::{
+    Accounts, CodeHost, HostCard, Reaches, cards, check_all, to_check,
+};
 use crate::data::desktop_api::DesktopApi;
 use crate::screens::code_accounts::{Ask, CodeSignIn, CodeSignInEvent, Where, words};
 use crate::ui::Toaster;
@@ -218,6 +220,22 @@ impl Settings {
                 &read.checks,
             ),
         })
+    }
+
+    /// The hosts this Mac's projects use.
+    fn hosts_in_use(&self) -> Vec<CodeHost> {
+        self.code_accounts
+            .mac()
+            .map(|mac| mac.hosts.clone())
+            .unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    pub(super) fn token_page_for_test(&self, cx: &gpui::App) -> Option<String> {
+        match &self.code_accounts.open {
+            Some(Open::SignIn { sheet, .. }) => sheet.read(cx).token_page(),
+            _ => None,
+        }
     }
 
     /// Signing in, wherever it was asked from.
