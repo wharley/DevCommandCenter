@@ -429,8 +429,8 @@
         "elsewhere": {
           "reviewer_one": "No {{projects}}, quem faz hoje é o Revisor {{of}}.",
           "reviewer_other": "Em {{projects}}, quem faz hoje é o Revisor {{of}}.",
-          "agent_one": "No {{projects}}, quem lê hoje é {{agent}}, {{of}}.",
-          "agent_other": "Em {{projects}}, quem lê hoje é {{agent}}, {{of}}."
+          "agent_one": "No {{projects}}, quem lê hoje: {{agent}}, {{of}}.",
+          "agent_other": "Em {{projects}}, quem lê hoje: {{agent}}, {{of}}."
         },
         "away": "{{machine}} está fora do ar: vale a última leitura.",
         "pass_one": "Passar o {{projects}} para {{to}}?",

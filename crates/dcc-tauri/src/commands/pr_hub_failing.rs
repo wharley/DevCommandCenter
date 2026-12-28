@@ -153,14 +153,14 @@ pub fn link(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use dcc_core::domain::project::ProjectId;
     use dcc_core::domain::repository::RepositoryId;
     use dcc_core::domain::workspace::{WorkspaceId, WorkspaceSource};
     use serde_json::json;
 
-    fn repository(root: &str, remote: &str) -> Repository {
+    pub fn repository(root: &str, remote: &str) -> Repository {
         Repository {
             id: RepositoryId(root.into()),
             project_id: ProjectId("p-loja".into()),
@@ -181,7 +181,7 @@ mod tests {
         }
     }
 
-    fn workspace(id: &str, worktree: Option<&str>, branch: Option<&str>) -> Workspace {
+    pub fn workspace(id: &str, worktree: Option<&str>, branch: Option<&str>) -> Workspace {
         Workspace {
             id: WorkspaceId(id.into()),
             project_id: ProjectId("p-loja".into()),
