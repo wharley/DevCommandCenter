@@ -249,6 +249,16 @@ impl Settings {
                 .child("Tentar de novo");
             return Some(button.into_any_element());
         }
+        // Nothing to click before it says whether it reaches the host.
+        if card.accounts.is_empty() && card.reaches == Reaches::Asking {
+            let selector = id("asking");
+            let wait = spinner(SharedString::from(selector.clone()), 12.0).into_any_element();
+            return Some(
+                status(wait, "Conferindo".to_string(), cx)
+                    .debug_selector(move || selector.clone())
+                    .into_any_element(),
+            );
+        }
         if let (true, Some(machine)) = (card.accounts.is_empty() && card.to_carry > 0, &place) {
             let machine = machine.clone();
             let button =

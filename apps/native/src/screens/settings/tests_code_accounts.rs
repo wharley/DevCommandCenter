@@ -257,6 +257,15 @@ fn a_machine_says_what_it_does_not_reach_and_takes_this_macs_accounts(cx: &mut T
     cx.run_until_parked();
     // One of them is out of reach, whichever was asked first.
     assert!(cx.debug_bounds("code-host-unreachable").is_some());
+    // While it is being asked, no account is offered to it.
+    cx.update(|_, cx| {
+        settings.update(cx, |settings, cx| {
+            settings.asking_for_test(Some("m1".into()), cx)
+        })
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("code-host-asking-github.com").is_some());
+    assert!(cx.debug_bounds("code-host-carry-github.com").is_none());
 
     cx.update(|_, cx| settings.update(cx, |settings, cx| settings.carry_code_accounts("m1", cx)));
     cx.run_until_parked();

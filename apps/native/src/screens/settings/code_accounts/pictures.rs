@@ -175,6 +175,7 @@ fn code_account_pictures() {
     let only = std::env::var("DCC_CODE_SHOT").ok();
     for shot in [
         "lista",
+        "conferindo",
         "preparar",
         "adicionar",
         "codigo",
@@ -253,6 +254,7 @@ fn code_account_pictures() {
             });
             step(&mut cx, &|settings, window, cx| match shot {
                 "preparar" => settings.open_ready_sheet("m1", cx),
+                "conferindo" => settings.asking_for_test(m1(), cx),
                 "adicionar" => {
                     if let Some(super::Open::SignIn { sheet, .. }) = &settings.code_accounts.open {
                         let check = HostCheck {

@@ -230,6 +230,15 @@ impl Settings {
             .unwrap_or_default()
     }
 
+    /// As before a place said which hosts it reaches.
+    #[cfg(test)]
+    pub(super) fn asking_for_test(&mut self, place: Option<String>, cx: &mut Context<Self>) {
+        if let Some(read) = self.code_accounts.read.get_mut(&place) {
+            read.checks.clear();
+        }
+        cx.notify();
+    }
+
     #[cfg(test)]
     pub(super) fn token_page_for_test(&self, cx: &gpui::App) -> Option<String> {
         match &self.code_accounts.open {
