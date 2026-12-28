@@ -68,6 +68,7 @@ fn a_completed_task_is_deleted_only_while_the_desktop_is_closed() {
         setup_report: None,
         pinned_at: None,
         snoozed_until: None,
+        reopened_at: None,
         created_at: now.clone(),
         updated_at: now,
     }))

@@ -67,13 +67,32 @@ fn reads_git_and_pull_requests_for_open_tasks() {
         ..SidebarState::default()
     };
     let started = Instant::now();
-    let cache = git_watch::refresh(&path, &state.watched(), Default::default(), state.now_ms);
+    let cache = git_watch::refresh(
+        &path,
+        &state.watched(),
+        false,
+        Default::default(),
+        state.now_ms,
+    );
     println!(
         "git + PR for {} tasks in {:?}",
         cache.len(),
         started.elapsed()
     );
-    let open: Vec<String> = state.watched().into_iter().map(|task| task.id).collect();
+    // As the sidebar does: a task over several projects has one checkout each.
+    let open: Vec<git_watch::Open> = state
+        .data
+        .tasks
+        .iter()
+        .filter(|task| task.status.is_selectable())
+        .map(|task| git_watch::Open {
+            task: task.id.clone(),
+            projects: match task.members.as_slice() {
+                [] => vec![task.id.clone()],
+                members => members.iter().map(|member| member.id.clone()).collect(),
+            },
+        })
+        .collect();
     state.blockers = git_watch::blockers(
         &open,
         &cache,
