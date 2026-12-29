@@ -1,4 +1,4 @@
-//! The panel's top: "Nova tarefa" in its soft rounded box, the floating
+//! The panel's top: "Nova tarefa" in its rounded box, the floating
 //! terminal and the code column beside it. The places moved to the rail
 //! (`app_rail`).
 
@@ -36,17 +36,22 @@ impl NavPage {
 
 pub use crate::ui::surface_edge;
 
+/// The 1px edge drawn inside a box, so it takes no room.
+fn inset_edge(color: Hsla) -> BoxShadow {
+    BoxShadow {
+        color,
+        offset: point(px(0.0), px(0.0)),
+        blur_radius: px(0.0),
+        spread_radius: px(1.0),
+        inset: true,
+    }
+}
+
 /// `aria-current="page"`: `--dcc-shadow-card` plus a 1px inset edge.
 pub(super) fn current_shadow(edge: Hsla) -> Vec<BoxShadow> {
     crate::ui::card_shadow()
         .into_iter()
-        .chain([BoxShadow {
-            color: edge,
-            offset: point(px(0.0), px(0.0)),
-            blur_radius: px(0.0),
-            spread_radius: px(1.0),
-            inset: true,
-        }])
+        .chain([inset_edge(edge)])
         .collect()
 }
 
@@ -94,26 +99,17 @@ pub fn render(sidebar: &Sidebar, cx: &mut Context<Sidebar>) -> impl IntoElement 
         },
         cx,
     );
-    let theme = cx.theme();
+    // The left edge lines up with "Tarefas" and the rows, the right one with
+    // the buttons of `tasks_header`.
     div()
         .flex()
         .flex_shrink_0()
         .items_center()
         .gap(px(4.0))
-        .mt(px(10.0))
-        .mx(px(8.0))
-        .mb(px(12.0))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .p(px(3.0))
-                .border_1()
-                .border_color(surface_edge(theme))
-                .rounded(theme.radius.surface)
-                .bg(theme.colors.background.opacity(0.45))
-                .child(new_task),
-        )
+        .my(px(12.0))
+        .ml(px(12.0))
+        .mr(px(8.0))
+        .child(div().flex_1().min_w_0().child(new_task))
         .child(super::header::floating_terminal_toggle(
             "floating-terminal-toggle",
             crate::ui::tooltip::Side::Bottom,
@@ -174,7 +170,9 @@ fn row(entry: Entry, cx: &mut Context<Sidebar>) -> gpui::AnyElement {
                 .shadow(current_shadow(surface_edge(theme)))
         })
         .when(!entry.current, |row| {
-            row.hover(move |style| style.bg(hover).text_color(hover_text))
+            row.bg(colors.background.opacity(0.45))
+                .shadow(vec![inset_edge(surface_edge(theme))])
+                .hover(move |style| style.bg(hover).text_color(hover_text))
         })
         .on_click(cx.listener(move |_, _: &ClickEvent, _: &mut Window, cx| cx.emit(event.clone())))
         .child(icon)

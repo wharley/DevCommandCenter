@@ -72,7 +72,8 @@ pub fn render(sidebar: &Sidebar, cx: &mut Context<Sidebar>) -> impl IntoElement 
         .flex_shrink_0()
         .items_center()
         .justify_between()
-        .px(px(12.0))
+        .pl(px(12.0))
+        .pr(px(8.0))
         .child(
             div()
                 .flex()
