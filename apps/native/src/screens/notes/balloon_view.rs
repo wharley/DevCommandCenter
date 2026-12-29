@@ -11,7 +11,7 @@ use gpui::{
 
 use super::balloon::{BalloonEvent, NoteBalloon};
 use super::palette::note_colors;
-use crate::data::notes::COLORS;
+use crate::data::notes::{COLORS, ProjectNote};
 use crate::i18n::Translate;
 use crate::theme::{ActiveTheme, Appearance};
 use crate::ui::{Icon, Tracked, spinner};
@@ -247,25 +247,10 @@ impl Render for NoteBalloon {
 }
 
 impl NoteBalloon {
-    fn body(
-        &self,
-        note: &crate::data::notes::ProjectNote,
-        viewport_height: f32,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let theme = cx.theme().clone();
-        let dark = theme.appearance == Appearance::Dark;
-        let palette = note_colors(&note.color, dark);
-        let colors = &theme.colors;
-        let (accent, muted) = (palette.accent, colors.muted_foreground);
-        let store = self.store.read(cx);
-        let (saving, failed) = (
-            store.saving.contains(&note.id),
-            store.failed.contains(&note.id),
-        );
-        let busy = self.busy;
-        let id = note.id.clone();
-        let swatches: Vec<AnyElement> = COLORS
+    /// The four colors, the note's checked.
+    pub(super) fn swatches(&self, note: &ProjectNote, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let dark = cx.theme().appearance == Appearance::Dark;
+        COLORS
             .iter()
             .map(|color| {
                 let swatch = note_colors(color, dark);
@@ -300,8 +285,18 @@ impl NoteBalloon {
                     )
                     .into_any_element()
             })
-            .collect();
-        let status: AnyElement = if failed {
+            .collect()
+    }
+
+    /// "Salvando…", "Salvo no projeto", or the retry.
+    pub(super) fn save_status(&self, note: &ProjectNote, cx: &mut Context<Self>) -> AnyElement {
+        let colors = cx.theme().colors.clone();
+        let store = self.store.read(cx);
+        let (saving, failed) = (
+            store.saving.contains(&note.id),
+            store.failed.contains(&note.id),
+        );
+        if failed {
             div()
                 .id("note-retry")
                 .debug_selector(|| "note-retry".into())
@@ -327,7 +322,19 @@ impl NoteBalloon {
                 .child(Icon::new("check-check").size(12.0))
                 .child(cx.t("notes.saved"))
                 .into_any_element()
-        };
+        }
+    }
+
+    fn body(&self, note: &ProjectNote, viewport_height: f32, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let dark = theme.appearance == Appearance::Dark;
+        let palette = note_colors(&note.color, dark);
+        let colors = &theme.colors;
+        let (accent, muted) = (palette.accent, colors.muted_foreground);
+        let busy = self.busy;
+        let id = note.id.clone();
+        let swatches = self.swatches(note, cx);
+        let status = self.save_status(note, cx);
         let empty = note.title.trim().is_empty() && note.content.trim().is_empty();
         let done = note.status == "completed";
         let use_off = self.use_reason.is_some() || busy;

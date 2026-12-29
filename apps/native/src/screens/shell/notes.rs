@@ -1,7 +1,6 @@
-//! "Anotações" over the window (`notesOpen`): the notes and their balloons
-//! from the start, told the task shown (its project, task and
-//! conversation) and the app's projects as they change; the sidebar's row
-//! opens the library.
+//! "Anotações": the notes and their balloons over the window from the
+//! start, told the task shown (its project, task and conversation) and the
+//! app's projects as they change; the rail opens their page.
 
 use gpui::{AnyElement, AppContext, Context, Entity, IntoElement, Subscription, Window};
 
@@ -41,6 +40,8 @@ impl Shell {
             cx.observe(sidebar, |shell, _, cx| shell.feed_notes(cx)),
             cx.observe(conversation, |shell, _, cx| shell.feed_notes(cx)),
             cx.subscribe_in(&notes, window, |shell, _, event, window, cx| match event {
+                NotesEvent::OpenPage => shell.open_notes(cx),
+                NotesEvent::ClosePage => shell.show(Surface::Conversation, cx),
                 NotesEvent::Count(count) => {
                     let count = *count;
                     shell
@@ -54,9 +55,9 @@ impl Shell {
         (notes, follow)
     }
 
-    /// `scope`: the task on screen, while the conversation shows.
+    /// `scope`: the task on screen, or the one behind the notes' page.
     fn notes_scope(&self, cx: &gpui::App) -> Option<NotesScope> {
-        if self.surface != Surface::Conversation {
+        if !matches!(self.surface, Surface::Conversation | Surface::Notes) {
             return None;
         }
         let (project_id, task_id, session_id, title) = self.conversation.read(cx).note_source()?;
@@ -103,8 +104,24 @@ impl Shell {
     }
 
     pub(super) fn open_notes(&mut self, cx: &mut Context<Self>) {
+        self.show(Surface::Notes, cx);
+    }
+
+    pub(super) fn notes_page_element(&self) -> AnyElement {
+        self.notes_page.clone().into_any_element()
+    }
+
+    /// The page follows the surface, told the task first.
+    pub(super) fn notes_follow_surface(&mut self, cx: &mut Context<Self>) {
         self.feed_notes(cx);
-        self.notes.update(cx, |notes, cx| notes.open_library(cx));
+        let on_page = self.surface == Surface::Notes;
+        self.notes.update(cx, |notes, cx| {
+            if on_page {
+                notes.enter_page(cx);
+            } else {
+                notes.leave_page(cx);
+            }
+        });
     }
 
     pub(super) fn notes_overlay(&self) -> AnyElement {

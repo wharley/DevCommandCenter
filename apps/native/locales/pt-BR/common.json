@@ -6896,8 +6896,11 @@
     "truncated": "Mostrando os primeiros 200 resultados — refine a busca."
   },
   "notes": {
-    "eyebrow": "Anotações do projeto",
-    "heading": "Espaço para a próxima ideia.",
+    "openBalloon": "Abrir como balão",
+    "pinShort": "Fixar",
+    "pinnedShort": "Fixada",
+    "completeShort": "Concluir",
+    "reopenShort": "Reabrir",
     "description": "Capture agora. Transforme em trabalho quando fizer sentido.",
     "idea": "IDEIA EM ABERTO",
     "new": "Nova anotação",
@@ -6946,9 +6949,6 @@
     "noResults": "Nenhuma anotação encontrada.",
     "emptyHint": "Crie uma anotação ou salve um trecho da conversa. Suas ideias ficam disponíveis mesmo depois de limpar as tarefas.",
     "projectNote": "Anotação do projeto",
-    "contextIncluded": "Contexto salvo",
-    "taskLinked": "Tarefa vinculada",
-    "survivesCleanup": "Suas anotações sobrevivem à limpeza de tarefas.",
     "clearCompleted": "Excluir concluídas deste filtro",
     "deleteTitle_one": "Excluir esta anotação?",
     "deleteTitle_other": "Excluir {{count}} anotações?",

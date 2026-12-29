@@ -93,6 +93,8 @@ pub enum Surface {
     Agent,
     /// "Pull Requests" (`globalSurface: "pullRequests"`).
     PullRequests,
+    /// "Anotações": the notes, one written beside the list.
+    Notes,
     /// A page beside the rail: Máquinas, Provedores or Conectores.
     Place(crate::screens::settings::SectionId),
 }
@@ -210,6 +212,7 @@ pub struct Shell {
     room_notices: room_notices::RoomNotices,
     /// The project notes and their balloons.
     notes: Entity<crate::screens::notes::NotesWorkspace>,
+    notes_page: Entity<crate::screens::notes::NotesPage>,
     _notes: Vec<Subscription>,
     /// "DCC Usage", while open.
     usage: Option<usage::OpenUsage>,
@@ -453,6 +456,7 @@ impl Shell {
         let terminal_counts = terminal::follow_terminals(&terminal, cx);
         let (floating_terminal, floating_events) = floating_terminal::new_floating(window, cx);
         let (notes, notes_follow) = Self::new_notes(&sidebar, &conversation, window, cx);
+        let notes_page = cx.new(|cx| crate::screens::notes::NotesPage::new(notes.clone(), cx));
         cx.defer_in(window, |shell: &mut Self, window, cx| {
             if shell.onboarding_on_start() {
                 shell.open_onboarding(window, cx);
@@ -488,6 +492,7 @@ impl Shell {
             reviews_resumed: false,
             resuming_review: false,
             notes,
+            notes_page,
             _notes: notes_follow,
             delivery,
             browser: browser::BrowserState::new(),
@@ -828,11 +833,12 @@ impl Shell {
                 new_task.load_machines(cx);
             });
         }
-        self.feed_notes(cx);
+        self.notes_follow_surface(cx);
         let page = match surface {
             Surface::NewTask => Some(NavPage::NewTask),
             Surface::PullRequests => Some(NavPage::PullRequests),
             Surface::Agent => Some(NavPage::Agents),
+            Surface::Notes => Some(NavPage::Notes),
             Surface::Place(section) => Some(NavPage::Place(section)),
             _ => None,
         };
@@ -1222,6 +1228,10 @@ impl Render for Shell {
                 Surface::PullRequests => {
                     self.hide_browser_page(cx);
                     self.pr_hub_element()
+                }
+                Surface::Notes => {
+                    self.hide_browser_page(cx);
+                    self.notes_page_element()
                 }
                 Surface::Place(_) => {
                     self.hide_browser_page(cx);

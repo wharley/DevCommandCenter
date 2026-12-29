@@ -889,11 +889,22 @@ fn cmd_shift_n_takes_a_note_and_asks_for_a_project(cx: &mut TestAppContext) {
     let (shell, cx, _dir) = open_shell(cx, Prefs::default());
     cx.update(|_, cx| super::bind_keys(cx));
     cx.run_until_parked();
-    // No task on screen and no project: the library opens to pick one.
+    // No task on screen and no project: the page opens to pick one.
     cx.simulate_keystrokes("cmd-shift-n");
     cx.run_until_parked();
     assert!(shell.read_with(cx, |shell, cx| shell.notes.read(cx).open));
-    assert!(cx.debug_bounds("notes-library").is_some());
+    shell.read_with(cx, |shell, _| {
+        assert_eq!(shell.surface, super::Surface::Notes)
+    });
+    assert!(cx.debug_bounds("notes-page").is_some());
+    // Another place on the rail: the page goes.
+    let sidebar = shell.read_with(cx, |shell, _| shell.sidebar.clone());
+    sidebar.update(cx, |_, cx| {
+        cx.emit(crate::screens::sidebar::SidebarEvent::ShowTasks)
+    });
+    cx.run_until_parked();
+    assert!(!shell.read_with(cx, |shell, cx| shell.notes.read(cx).open));
+    assert!(cx.debug_bounds("notes-page").is_none());
 }
 
 #[gpui::test]

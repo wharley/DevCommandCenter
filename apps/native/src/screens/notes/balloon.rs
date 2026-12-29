@@ -32,6 +32,8 @@ pub enum BalloonEvent {
     Delete,
     Use,
     CreateTask,
+    /// From the page: this note as a balloon over the task.
+    Float,
 }
 
 pub struct NoteBalloon {

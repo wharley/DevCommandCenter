@@ -1,12 +1,32 @@
-//! The notes library over a fresh database: it opens on the task's project,
-//! filters by status, project and search, opens a note as a balloon, makes
-//! a new one in the filter's project, and deletes the completed ones.
+//! The notes' page over a fresh database: it opens on the task's project,
+//! filters by status, project and search, writes the picked note, makes a
+//! new one in the filter's project, sends one to a balloon, and deletes the
+//! completed ones.
 
-use gpui::{Modifiers, TestAppContext, WindowAppearance, px, size};
+use gpui::{
+    AppContext, Context, Entity, IntoElement, Modifiers, ParentElement, Render, Styled,
+    TestAppContext, Window, WindowAppearance, div, px, size,
+};
 
-use super::{NoteProject, NotesScope, NotesWorkspace, StatusFilter, conversations, filtered};
+use super::{
+    NoteProject, NotesEvent, NotesPage, NotesScope, NotesWorkspace, StatusFilter, conversations,
+    filtered,
+};
 use crate::data::notes::{CreateProjectNote, NotePatch, test_store};
 use crate::theme::{Theme, ThemePreference};
+
+/// The page with the workspace's balloons and dialogs over it, as the shell.
+struct Host {
+    notes: Entity<NotesWorkspace>,
+    page: Entity<NotesPage>,
+}
+
+impl Render for Host {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let page = self.notes.read(cx).open.then(|| self.page.clone());
+        div().size_full().children(page).child(self.notes.clone())
+    }
+}
 
 fn input(project: &str, title: &str, conversation: &str) -> CreateProjectNote {
     CreateProjectNote {
@@ -22,7 +42,7 @@ fn input(project: &str, title: &str, conversation: &str) -> CreateProjectNote {
 }
 
 #[gpui::test]
-fn the_library_filters_opens_creates_and_deletes(cx: &mut TestAppContext) {
+fn the_page_filters_writes_creates_and_deletes(cx: &mut TestAppContext) {
     cx.update(|cx| {
         cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
         crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
@@ -56,8 +76,13 @@ fn the_library_filters_opens_creates_and_deletes(cx: &mut TestAppContext) {
         )
     });
     cx.run_until_parked();
-    let (notes, cx) =
-        cx.add_window_view(|window, cx| NotesWorkspace::new(store.clone(), window, cx));
+    let (host, cx) = cx.add_window_view(|window, cx| {
+        let notes = cx.new(|cx| NotesWorkspace::new(store.clone(), window, cx));
+        cx.observe(&notes, |_, _, cx| cx.notify()).detach();
+        let page = cx.new(|cx| NotesPage::new(notes.clone(), cx));
+        Host { notes, page }
+    });
+    let notes = host.read_with(cx, |host, _| host.notes.clone());
     cx.simulate_resize(size(px(1200.0), px(900.0)));
     cx.run_until_parked();
     notes.update(cx, |notes, cx| {
@@ -81,17 +106,17 @@ fn the_library_filters_opens_creates_and_deletes(cx: &mut TestAppContext) {
             ],
             cx,
         );
-        notes.open_library(cx);
+        notes.enter_page(cx);
     });
     cx.run_until_parked();
     // The task's project, open notes: only "Cache".
-    assert!(cx.debug_bounds("notes-library").is_some());
-    assert!(cx.debug_bounds("note-card-0").is_some());
-    assert!(cx.debug_bounds("note-card-1").is_none());
+    assert!(cx.debug_bounds("notes-page").is_some());
+    assert!(cx.debug_bounds("note-row-0").is_some());
+    assert!(cx.debug_bounds("note-row-1").is_none());
     let bounds = cx.debug_bounds("notes-status-completed").unwrap();
     cx.simulate_click(bounds.center(), Modifiers::none());
     cx.run_until_parked();
-    assert!(cx.debug_bounds("note-card-0").is_some(), "Logs, completed");
+    assert!(cx.debug_bounds("note-row-0").is_some(), "Logs, completed");
     assert!(cx.debug_bounds("notes-clear-completed").is_some());
     // Every project, then a search with nothing.
     notes.update(cx, |notes, cx| {
@@ -99,28 +124,67 @@ fn the_library_filters_opens_creates_and_deletes(cx: &mut TestAppContext) {
         notes.set_project_filter(None, cx);
     });
     cx.run_until_parked();
-    assert!(cx.debug_bounds("note-card-1").is_some(), "Cache and Outro");
-    notes.update(cx, |notes, cx| {
-        notes
-            .search
-            .update(cx, |input, cx| input.set_text("nada", cx))
-    });
+    assert!(cx.debug_bounds("note-row-1").is_some(), "Cache and Outro");
+    let bounds = cx.debug_bounds("notes-search").unwrap();
+    cx.simulate_click(bounds.center(), Modifiers::none());
+    cx.simulate_input("nada");
     cx.run_until_parked();
     assert!(cx.debug_bounds("notes-empty").is_some());
     notes.update(cx, |notes, cx| {
         notes.search.update(cx, |input, cx| input.set_text("", cx))
     });
     cx.run_until_parked();
-    // A card opens its balloon and the library closes.
-    let bounds = cx.debug_bounds("note-card-0").unwrap();
+    // The second one picked: written beside the list, over the store.
+    let bounds = cx.debug_bounds("note-row-1").unwrap();
+    cx.simulate_click(bounds.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("note-detail").is_some());
+    let picked = notes
+        .read_with(cx, |notes, _| notes.selected.clone())
+        .unwrap();
+    let bounds = cx.debug_bounds("note-title").unwrap();
+    cx.simulate_click(bounds.center(), Modifiers::none());
+    cx.simulate_input("X");
+    cx.run_until_parked();
+    let title = |cx: &mut gpui::VisualTestContext| {
+        store.read_with(cx, |store, _| {
+            let note = store.notes.iter().find(|note| note.id == picked);
+            note.unwrap().title.clone()
+        })
+    };
+    assert!(title(cx).contains('X'));
+    // As a balloon: the page goes, and the balloon has what was written.
+    let bounds = cx.debug_bounds("note-detail-float").unwrap();
     cx.simulate_click(bounds.center(), Modifiers::none());
     cx.run_until_parked();
     let (open, floating) = notes.read_with(cx, |notes, _| (notes.open, notes.floating.clone()));
     assert!(!open);
     assert_eq!(floating.len(), 1);
+    let written = notes.read_with(cx, |notes, cx| {
+        let balloon = notes.balloons[&picked].0.read(cx);
+        balloon.title.read(cx).text().to_string()
+    });
+    assert_eq!(written, title(cx));
+    // Written on the page while its balloon was open: the balloon follows.
+    notes.update(cx, |notes, cx| notes.enter_page(cx));
+    cx.run_until_parked();
+    let again = notes.read_with(cx, |notes, _| notes.selected.clone());
+    assert_eq!(again.as_ref(), Some(&picked), "found as it was left");
+    let bounds = cx.debug_bounds("note-title").unwrap();
+    cx.simulate_click(bounds.center(), Modifiers::none());
+    cx.simulate_input("Y");
+    cx.run_until_parked();
+    notes.update(cx, |notes, cx| notes.leave_page(cx));
+    cx.run_until_parked();
+    let written = notes.read_with(cx, |notes, cx| {
+        let balloon = notes.balloons[&picked].0.read(cx);
+        balloon.title.read(cx).text().to_string()
+    });
+    assert!(written.contains('Y'));
+    assert_eq!(written, title(cx));
     // A new one, in the filter's project with no context from another.
     notes.update(cx, |notes, cx| {
-        notes.open_library(cx);
+        notes.enter_page(cx);
         notes.set_project_filter(Some("p-2".into()), cx);
         notes.create("trecho".into(), cx);
     });
@@ -134,11 +198,12 @@ fn the_library_filters_opens_creates_and_deletes(cx: &mut TestAppContext) {
         created.context_snapshot, "",
         "the task is in another project"
     );
-    let floating = notes.read_with(cx, |notes, _| notes.floating.clone());
-    assert_eq!(floating.last().map(|(id, _)| id), Some(&created.id));
+    let (open, selected) = notes.read_with(cx, |notes, _| (notes.open, notes.selected.clone()));
+    assert!(open, "it opens on the page, not as a balloon");
+    assert_eq!(selected, Some(created.id));
     // Deleting the completed ones, after the confirmation.
     notes.update(cx, |notes, cx| {
-        notes.open_library(cx);
+        notes.enter_page(cx);
         notes.set_project_filter(None, cx);
         notes.set_status(StatusFilter::Completed, cx);
     });
@@ -168,13 +233,20 @@ fn without_a_project_it_asks_for_one(cx: &mut TestAppContext) {
     let store = cx.update(|cx| test_store(dir.path(), cx));
     let (notes, cx) =
         cx.add_window_view(|window, cx| NotesWorkspace::new(store.clone(), window, cx));
+    let asked = std::rc::Rc::new(std::cell::Cell::new(false));
+    let sink = asked.clone();
+    notes.update(cx, |_, cx| {
+        cx.subscribe_self(move |_, event: &NotesEvent, _| {
+            if matches!(event, NotesEvent::OpenPage) {
+                sink.set(true);
+            }
+        })
+        .detach();
+    });
     cx.run_until_parked();
     notes.update(cx, |notes, cx| notes.create(String::new(), cx));
     cx.run_until_parked();
-    assert!(
-        notes.read_with(cx, |notes, _| notes.open),
-        "the library opens"
-    );
+    assert!(asked.get(), "the page is asked for");
     assert!(store.read_with(cx, |store, _| store.notes.is_empty()));
 }
 

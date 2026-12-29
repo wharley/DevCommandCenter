@@ -1,22 +1,27 @@
-//! Project notes on screen (`NotesWorkspace`): the library dialog —
-//! search, "Nova anotação", Abertas/Concluídas, the project and
-//! conversation filters, the notes as cards — and deleting them. A note
-//! picked or created opens as a balloon over the window (`balloons.rs`);
-//! entering a task brings its notes' balloons back.
+//! Project notes on screen (`NotesWorkspace`): the page beside
+//! the rail (`page.rs`) with the notes listed and the picked one written in
+//! place (`detail.rs`), and deleting them. Over a task a note is a balloon
+//! (`balloons.rs`); entering a task brings its notes' balloons back.
 
 mod balloon;
 #[cfg(test)]
 mod balloon_tests;
 mod balloon_view;
 mod balloons;
-mod card;
 mod completion;
 #[cfg(test)]
 mod completion_tests;
-mod library;
+mod delete;
+mod detail;
+mod page;
 mod palette;
+#[cfg(all(test, target_os = "macos"))]
+mod picture_tests;
+mod row;
 #[cfg(test)]
 mod tests;
+
+pub use page::NotesPage;
 
 use gpui::{
     AppContext, Context, Entity, EventEmitter, Render, Subscription, Window, div, prelude::*,
@@ -69,6 +74,10 @@ impl StatusFilter {
 }
 
 pub enum NotesEvent {
+    /// The page is needed (a new note with no project to go to).
+    OpenPage,
+    /// Back to the task: a note of the page became its balloon.
+    ClosePage,
     /// The open notes' count changed (the sidebar's badge).
     Count(usize),
     /// "Adicionar à conversa atual": the note's text for the composer.
@@ -88,6 +97,11 @@ pub struct NotesWorkspace {
     /// A conversation's title; `None`: every one.
     pub conversation_filter: Option<String>,
     pub search: Entity<TextInput>,
+    /// The note picked on the page, and its fields while the page shows.
+    pub selected: Option<String>,
+    editor: Option<detail::Editor>,
+    /// The task's project the page last started on.
+    started_on: Option<Option<String>>,
     /// The balloons open and where, oldest first.
     pub floating: Vec<(String, FloatingState)>,
     /// Every balloon's last place, open or not.
@@ -162,9 +176,9 @@ impl NotesWorkspace {
         let placeholder = cx.t("notes.search");
         let search = cx.new(|cx| TextInput::new(window, cx).with_placeholder(placeholder));
         let subscriptions = vec![
-            cx.subscribe(&search, |_, _, event, cx| {
+            cx.subscribe(&search, |workspace, _, event, cx| {
                 if matches!(event, TextInputEvent::Changed) {
-                    cx.notify();
+                    workspace.reselect(cx);
                 }
             }),
             cx.observe(&store, |workspace, store, cx| {
@@ -183,6 +197,9 @@ impl NotesWorkspace {
             project_filter: None,
             conversation_filter: None,
             search,
+            selected: None,
+            editor: None,
+            started_on: None,
             floating: Vec::new(),
             saved: Positions::new(),
             positions_path: None,
@@ -225,20 +242,36 @@ impl NotesWorkspace {
         cx.notify();
     }
 
-    /// Opening starts on the task's project and reads the notes again.
-    pub fn open_library(&mut self, cx: &mut Context<Self>) {
-        if !self.open {
-            self.project_filter = self.scope.as_ref().map(|scope| scope.project_id.clone());
-            self.conversation_filter = None;
-            self.store.update(cx, |store, cx| store.load(cx));
+    /// The page came on screen: the notes are read again, on the task's
+    /// project. Coming back from the same one finds the filters as left.
+    pub fn enter_page(&mut self, cx: &mut Context<Self>) {
+        if self.open {
+            return;
         }
+        let project = self.scope.as_ref().map(|scope| scope.project_id.clone());
+        if self.started_on.as_ref() != Some(&project) {
+            self.project_filter = project.clone();
+            self.conversation_filter = None;
+            self.selected = None;
+            self.started_on = Some(project);
+        }
+        // The page writes the same notes: the balloons' fields start over after it.
+        for id in self.balloons.keys().cloned().collect::<Vec<_>>() {
+            self.store.update(cx, |store, cx| store.flush(&id, cx));
+        }
+        self.balloons.clear();
+        self.pending_balloons.clear();
         self.open = true;
+        self.store.update(cx, |store, cx| store.load(cx));
         cx.notify();
     }
 
-    pub fn close_library(&mut self, cx: &mut Context<Self>) {
-        self.open = false;
-        cx.notify();
+    pub fn leave_page(&mut self, cx: &mut Context<Self>) {
+        if self.open {
+            self.drop_editor(cx);
+            self.open = false;
+            self.sync_balloons(cx);
+        }
     }
 
     /// The notes' projects and the app's, each once.
@@ -259,22 +292,23 @@ impl NotesWorkspace {
 
     pub fn set_status(&mut self, status: StatusFilter, cx: &mut Context<Self>) {
         self.status = status;
-        cx.notify();
+        self.reselect(cx);
     }
 
     pub fn set_project_filter(&mut self, project: Option<String>, cx: &mut Context<Self>) {
         self.project_filter = project;
         self.conversation_filter = None;
-        cx.notify();
+        self.reselect(cx);
     }
 
     pub fn set_conversation_filter(&mut self, title: Option<String>, cx: &mut Context<Self>) {
         self.conversation_filter = title;
-        cx.notify();
+        self.reselect(cx);
     }
 
-    /// `show`: its balloon in front (with three others at most); the library closes.
+    /// `show`: its balloon in front (with three others at most).
     pub fn show(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.leave_page(cx);
         self.focus_note = Some(id.to_string());
         self.dismissed.remove(id);
         self.floating.retain(|(open, _)| open != id);
@@ -282,7 +316,6 @@ impl NotesWorkspace {
         self.floating.drain(..extra);
         let state = self.place_for(id, self.floating.len());
         self.floating.push((id.to_string(), state));
-        self.open = false;
         self.places_changed(cx);
         self.sync_balloons(cx);
     }
@@ -298,7 +331,7 @@ impl NotesWorkspace {
         self.places_changed(cx);
     }
 
-    /// `create`: in the filter's project while the library shows, else the task's.
+    /// `create`: in the filter's project while the page shows, else the task's.
     pub fn create(&mut self, context: String, cx: &mut Context<Self>) {
         if self.creating {
             return;
@@ -315,7 +348,9 @@ impl NotesWorkspace {
             .find(|project| Some(&project.id) == wanted.as_ref())
             .cloned()
         else {
-            self.open_library(cx);
+            if !self.open {
+                cx.emit(NotesEvent::OpenPage);
+            }
             Toaster::info(cx.t("notes.chooseProject"), cx);
             return;
         };
@@ -349,6 +384,18 @@ impl NotesWorkspace {
             let _ = this.update(cx, |workspace, cx| {
                 workspace.creating = false;
                 match note {
+                    // On the page it opens beside the list, on "Abertas".
+                    Ok(note) if workspace.open => {
+                        workspace.status = StatusFilter::Open;
+                        workspace.conversation_filter = None;
+                        if !workspace.search.read(cx).text().is_empty() {
+                            workspace
+                                .search
+                                .update(cx, |search, cx| search.set_text("", cx));
+                        }
+                        workspace.focus_note = Some(note.id.clone());
+                        workspace.select_note(&note.id, cx);
+                    }
                     Ok(note) => workspace.show(&note.id, cx),
                     Err(_) => Toaster::error(cx.t("notes.createError"), cx),
                 }
@@ -411,7 +458,6 @@ impl Render for NotesWorkspace {
             .absolute()
             .inset_0()
             .children(balloons)
-            .children(self.open.then(|| self.library(window, cx)))
             .children(self.delete_dialog(cx))
             .children(self.completion_dialog(cx))
     }

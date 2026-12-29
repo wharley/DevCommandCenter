@@ -6896,8 +6896,11 @@
     "truncated": "Showing the first 200 matches — narrow your search."
   },
   "notes": {
-    "eyebrow": "Project notes",
-    "heading": "Room for your next idea.",
+    "openBalloon": "Open as balloon",
+    "pinShort": "Pin",
+    "pinnedShort": "Pinned",
+    "completeShort": "Complete",
+    "reopenShort": "Reopen",
     "description": "Capture now. Turn it into work when the time is right.",
     "idea": "AN OPEN IDEA",
     "new": "New note",
@@ -6946,9 +6949,6 @@
     "noResults": "No notes found.",
     "emptyHint": "Create a note or save part of a conversation. Your ideas stay available after task cleanup.",
     "projectNote": "Project note",
-    "contextIncluded": "Context saved",
-    "taskLinked": "Task linked",
-    "survivesCleanup": "Your notes survive task cleanup.",
     "clearCompleted": "Delete completed notes in this filter",
     "deleteTitle_one": "Delete this note?",
     "deleteTitle_other": "Delete {{count}} notes?",

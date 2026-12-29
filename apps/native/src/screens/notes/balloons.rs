@@ -15,7 +15,7 @@ use super::{NotesEvent, NotesWorkspace};
 use crate::data::note_balloons::{
     BalloonScope, FloatingState, clamp, default_position, restore, write_positions,
 };
-use crate::data::notes::note_prompt;
+use crate::data::notes::{ProjectNote, note_prompt};
 use crate::i18n::{Args, Translate};
 
 /// A balloon being dragged: where the pointer and the balloon started.
@@ -89,6 +89,11 @@ impl NotesWorkspace {
     /// The balloon entities follow `floating`; each knows its place and why
     /// "Adicionar à conversa atual" may be off.
     pub(super) fn sync_balloons(&mut self, cx: &mut Context<Self>) {
+        // Made again, with the notes as they are then, on leaving the page.
+        if self.open {
+            cx.notify();
+            return;
+        }
         let open: Vec<String> = self.floating.iter().map(|(id, _)| id.clone()).collect();
         self.balloons.retain(|id, _| open.contains(id));
         for (id, state) in self.floating.clone() {
@@ -102,17 +107,7 @@ impl NotesWorkspace {
             else {
                 continue;
             };
-            let reason = match &self.scope {
-                Some(scope)
-                    if scope.workspace_id.is_some() && scope.project_id == note.project_id =>
-                {
-                    None
-                }
-                _ => Some(cx.t_with(
-                    "notes.useRequiresProjectTask",
-                    &Args::default().with("project", note.project_name.clone()),
-                )),
-            };
+            let reason = self.use_reason(&note, cx);
             if let Some((balloon, _)) = self.balloons.get(&id) {
                 balloon.update(cx, |balloon, cx| {
                     balloon.state = state;
@@ -197,37 +192,48 @@ impl NotesWorkspace {
             }
             BalloonEvent::Close => self.close_balloon(id, cx),
             BalloonEvent::Delete => self.ask_delete(vec![id.to_string()], cx),
-            // `onUse`: the text goes to the composer and the balloon closes.
             BalloonEvent::Use => {
-                let text = self
-                    .store
-                    .read(cx)
-                    .notes
-                    .iter()
-                    .find(|note| note.id == id)
-                    .map(note_prompt);
-                if let Some(text) = text {
-                    cx.emit(NotesEvent::Use(text));
-                    self.close_balloon(id, cx);
-                }
+                self.use_note(id, cx);
+                self.close_balloon(id, cx);
             }
-            // `newTask`: once per note.
-            BalloonEvent::CreateTask => {
-                let note = self
-                    .store
-                    .read(cx)
-                    .notes
-                    .iter()
-                    .find(|note| note.id == id)
-                    .cloned();
-                match note {
-                    Some(note) if note.implementation_task_id.is_some() => {
-                        crate::ui::Toaster::info(cx.t("notes.alreadyLinked"), cx)
-                    }
-                    Some(note) => cx.emit(NotesEvent::CreateTask(Box::new(note))),
-                    None => {}
-                }
+            BalloonEvent::CreateTask => self.create_task(id, cx),
+            BalloonEvent::Float => {}
+        }
+    }
+
+    fn note(&self, id: &str, cx: &gpui::App) -> Option<ProjectNote> {
+        let notes = &self.store.read(cx).notes;
+        notes.iter().find(|note| note.id == id).cloned()
+    }
+
+    /// `onUse`: the text goes to the composer.
+    pub(super) fn use_note(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(note) = self.note(id, cx) {
+            cx.emit(NotesEvent::Use(note_prompt(&note)));
+        }
+    }
+
+    /// `newTask`: once per note.
+    pub(super) fn create_task(&mut self, id: &str, cx: &mut Context<Self>) {
+        match self.note(id, cx) {
+            Some(note) if note.implementation_task_id.is_some() => {
+                crate::ui::Toaster::info(cx.t("notes.alreadyLinked"), cx)
             }
+            Some(note) => cx.emit(NotesEvent::CreateTask(Box::new(note))),
+            None => {}
+        }
+    }
+
+    /// Why a note cannot go to the task on screen: it is of another project.
+    pub(super) fn use_reason(&self, note: &ProjectNote, cx: &gpui::App) -> Option<SharedString> {
+        match &self.scope {
+            Some(scope) if scope.workspace_id.is_some() && scope.project_id == note.project_id => {
+                None
+            }
+            _ => Some(cx.t_with(
+                "notes.useRequiresProjectTask",
+                &Args::default().with("project", note.project_name.clone()),
+            )),
         }
     }
 

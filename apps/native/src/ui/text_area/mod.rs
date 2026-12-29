@@ -307,6 +307,11 @@ impl TextArea {
         self
     }
 
+    /// The same, as the room around the field changes (the next frame's).
+    pub fn set_max_height(&mut self, height: f32) {
+        self.max_height = Some(px(height));
+    }
+
     /// Writes Markdown lists and emphasis: Enter continues a list, ⌘Enter
     /// sends, Tab / Shift+Tab nest, ⌘B / ⌘I. Links are marked too.
     pub fn with_lists(mut self) -> Self {
