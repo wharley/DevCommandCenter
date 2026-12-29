@@ -7,7 +7,7 @@
 <h1 align="center">Dev Command Center</h1>
 
 <p align="center">
-  Workspace-first AI coding hub for managing agents, reviews, terminals, and task flows across multiple providers.
+  Run coding agents on your computer or on your own server, follow them from your phone, and take each task from request to merge.
 </p>
 
 [![125 active days, verified by Not a Cent](https://notacent.app/api/badge/devcommandcenter.svg?style=card&lang=en)](https://notacent.app/en/app/devcommandcenter)
@@ -25,6 +25,33 @@ persistence in one native application (Rust and GPUI).
 
 ![Dev Command Center: an agent checks a coupon on the iPhone simulator while other tasks run](docs/assets/dcc-native-workbench.png)
 
+## Run tasks on your own server
+
+Start a task on your Mac, let it run on a Linux server or another Mac, and
+answer the agent from your phone. The agents keep working there when your
+computer is off.
+
+1. **Add the machine.** Open **Machines** in DCC and enter its SSH address. DCC
+   checks the server, installs itself there and pairs with this computer.
+2. **Get it ready.** DCC installs the agent CLIs you use and lists the sign-ins
+   only you can do. You sign in to each agent on the machine; your GitHub and
+   GitLab accounts can be taken along if you choose.
+3. **Choose where the task runs.** Pick the machine when you create the task.
+   Conversation, changes, terminal, commits, pull request and review work as
+   they do for a local task.
+
+On the machine, agents also have a browser of their own, which you can watch and
+control from DCC. The phone connects to each machine on its own, so it still
+shows and drives those tasks with your computer off.
+
+**What the machine needs:** Ubuntu 22.04+, Debian 12+ or macOS, on x86_64 or
+arm64, with Git, tar and 8 GB of free disk. 4 GB of memory or more is
+recommended.
+
+DCC does not host or resell servers. After setup, your devices reach the machine
+through an end-to-end encrypted relay, which cannot read your requests or the
+agents' answers. See the [pairing security model](docs/SECURITY_MOBILE_PAIRING.md).
+
 ## Core capabilities
 
 - **Workspace-first agent sessions**: run AI coding work inside isolated Git worktrees while keeping session history, runtime context, terminals, and reviews connected to the active workspace.
@@ -36,7 +63,7 @@ persistence in one native application (Rust and GPUI).
 - **Git and delivery workflows**: inspect live changes, commit and push, create or update change requests, recover delivery failures, and resolve merge conflicts without leaving the workbench.
 - **Managed MCP integrations**: connect trusted local or remote tools with scoped bindings, OS-backed credential storage, runtime status, and per-tool Ask/Allow/Deny policies.
 - **Usage and skills**: compare real provider activity, inspect token and model usage, and manage project skills from a provider-neutral source.
-- **Mobile app**: follow agents and answer what needs you from the native phone app (`apps/mobile`). It reaches the desktop from any network through an end-to-end encrypted relay: pair once with a QR code and approve the phone on the desktop. See [DCC on your phone](docs/MOBILE_COMPANION.md).
+- **Mobile app**: follow agents and answer what needs you from the native phone app (`apps/mobile`). It reaches your computer and your machines from any network through an end-to-end encrypted relay: pair once with a QR code and approve the phone on the desktop. See [DCC on your phone](docs/MOBILE_COMPANION.md).
 - **Provider-neutral workflows**: use Claude, Gemini, Codex, Cursor, and other provider integrations from the same workbench surface.
 - **Rich text composer**: format text, edit links, and create bullet or numbered lists while typing. Drafts preserve the structure and prompts are sent as Markdown. See [Composer](docs/COMPOSER.md).
 - **Model favorites**: save provider, model, and effort combinations from the composer picker. Use **Edit favorites** to add, remove, change effort, or drag combinations into your preferred order (arrow controls are also available). Favorites are saved on this device across projects; changing the conversation's effort leaves the saved favorite unchanged. **All models** keeps the full catalog accessible.
@@ -50,6 +77,7 @@ persistence in one native application (Rust and GPUI).
 
 ## What you can do in DCC
 
+- Run tasks on this computer or on your own server, and create an agent team on each.
 - Create isolated workspaces and Git worktrees for parallel tasks without juggling `git stash`.
 - See active tasks from every project in one Running section and track completed worktree storage before permanent deletion.
 - Run agent workflows across providers such as Claude, Gemini, Codex, and Cursor from the same desktop surface.
@@ -69,7 +97,7 @@ persistence in one native application (Rust and GPUI).
 ## Product shape
 
 - Workspace-first: the main unit is an isolated task workspace tied to a repository and branch context.
-- Local-first: state, sessions, and runtime surfaces stay on your machine.
+- Local-first: state, sessions, and runtime surfaces stay on the computer that runs the task, yours or a server you own.
 - Human-controlled: agents can implement and prepare delivery, while destructive actions, permissions, reviews, merges, and restores stay explicit.
 - Agent-aware: DCC is not just a terminal wrapper; it keeps plans, specs, diffs, session events, permissions, usage, and provider context connected inside one workbench.
 
