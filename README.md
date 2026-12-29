@@ -10,8 +10,6 @@
   Run coding agents on your computer or on your own server, follow them from your phone, and take each task from request to merge.
 </p>
 
-[![125 active days, verified by Not a Cent](https://notacent.app/api/badge/devcommandcenter.svg?style=card&lang=en)](https://notacent.app/en/app/devcommandcenter)
-
 Dev Command Center (DCC) is a local-first desktop workbench for software
 engineering with AI agents. It connects isolated Git worktrees, multi-provider
 sessions, review and delivery workflows, terminals, usage insights, and local
