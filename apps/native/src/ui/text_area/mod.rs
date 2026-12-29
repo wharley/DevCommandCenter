@@ -243,6 +243,7 @@ pub struct TextArea {
     menu_open: bool,
     placeholder: SharedString,
     max_height: Option<Pixels>,
+    min_height: Option<Pixels>,
     disabled: bool,
     /// Writes Markdown lists and emphasis and marks links (the composer's).
     lists: bool,
@@ -280,6 +281,7 @@ impl TextArea {
             menu_open: false,
             placeholder: SharedString::default(),
             max_height: None,
+            min_height: None,
             disabled: false,
             lists: false,
             attachments: false,
@@ -310,6 +312,12 @@ impl TextArea {
     /// The same, as the room around the field changes (the next frame's).
     pub fn set_max_height(&mut self, height: f32) {
         self.max_height = Some(px(height));
+    }
+
+    /// A box taller than its text: all of it takes the click.
+    pub fn with_min_height(mut self, height: f32) -> Self {
+        self.min_height = Some(px(height));
+        self
     }
 
     /// Writes Markdown lists and emphasis: Enter continues a list, ⌘Enter
@@ -887,6 +895,7 @@ impl Render for TextArea {
         div()
             .id("text-area")
             .flex()
+            .when_some(self.min_height, |area, height| area.min_h(height))
             .w_full()
             .min_w_0()
             .key_context(if self.lists {

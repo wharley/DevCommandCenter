@@ -836,6 +836,7 @@ impl Shell {
             });
         }
         self.notes_follow_surface(cx);
+        crate::ui::Toaster::lift(matches!(surface, Surface::Notes | Surface::Skills), cx);
         let page = match surface {
             Surface::NewTask => Some(NavPage::NewTask),
             Surface::PullRequests => Some(NavPage::PullRequests),

@@ -119,7 +119,7 @@ impl Skills {
                     )
                     .child(
                         div()
-                            .min_h(px(160.0))
+                            .debug_selector(|| "rules-body".into())
                             .px(px(12.0))
                             .py(px(8.0))
                             .rounded(px(10.0))

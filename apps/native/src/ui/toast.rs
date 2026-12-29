@@ -19,6 +19,8 @@ const VISIBLE: usize = 6;
 const WIDTH: f32 = 356.0;
 const OFFSET: f32 = 24.0;
 const GAP: f32 = 14.0;
+/// A page's foot, where its actions are.
+const FOOT: f32 = 48.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToastKind {
@@ -52,6 +54,8 @@ pub struct Toaster {
     toasts: Vec<Toast>,
     next_id: u64,
     hovered: bool,
+    /// The page has actions along its foot: the toasts stay over them.
+    lifted: bool,
 }
 
 struct GlobalToaster(Entity<Toaster>);
@@ -64,6 +68,7 @@ impl Toaster {
             toasts: Vec::new(),
             next_id: 0,
             hovered: false,
+            lifted: false,
         });
         cx.set_global(GlobalToaster(toaster));
     }
@@ -72,6 +77,16 @@ impl Toaster {
     pub fn handle(cx: &App) -> Option<Entity<Self>> {
         cx.try_global::<GlobalToaster>()
             .map(|global| global.0.clone())
+    }
+
+    /// Keeps the toasts over a page's foot, or back in the corner.
+    pub fn lift(lifted: bool, cx: &mut App) {
+        if let Some(toaster) = Self::handle(cx) {
+            toaster.update(cx, |toaster, cx| {
+                toaster.lifted = lifted;
+                cx.notify();
+            });
+        }
     }
 
     /// The messages showing, for tests.
@@ -389,12 +404,13 @@ impl Render for Toaster {
                 .position_mode(gpui::AnchoredPositionMode::Window)
                 .position(point(
                     viewport.width - px(OFFSET),
-                    viewport.height - px(OFFSET),
+                    viewport.height - px(if self.lifted { OFFSET + FOOT } else { OFFSET }),
                 ))
                 .anchor(Anchor::BottomRight)
                 .child(
                     div()
                         .id("toaster")
+                        .debug_selector(|| "toaster".into())
                         .occlude()
                         .w(px(WIDTH))
                         .flex()

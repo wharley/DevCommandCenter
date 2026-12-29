@@ -124,6 +124,8 @@ fn it_lists_the_source_and_saves_a_new_skill(cx: &mut TestAppContext) {
     });
     cx.simulate_input("Ships the change");
     click(cx, "skills-target-codex");
+    click(cx, "skills-body");
+    cx.simulate_input("Read the diff.");
     click(cx, "skills-save");
     cx.update(|_, cx| assert!(skills.read(cx).form.is_none()));
     click(cx, "skills-delete");
@@ -142,6 +144,7 @@ fn it_lists_the_source_and_saves_a_new_skill(cx: &mut TestAppContext) {
     assert_eq!(saved["projectRoot"], root.as_str());
     assert_eq!(saved["workspaceId"], "t-1");
     assert_eq!(saved["skill"]["name"], "ship-it");
+    assert_eq!(saved["skill"]["body"], "Read the diff.");
     assert_eq!(
         saved["skill"]["targetAgents"],
         serde_json::json!(["claude", "codex"])
@@ -212,8 +215,16 @@ fn a_rule_is_written_from_the_example_and_deleted(cx: &mut TestAppContext) {
         assert_eq!(form.title.read(cx).text(), "Testes junto com o código");
         assert!(form.requires_changed.read(cx).text().contains("*.test.*"));
     });
+    assert!(cx.update(|_, cx| skills.read(cx).adding()));
+    // Anywhere in the text's box takes the click, not its first line only.
+    click(cx, "rules-body");
+    cx.simulate_input("Sem teste, sem entrega.");
     click(cx, "rules-save");
-    assert!(cx.update(|_, cx| skills.read(cx).rule_form.is_none()));
+    cx.update(|_, cx| {
+        let skills = skills.read(cx);
+        assert!(skills.rule_form.is_none());
+        assert_eq!(skills.picked.as_deref(), Some("testes-junto-com-o-codigo"));
+    });
     click(cx, "rules-delete");
     let seen = server.join().unwrap();
     let paths: Vec<&str> = seen.iter().map(|(request, _)| request.as_str()).collect();
@@ -224,6 +235,8 @@ fn a_rule_is_written_from_the_example_and_deleted(cx: &mut TestAppContext) {
     let saved: serde_json::Value = serde_json::from_str(&seen[0].1).unwrap();
     assert_eq!(saved["checkoutRoot"], root.as_str());
     assert_eq!(saved["rule"]["name"], "");
+    let body = saved["rule"]["body"].as_str().unwrap();
+    assert!(body.contains("Sem teste, sem entrega."), "{body}");
     assert_eq!(saved["rule"]["whenChanged"][0], "src/**");
     let deleted: serde_json::Value = serde_json::from_str(&seen[1].1).unwrap();
     assert_eq!(deleted["name"], "checkout-nunca-trava");

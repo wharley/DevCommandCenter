@@ -73,6 +73,7 @@ fn skills_picture() {
             (770.0, "import"),
             (1130.0, "rules"),
             (770.0, "rule-form"),
+            (1130.0, "rule-new"),
             (1130.0, "detected"),
             (1130.0, "catalog"),
         ] {
@@ -99,7 +100,7 @@ fn skills_picture() {
                         skills.set_places(places, cx);
                         skills.enter(Some("t-1".into()), cx);
                         skills.section = match what {
-                            "rules" | "rule-form" => Section::Rules,
+                            "rules" | "rule-form" | "rule-new" => Section::Rules,
                             "detected" => Section::Detected,
                             "catalog" => Section::Catalog,
                             _ => Section::Library,
@@ -113,6 +114,7 @@ fn skills_picture() {
                 window.update(cx, |skills, window, cx| match what {
                     "form" => skills.open_edit(skills.skills[0].clone(), window, cx),
                     "rule-form" => skills.open_rule(skills.rules[0].clone(), window, cx),
+                    "rule-new" => skills.open_rule(ProjectRule::default(), window, cx),
                     "import" => skills.toggle_import(cx),
                     _ => {}
                 })

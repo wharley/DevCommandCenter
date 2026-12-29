@@ -838,6 +838,7 @@ fn the_sidebars_speech_bubble_opens_the_feedback(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_sidebars_sparkles_open_the_skills(cx: &mut TestAppContext) {
     use crate::screens::sidebar::SidebarEvent;
+    cx.update(crate::ui::Toaster::init);
     let (shell, cx, _dir) = open_shell(cx, Prefs::default());
     let sidebar = shell.read_with(cx, |shell, _| shell.sidebar.clone());
     sidebar.update(cx, |_, cx| cx.emit(SidebarEvent::OpenSkills));
@@ -845,7 +846,12 @@ fn the_sidebars_sparkles_open_the_skills(cx: &mut TestAppContext) {
     shell.read_with(cx, |shell, _| {
         assert_eq!(shell.surface, super::Surface::Skills)
     });
-    assert!(cx.debug_bounds("skills-page").is_some());
+    let page = cx.debug_bounds("skills-page").expect("the page");
+    // A toast stays over the page's foot, where its actions are.
+    cx.update(|_, cx| crate::ui::Toaster::success("salva", cx));
+    cx.run_until_parked();
+    let toaster = cx.debug_bounds("toaster").expect("the toast");
+    assert!(page.bottom() - toaster.bottom() > gpui::px(60.0));
     sidebar.update(cx, |_, cx| cx.emit(SidebarEvent::ShowTasks));
     cx.run_until_parked();
     assert!(cx.debug_bounds("skills-page").is_none());

@@ -47,7 +47,9 @@ impl Skills {
         });
         let body_text = skill.body.clone();
         let body = cx.new(|cx| {
-            let mut area = TextArea::new(window, cx).with_placeholder(body_hint);
+            let mut area = TextArea::new(window, cx)
+                .with_placeholder(body_hint)
+                .with_min_height(202.0);
             area.set_text(&body_text, cx);
             area
         });
@@ -330,7 +332,7 @@ impl Skills {
                     .child(label(cx.t("skills.fields.body")))
                     .child(
                         div()
-                            .min_h(px(220.0))
+                            .debug_selector(|| "skills-body".into())
                             .px(px(12.0))
                             .py(px(8.0))
                             .rounded(px(10.0))

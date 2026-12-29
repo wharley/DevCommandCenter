@@ -89,6 +89,21 @@ impl Skills {
             .or_else(|| Some(rows.into_iter().next()?.key))
     }
 
+    /// A new one is being written: none of the list is it.
+    pub(super) fn adding(&self) -> bool {
+        match self.section {
+            Section::Rules => self
+                .rule_form
+                .as_ref()
+                .is_some_and(|form| form.name.is_empty()),
+            Section::Library => self
+                .form
+                .as_ref()
+                .is_some_and(|form| !form.editing_existing),
+            Section::Detected | Section::Catalog => false,
+        }
+    }
+
     fn row(&self, index: usize, row: Row, chosen: bool, cx: &mut Context<Self>) -> AnyElement {
         let colors = cx.theme().colors.clone();
         let hover = colors.accent.opacity(0.5);
@@ -156,7 +171,7 @@ impl Skills {
     }
 
     pub(super) fn list(&self, cx: &mut Context<Self>) -> AnyElement {
-        let picked = self.picked_key(cx);
+        let picked = self.picked_key(cx).filter(|_| !self.adding());
         let rows: Vec<AnyElement> = self
             .rows(cx)
             .into_iter()

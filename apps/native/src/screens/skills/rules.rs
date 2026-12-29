@@ -69,7 +69,9 @@ impl Skills {
         );
         let body_hint = t("skills.rules.bodyPlaceholder", cx);
         let body = cx.new(|cx| {
-            let mut area = TextArea::new(window, cx).with_placeholder(body_hint);
+            let mut area = TextArea::new(window, cx)
+                .with_placeholder(body_hint)
+                .with_min_height(142.0);
             area.set_text(&rule.body, cx);
             area
         });
@@ -113,7 +115,10 @@ impl Skills {
 
     fn rule_write(
         &mut self,
-        write: impl FnOnce(&DesktopApi, &str, &str) -> Result<String, ApiError> + Send + 'static,
+        // The title to announce and, of a rule saved, its name.
+        write: impl FnOnce(&DesktopApi, &str, &str) -> Result<(String, Option<String>), ApiError>
+        + Send
+        + 'static,
         fallback: &'static str,
         done: &'static str,
         cx: &mut Context<Self>,
@@ -136,9 +141,12 @@ impl Skills {
             let _ = this.update(cx, |skills, cx| {
                 skills.busy = false;
                 match result {
-                    Ok(name) => {
+                    Ok((title, saved)) => {
                         let text =
-                            Translate::t_with(&**cx, done, &Args::default().with("name", name));
+                            Translate::t_with(&**cx, done, &Args::default().with("name", title));
+                        if saved.is_some() && skills.section == super::Section::Rules {
+                            skills.picked = saved;
+                        }
                         Toaster::success(text, cx);
                         skills.rule_form = None;
                         skills.refresh(cx);
@@ -172,7 +180,10 @@ impl Skills {
         }
         let title = rule.title.clone();
         self.rule_write(
-            move |api, root, task| api.rules_save(root, task, &rule).map(|_| title),
+            move |api, root, task| {
+                api.rules_save(root, task, &rule)
+                    .map(|name| (title, Some(name)))
+            },
             "skills.rules.saveError",
             "skills.rules.saved",
             cx,
@@ -182,7 +193,7 @@ impl Skills {
     pub(super) fn delete_rule(&mut self, rule: &ProjectRule, cx: &mut Context<Self>) {
         let (name, title) = (rule.name.clone(), rule.title.clone());
         self.rule_write(
-            move |api, root, task| api.rules_delete(root, task, &name).map(|()| title),
+            move |api, root, task| api.rules_delete(root, task, &name).map(|()| (title, None)),
             "skills.rules.deleteError",
             "skills.rules.deleted",
             cx,
