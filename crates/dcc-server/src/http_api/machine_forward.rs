@@ -133,7 +133,13 @@ pub(super) async fn middleware(
             &path,
             headers,
             body,
-            std::time::Duration::from_secs(600),
+            // A whole pull request's review: its fifteen minutes, and a
+            // shorter one when the first could not read the folder.
+            std::time::Duration::from_secs(if route.ends_with("/review-agent") {
+                1_440
+            } else {
+                600
+            }),
         )
         .await;
     let answer = match answer {

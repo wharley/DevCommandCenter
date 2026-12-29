@@ -1823,6 +1823,8 @@
       "agentDrafted_one": "{{agent}} drafted {{count}} comment. Edit or remove it before submitting the review.",
       "agentDrafted_other": "{{agent}} drafted {{count}} comments. Edit or remove them before submitting the review.",
       "agentFoundNothing": "{{agent}} read the PR and found nothing to comment on.",
+      "agentAsksChanges": "{{agent}} asks for changes. The reasons are in the review's text.",
+      "agentUndecided": "{{agent}} read the PR, but a decision is up to you. See the review's text.",
       "dismissAgentResult": "OK",
       "fileDrafts_one": "{{count}} draft comment",
       "fileDrafts_other": "{{count}} draft comments",

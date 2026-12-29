@@ -4,7 +4,7 @@
 
 use gpui::Context;
 
-use crate::data::pr_review::{InlineComment, PatchRow};
+use crate::data::pr_review::{InlineComment, PatchRow, PullRequestToRead};
 use crate::data::pr_review_agent::{
     inline_prompt, parse_reply, parse_review, review_prompt, thread_reply_prompt,
 };
@@ -111,6 +111,7 @@ impl PrHub {
                 .spawn(async move {
                     let rules = review_section(&item.repository_root);
                     run.prompt = review_prompt(&item, &detail, &instruction, &rules);
+                    run.pull_request = PullRequestToRead::of(&item, &detail, &instruction, &rules);
                     api.pr_review_agent(&run)
                 })
                 .await;

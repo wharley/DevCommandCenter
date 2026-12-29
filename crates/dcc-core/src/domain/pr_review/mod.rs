@@ -3,6 +3,7 @@
 //! computer without one, the server does the same.
 
 pub mod agent;
+pub mod checkout;
 pub mod code;
 pub mod follow_up;
 pub mod guide;

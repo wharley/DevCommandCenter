@@ -10,12 +10,17 @@ use super::desktop_api::{ApiError, DesktopApi};
 use super::pr_hub::Item;
 use super::task_place::TaskPlace;
 
+pub use dcc_core::domain::pr_review::checkout::PullRequestToRead;
 pub use dcc_core::domain::pr_review::code::*;
 
 /// The desktop gives the reviewer's turn five minutes
 /// (`run_ephemeral_read_only_turn`); a little more, so its own answer — or
 /// its own "took too long" — arrives instead of the app giving up first.
 const REVIEW_WAIT: std::time::Duration = std::time::Duration::from_secs(330);
+
+/// The same for a whole review, which reads the pull request in a folder of
+/// its own: fetching it, fifteen minutes, and the shorter run it falls back to.
+const WHOLE_REVIEW_WAIT: std::time::Duration = std::time::Duration::from_secs(1_500);
 
 /// `RunPullRequestReviewAgentInput`
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -28,6 +33,9 @@ pub struct AgentRun {
     /// The reviewer itself: its method and extra instructions lead the prompt.
     pub agent_id: Option<String>,
     pub effort: Option<String>,
+    /// The whole review: the pull request the desktop puts in a folder for
+    /// it. `prompt` is what it falls back to.
+    pub pull_request: Option<PullRequestToRead>,
 }
 
 impl DesktopApi {
@@ -77,7 +85,6 @@ impl DesktopApi {
         .map(|_: Value| ())
     }
 
-    /// `runPullRequestReviewAgent`: a read-only run in the repository; its answer.
     /// `runPullRequestReviewAgent`: as long as the reviewer's turn takes (a
     /// whole pull request can take minutes).
     pub fn pr_review_agent(&self, run: &AgentRun) -> Result<String, ApiError> {
@@ -93,8 +100,12 @@ impl DesktopApi {
                 "prompt": run.prompt,
                 "agentId": run.agent_id,
                 "effort": run.effort,
+                "pullRequest": run.pull_request,
             })),
-            REVIEW_WAIT,
+            match run.pull_request {
+                Some(_) => WHOLE_REVIEW_WAIT,
+                None => REVIEW_WAIT,
+            },
         )?;
         Ok(value
             .get("response")

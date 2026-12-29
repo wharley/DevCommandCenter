@@ -26,6 +26,7 @@ pub mod pr_hub_merged;
 pub mod pr_hub_paths;
 pub mod pr_hub_received;
 pub mod pr_hub_since;
+pub mod pr_review_checkout;
 pub mod provider_commands;
 pub mod session_commands;
 pub mod workspace_attention;

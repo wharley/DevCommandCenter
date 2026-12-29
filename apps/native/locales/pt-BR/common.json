@@ -1823,6 +1823,8 @@
       "agentDrafted_one": "{{agent}} preparou {{count}} comentário em rascunho. Edite ou remova antes de enviar a revisão.",
       "agentDrafted_other": "{{agent}} preparou {{count}} comentários em rascunho. Edite ou remova antes de enviar a revisão.",
       "agentFoundNothing": "{{agent}} leu o PR e não encontrou problemas para comentar.",
+      "agentAsksChanges": "{{agent}} pede mudanças. Os motivos estão no texto da revisão.",
+      "agentUndecided": "{{agent}} leu o PR, mas falta uma decisão sua. Veja no texto da revisão.",
       "dismissAgentResult": "Ok",
       "fileDrafts_one": "{{count}} comentário em rascunho",
       "fileDrafts_other": "{{count}} comentários em rascunho",

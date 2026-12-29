@@ -12,6 +12,7 @@ use chrono::Utc;
 use dcc_core::domain::agent::{ResidentAgent, REVIEWER_PRESET};
 use dcc_core::domain::agent_run::agent_run_runtime;
 use dcc_core::domain::pr_review::agent::review_prompt;
+use dcc_core::domain::pr_review::checkout::PullRequestToRead;
 use dcc_core::domain::pr_review::hub::{Detail, Item};
 use dcc_core::domain::pr_review::run::{self, pick_repository, Checkout, Found, ReviewPick};
 use dcc_core::domain::pr_review::send::{
@@ -290,6 +291,7 @@ async fn answer(
             prompt: review_prompt(item, read, "", &rules),
             agent_id: Some(agent.id.clone()),
             effort: picked.effort,
+            pull_request: PullRequestToRead::of(item, read, "", &rules),
         },
     )
     .await

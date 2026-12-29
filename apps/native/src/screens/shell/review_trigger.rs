@@ -27,7 +27,7 @@ use crate::data::agent_triggers::{AgentTriggers, Trigger};
 use crate::data::agents::AgentRecord;
 use crate::data::desktop_api::DesktopApi;
 use crate::data::pr_hub::{Item, Reviewed};
-use crate::data::pr_review::AgentRun;
+use crate::data::pr_review::{AgentRun, PullRequestToRead};
 use crate::data::pr_review_agent::review_prompt;
 use crate::data::pr_review_jobs::PrReviewJobs;
 use crate::data::project_rules::review_section;
@@ -79,6 +79,7 @@ pub(super) fn review_run(
         prompt,
         agent_id: Some(reviewer.id.clone()),
         effort: picked.effort,
+        pull_request: None,
     })
 }
 
@@ -121,10 +122,14 @@ pub(super) fn read_and_review(
         return None;
     }
     let reader = detail.named(reader);
-    let prompt = review_prompt(&reader, &detail, "", &review_section(&item.repository_root));
+    let rules = review_section(&item.repository_root);
+    let prompt = review_prompt(&reader, &detail, "", &rules);
     let answer = review_run(agent, providers, pick, &item.repository_root, prompt)
         .ok_or_else(|| "no provider can review".to_string())
-        .and_then(|run| api.pr_review_agent(&run).map_err(|error| error.to_string()));
+        .and_then(|mut run| {
+            run.pull_request = PullRequestToRead::of(&reader, &detail, "", &rules);
+            api.pr_review_agent(&run).map_err(|error| error.to_string())
+        });
     let sent = answer
         .as_ref()
         .ok()

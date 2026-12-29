@@ -164,6 +164,7 @@ impl PrHub {
                 .then(|| reviewer.map(|r| own(&r.id).to_string()))
                 .flatten(),
             effort: target.effort.filter(|_| as_reviewer),
+            pull_request: None,
         })
     }
 

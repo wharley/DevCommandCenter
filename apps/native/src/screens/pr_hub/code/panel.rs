@@ -8,6 +8,7 @@ use gpui::{AnyElement, Context, FontWeight, div, prelude::*, px};
 use crate::agent::AgentAvatarView;
 use crate::data::agent_place::machine_of;
 use crate::data::agents::{AgentRecord, AgentState};
+use crate::data::pr_review_verdict::Verdict;
 use crate::i18n::{Args, Translate};
 use crate::screens::pr_hub::PrHub;
 use crate::theme::ActiveTheme;
@@ -217,10 +218,13 @@ impl PrHub {
                 &Args::count(drafts as i64).with("agent", name.clone()),
             )
         } else {
-            cx.t_with(
-                "pullRequests.code.agentFoundNothing",
-                &Args::default().with("agent", name.clone()),
-            )
+            // No comment on a line is not "no problems": the verdict says.
+            let key = match self.review.verdict {
+                Some(Verdict::RequestChanges) => "pullRequests.code.agentAsksChanges",
+                Some(Verdict::Undecided) => "pullRequests.code.agentUndecided",
+                Some(Verdict::Approve) | None => "pullRequests.code.agentFoundNothing",
+            };
+            cx.t_with(key, &Args::default().with("agent", name.clone()))
         };
         Some(
             strip(emerald)

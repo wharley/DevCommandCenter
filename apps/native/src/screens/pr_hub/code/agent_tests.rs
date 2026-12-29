@@ -179,6 +179,11 @@ fn the_reviewer_reviews_from_its_panel_and_prepares(cx: &mut TestAppContext) {
             .unwrap()
             .contains("### src/login.rs")
     );
+    // It reads the pull request itself; a line and a reply do not.
+    let pull = &runs[0]["pullRequest"];
+    assert_eq!(pull["number"], 1);
+    assert!(pull["prompt"].as_str().unwrap().contains("patches/"));
+    assert_eq!(runs[1]["pullRequest"], serde_json::Value::Null);
     // A line and a reply: no reviewer, no effort.
     assert_eq!(runs[1]["agentId"], serde_json::Value::Null);
     assert_eq!(runs[1]["effort"], serde_json::Value::Null);

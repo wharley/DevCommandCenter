@@ -396,6 +396,9 @@ pub struct PullRequestHubDetailOutput {
     /// The paths it changed (GitHub; GitLab only with the code).
     #[serde(default)]
     pub changed_paths: Vec<String>,
+    /// The branch it goes into.
+    #[serde(default)]
+    pub base_branch: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Type)]
@@ -1652,8 +1655,12 @@ fn hub_items_for_repository(
 
 /// The pull request's state as both forges' detail gives it, lowercased,
 /// GitLab's `opened` read as `open`.
+fn text_of(raw: &Value, key: &str) -> Option<String> {
+    raw.get(key).and_then(Value::as_str).map(str::to_string)
+}
+
 fn hub_detail_title(raw: &Value) -> Option<String> {
-    raw.get("title").and_then(Value::as_str).map(str::to_string)
+    text_of(raw, "title")
 }
 
 fn hub_detail_state(raw: &Value) -> Option<String> {
@@ -2160,6 +2167,7 @@ pub async fn pull_request_hub_detail_with_state(
                 commits: github_commits(&raw),
                 state: hub_detail_state(&raw),
                 changed_paths: crate::commands::pr_hub_paths::changed_paths(&raw),
+                base_branch: text_of(&raw, "baseRefName"),
             };
             super::forge_avatar::fill_detail(&mut detail, &context.host);
             Ok(detail)
@@ -2256,6 +2264,7 @@ pub async fn pull_request_hub_detail_with_state(
                 reviews: Vec::new(),
                 commits: Vec::new(),
                 changed_paths,
+                base_branch: text_of(&detail, "target_branch"),
                 state: hub_detail_state(&raw),
             })
         }

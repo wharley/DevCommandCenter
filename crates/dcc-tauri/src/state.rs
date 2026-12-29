@@ -202,6 +202,31 @@ pub const EPHEMERAL_TURN_CANCELLED: &str = "The run was cancelled.";
 
 const EPHEMERAL_READ_ONLY_INSTRUCTIONS: &str = "Read-only run. Do not edit files, execute mutating commands, create branches, commits, tasks, worktrees, or publish anything. The patches and data in the prompt are complete: do not fetch, pull or reach the network, and do not ask the user questions. Return only the requested draft response.";
 
+/// What a run says when it ended because the provider asked for permission.
+pub(crate) const EPHEMERAL_ASKED: &str =
+    "The review agent asked for an action this read-only run cannot allow";
+
+/// The same for a review that has the pull request's folder to read.
+pub(crate) const EPHEMERAL_CHECKOUT_INSTRUCTIONS: &str = "Read-only run. Do not edit files, execute mutating commands, create branches, commits, tasks, worktrees, or publish anything. Everything to review is in this folder: read it, but do not run, build or install its code, do not fetch, pull or reach the network, and do not ask the user questions. Return only the requested draft response.";
+
+/// How an ephemeral read-only run goes, past what it is asked.
+pub(crate) struct EphemeralRun {
+    /// Firing it (or dropping its sender) stops the run.
+    pub cancel: Option<tokio::sync::oneshot::Receiver<()>>,
+    pub instructions: &'static str,
+    pub limit: std::time::Duration,
+}
+
+impl Default for EphemeralRun {
+    fn default() -> Self {
+        Self {
+            cancel: None,
+            instructions: EPHEMERAL_READ_ONLY_INSTRUCTIONS,
+            limit: std::time::Duration::from_secs(300),
+        }
+    }
+}
+
 /// Where the provider's own sandbox guarantees read-only, nothing asks: a
 /// network or write ask is denied in place and the agent goes on with what
 /// it has. Plan mode, the fallback, can ask, and an ask ends the run.
@@ -2142,7 +2167,7 @@ impl SessionCommandState {
             runtime_config,
             effort,
             prompt,
-            None,
+            EphemeralRun::default(),
         )
         .await
     }
@@ -2151,7 +2176,7 @@ impl SessionCommandState {
     /// `cancel` fires (or its sender is dropped) the run ends with an error
     /// and its handle is disposed like any other end.
     #[allow(clippy::too_many_arguments)]
-    pub async fn run_ephemeral_read_only_turn_until(
+    pub(crate) async fn run_ephemeral_read_only_turn_until(
         &self,
         working_directory: String,
         provider_id: String,
@@ -2159,8 +2184,13 @@ impl SessionCommandState {
         runtime_config: Option<ProviderRuntimeConfig>,
         effort: Option<String>,
         prompt: String,
-        cancel: Option<tokio::sync::oneshot::Receiver<()>>,
+        run: EphemeralRun,
     ) -> Result<String> {
+        let EphemeralRun {
+            cancel,
+            instructions,
+            limit,
+        } = run;
         let provider = require_provider_capability(
             &provider_id,
             ProviderCapability::ReadOnlyDelegation,
@@ -2205,7 +2235,7 @@ impl SessionCommandState {
                 &handle,
                 Input::Turn(dcc_core::ports::ProviderTurnInput {
                     prompt,
-                    tool_instructions: Some(EPHEMERAL_READ_ONLY_INSTRUCTIONS.to_string()),
+                    tool_instructions: Some(instructions.to_string()),
                     plan_mode,
                     effort,
                     fast_mode: None,
@@ -2223,12 +2253,12 @@ impl SessionCommandState {
                 ))),
             };
         }
-        // Do not hold availability through the five-minute stream. A disable
+        // Do not hold availability through the whole stream. A disable
         // that wins after input was accepted deliberately does not abort this
         // untracked, read-only review.
         drop(availability_transition);
 
-        let run = tokio::time::timeout(std::time::Duration::from_secs(300), async {
+        let run = tokio::time::timeout(limit, async {
             let mut reply = crate::ephemeral_reply::EphemeralReply::default();
             while let Some(event) = events.next().await {
                 let event = event?;
@@ -2241,7 +2271,7 @@ impl SessionCommandState {
                     ProviderEvent::PermissionRequested { request, .. } => {
                         let asked = request.title.unwrap_or(request.tool_name);
                         return Err(dcc_core::CoreError::Provider(format!(
-                            "The review agent asked for an action this read-only run cannot allow ({asked}). The run was cancelled."
+                            "{EPHEMERAL_ASKED} ({asked}). The run was cancelled."
                         )));
                     }
                     ProviderEvent::UserInputRequested { .. } => {
@@ -2267,7 +2297,10 @@ impl SessionCommandState {
             None => run.await,
         };
         let result = finished.map_err(|_| {
-            dcc_core::CoreError::Provider("The review agent timed out after 5 minutes.".to_string())
+            dcc_core::CoreError::Provider(format!(
+                "The review agent timed out after {} minutes.",
+                limit.as_secs() / 60
+            ))
         });
         // Preserve the timeout error while still disposing the prepared
         // handle; a timeout is also a post-prepare failure.

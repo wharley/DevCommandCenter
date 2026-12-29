@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tokio::sync::oneshot;
 
-use crate::state::SessionCommandState;
+use crate::state::{EphemeralRun, SessionCommandState};
 
 #[derive(Clone, Debug, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -86,7 +86,10 @@ pub async fn conflict_agent_with_state(
             input.provider_runtime,
             input.effort,
             input.prompt,
-            Some(stopped),
+            EphemeralRun {
+                cancel: Some(stopped),
+                ..EphemeralRun::default()
+            },
         )
         .await;
     lock().remove(&run_id);

@@ -109,6 +109,8 @@ pub struct Detail {
     pub state: Option<String>,
     /// The paths it changed, without the patches.
     pub changed_paths: Vec<String>,
+    /// The branch it goes into; none from a desktop that does not say.
+    pub base_branch: Option<String>,
 }
 
 impl Detail {

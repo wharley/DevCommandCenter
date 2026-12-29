@@ -55,7 +55,11 @@ use crate::guarded_undo_runtime::{
     GuardedUndoBinding, GuardedUndoChainPlanResult, GuardedUndoExecuteResult,
     GuardedUndoPrepareResult,
 };
-use crate::state::{AnsweredProviderRequest, SessionCommandState};
+use crate::state::{
+    AnsweredProviderRequest, EphemeralRun, SessionCommandState, EPHEMERAL_ASKED,
+    EPHEMERAL_CHECKOUT_INSTRUCTIONS,
+};
+use dcc_core::domain::pr_review::checkout::PullRequestToRead;
 pub use dcc_core::domain::turn_review::{
     ExecuteGuardedUndoOutput, GuardedUndoCaptureSummary, GuardedUndoOperationSummary,
     GuardedUndoPreviewFile, PrepareGuardedUndoOutput, TurnReviewFileDiffOutput, TurnReviewSummary,
@@ -76,6 +80,10 @@ pub struct RunPullRequestReviewAgentInput {
     /// Reasoning effort for this run. `None`: the provider's default.
     #[serde(default)]
     pub effort: Option<String>,
+    /// The whole review: it reads the pull request in a folder of its own,
+    /// asked with this one's prompt. `prompt` is what it falls back to.
+    #[serde(default)]
+    pub pull_request: Option<PullRequestToRead>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Type)]
@@ -512,6 +520,13 @@ pub async fn decision_provider_model_route(
     Ok(output)
 }
 
+/// How long a review that reads the whole pull request may take. The app and
+/// the way to a machine wait a little longer than this and a fallback run.
+const FOLDER_REVIEW_LIMIT: Duration = Duration::from_secs(15 * 60);
+
+const REVIEW_FROM_PATCHES: &str = "This review is of a pull request, from the patches below. You cannot run, edit or publish anything; judge only what the patches show.";
+const REVIEW_FROM_FOLDER: &str = "This review is of a pull request, which is in the folder you are in. You cannot run, edit or publish anything; read whatever you need there before you judge.";
+
 /// `run_pull_request_review_agent` for callers without a Tauri `State` (the HTTP API).
 pub async fn run_pull_request_review_agent_with_state(
     state: &SessionCommandState,
@@ -526,15 +541,14 @@ pub async fn run_pull_request_review_agent_with_state(
     if provider_id.is_empty() {
         return Err("Select a provider for the review.".to_string());
     }
-    let prompt = input.prompt.trim();
-    let prompt = match input.agent_id.as_deref() {
+    // The reviewing agent: its method, and its memory with the checkout's
+    // project's notes; a one-shot review cannot save a note.
+    let reviewer = match input.agent_id.as_deref() {
         Some(agent_id) => {
             let agent = state
                 .resident_agent(agent_id)
                 .map_err(|error| error.to_string())?
                 .ok_or_else(|| "The reviewing agent no longer exists.".to_string())?;
-            // Its memory goes along, with the checkout's project's notes; a
-            // one-shot review cannot save a note.
             let project = state
                 .memory_project_of_root(working_directory)
                 .map_err(|error| error.to_string())?;
@@ -543,14 +557,58 @@ pub async fn run_pull_request_review_agent_with_state(
                 .map_err(|error| error.to_string())?
                 .map(|memory| format!("\n\n{memory}"))
                 .unwrap_or_default();
-            format!(
-                "{}{memory}\n\nThis review is of a pull request, from the patches below. You cannot run, edit or publish anything; judge only what the patches show.\n\n{prompt}",
-                agent.review_brief()
-            )
+            Some(format!("{}{memory}", agent.review_brief()))
         }
-        None => prompt.to_string(),
+        None => None,
     };
-    if prompt.trim().is_empty() || prompt.len() > 120_000 {
+    let asked = |sight: &str, prompt: &str| match &reviewer {
+        Some(brief) => format!("{brief}\n\n{sight}\n\n{}", prompt.trim()),
+        None => prompt.trim().to_string(),
+    };
+    let fits = |prompt: &str| !prompt.trim().is_empty() && prompt.len() <= 120_000;
+
+    if let Some(pull) = input.pull_request {
+        let prompt = asked(REVIEW_FROM_FOLDER, &pull.prompt);
+        let (db_path, root) = (state.db_path.clone(), working_directory.to_string());
+        let folder = tokio::task::spawn_blocking(move || {
+            super::pr_review_checkout::prepare(&db_path, &root, &pull)
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+        match folder {
+            Ok(folder) if fits(&prompt) => {
+                let answer = state
+                    .run_ephemeral_read_only_turn_until(
+                        folder.path().to_string_lossy().to_string(),
+                        provider_id.to_string(),
+                        input.model.clone(),
+                        input.provider_runtime.clone(),
+                        input.effort.clone(),
+                        prompt,
+                        EphemeralRun {
+                            instructions: EPHEMERAL_CHECKOUT_INSTRUCTIONS,
+                            limit: FOLDER_REVIEW_LIMIT,
+                            ..EphemeralRun::default()
+                        },
+                    )
+                    .await;
+                match answer {
+                    Ok(response) => return Ok(RunPullRequestReviewAgentOutput { response }),
+                    // A provider that has to ask before it reads a file
+                    // reviews what the request itself carries.
+                    Err(error) if error.to_string().contains(EPHEMERAL_ASKED) => {
+                        eprintln!("[DCC] review from the patches only: {error}");
+                    }
+                    Err(error) => return Err(error.to_string()),
+                }
+            }
+            Ok(_) => return Err("Pull request review context is empty or too large.".to_string()),
+            Err(error) => eprintln!("[DCC] review from the patches only: {error}"),
+        }
+    }
+
+    let prompt = asked(REVIEW_FROM_PATCHES, &input.prompt);
+    if !fits(&prompt) {
         return Err("Pull request review context is empty or too large.".to_string());
     }
     let response = state
