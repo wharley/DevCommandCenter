@@ -157,6 +157,10 @@ fn verify(bytes: &[u8], signature: &str, public_key: &str) -> Result<(), String>
 mod install_macos;
 #[cfg(target_os = "macos")]
 pub use install_macos::install;
+#[cfg(target_os = "macos")]
+mod relaunch_macos;
+#[cfg(target_os = "macos")]
+pub use relaunch_macos::relaunch;
 
 /// Linux: the `.deb`, as root through polkit (`pkexec dpkg -i`).
 #[cfg(target_os = "linux")]

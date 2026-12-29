@@ -55,7 +55,7 @@ fn unpack_and_swap(
 }
 
 /// The running app's bundle (`…/Dev Command Center.app`).
-fn running_bundle() -> Result<PathBuf, String> {
+pub(super) fn running_bundle() -> Result<PathBuf, String> {
     let path = PathBuf::from(
         objc2_foundation::NSBundle::mainBundle()
             .bundlePath()

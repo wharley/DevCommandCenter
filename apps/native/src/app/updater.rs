@@ -157,7 +157,7 @@ impl Updater {
                 })
                 .await;
             let _ = this.update(cx, |updater, cx| match installed {
-                Ok(()) => cx.restart(),
+                Ok(()) => restart(cx),
                 Err(message) => {
                     updater.stage = Stage::Available(update);
                     let text = cx.t_with(
@@ -170,6 +170,16 @@ impl Updater {
             });
         }));
     }
+}
+
+/// Quits and opens the version just put in place.
+fn restart(cx: &mut App) {
+    #[cfg(target_os = "macos")]
+    match updater::relaunch() {
+        Ok(()) => return cx.quit(),
+        Err(error) => eprintln!("[dcc-native] opening the new version: {error}"),
+    }
+    cx.restart();
 }
 
 /// An updater offering `update` (tests: no network, no loop).
