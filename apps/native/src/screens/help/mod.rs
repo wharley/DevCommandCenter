@@ -4,6 +4,8 @@
 //! ("Como funciona" opens "workspaces"); the footer opens the shortcuts.
 
 #[cfg(test)]
+mod label_tests;
+#[cfg(test)]
 mod tests;
 mod topics;
 mod view;

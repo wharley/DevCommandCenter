@@ -9,7 +9,7 @@ use crate::i18n::I18n;
 use crate::ui::command_key;
 
 /// `HELP_TOPIC_IDS`, in order.
-pub const TOPICS: [&str; 35] = [
+pub const TOPICS: [&str; 38] = [
     "workspaces",
     "composer",
     "plan",
@@ -32,11 +32,14 @@ pub const TOPICS: [&str; 35] = [
     "skills",
     "delivery",
     "undo",
+    "machines",
+    "machinePrepare",
+    "machineAgents",
+    "machineAlwaysOn",
     "mobile",
     "keepAwake",
     "usageLimit",
     "pullRequests",
-    "spec",
     "multiProject",
     "mergeConflict",
     "mcp",
@@ -74,11 +77,14 @@ pub fn icon(topic: &str) -> &'static str {
         "skills" => "sparkles",
         "delivery" => "git-pull-request-arrow",
         "undo" => "undo-2",
+        "machines" => "monitor",
+        "machinePrepare" => "monitor-cog",
+        "machineAgents" => "bot",
+        "machineAlwaysOn" => "plug",
         "mobile" => "smartphone",
         "keepAwake" => "coffee",
         "usageLimit" => "hourglass",
         "pullRequests" => "git-pull-request",
-        "spec" => "file-text",
         "goal" => "goal",
         "multiProject" => "layers",
         "mergeConflict" => "git-merge",

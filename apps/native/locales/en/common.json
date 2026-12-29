@@ -4539,39 +4539,40 @@
           "Type the request. Be specific about the outcome and about what must not change.",
           "Type @ and start a file name to attach it as context.",
           "With @ the team shows above the files: an agent's name takes its color and, in the sent message, opens its conversation. Nothing goes to it; to pass work on, use [Hand to an agent…].",
-          "Type / to see the commands. [/spec] and [/clear] are DCC's; /goal and /compact go to the agent and turn green when the task's agent accepts them.",
+          "Type / to see the commands. /clear empties the draft, /btw asks a side question without interrupting the task, and /goal and /compact go to the agent and turn green when it accepts them.",
           "Use [Attach file or image] to send a screenshot or a log.",
           "Send. While the agent works, the conversation shows each step and the [Session] tab gathers the activity."
         ],
         "prompt": "Fix the login error in @src/auth/session.ts. Keep the public signature, add a test for the failing case and tell me what changed before touching other files.",
-        "tip": "The [Execution] menu next to the composer switches model, effort and response style without leaving the task.",
-        "keywords": "composer prompt chat message file @ / command attach execution model effort"
+        "tip": "Click the model in the composer to change model, effort and account without leaving the task.",
+        "keywords": "composer prompt chat message file @ / command attach model effort clear compact goal btw"
       },
       "plan": {
         "label": "Plan mode",
         "summary": "Agree on the path before changing code.",
-        "whatIs": "With [Plan] on, the agent edits nothing. It investigates the code and returns a plan with steps, likely files and risks for you to approve.",
+        "whatIs": "With [Plan] on, the agent edits nothing. It investigates the code and returns a plan with steps, likely files and risks for you to read before going on.",
         "whenToUse": "For larger or ambiguous changes, when taking the wrong path costs more than the minutes spent planning. For small, clear fixes, go straight to implementation.",
         "steps": [
           "Turn on [Plan] in the composer controls.",
           "Describe the goal and what done means.",
-          "Read the plan in [Review plan]. Adjust it by asking for changes in the chat.",
-          "Click [Approve plan]. Then execute in the same session or use [Delegate plan] to have another agent implement it."
+          "Read the plan in the agent's answer. To adjust it, ask for the change in the chat.",
+          "When it looks right, turn [Plan] off and ask the agent to implement it."
         ],
         "prompt": "I want to move the session cache from memory to Redis. Before changing code, list the files involved, the risks and how we will validate.",
-        "keywords": "plan planning plan mode approve steps strategy spec"
+        "tip": "Want another model to implement it? Switch the provider in the composer: the open plan goes along.",
+        "keywords": "plan planning plan mode steps strategy risks"
       },
       "inspector": {
         "label": "Changes and Session",
-        "summary": "The task's files and diff next to the sidebar; activity and spec in the Session tab.",
-        "whatIs": "The code column sits next to the sidebar: [Files] shows the project tree and [Changes] shows the task's diff, the PR state and delivery. Whatever you open becomes a tab in the center, next to [Chat]. The [Session] tab shows what the agent is doing in [Activity], workspace data in [Details] and the mission spec in [Spec].",
+        "summary": "The task's files and diff next to the sidebar; the agent's activity in the Session tab.",
+        "whatIs": "The code column sits next to the sidebar: [Files] shows the project tree, [Changes] shows the task's diff, the PR state and delivery, and [History] shows the commits. Whatever you open becomes a tab in the center, next to [Chat]. The [Session] tab shows what the agent is doing in [Activity] and workspace data in [Details].",
         "whenToUse": "To follow a running agent without reading the terminal, and to review what changed before committing.",
         "steps": [
           "Open the column with [Show project files] and switch between [Files] and [Changes].",
           "Click a file to open its diff or contents as a tab in the center.",
-          "To follow the agent, run [Open session activity] from ⌘K and switch between [Activity], [Details] and [Spec] in the [Session] tab."
+          "To follow the agent, run [Open session activity] from ⌘K and switch between [Activity] and [Details] in the [Session] tab."
         ],
-        "keywords": "inspector code column session activity details spec changes files diff"
+        "keywords": "inspector code column session activity details changes files diff"
       },
       "review": {
         "label": "Review the diff and annotate",
@@ -4611,27 +4612,27 @@
           "In [Changes], click the file's comment counter. The file opens in the PR diff, on the first open conversation.",
           "On the local diff, click [See in PR diff] to see the comments on their lines, or [Local changes] to go back.",
           "In the conversation, write and click [Reply], or use [Resolve] and [Reopen]. This is posted on GitHub or GitLab as you.",
-          "For one conversation, use [Send to agent] or [Composer]. For several, pick them in [PR conversations] and click [Ask agent]: the request lands in the composer for you to edit before sending."
+          "For one conversation, use [Send to agent] or [Composer]. For several, pick them in [PR conversations] and click the button that asks the agent: the request lands in the composer for you to edit before sending."
         ],
-        "tip": "The agent treats a comment as the reviewer's opinion and never replies or resolves on GitHub; that stays with you.",
         "prompt": "Address these review conversations. If you disagree with a comment, explain why instead of changing the code.",
+        "tip": "The agent treats a comment as the reviewer's opinion and never replies or resolves on GitHub; that stays with you.",
         "keywords": "comment comments review pr pull request conversation thread reply resolve reopen outdated github gitlab teammate"
       },
       "agents": {
         "label": "Reviewer agent",
-        "summary": "Checks the task's changes and hands you findings ready to fix.",
-        "whatIs": "The agents live in [Agents] in the sidebar. DCC ships the [Reviewer], and you build the rest of the team in [New agent], on one sheet: blank, or with [Use a template] (Frontend, Backend, QA, Docs, Mobile), which fills only what you have not changed; [Code team] makes Frontend, Backend and QA at once. When a new project comes in, the Coordinator suggests its team from its folders, with no model; nothing is made without your click. DCC also ships the [Coordinator], who leads the team's conversation: with @ you pick who answers, without it the Coordinator answers and passes it on. The Reviewer reads the task's changes, lists findings by file and line, and lets you send them to the agent that wrote the code. It does not edit files.",
-        "whenToUse": "When a turn ends with changes and you want a second read before committing, or when your review was requested on a PR.",
+        "summary": "A second read of the task's changes or of a PR, without editing files.",
+        "whatIs": "The agents live in [Agents], on the icon rail. DCC ships two: the Coordinator, who leads the team's conversation, and the Reviewer, who reads the changes of a task or a PR and lists findings by file and line. The Reviewer does not edit files and only works when you call it or when one of its triggers is on. You build the rest of the team in [New agent]: blank or with [Use a template] (Frontend, Backend, QA, Docs, Mobile), which fills only what you have not changed.",
+        "whenToUse": "Before committing, when you want a second read of the changes, or when your review was requested on a PR.",
         "steps": [
-          "When a turn ends with changes, the mascot appears above the composer asking whether it may review. Select [Yes, go ahead]. You can also ask from the task's Git actions menu.",
-          "Read the findings in the card under its answer. It says how many block the commit: critical and major findings block, minor ones are optional. Selecting a finding opens the diff at that line.",
-          "Use [Send blocking findings], or the button on each finding, to draft the fix request in the composer of the agent that wrote the code. You check it and send.",
-          "After the fix, call the Reviewer again. It continues in the same conversation, checks the earlier findings and only raises something new if it blocks the commit.",
-          "In [Pull Requests], on the [Code] tab, it reviews the PR from the diff and leaves draft comments. You can leave the screen: the [Agents] section of the sidebar tells you when it is done.",
-          "In [Agents], open the [Reviewer] and select [Edit] to choose the provider and model, add [Extra instructions], or turn off [Offer after a turn]."
+          "In the task, open the delivery menu at the top of the conversation and ask the Reviewer for a review. The option only works when there are changes and the task's agent has finished.",
+          "Read the findings in its conversation. Each one names the file and the line.",
+          "Go back to the task's conversation and tell the agent that wrote the code what to fix.",
+          "After the fix, ask for the review again. It continues in the same conversation, checks the earlier findings and only raises something new if it blocks the commit.",
+          "On a PR, open the [Code] tab in [Pull requests and issues] and click the button to review with the Reviewer. It leaves draft comments, and you decide what to publish.",
+          "To have it review by itself, open the Reviewer in [Agents], click its name at the top of the conversation and then the [Settings] gear. Under [Triggers], turn on [A PR asks for your review]. The model and the [Instructions] are there too."
         ],
         "prompt": "In this project, treat any database query without an index as a major finding and ignore the vendor folder.",
-        "keywords": "dcc agents agent reviewer review findings mascot octopus bubble offer author fix pull request"
+        "keywords": "dcc agents agent reviewer review findings coordinator trigger fix pull request template new agent"
       },
       "terminal": {
         "label": "Terminal",
@@ -4658,9 +4659,9 @@
         "steps": [
           "Click [Open browser] at the top of the chat, or the address button the terminal shows when it detects a server.",
           "Select text on the page, or nothing at all, and use [Send page context to agent]. The selection goes along when there is one.",
-          "To let the agent interact, open [Agent browser actions] and click [Allow agent control for 60 seconds]. Control expires on its own, or use [Disable agent control].",
-          "With control active, click [Capture page, console, and network evidence]. Reproduce the problem on the page, then click [Collect]. Or [Discard] if it did not help.",
-          "Everything the agent did in the browser is logged under [Open browser activity]."
+          "To let the agent interact, open the [Agent] menu in the browser's bar and click [Allow agent control for 60 seconds]. Control expires on its own, or use [Disable agent control].",
+          "With control active, use [Capture page, console, and network evidence] in the same menu. Reproduce the problem on the page, then click [Collect]. Or [Discard] if it did not help.",
+          "Everything the agent did in the browser is logged under [Browser activity], also in the [Agent] menu."
         ],
         "prompt": "Open the checkout screen, try to complete a purchase with the test card and tell me at which step the error appears. Use the console and network evidence I collected.",
         "tip": "Capturing evidence requires active agent control. Without it, the button explains what is missing.",
@@ -4691,10 +4692,10 @@
           "Ask in the chat, in plain language, naming the provider and the task: \"delegate to Codex to review this diff\" or \"ask Claude to write the tests\". Also say whether it should review, explain or implement: review and explain only read the code.",
           "Follow the [Delegation] card in the conversation: the agent's robot walks while it works, and the link to its conversation shows the work in progress.",
           "When the child finishes, the agent receives the result and carries on. Implementation delegations stay isolated until you use [Review changes] (on the card or the strip at the end of the conversation) and apply or discard.",
-          "To compare, use [Rerun on another agent]. On a result you delegated yourself, [Send to agent] puts the text in the composer."
+          "To compare, ask in the chat for the same task from another provider."
         ],
-        "tip": "Delegating is for another provider. If you ask for another model of the same provider (for example, Opus while on Claude), the agent uses its own subagents, with no child session. Works on providers that receive DCC's tools (Claude, Codex and Cursor), and a delegated agent cannot delegate again.",
         "prompt": "Delegate to Codex a code review of the current diff: prioritize bugs, regressions and missing tests, answer with findings by severity and do not edit files. While it reviews, keep implementing the pagination.",
+        "tip": "Delegating is for another provider. If you ask for another model of the same provider (for example, Opus while on Claude), the agent uses its own subagents, with no child session. Works on providers that receive DCC's tools (Claude, Codex and Cursor), and a delegated agent cannot delegate again.",
         "keywords": "delegate delegation agent child session parallel provider codex claude cursor dcc_delegate_task review second opinion fan-out"
       },
       "handoff": {
@@ -4703,12 +4704,12 @@
         "whatIs": "There is no transfer command. In a session with history, you switch the provider in the composer and send the next message. DCC detects the switch and re-anchors the new model with recent context and workspace state, once.",
         "whenToUse": "When the current model is stuck, when another one is better for the next step, or when a provider's quota ran out.",
         "steps": [
-          "Open [Select model] in the composer.",
+          "Click the model in the composer.",
           "Pick the new provider or model.",
           "Send the next message as usual. Re-anchoring happens on its own."
         ],
         "prompt": "Continue from where we stopped: the integration tests still fail on the expired-token case.",
-        "tip": "Want to compare providers on the same task? See usage per model in [DCC Usage], in the sidebar.",
+        "tip": "The new model gets a summary of the context, not the previous model's whole memory.",
         "keywords": "provider model switch handoff claude codex gemini cursor grok continue re-anchor"
       },
       "providerAccounts": {
@@ -4717,10 +4718,10 @@
         "whatIs": "Each account has its own sign-in, separate from the system login ([Default]). You pick the account in the composer when you start a task, and the conversation stays on the account it started with. It works with Claude and Codex.",
         "whenToUse": "When you have a personal account and a work one, or when one account hit its usage limit and you want to run the next tasks on the other.",
         "steps": [
-          "Open Settings, section [Providers], and go to [Accounts] in the Claude or Codex card.",
+          "Open [Providers] on the icon rail and go to [Accounts] in Claude or Codex.",
           "Type a name, such as Work, and click [Add account].",
           "Click [Sign in]. The browser opens on the provider's sign-in page; sign in with the account and authorize. The row then shows the email and plan.",
-          "In the composer, open [Select model] and pick the account in the [Account] row. Its name shows next to the model.",
+          "In the composer, click the model and pick the account in the [Account] row. Its name shows next to the model.",
           "If the usage limit runs out mid-task, the notice above the composer offers to continue on another account and shows how much each has left. On Codex the conversation carries on as is; on Claude, the new account gets a summary of the work so far."
         ],
         "tip": "On Claude, a new account starts with your skills, agents, commands and settings, and keeps its own history. On Codex, only the sign-in is separate: config, skills and conversations are those of your ~/.codex.",
@@ -4736,7 +4737,7 @@
           "Keep working normally. DCC saves the conversation to memory by itself, right after each agent reply. Before deleting a task with content, it tries to save the final checkpoint; if memory is unavailable, the task stays intact so you can retry.",
           "Open a new task in the same project and ask your question normally. DCC queries relevant sources before calling the provider.",
           "See recovered sources in the session header. You can pin, correct, or ignore a source.",
-          "Open Memory to inspect the export queue and history, including retries, failures, and completed exports. Workspace and Project are under Advanced scope; they are memory namespaces, and DCC automatically separates different repositories."
+          "Open Memory to inspect the export queue and history, including retries, failures, and completed exports. Workspace and Project are under [Advanced scope and storage]; they are memory namespaces, and DCC automatically separates different repositories."
         ],
         "prompt": "Query project memory and tell me which decision was made about worktree isolation, including the recovered source.",
         "tip": "If the server is unavailable, the task continues. DCC keeps the export in the outbox and retries later.",
@@ -4762,15 +4763,15 @@
       "delivery": {
         "label": "Commit and PR",
         "summary": "From diff to PR without leaving the workbench.",
-        "whatIs": "Delivery controls live in the composer dock. DCC drafts a commit message from the staged files, you edit it if you want, and the same button evolves: commit, push, create the PR, open the PR, fix CI.",
+        "whatIs": "Delivery is a button at the top of the conversation and in [Changes]. DCC drafts a commit message from the files you picked, you edit it if you want, and the same button evolves: commit, push, create the PR, open the PR, fix CI.",
         "whenToUse": "When the diff is reviewed and you want to close the task with a commit, a push and a pull request.",
         "steps": [
           "Review the diff in [Changes], in the code column.",
           "Click [Commit and push]. Adjust the title and body in [Review commit message] and confirm.",
-          "Once the branch is pushed, the button becomes [Create PR]. Choose a regular or draft PR.",
+          "Once the branch is pushed, the button creates the PR (or MR, on GitLab). Choose regular or draft.",
           "Follow reviewers, approvals and CI in [Review status]. If CI breaks, use [Fix CI] to have the agent investigate."
         ],
-        "tip": "GitHub or GitLab? Log in to the matching CLI and connect the account in Settings, under [Account].",
+        "tip": "No access to GitHub or GitLab? Add the account in Settings, under [Code accounts].",
         "keywords": "commit push pr pull request merge request delivery branch ci review github gitlab draft"
       },
       "undo": {
@@ -4779,27 +4780,87 @@
         "whatIs": "Before applying changes, DCC captures the state of the files the agent is about to touch. If the result did not work out, [Undo last turn] restores exactly those files, with verification and rollback if anything fails.",
         "whenToUse": "When the agent went too far or broke something and you would rather go back to the previous point than ask for yet another fix.",
         "steps": [
-          "Open [Last turn review] at the end of the agent's answer.",
-          "Check the state: [Guarded Undo protected] means the capture is valid.",
+          "Open [Changes] in the code column and pick [Last turn].",
+          "Check the shield: [Guarded Undo protected] means the capture is valid.",
           "Click [Undo last turn] and confirm the file list.",
-          "Follow [Restoring files] and [Verifying restored files]. If manual recovery is requested, follow the on-screen instruction."
+          "Wait for the check to finish. If DCC asks for manual recovery, follow the on-screen instruction."
         ],
-        "tip": "The capture expires. If you see [Guarded Undo expired], use Git normally from the terminal.",
+        "tip": "macOS only, and the capture expires. If you see [Guarded Undo expired], go back with Git in the terminal.",
         "keywords": "undo restore turn guarded revert files safety rollback"
       },
       "mobile": {
         "label": "Pair your phone",
         "summary": "Follow agents and pending items from your phone.",
-        "whatIs": "The DCC phone app shows running tasks and what needs you. It reaches this desktop from any network through a relay, end-to-end encrypted: the relay only forwards bytes.",
+        "whatIs": "The DCC phone app shows running tasks and what needs you, opens each conversation live and lets you answer. It reaches your computers from any network through a relay, end-to-end encrypted: the relay only forwards bytes. It also connects straight to your machines, with no second QR code, and goes on with them while this computer is off.",
         "whenToUse": "When you left agents running and stepped away from the computer.",
         "steps": [
           "Open Settings and the [Connections] section.",
-          "Click [Pair via relay] and scan the QR code with the DCC phone app before it expires.",
+          "Click [Parear pelo relay] (pair through the relay) and scan the QR code with the DCC phone app before it expires.",
           "Approve the request on the desktop only if the code shown matches the one on the phone.",
           "To remove a device, use the device list in the same section. Revoking drops its connection right away."
         ],
         "tip": "The QR code works once, for 5 minutes. If the code in the request differs from the one on the phone, deny it.",
         "keywords": "phone mobile pair pairing qr relay app remote"
+      },
+      "machines": {
+        "label": "Run on another machine",
+        "summary": "A server of yours, with tasks and agents running there.",
+        "whatIs": "A machine is a Linux or Mac of yours that also runs DCC. The task, its agents, the terminal and the code stay on it. You follow along from here, and it goes on with this computer off. It needs Ubuntu 22.04, Debian 12 or macOS (or newer), 2 GB of memory and 8 GB free.",
+        "whenToUse": "When your computer can't keep up, or when you want to close the laptop and leave the agents working.",
+        "steps": [
+          "Open [Machines] on the icon rail and click [Adicionar servidor…] (add a server).",
+          "Fill in the SSH address and user. Use the password or check [usar minha chave SSH] (use my SSH key). The password is used once, to put DCC's own key there, and is not kept.",
+          "On the first connection, compare the fingerprint with the one in your provider's panel and click [Confiar] (trust).",
+          "DCC installs itself as a service and pairs with this computer. Then see the Prepare the machine topic.",
+          "In [New task], pick the machine under [Where]. If the project only exists here, choose to clone it there.",
+          "When a new version comes out, update this computer and then the machine, on its page, with no task running there."
+        ],
+        "tip": "Want this computer to only show the tasks? Turn on [Só como tela] (screen only) under [Machines]: new tasks go to the machine. The machine screens are in Portuguese for now.",
+        "keywords": "machine machines server vps remote ssh linux ubuntu debian root key add update screen only where"
+      },
+      "machinePrepare": {
+        "label": "Prepare the machine",
+        "summary": "Agents, accounts and browser ready from a single sheet.",
+        "whatIs": "After you add a machine, a sheet shows what it already did by itself, what came from your computer and what only you can do. It installs the agents you use here and takes your Git name and e-mail along.",
+        "whenToUse": "Right after adding the machine, or when a task says something is missing on it.",
+        "steps": [
+          "Open the machine's page under [Machines]. While something is missing, a button shows how many steps are ready: click it.",
+          "In the part only you can do, sign in to each agent's account. The browser opens on this computer and the login stays on the machine.",
+          "Under [Contas de código dos seus projetos] (your projects' code accounts), sign in to GitHub or GitLab, or use [Levar deste Mac] (take from this Mac).",
+          "Click [Liberar] (allow) on the tasks' browser if it asks. The root password is used once and is not kept.",
+          "Sign in to the connectors you use. The list comes from this computer, without the logins."
+        ],
+        "tip": "You don't need everything to start: click [Usar com o que já está pronto] (use what is ready) and come back later.",
+        "keywords": "prepare machine server vps agents install login accounts github gitlab browser connectors simulator ready"
+      },
+      "machineAgents": {
+        "label": "Agents that live on a machine",
+        "summary": "A team that works with your computer off.",
+        "whatIs": "Each computer has its own team. An agent created on a machine uses that machine's projects, accounts and connectors, and goes on with triggers, routines and tasks without depending on this computer.",
+        "whenToUse": "When an agent should review PRs or look after a routine at any time, not only while your computer is on.",
+        "steps": [
+          "Open [Agents] and pick the machine.",
+          "Create an agent from there. Under [Lives on], check the machine.",
+          "Choose its projects and model. They are the ones the machine has.",
+          "Talk to that team from the same screen. Its tasks start on the machine."
+        ],
+        "tip": "If the same trigger is on in two computers, DCC asks which one takes each project. That way nobody reviews the same PR twice.",
+        "keywords": "agent agents machine server vps team lives on off trigger routine overnight"
+      },
+      "machineAlwaysOn": {
+        "label": "Tunnels and services always on",
+        "summary": "The machine keeps up what your tasks rely on.",
+        "whatIs": "Some projects depend on a tunnel to the database or on a helper service. Paste the command once: the machine keeps it running, starts it again when it drops and tells the agents its port.",
+        "whenToUse": "When every task of a project needs the same tunnel or service, even with your computer off.",
+        "steps": [
+          "Open the machine's page under [Machines] and, in [Sempre ligados] (always on), click [Adicionar] (add).",
+          "Paste the command you run in the terminal and give it a name.",
+          "Check the port. If it is taken, pick another one and DCC changes it in the command.",
+          "If the command uses AWS, choose between copying this computer's profile and pasting a key.",
+          "Click [Ligar] (turn on). Use [Ver saída] (see output) when something does not answer."
+        ],
+        "tip": "The key is kept on the machine. Prefer one that only opens that tunnel: if it leaks, the damage is smaller.",
+        "keywords": "tunnel service always on database aws ssm port restart machine server vps"
       },
       "keepAwake": {
         "label": "Mac awake",
@@ -4832,33 +4893,17 @@
       "pullRequests": {
         "label": "Pull Requests",
         "summary": "Every PR across your projects, without creating a task.",
-        "whatIs": "The [Pull Requests] surface lists open PRs from every registered project. Each PR opens with [Summary] and [Code]: description, reviewers, checks, and the diff with line comments.",
+        "whatIs": "The [Pull requests and issues] screen lists open PRs from every registered project. Each PR opens with [Summary] and [Code]: description, reviewers, checks, and the diff with line comments.",
         "whenToUse": "To review someone's PR without tearing down your environment, answer threads and merge once it is approved.",
         "steps": [
-          "Click [Pull Requests] in the sidebar. Filter by [All], [Reviewing] or [Created by you].",
+          "Click [Pull requests and issues] on the icon rail. Filter by [All], [Reviewing] or [Created by you].",
           "Open the PR and go to [Code]. Click a line to comment and use [Add to review] to batch comments.",
-          "In [Code], the [Reviewer] offers itself when your review was requested; you can also call it from the button with its mascot. It reads the diff and suggests draft comments. You decide what to publish.",
+          "Want a first read? In [Code], click the button to review with the Reviewer. It reads the diff and suggests draft comments. You decide what to publish.",
           "Need to run the code? [Work on this PR] creates a task with a worktree on the PR branch.",
           "Approved and green? Click [Merge] and pick the method. [Open on Git provider] takes you to GitHub or GitLab."
         ],
         "prompt": "Review this PR as the primary reviewer. Look for regressions, untested edge cases and out-of-scope changes. Draft the comments but do not publish.",
         "keywords": "pull request pr merge request review merge comment github gitlab"
-      },
-      "spec": {
-        "label": "Mission spec",
-        "summary": "Turn a vague task into goal, scope and criteria.",
-        "whatIs": "The spec is the task's living document: goal, out of scope, acceptance criteria and verification. It lives in [Spec], in the [Session] tab, and becomes compiled context for the agent.",
-        "whenToUse": "On larger tasks, when the request arrives vague and you want the agent to work against a clear definition rather than your memory.",
-        "steps": [
-          "Type [/spec] in the composer to create or update this task's spec.",
-          "Review the text in the [Spec] tab. Use [Open in center] to edit with more room.",
-          "Click [Generate plan] to derive a plan from the spec, and [Validate] to have the agent check the implementation against the criteria.",
-          "When you come back to the task after a while, use [Re-anchor] or [Compile context] so the agent re-reads the spec.",
-          "With phases defined, [Continue next] moves to the next one."
-        ],
-        "prompt": "/spec Goal: export reports as CSV. Out of scope: PDF and scheduling. Done when: button on the reports screen, file with header row and service tests passing.",
-        "tip": "The spec does not run the phases by itself. Every step is still your call.",
-        "keywords": "spec mission sdd goal scope criteria acceptance plan validate compile context"
       },
       "goal": {
         "label": "Goal until done (/goal)",
@@ -4897,9 +4942,9 @@
         "whenToUse": "Whenever a conflict appears after [Update worktree] or while merging a PR.",
         "steps": [
           "Open [Resolve conflicts] from the notice in [Changes].",
-          "On each hunk, click accept your branch, accept the base, or [Accept both].",
-          "For hard hunks, use [Resolve this hunk with agent]. For the whole file, [Resolve file with agent].",
-          "Before closing, [Ask agent to review file] checks that the resolution compiles and makes sense."
+          "On each hunk, click [Accept yours], [Accept the base] or [Accept both], or edit the result.",
+          "To have the agent propose the whole file, use [Resolve with agent]. In the file's menu, [Resolve every file with the agent] does the same for all of them.",
+          "Read [The agent's proposal] and accept or refuse it. It reads the file and the project, but changes nothing by itself. Finish with [Save and mark resolved]."
         ],
         "prompt": "Resolve this conflict keeping the new validation from my branch and the log format from the base. Explain what you dropped.",
         "keywords": "conflict conflicts merge rebase base update worktree hunk resolve"
@@ -4910,7 +4955,7 @@
         "whatIs": "A connector links an outside service to your agents. DCC signs in once, keeps the access on this computer, and serves the tools to the provider in every task without exposing the token.",
         "whenToUse": "When the agent needs to query or act on a system outside the repository, such as tasks, issues, or errors.",
         "steps": [
-          "Open Settings and the [Connectors] section.",
+          "Open [Connectors] on the icon rail.",
           "Click the connector you want, read the notice, and continue to sign in through the browser.",
           "Back in DCC, the connector shows under [Connected] and works from the next message on.",
           "For a server outside the catalog, use [Add custom] and paste the [MCP server URL].",
@@ -4921,68 +4966,54 @@
         "tip": "The sign-in is stored securely and never sent to AI providers. Local commands and headers live under [Advanced].",
         "keywords": "mcp connector connectors integration integrations server tools oauth sign-in clickup linear notion github sentry slack import claude code codex cursor client id"
       },
-      "codeRabbit": {
-        "label": "Review with CodeRabbit",
-        "summary": "Run the CodeRabbit CLI on the diff and send findings to the agent.",
-        "whatIs": "DCC integrates the CodeRabbit CLI into the [Changes] tab. It reviews the task's diff, lists the findings and lets you choose which ones to send to the composer for the agent to fix.",
-        "whenToUse": "Before opening the PR, as a second automated review on top of your own.",
-        "steps": [
-          "In Settings, under [Account], connect the [CodeRabbit CLI] with [Connect]. You need to be logged in to the CLI.",
-          "In [Changes], click [Run review]. It can take a few minutes.",
-          "Check the relevant findings or use [Select all].",
-          "Click [Send to Composer]. The findings become context for the next message."
-        ],
-        "prompt": "Fix the CodeRabbit findings in the context. Skip the style ones. Run the tests at the end and list what changed.",
-        "keywords": "coderabbit review automated findings cli diff"
-      },
       "automation": {
         "label": "Project automation",
         "summary": "Checks and fixes DCC runs before push and merge.",
-        "whatIs": "Automation lives in the project's .dcc.toml file. You define the [Workspace setup], the [Project tasks] of kind [Check] or [Fix], and the [Delivery policy] that blocks push or merge when something fails.",
+        "whatIs": "Automation lives in the project's .dcc.toml file. You define the [Project tasks], of kind [Check] or [Fix], and the [Delivery policy], which says what delivery requires.",
         "whenToUse": "So you do not have to remember to run tests and lint, and to give the agent a standard way to verify its own work.",
         "steps": [
-          "Open [Configure automation] in the composer dock.",
-          "Fill in the [Workspace setup], for example yarn install, for new worktrees.",
+          "With the task open, go to Settings, [Git] section, and click [Configure automation].",
           "Under [Project tasks], click [Add task], enter the command and check [Run before push] or [Run before completing a merge].",
           "Adjust the [Delivery policy]: minimum approvals, passing pipeline, resolved discussions.",
-          "Click [Save configuration]. Then use [Run checks] and [Run fixes] whenever you want."
+          "Click [Save configuration]. Then use [Run checks] to run the checks together, or run a single task from its own button."
         ],
-        "tip": "Nothing runs on polling. Checks only execute on explicit actions of yours, such as push or merge.",
-        "keywords": "automation checks lint tests fixes setup delivery policy dcc.toml push merge"
+        "tip": "Nothing runs on polling. Checks only execute on your own actions, such as push or merge, and fixes never run by themselves.",
+        "keywords": "automation checks lint tests fixes delivery policy dcc.toml push merge"
       },
       "usage": {
-        "label": "Usage per provider",
-        "summary": "Real tokens and turns, compared across providers and models.",
-        "whatIs": "[DCC Usage] shows activity recorded by DCC itself: how many tokens and turns each provider and model consumed, for [All] time or just the [Current project].",
-        "whenToUse": "To decide where to spend quota, compare models on the same task, or understand why a provider hit its limit.",
+        "label": "Usage and cost",
+        "summary": "Claude Code and Codex tokens, inside and outside DCC.",
+        "whatIs": "[DCC Usage] reads the local Claude Code and Codex logs on this computer. It shows tokens, calls, sessions and estimated cost by model, project and time of day, including what you did outside DCC.",
+        "whenToUse": "To see where your quota is going or to compare models.",
         "steps": [
-          "Click the chart icon in the sidebar to open [DCC Usage].",
-          "Switch between [All] and [Current project].",
-          "Compare in [Provider arena], [Provider scorecards] and [Model leaderboard]."
+          "Open [DCC Usage] from the icon rail.",
+          "Pick the period and filter by [Main] or [Subagents].",
+          "Switch the measure between [Total tokens], [Est. cost], [Calls] and others.",
+          "See the split by model, project or agent. The refresh button at the top reads the logs again."
         ],
-        "tip": "Numbers come from local session telemetry. Providers without telemetry show no tokens.",
-        "keywords": "usage tokens turns cost provider model leaderboard arena quota"
+        "tip": "Cost is estimated from the API's list price. On a subscription you do not pay per token.",
+        "keywords": "usage tokens turns cost price provider model project quota claude code codex logs"
       },
       "search": {
         "label": "Search and quick open",
         "summary": "Files, text, conversations and past sessions.",
-        "whatIs": "There are four searches, each with its own target: [Quick open] finds files by name, [Search workspace] looks for text in files, [Find in conversation] finds snippets in the current chat and [Past sessions] reopens old threads from any workspace.",
+        "whatIs": "There are four searches, each with its own target: ⌘P finds files by name, ⌘⇧F looks for text in the workspace's files, ⌘F finds snippets in the current chat and [Past sessions] reopens old conversations from any workspace.",
         "whenToUse": "When you know what you are looking for and do not want to browse the tree, or when you need to find a decision made in another session.",
         "steps": [
-          "Use the [Quick open] shortcut and type part of the file name.",
-          "Use [Search workspace] for text. Click a result to open the file at that line.",
-          "In the chat, [Find in conversation] steps through matches with previous and next.",
-          "In the command palette, type @ followed by two or more letters to search [Past sessions]."
+          "Press ⌘P and type part of the file name.",
+          "Press ⌘⇧F to look for text. Click a result to open the file at that line.",
+          "In the chat, ⌘F steps through matches with previous and next.",
+          "In the command palette (⌘K), type @ followed by two or more letters to search [Past sessions]."
         ],
         "keywords": "search find file text conversation sessions quick open palette @"
       },
       "editor": {
         "label": "Edit and open in your IDE",
         "summary": "Quick edits in DCC, big changes in your editor.",
-        "whatIs": "DCC opens any file in the center of the screen for reading and small adjustments: [Open whole file] from the diff, edit and [Save]. For bigger work, the editor button opens the worktree folder in Cursor, Zed or VS Code.",
+        "whatIs": "DCC opens any file in the center of the screen for reading and small adjustments: open it by name or from the tree, edit and save. For bigger work, the editor button opens the worktree folder in Cursor, Zed or VS Code.",
         "whenToUse": "Changing one line or checking context, stay in DCC. Refactoring by hand for half an hour, go to the IDE and come back to review and commit.",
         "steps": [
-          "In the diff, click [Open whole file] to see and edit the full file.",
+          "Click the file under [Files], in the code column, or press ⌘P and type its name.",
           "Make the change and click [Save]. [Changes] refreshes the diff.",
           "For the IDE, use the editor button at the top of the chat or the shortcut. Under [Choose editor] you set your preferred one.",
           "Come back to DCC to review under [Changes], delegate or commit."
@@ -4992,15 +5023,15 @@
       "agentTeam": {
         "label": "Talking to the team",
         "summary": "Where you talk to every agent at once, and how a request reaches the right project.",
-        "whatIs": "In [Agents] there is one conversation with the team, led by the [Coordinator]: it covers every project. Without @, the Coordinator answers and passes the request to whoever does it; with @ you call someone directly. Each agent also has its own [Conversation] tab, to talk to it alone. A task's project comes from your request and from the agent's [Projects].",
+        "whatIs": "In [Agents] there is one conversation with the team, led by the Coordinator: it covers every project. Without @, the Coordinator answers and passes the request to whoever does it; with @ you call someone directly. Each agent also has its own conversation, to talk to it alone. A task's project comes from your request and from the agent's [Projects].",
         "whenToUse": "To ask for work without picking who does it, ask something across projects, or follow what the team is doing.",
         "steps": [
-          "Open [Agents] in the sidebar: the [Coordinator] sits at the top of the column and opens the team's conversation.",
+          "Open [Agents] on the icon rail: the Coordinator sits at the top of the column and opens the team's conversation.",
           "Write the request. Without @, the Coordinator decides who does it; with @ you choose. Name the project when the request is about code.",
           "Pictures an agent names in its answer show under the bubble with their names; a click opens one large, with [Open] to take it to the Mac's app. If one does not load, its link stays there.",
           "When the request becomes work on code, the agent opens a task in the project. It shows in your task list, and the result comes back to the conversation you asked in.",
-          "A request that arrives by itself (a trigger, a routine or passed by another agent) starts a task without you only in a project picked under [Projects], in the agent's [Edit]. Anywhere else the task waits as a card for you to start.",
-          "To talk to one agent alone, click it in the column and use the [Conversation] tab.",
+          "A request that arrives by itself (a trigger, a routine or passed by another agent) starts a task without you only in a project picked under [Projects], in the agent's [Settings]. Anywhere else the task waits as a card for you to start.",
+          "To talk to one agent alone, click it in the column. Its name, at the top of the conversation, opens a panel with [Activity], [Library] and the [Settings] gear.",
           "When an agent's task ends with changes, the conversation asks \"Open a PR for … in …?\": [Now] commits, pushes and opens the PR. With the PR ready it asks \"Merge PR #N into …?\" and [Yes, merge] merges only the commit shown, when GitHub accepts it. A typed answer does not count: only the button.",
           "[Pause agents], in the app's Agents menu, holds every trigger, routine, watch and automatic send at once. The same menu has [Stop all agents…]; to stop just one, right-click it in the column."
         ],
@@ -5010,10 +5041,10 @@
       "agentRoutines": {
         "label": "Routines",
         "summary": "A request the agent gets by itself at a set time.",
-        "whatIs": "A routine is a request the agent gets on the days and at the time you pick, like a summary of the open pull requests every morning. It is under [Edit], on the agent's profile, in [Routines]. The agent may also propose a routine in the conversation; it only holds once you accept the card.",
+        "whatIs": "A routine is a request the agent gets on the days and at the time you pick, like a summary of the open pull requests every morning. It is under [Routines], in the agent's [Settings]. The agent may also propose a routine in the conversation; it only holds once you accept the card.",
         "whenToUse": "When you want the same request done at the same time, without remembering to ask.",
         "steps": [
-          "On the agent's profile, click [Edit] and, under [Routines], [New routine].",
+          "Open the agent's conversation, click its name at the top and then the [Settings] gear. Under [Routines], click [New routine].",
           "Pick the days and the time and write the request as you would in the conversation.",
           "At that time the agent gets the request in its conversation, and the answer shows there and in the team's conversation.",
           "[Pause agents] and the quiet hours hold the routines too."
@@ -5023,33 +5054,33 @@
       "agentAutoSend": {
         "label": "Send without asking",
         "summary": "What each agent may publish by itself, where, and what stays yours.",
-        "whatIs": "By default, everything an agent wants to send out waits for you: a review stays a draft, a reply becomes a card, a task waits for its commit. Under [Send without asking], in the agent's [Edit], you grant the review and the delivery separately and pick the projects they hold in. A reply to the outside (Slack, a comment) always waits for your [Send], and the merge is never automatic.",
+        "whatIs": "By default, everything an agent wants to send out waits for you: a review stays a draft, a reply becomes a card, a task waits for its commit. Under [Send without asking], in the agent's [Settings], you grant the review and the delivery separately and pick the projects they hold in. A reply to the outside (Slack, a comment) always waits for your [Send], and the merge is never automatic.",
         "whenToUse": "When the flow is already trusted in a project and you only want to review and approve at the end.",
         "steps": [
-          "Open the agent, [Profile] tab, click [Edit] and go to the [Send without asking] card.",
+          "Open the agent's conversation, click its name at the top and then the [Settings] gear. Then open [Send without asking].",
           "[Pull request review]: [Comment only] publishes the comments; [Comment and decide] also approves or requests changes. Pick the projects under [Holds in].",
           "[Task delivery]: on [Deliver], a task the agent opened is committed, pushed and gets its pull request when it ends with changes. Only for a task in its own worktree.",
           "[When the pull request opens]: write what the agent should do when the pull request opens, for example announce it in a channel mentioning the reviewers. The message comes as a card for you to send.",
           "[Comments on your pull request]: on [Fix in the task], the comments of whoever reviewed your pull request go straight to the task's agent. It needs the [A review came on a task's PR] trigger on.",
-          "Click [Check] at the foot of the card: it says what is picked but will not work the way you expect.",
-          "Under [Triggers], turn on what wakes the agent and set the [Ceiling a day]."
+          "Click [Check] at the foot of the screen: it says what is picked but will not work the way you expect.",
+          "Back in [Settings], turn on what wakes the agent under [Triggers] and set the [Ceiling a day]."
         ],
-        "tip": "An agent never grants anything to itself or to another agent. The Guide may propose a grant as a card when you ask, but only your click on [Grant] turns it on. Each grant has its own card and is left out of [Apply all].",
+        "tip": "An agent never grants anything to itself or to another agent. The Coordinator may propose a grant as a card when you ask, but only your click on [Grant] turns it on. Each grant has its own card and is left out of [Apply all].",
         "keywords": "send without asking automatic automate review delivery commit push pull request announcement fix in the task check triggers ceiling merge manual"
       },
       "account": {
-        "label": "GitHub and GitLab accounts",
-        "summary": "CLI logins for PRs, MRs and review status.",
-        "whatIs": "DCC uses the official gh and glab CLIs already authenticated on your machine. With them connected, it shows PR or MR context, creates and opens pull requests and follows approvals and pipelines.",
-        "whenToUse": "The first time you open a project with a GitHub or GitLab remote, or when [Changes] says the account is not connected.",
+        "label": "Code accounts",
+        "summary": "GitHub and GitLab, on this computer and on each machine.",
+        "whatIs": "DCC uses your GitHub and GitLab accounts to clone, push branches, open PRs and read reviews. With more than one account, it picks for each project the one that has access.",
+        "whenToUse": "The first time you open a GitHub or GitLab project, or when [Changes] says an account is missing.",
         "steps": [
-          "In the terminal, run gh auth login for GitHub or glab auth login for GitLab, including self-managed instances.",
-          "Open Settings and the [Account] section.",
-          "Under [Forge accounts], use [Connect in app] so DCC picks up the CLI session.",
-          "Go back to the project. [Changes] now shows the branch's PR or MR context."
+          "Open Settings, under [Code accounts].",
+          "Click [Adicionar conta] (add account) and pick GitHub, GitLab or your company's server.",
+          "Sign in with the code shown on screen or paste a token. DCC opens the right page to create the token.",
+          "Before authorizing, check the picture in the corner of the browser: it may be signed in to another account."
         ],
-        "tip": "AI providers follow the same logic: Claude, Codex, Gemini and Cursor must be installed and authenticated on the computer.",
-        "keywords": "account github gitlab gh glab login authentication forge pr mr credentials"
+        "tip": "The token is kept by GitHub's or GitLab's official program, only on the computer where you signed in.",
+        "keywords": "account code accounts github gitlab gh glab login token authentication pr mr credentials machine"
       }
     }
   },
