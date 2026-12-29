@@ -45,13 +45,14 @@ const ROLLED_BACK_DIR = join(homedir(), '.dcc', 'native-builds', 'rolled-back');
 const SNAPSHOTS_TO_KEEP = 3;
 const MIN_NODE = [22, 12];
 
+const CLAUDE_HELPER = 'dcc-claude-sidecar';
 // What the bundle carries beside the app, as the desktop's does.
 const SIDECARS = [
   join(repoRoot, 'target', 'release', 'dcc'),
   join(repoRoot, 'target', 'release', 'dccd'),
   join(repoRoot, 'target', 'release', 'dccd-http'),
   join(repoRoot, 'target', 'release', 'ai-memory'),
-  join(repoRoot, 'sidecar', 'dist', 'dcc-claude-sidecar'),
+  join(repoRoot, 'sidecar', 'dist', CLAUDE_HELPER),
   // The iOS Simulator's capture and input, loaded by the Claude helper; it
   // must carry our signature (library validation refuses another team's).
   join(repoRoot, 'target', 'release', 'serve-sim-native.node'),
@@ -228,8 +229,13 @@ function build(version, { skipSidecars, release = false }) {
   // Notarization wants Apple's secure timestamp; local builds skip the round trip.
   const timestampFlag = release ? '--timestamp' : '--timestamp=none';
   for (const name of readdirSync(macos).filter((name) => name !== EXECUTABLE)) {
-    run('codesign', ['--force', '--options', 'runtime', timestampFlag, '--sign', identity, join(macos, name)]);
+    const helperEntitlements = name === CLAUDE_HELPER
+      ? ['--entitlements', join(nativeDir, 'assets', 'macos', 'claude-helper-entitlements.plist')]
+      : [];
+    run('codesign', ['--force', '--options', 'runtime', timestampFlag, ...helperEntitlements, '--sign', identity, join(macos, name)]);
   }
+  // Signed, the helper can fail to load where the unsigned one did not.
+  run(join(macos, CLAUDE_HELPER), ['--version']);
   // The app itself carries the microphone entitlement (voice dictation).
   const entitlements = join(nativeDir, 'assets', 'macos', 'entitlements.plist');
   run('codesign', ['--force', '--options', 'runtime', timestampFlag, '--entitlements', entitlements, '--sign', identity, BUILT_APP_PATH]);
