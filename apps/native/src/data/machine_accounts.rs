@@ -69,7 +69,6 @@ impl DesktopApi {
         }
         MachineAccounts { list, status }
     }
-
 }
 
 #[cfg(test)]
@@ -101,9 +100,10 @@ mod tests {
         accounts
             .status
             .insert(("claude_code".into(), Some("a".into())), ready.clone());
-        accounts
-            .status
-            .insert(("claude_code".into(), Some("b".into())), AccountStatus::default());
+        accounts.status.insert(
+            ("claude_code".into(), Some("b".into())),
+            AccountStatus::default(),
+        );
         accounts.status.insert(("codex".into(), None), ready);
         assert_eq!(accounts.signed_in("claude_code"), 2);
         assert_eq!(accounts.signed_in("codex"), 1);

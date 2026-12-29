@@ -4,6 +4,7 @@
 //! which goes from a profile of this Mac or from a pasted key and is kept
 //! only there. The same dialog changes or removes one.
 
+use crate::i18n::{heard, say, say_with};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -22,7 +23,7 @@ use crate::theme::{ActiveTheme, StateTone};
 use crate::ui::text_input::{TextInput, TextInputEvent};
 use crate::ui::{Button, ButtonSize, ButtonVariant, Dialog, TextArea, TextAreaEvent};
 
-const ONE_KEY: &str = "Use uma chave só para o túnel.";
+const ONE_KEY: &str = "machines.alwaysOn.oneKey";
 /// The machine is asked once the typing rests.
 const REST: Duration = Duration::from_millis(350);
 
@@ -93,7 +94,9 @@ impl AlwaysOnDialog {
                 .with_placeholder("aws ssm start-session --target …")
                 .with_max_height(112.0)
         });
-        let name = cx.new(|cx| TextInput::new(window, cx).with_placeholder("Banco de produção"));
+        let name = cx.new(|cx| {
+            TextInput::new(window, cx).with_placeholder(say("machines.alwaysOn.nameExample"))
+        });
         let port = cx.new(|cx| TextInput::new(window, cx).with_placeholder("5544"));
         let key_id = cx.new(|cx| TextInput::new(window, cx).with_placeholder("AKIA…"));
         let secret = cx.new(|cx| TextInput::new(window, cx).masked());
@@ -226,7 +229,7 @@ impl AlwaysOnDialog {
                         this.checked = Some(checked);
                         this.check_error = None;
                     }
-                    Err(error) => this.check_error = Some(error.to_string()),
+                    Err(error) => this.check_error = Some(heard(&error.to_string())),
                 }
                 cx.notify();
             });
@@ -243,10 +246,7 @@ impl AlwaysOnDialog {
             None => {
                 let mut names = aws_profile::profiles(&home);
                 match names.len() {
-                    0 => {
-                        self.access_error =
-                            Some("Este Mac não tem perfil da AWS. Cole uma chave.".into())
-                    }
+                    0 => self.access_error = Some(say("machines.alwaysOn.noProfile")),
                     1 => self.choose_profile(names.remove(0), cx),
                     _ => {
                         self.pasting = false;
@@ -352,7 +352,7 @@ impl AlwaysOnDialog {
                 Ok(item) => cx.emit(Closed::Saved(item)),
                 Err(error) => {
                     this.saving = false;
-                    this.error = Some(error.to_string());
+                    this.error = Some(heard(&error.to_string()));
                     cx.notify();
                 }
             });
@@ -381,7 +381,7 @@ impl AlwaysOnDialog {
                 Ok(()) => cx.emit(Closed::Removed(gone)),
                 Err(error) => {
                     this.saving = false;
-                    this.error = Some(error.to_string());
+                    this.error = Some(heard(&error.to_string()));
                     cx.notify();
                 }
             });
@@ -395,33 +395,39 @@ impl AlwaysOnDialog {
         let (mark, title, detail) = match (typed, &self.checked) {
             (None, _) => (
                 Check::Todo,
-                "Porta".to_string(),
-                "Este comando não diz qual porta abre. Escreva acima.".to_string(),
+                say("machines.alwaysOn.port"),
+                say("machines.alwaysOn.portUnknown"),
             ),
             (Some(port), Some(checked)) => match &checked.port_taken {
                 Some(who) => (
                     Check::Todo,
-                    format!("Porta {port} ocupada na {short}"),
+                    say_with(
+                        "machines.alwaysOn.portTaken",
+                        &[("port", &port), ("short", &short)],
+                    ),
                     if who.is_empty() {
-                        "Outro programa usa. Escolha outra porta.".into()
+                        say("machines.alwaysOn.takenByOther")
                     } else {
-                        format!("{who} usa. Escolha outra porta.")
+                        say_with("machines.alwaysOn.takenBy", &[("who", &who)])
                     },
                 ),
                 None => (
                     Check::Done,
-                    format!("Porta {port} livre na {short}"),
+                    say_with(
+                        "machines.alwaysOn.portFree",
+                        &[("port", &port), ("short", &short)],
+                    ),
                     match &self.read.port {
-                        Some((read, _)) if *read == port => "Lida do comando".into(),
-                        Some(_) => "O DCC troca a porta no comando".into(),
-                        None => "Escolhida por você".to_string(),
+                        Some((read, _)) if *read == port => say("machines.alwaysOn.portRead"),
+                        Some(_) => say("machines.alwaysOn.portSwapped"),
+                        None => say("machines.alwaysOn.portChosen"),
                     },
                 ),
             },
             (Some(port), None) => (
                 running(),
-                format!("Porta {port}"),
-                format!("Conferindo na {short}…"),
+                say_with("machines.alwaysOn.portNamed", &[("port", &port)]),
+                say_with("machines.alwaysOn.portChecking", &[("short", &short)]),
             ),
         };
         need(mark, title, detail, None, cx)
@@ -434,14 +440,22 @@ impl AlwaysOnDialog {
                 Check::Done,
                 match access.lasts {
                     Lasts::Key => access.label.clone(),
-                    Lasts::Temporary => format!("{} · chave que vence", access.label),
-                    Lasts::SignIn => format!("{} · entra ao ligar", access.label),
+                    Lasts::Temporary => say_with(
+                        "machines.alwaysOn.keyTemporary",
+                        &[("label", &access.label)],
+                    ),
+                    Lasts::SignIn => {
+                        say_with("machines.alwaysOn.keySignIn", &[("label", &access.label)])
+                    }
                 },
             ),
             (None, Some(kept)) if !self.pasting => (Check::Done, kept),
-            _ => (Check::Todo, format!("Fica guardado só na {short}")),
+            _ => (
+                Check::Todo,
+                say_with("machines.alwaysOn.keptOn", &[("short", &short)]),
+            ),
         };
-        let button = |id: &'static str, label: &'static str| {
+        let button = |id: &'static str, label: String| {
             Button::new(id)
                 .variant(ButtonVariant::Outline)
                 .size(ButtonSize::Xs)
@@ -455,15 +469,24 @@ impl AlwaysOnDialog {
             .items_center()
             .gap(px(8.0))
             .child(
-                button("always-on-copy-profile", "Copiar perfil deste Mac")
-                    .on_click(cx.listener(|this, _, _, cx| this.copy_profile(cx))),
+                button(
+                    "always-on-copy-profile",
+                    say("machines.alwaysOn.copyProfile"),
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.copy_profile(cx))),
             )
             .child(
-                button("always-on-paste-key", "Colar chave")
+                button("always-on-paste-key", say("machines.alwaysOn.pasteKey"))
                     .on_click(cx.listener(|this, _, window, cx| this.paste_key(window, cx))),
             )
             .into_any_element();
-        need(mark, "Acesso à AWS".into(), detail, Some(buttons), cx)
+        need(
+            mark,
+            say("machines.alwaysOn.awsAccess"),
+            detail,
+            Some(buttons),
+            cx,
+        )
     }
 
     /// Under the access's row: the profiles to choose from, the fields of a
@@ -494,7 +517,7 @@ impl AlwaysOnDialog {
                         div()
                             .text_size(px(11.5))
                             .text_color(colors.muted_foreground)
-                            .child("Qual perfil abre este túnel?"),
+                            .child(say("machines.alwaysOn.whichProfile")),
                     )
                     .child(
                         div()
@@ -519,7 +542,7 @@ impl AlwaysOnDialog {
         if !self.pasting {
             return None;
         }
-        let part = |text: &'static str, id: &'static str, input: &Entity<TextInput>| {
+        let part = |text: String, id: &'static str, input: &Entity<TextInput>| {
             div()
                 .flex_1()
                 .min_w_0()
@@ -531,14 +554,22 @@ impl AlwaysOnDialog {
                 .debug_selector(|| "always-on-key".into())
                 .flex_row()
                 .pl(px(28.0))
-                .child(part("Chave", "always-on-key-id", &self.key_id))
-                .child(part("Segredo", "always-on-key-secret", &self.secret))
+                .child(part(
+                    say("machines.alwaysOn.key"),
+                    "always-on-key-id",
+                    &self.key_id,
+                ))
+                .child(part(
+                    say("machines.alwaysOn.secret"),
+                    "always-on-key-secret",
+                    &self.secret,
+                ))
                 .when(!self.read.region, |row| {
                     row.child(
                         div()
                             .flex_none()
                             .w(px(120.0))
-                            .child(label("Região", cx))
+                            .child(label(say("machines.alwaysOn.region"), cx))
                             .child(field("always-on-key-region", &self.region, true, cx)),
                     )
                 })
@@ -560,9 +591,9 @@ impl AlwaysOnDialog {
                     .text_size(px(11.5))
                     .line_height(px(17.0))
                     .text_color(colors.destructive)
-                    .child(format!(
-                        "Não deu para conferir na {}: {error}",
-                        self.machine
+                    .child(say_with(
+                        "machines.alwaysOn.checkFailed",
+                        &[("machine", &self.machine), ("error", &error)],
                     ))
                     .into_any_element(),
             );
@@ -572,8 +603,8 @@ impl AlwaysOnDialog {
             if let Some(program) = &checked.missing {
                 rows.push(need(
                     Check::Todo,
-                    format!("Programa {program}"),
-                    format!("Não está na {short}. Instale lá e tente de novo."),
+                    say_with("machines.alwaysOn.program", &[("program", &program)]),
+                    say_with("machines.alwaysOn.programMissing", &[("short", &short)]),
                     None,
                     cx,
                 ));
@@ -585,11 +616,11 @@ impl AlwaysOnDialog {
                     } else {
                         Check::Skip
                     },
-                    "Programas da AWS".into(),
+                    say("machines.alwaysOn.awsPrograms"),
                     if aws.installed {
-                        format!("Já estão na {short}")
+                        say_with("machines.alwaysOn.awsInstalled", &[("short", &short)])
                     } else {
-                        format!("Ainda não estão na {short} · o DCC instala ao ligar")
+                        say_with("machines.alwaysOn.awsMissing", &[("short", &short)])
                     },
                     None,
                     cx,
@@ -637,14 +668,14 @@ impl AlwaysOnDialog {
                 .disabled(self.saving)
                 .on_click(cx.listener(|this, _, _, cx| this.remove(cx)))
                 .child(if self.confirming {
-                    "Confirmar: parar e remover"
+                    say("machines.alwaysOn.confirmRemove")
                 } else {
-                    "Remover"
+                    say("machines.alwaysOn.remove")
                 })
                 .into_any_element(),
             (None, None) => div()
                 .text_color(colors.muted_foreground)
-                .child("Religa sozinho quando a porta para de responder.")
+                .child(say("machines.alwaysOn.restarts"))
                 .into_any_element(),
         };
         div()
@@ -673,7 +704,7 @@ impl AlwaysOnDialog {
                     .text_size(12.5)
                     .text_color(colors.muted_foreground)
                     .on_click(cx.listener(|this, _, _, cx| this.leave(cx)))
-                    .child("Cancelar"),
+                    .child(say("machines.common.cancel")),
             )
             .child(
                 Button::new("always-on-save")
@@ -681,7 +712,11 @@ impl AlwaysOnDialog {
                     .text_size(12.5)
                     .disabled(!self.ready(cx))
                     .on_click(cx.listener(|this, _, _, cx| this.save(cx)))
-                    .child(if self.saving { "Ligando…" } else { "Ligar" }),
+                    .child(if self.saving {
+                        say("machines.alwaysOn.startingShort")
+                    } else {
+                        say("machines.alwaysOn.start")
+                    }),
             )
             .into_any_element()
     }
@@ -706,7 +741,7 @@ impl AlwaysOnDialog {
     }
 }
 
-fn label(text: &'static str, cx: &gpui::App) -> AnyElement {
+fn label(text: String, cx: &gpui::App) -> AnyElement {
     div()
         .mb(px(5.0))
         .text_size(px(11.5))
@@ -756,7 +791,7 @@ impl Render for AlwaysOnDialog {
                 .is_none_or(|access| access.lasts != Lasts::SignIn);
         let title = match &self.item {
             Some(item) => item.name.clone(),
-            None => format!("Deixar ligado na {}", self.machine),
+            None => say_with("machines.alwaysOn.title", &[("machine", &self.machine)]),
         };
         // The head and the footer stay in reach in a short window.
         let tallest = (f32::from(window.viewport_size().height) - 180.0).max(200.0);
@@ -786,7 +821,7 @@ impl Render for AlwaysOnDialog {
                         .mt(px(3.0))
                         .text_size(px(12.0))
                         .text_color(colors.muted_foreground)
-                        .child("Cole o comando que você roda no terminal. O DCC cuida do resto."),
+                        .child(say("machines.alwaysOn.hint")),
                 ),
         )
         .child(
@@ -801,20 +836,22 @@ impl Render for AlwaysOnDialog {
                 .pt(px(10.0))
                 .pb(px(16.0))
                 .child(
-                    div().child(label("Comando", cx)).child(
-                        div()
-                            .debug_selector(|| "always-on-command".into())
-                            .rounded(px(10.0))
-                            .border_1()
-                            .border_color(colors.border)
-                            .bg(colors.muted.opacity(0.25))
-                            .px(px(12.0))
-                            .py(px(10.0))
-                            .font_family(mono)
-                            .text_size(px(11.5))
-                            .line_height(px(18.0))
-                            .child(self.command.clone()),
-                    ),
+                    div()
+                        .child(label(say("machines.alwaysOn.command"), cx))
+                        .child(
+                            div()
+                                .debug_selector(|| "always-on-command".into())
+                                .rounded(px(10.0))
+                                .border_1()
+                                .border_color(colors.border)
+                                .bg(colors.muted.opacity(0.25))
+                                .px(px(12.0))
+                                .py(px(10.0))
+                                .font_family(mono)
+                                .text_size(px(11.5))
+                                .line_height(px(18.0))
+                                .child(self.command.clone()),
+                        ),
                 )
                 .child(
                     div()
@@ -824,20 +861,20 @@ impl Render for AlwaysOnDialog {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .child(label("Nome", cx))
+                                .child(label(say("machines.alwaysOn.name"), cx))
                                 .child(field("always-on-name", &self.name, false, cx)),
                         )
                         .child(
                             div()
                                 .flex_none()
                                 .w(px(130.0))
-                                .child(label("Porta", cx))
+                                .child(label(say("machines.alwaysOn.port"), cx))
                                 .child(field("always-on-port", &self.port, true, cx)),
                         ),
                 )
                 .children(needs.map(|needs| {
                     div()
-                        .child(label("O que esse comando precisa", cx))
+                        .child(label(say("machines.alwaysOn.needs"), cx))
                         .child(needs)
                 }))
                 .when(warning, |body| {
@@ -851,10 +888,15 @@ impl Render for AlwaysOnDialog {
                             .text_size(px(11.5))
                             .line_height(px(17.0))
                             .child(
-                                StyledText::new(SharedString::from(format!(
-                                    "{ONE_KEY} Ela fica na {}, e uma chave que só abre esse \
-                                     túnel limita o estrago se vazar.",
-                                    crate::data::machine_places::short(&self.machine)
+                                StyledText::new(SharedString::from(say_with(
+                                    "machines.alwaysOn.keyWarning",
+                                    &[
+                                        ("oneKey", &ONE_KEY),
+                                        (
+                                            "machine",
+                                            &crate::data::machine_places::short(&self.machine),
+                                        ),
+                                    ],
                                 )))
                                 .with_highlights([(0..ONE_KEY.len(), FontWeight::SEMIBOLD.into())]),
                             ),

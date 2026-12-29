@@ -2,6 +2,7 @@
 //! `…/update`, `…/rollback`, `…/uninstall`): its version slots and the
 //! three things done to them from here.
 
+use crate::i18n::say;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -19,7 +20,7 @@ fn version(value: Value) -> Result<String, ApiError> {
         .get("version")
         .and_then(Value::as_str)
         .map(str::to_string)
-        .ok_or_else(|| ApiError::Failed("a máquina não disse a versão".into()))
+        .ok_or_else(|| ApiError::Failed(say("machines.upkeep.noVersion")))
 }
 
 /// Whether `theirs` is older than `ours` ("0.3.24" < "0.3.26-local.g1").

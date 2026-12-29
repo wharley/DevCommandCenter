@@ -15,8 +15,12 @@ pub enum UpkeepRow {
     /// Updates as soon as no task runs there.
     Waiting,
     Updating,
-    Updated { version: String },
-    Failed { message: String },
+    Updated {
+        version: String,
+    },
+    Failed {
+        message: String,
+    },
     /// The machine cannot tell how it was installed: its terminal updates it.
     Manual,
 }
@@ -131,7 +135,11 @@ mod tests {
         assert!(upkeep.moving());
         // Gemini was waiting when the card looked: its "Atualizado" stays.
         let seen = ["gemini".to_string()].into_iter().collect();
-        let shown: Vec<String> = upkeep.shown(2, &seen).into_iter().map(|(id, _)| id).collect();
+        let shown: Vec<String> = upkeep
+            .shown(2, &seen)
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
         assert_eq!(shown, vec!["claude_code", "codex", "gemini", "grok"]);
         assert_eq!(
             upkeep.entries["grok"].row,

@@ -4,6 +4,7 @@
 //! ("É esta a máquina?"), then the install-and-pair job read every second
 //! until it ends ready, installed but not paired, failed or stopped.
 
+use crate::i18n::{heard, say, say_with};
 use std::time::Instant;
 
 use gpui::{AppContext, Context, Entity, Subscription, Window};
@@ -52,13 +53,13 @@ impl Servers {
             let placeholder = placeholder.to_string();
             cx.new(|cx| TextInput::new(window, cx).with_placeholder(placeholder))
         };
-        let address = field("203.0.113.10 ou srv-hostinger", window, cx);
+        let address = field(&say("machines.server.addressExample"), window, cx);
         let port = field("22", window, cx);
         let user = field("root", window, cx);
         let name = field("VPS Hostinger", window, cx);
         let password = cx.new(|cx| {
             TextInput::new(window, cx)
-                .with_placeholder("senha")
+                .with_placeholder(say("machines.server.passwordField"))
                 .masked()
         });
         let inputs = [&address, &port, &user, &name, &password]
@@ -255,8 +256,7 @@ impl Settings {
         }
         let servers = &self.connections.servers;
         if !servers.use_key && servers.password.read(cx).text().is_empty() {
-            self.connections.servers.error =
-                Some("Digite a senha ou marque \"usar minha chave SSH\".".into());
+            self.connections.servers.error = Some(say("machines.server.needPassword"));
             cx.notify();
             return;
         }
@@ -280,7 +280,7 @@ impl Settings {
                     Ok(check) if check.trust == HostTrust::Known => settings.start_server(None, cx),
                     Ok(check) => settings.connections.servers.adding = Some(Adding::Confirm(check)),
                     Err(error) => {
-                        settings.back_to_form(said(error, "Não deu para falar com a máquina"), cx)
+                        settings.back_to_form(said(error, &say("machines.server.checkFailed")), cx)
                     }
                 }
                 cx.notify();
@@ -344,7 +344,7 @@ impl Settings {
                             .update(cx, |input, cx| input.set_text(String::new(), cx));
                     }
                     Err(error) => {
-                        settings.back_to_form(said(error, "Não deu para começar a instalar"), cx)
+                        settings.back_to_form(said(error, &say("machines.server.startFailed")), cx)
                     }
                 }
                 cx.notify();
@@ -422,7 +422,9 @@ impl Settings {
             let _ = this.update(cx, |settings, cx| {
                 match again {
                     Ok(job) => settings.connections.servers.adding = Some(Adding::Job(job)),
-                    Err(error) => Toaster::error(said(error, "Não deu para conectar de novo"), cx),
+                    Err(error) => {
+                        Toaster::error(heard(&said(error, &say("machines.server.pairFailed"))), cx)
+                    }
                 }
                 cx.notify();
             });
@@ -446,19 +448,26 @@ impl Settings {
                 "{} {}: {}\n",
                 step.state,
                 step.step,
-                step.detail.clone().unwrap_or_default()
+                step.detail.as_deref().map(heard).unwrap_or_default()
             ));
         }
         if let Some(reason) = &job.outcome.reason {
-            text.push_str(&format!("motivo: {reason}\n"));
+            text.push_str(&format!(
+                "{}\n",
+                say_with("machines.server.reason", &[("reason", &heard(reason))])
+            ));
         }
         for problem in &job.outcome.problems {
-            text.push_str(&format!("{} → {}\n", problem.what, problem.fix));
+            text.push_str(&format!(
+                "{} → {}\n",
+                heard(&problem.what),
+                heard(&problem.fix)
+            ));
         }
         if let Some(details) = job.outcome.details.as_ref().filter(|d| !d.is_empty()) {
             text.push_str(&format!("\n{details}\n"));
         }
         cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
-        Toaster::success("Detalhes copiados", cx);
+        Toaster::success(say("machines.server.copied"), cx);
     }
 }

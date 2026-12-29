@@ -5,6 +5,7 @@
 //! DCC off the machine (its data, projects and logins stay) and the
 //! machine off this Mac.
 
+use crate::i18n::{heard, say, say_with};
 use std::collections::HashMap;
 
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
@@ -92,15 +93,18 @@ impl Settings {
                 settings.connections.machines.upkeep.doing = None;
                 match done {
                     Ok(Some(version)) => {
-                        Toaster::success(format!("A máquina roda o DCC {version}"), cx);
+                        Toaster::success(
+                            say_with("machines.upkeep.runs", &[("version", &version)]),
+                            cx,
+                        );
                         settings.connections.machines.upkeep.slots.remove(&id);
                         settings.load_machines(cx);
                     }
                     Ok(None) => {
-                        Toaster::success("O DCC saiu da máquina", cx);
+                        Toaster::success(say("machines.upkeep.gone"), cx);
                         settings.load_machines(cx);
                     }
-                    Err(error) => Toaster::error(error.to_string(), cx),
+                    Err(error) => Toaster::error(heard(&error.to_string()), cx),
                 }
                 cx.notify();
             });
@@ -160,28 +164,30 @@ impl Settings {
             .as_deref()
             .is_some_and(|version| older(version, ours()));
         let line = match (&version, doing) {
-            (_, Some(Doing::Updating)) => {
-                "Atualizando… os dados ficam guardados até a nova responder.".to_string()
+            (_, Some(Doing::Updating)) => say("machines.upkeep.updating"),
+            (_, Some(Doing::Rolling)) => say("machines.upkeep.rolling"),
+            (_, Some(Doing::Uninstalling)) => say("machines.upkeep.removing"),
+            (None, None) => say("machines.upkeep.unknown"),
+            (Some(version), None) if !ssh => {
+                say_with("machines.upkeep.noSsh", &[("version", &version)])
             }
-            (_, Some(Doing::Rolling)) => "Voltando para a versão anterior…".to_string(),
-            (_, Some(Doing::Uninstalling)) => "Tirando o DCC da máquina…".to_string(),
-            (None, None) => "A versão aparece quando a máquina estiver conectada.".to_string(),
-            (Some(version), None) if !ssh => format!(
-                "Roda o DCC {version}. Com o endereço SSH (em Portas das tarefas), ele se atualiza daqui."
-            ),
-            (Some(version), None) if behind && running > 0 => format!(
-                "Roda o DCC {version}; este Mac tem o {}. Atualiza quando {} terminar: a versão nova troca o processo que roda os agentes.",
-                ours(),
+            (Some(version), None) if behind && running > 0 => say_with(
                 if running == 1 {
-                    "a tarefa rodando".to_string()
+                    "machines.upkeep.behindOne"
                 } else {
-                    format!("as {running} tarefas rodando")
-                }
+                    "machines.upkeep.behindMany"
+                },
+                &[
+                    ("version", &version),
+                    ("ours", &ours()),
+                    ("running", &running),
+                ],
             ),
-            (Some(version), None) if behind => {
-                format!("Roda o DCC {version}; este Mac tem o {}.", ours())
-            }
-            (Some(version), None) => format!("Roda o DCC {version}, o mesmo deste Mac."),
+            (Some(version), None) if behind => say_with(
+                "machines.upkeep.behind",
+                &[("version", &version), ("ours", &ours())],
+            ),
+            (Some(version), None) => say_with("machines.upkeep.same", &[("version", &version)]),
         };
         let button = |key: &str, label: String, variant: ButtonVariant, on: bool| {
             Button::new(SharedString::from(format!("machine-{key}-{id}")))
@@ -198,7 +204,7 @@ impl Settings {
                 row = row.child(
                     button(
                         "update",
-                        format!("Atualizar para {}", ours()),
+                        say_with("machines.upkeep.update", &[("ours", &ours())]),
                         ButtonVariant::Outline,
                         !busy && running == 0 && version.is_some(),
                     )
@@ -212,7 +218,7 @@ impl Settings {
                 row = row.child(
                     button(
                         "rollback",
-                        format!("Voltar para {previous}"),
+                        say_with("machines.upkeep.rollback", &[("previous", &previous)]),
                         ButtonVariant::Ghost,
                         !busy && running == 0,
                     )
@@ -226,9 +232,9 @@ impl Settings {
                 button(
                     "uninstall",
                     if confirming {
-                        "Confirmar: tirar o DCC da máquina".into()
+                        say("machines.upkeep.confirm")
                     } else {
-                        "Desinstalar…".into()
+                        say("machines.upkeep.uninstall")
                     },
                     if confirming {
                         ButtonVariant::Destructive
@@ -254,7 +260,7 @@ impl Settings {
                     .text_size(px(13.0))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(colors.foreground)
-                    .child("DCC nesta máquina"),
+                    .child(say("machines.upkeep.title")),
             )
             .child(
                 div()
@@ -267,10 +273,7 @@ impl Settings {
                     div()
                         .text_size(px(12.0))
                         .text_color(colors.muted_foreground)
-                        .child(
-                            "Para o serviço e os agentes de lá e apaga as versões do DCC. Os dados, \
-                             os projetos e os logins dos agentes ficam na máquina.",
-                        ),
+                        .child(say("machines.upkeep.uninstallHint")),
                 )
             })
             .children(actions)

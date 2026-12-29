@@ -2,6 +2,7 @@
 //! through it (`…/ports/forward`): `localhost:<port>` here is the task's
 //! server there.
 
+use crate::i18n::say;
 use serde_json::{Value, json};
 
 use super::desktop_api::{ApiError, DesktopApi, encode};
@@ -59,7 +60,7 @@ impl DesktopApi {
             .get("localPort")
             .and_then(Value::as_u64)
             .and_then(|port| u16::try_from(port).ok())
-            .ok_or_else(|| ApiError::Failed("a porta não abriu".into()))
+            .ok_or_else(|| ApiError::Failed(say("machines.route.portClosed")))
     }
 }
 

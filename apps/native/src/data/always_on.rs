@@ -3,6 +3,7 @@
 //! tasks. Asked of a machine's DCC through `on_machine`; one older than it
 //! answers 404 and the card does not show.
 
+use crate::i18n::{say, say_with};
 use dcc_infra::always_on::aws_profile::Access;
 use serde::Deserialize;
 use serde_json::json;
@@ -93,11 +94,11 @@ fn parsed<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> Result<T,
 pub fn lasting(since: i64, now: i64) -> String {
     let minutes = (now - since).max(0) / 60;
     match minutes {
-        0 => "menos de 1 min".into(),
+        0 => say("machines.common.underMinute"),
         1..60 => format!("{minutes} min"),
         60..1440 => format!("{} h", minutes / 60),
-        1440..2880 => "1 dia".into(),
-        _ => format!("{} dias", minutes / 1440),
+        1440..2880 => say("machines.common.oneDay"),
+        _ => say_with("machines.common.days", &[("days", &(minutes / 1440))]),
     }
 }
 

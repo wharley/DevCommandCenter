@@ -4,6 +4,7 @@
 //! and the chosen one's page: whether it answers, its system and version,
 //! and its agents as its own catalog reports them.
 
+use crate::i18n::{say, say_with};
 use gpui::{AnyElement, Context, FontWeight, Hsla, SharedString, div, prelude::*, px};
 
 use super::super::Settings;
@@ -41,6 +42,14 @@ pub(super) fn machine_name(machine: &Machine, reach: Option<&Reach>) -> String {
             card.name.clone()
         }
         _ => machine.name.clone(),
+    }
+}
+
+/// "1 agente", "3 prontos".
+fn counted(key: &str, count: usize) -> String {
+    match count {
+        1 => say(&format!("{key}One")),
+        _ => say_with(&format!("{key}Many"), &[("count", &count)]),
     }
 }
 
@@ -133,10 +142,9 @@ impl Settings {
                         settings.load_code_accounts(Some(id.clone()), cx);
                         Agents::Read(agents)
                     }
-                    Err(error) => Agents::Failed(super::message(
-                        error,
-                        "Não foi possível ler os agentes da máquina",
-                    )),
+                    Err(error) => {
+                        Agents::Failed(super::message(error, &say("machines.page.agentsFailed")))
+                    }
                 };
                 settings
                     .connections
@@ -165,7 +173,7 @@ impl Settings {
                             .pb(px(10.0))
                             .text_size(px(14.0))
                             .font_weight(FontWeight::MEDIUM)
-                            .child("Colar link de outro DCC"),
+                            .child(say("machines.page.pasteLink")),
                     )
                     .child(self.link_section(cx))
                     .into_any_element(),
@@ -226,7 +234,7 @@ impl Settings {
                     .text_size(px(11.0))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(colors.muted_foreground)
-                    .child("MÁQUINAS"),
+                    .child(say("machines.page.list")),
             )
             .child(
                 div()
@@ -246,14 +254,16 @@ impl Settings {
                 .color(colors.muted_foreground)
                 .into_any_element(),
             None,
-            "Este Mac".into(),
+            say("machines.common.thisMac").into(),
             {
                 let line = self.health_line(super::machine_health::THIS_MAC);
                 match (line, self.connections.machines.screen_only.on) {
-                    (Some(line), true) => format!("{line} · só como tela"),
-                    (None, true) => "só como tela".into(),
+                    (Some(line), true) => {
+                        say_with("machines.page.lineScreenOnly", &[("line", &line)])
+                    }
+                    (None, true) => say("machines.page.screenOnly"),
                     (Some(line), false) => line,
-                    (None, false) => "onde o app está aberto".into(),
+                    (None, false) => say("machines.page.appHere"),
                 }
             }
             .into(),
@@ -272,10 +282,14 @@ impl Settings {
                         self.health_line(&machine.id)
                             .unwrap_or_else(|| format!("online · {}", card.label())),
                     ),
-                    Some(Reach::Offline) => {
-                        (colors.muted_foreground.opacity(0.5), "fora do ar".into())
-                    }
-                    _ => (colors.muted_foreground.opacity(0.5), "conferindo…".into()),
+                    Some(Reach::Offline) => (
+                        colors.muted_foreground.opacity(0.5),
+                        say("machines.common.offline"),
+                    ),
+                    _ => (
+                        colors.muted_foreground.opacity(0.5),
+                        say("machines.page.checking"),
+                    ),
                 };
                 self.list_row(
                     format!("settings-machine-{}", machine.id).into(),
@@ -292,7 +306,7 @@ impl Settings {
                 )
             })
             .collect();
-        let action = |id: &'static str, label: &'static str, active: bool| {
+        let action = |id: &'static str, label: String, active: bool| {
             div()
                 .id(id)
                 .debug_selector(move || id.into())
@@ -327,15 +341,18 @@ impl Settings {
             .children(rows)
             .child(
                 div().mt(px(6.0)).child(
-                    action("settings-server-add", "Adicionar servidor…", adding).on_click(
-                        cx.listener(|settings, _, _, cx| settings.open_add_server(true, cx)),
-                    ),
+                    action(
+                        "settings-server-add",
+                        say("machines.page.addServerMore"),
+                        adding,
+                    )
+                    .on_click(cx.listener(|settings, _, _, cx| settings.open_add_server(true, cx))),
                 ),
             )
             .child(
                 action(
                     "settings-machine-paste-link",
-                    "Colar link de outro DCC…",
+                    say("machines.page.pasteLinkMore"),
                     !adding && showing == Choice::Link,
                 )
                 .on_click(
@@ -469,16 +486,16 @@ impl Settings {
         let colors = cx.theme().colors.clone();
         let code = &self.connections.machines.this_computer;
         let line = if code.is_empty() {
-            "onde o app está aberto".to_string()
+            say("machines.page.appHere")
         } else {
-            format!("onde o app está aberto · código {code}")
+            say_with("machines.page.appHereCode", &[("code", &code)])
         };
         div()
             .debug_selector(|| "machine-page-this-mac".into())
             .flex()
             .flex_col()
             .gap(px(16.0))
-            .child(self.page_title("Este Mac".into(), Vec::new(), line, None, cx))
+            .child(self.page_title(say("machines.common.thisMac"), Vec::new(), line, None, cx))
             .child(self.screen_only_card(cx))
             .child(self.health_section(super::machine_health::THIS_MAC, cx))
             .child(
@@ -486,10 +503,7 @@ impl Settings {
                     .text_size(px(12.5))
                     .line_height(px(19.0))
                     .text_color(colors.muted_foreground)
-                    .child(
-                        "Os agentes deste Mac ficam em Provedores. Para rodar tarefas em outro \
-                         computador, adicione um servidor ou cole o link de outro DCC.",
-                    ),
+                    .child(say("machines.page.thisMacHint")),
             )
             .into_any_element()
     }
@@ -501,9 +515,9 @@ impl Settings {
         };
         let reach = machines.reach.get(id);
         let (state, variant) = match reach {
-            Some(Reach::Online(_)) => ("Conectada", BadgeVariant::Success),
-            Some(Reach::Offline) => ("Fora do ar", BadgeVariant::Outline),
-            _ => ("Conferindo…", BadgeVariant::Outline),
+            Some(Reach::Online(_)) => (say("machines.page.connected"), BadgeVariant::Success),
+            Some(Reach::Offline) => (say("machines.page.offlineBadge"), BadgeVariant::Outline),
+            _ => (say("machines.common.checking"), BadgeVariant::Outline),
         };
         let up = match machines.health.read.get(id) {
             Some(super::machine_health::HealthRead::Read(health)) => {
@@ -514,15 +528,20 @@ impl Settings {
             _ => String::new(),
         };
         let line = match reach {
-            Some(Reach::Online(card)) => {
-                format!("{} · código {}{up}", card.label(), machine.fingerprint)
-            }
-            _ => format!("código {}", machine.fingerprint),
+            Some(Reach::Online(card)) => say_with(
+                "machines.page.labelCode",
+                &[
+                    ("label", &card.label()),
+                    ("code", &machine.fingerprint),
+                    ("up", &up),
+                ],
+            ),
+            _ => say_with("machines.page.code", &[("code", &machine.fingerprint)]),
         };
         let health = matches!(reach, Some(Reach::Online(_))).then(|| self.health_section(id, cx));
         let mut badges = vec![
             Badge::new(state, variant),
-            Badge::new("pelo relay · cifrado", BadgeVariant::Outline),
+            Badge::new(say("machines.page.relayBadge"), BadgeVariant::Outline),
         ];
         if self.ssh_address(id).is_some() {
             badges.push(Badge::new("SSH", BadgeVariant::Outline));
@@ -539,7 +558,7 @@ impl Settings {
                 .on_click(
                     cx.listener(move |settings, _, _, cx| settings.remove_machine(id.clone(), cx)),
                 )
-                .child("Remover só deste Mac")
+                .child(say("machines.page.removeHere"))
         };
         div()
             .debug_selector({
@@ -602,17 +621,15 @@ impl Settings {
                     .filter(|step| step.running())
                     .count();
                 let mut line = format!(
-                    "{} {} · {ready} {}",
-                    installed.len(),
-                    if installed.len() == 1 {
-                        "agente"
-                    } else {
-                        "agentes"
-                    },
-                    if ready == 1 { "pronto" } else { "prontos" }
+                    "{} · {}",
+                    counted("machines.page.agent", installed.len()),
+                    counted("machines.page.ready", ready)
                 );
                 if installing > 0 {
-                    line.push_str(&format!(" · {installing} instalando"));
+                    line.push_str(&say_with(
+                        "machines.page.installing",
+                        &[("installing", &installing)],
+                    ));
                 }
                 let marks = installed
                     .iter()
@@ -631,20 +648,17 @@ impl Settings {
             }
             Some(Agents::Failed(error)) => (
                 Vec::new(),
-                format!("Não foi possível ler os agentes: {error}"),
+                say_with("machines.page.agentsFailedWhy", &[("error", &error)]),
             ),
             Some(Agents::Reading) => (
                 vec![spinner("machine-agents-reading", 14.0).into_any_element()],
-                "Lendo os agentes da máquina…".into(),
+                say("machines.page.agentsReading"),
             ),
-            None if online => (Vec::new(), "Os agentes ainda não foram lidos.".into()),
+            None if online => (Vec::new(), say("machines.page.agentsUnread")),
             None if !matches!(reach, Some(Reach::Offline)) => {
-                (Vec::new(), "Conferindo se a máquina responde…".into())
+                (Vec::new(), say("machines.page.asking"))
             }
-            None => (
-                Vec::new(),
-                "A máquina não está respondendo: os agentes aparecem quando ela voltar.".into(),
-            ),
+            None => (Vec::new(), say("machines.page.notAnswering")),
         };
         let reading = read == Some(&Agents::Reading);
         let again = {
@@ -657,7 +671,7 @@ impl Settings {
                 .on_click(cx.listener(move |settings, _, _, cx| {
                     settings.load_machine_agents(id.clone(), cx)
                 }))
-                .child("Conferir de novo")
+                .child(say("machines.page.checkAgain"))
         };
         let in_providers = {
             let id = id.to_string();
@@ -670,7 +684,7 @@ impl Settings {
                         id.clone(),
                     ))
                 }))
-                .child("Abrir em Provedores")
+                .child(say("machines.page.openProviders"))
         };
         card(cx)
             .debug_selector(|| "machine-agents".into())
@@ -689,7 +703,7 @@ impl Settings {
                                 div()
                                     .text_size(px(13.0))
                                     .font_weight(FontWeight::MEDIUM)
-                                    .child("Agentes"),
+                                    .child(say("machines.page.agents")),
                             )
                             .child(
                                 div()

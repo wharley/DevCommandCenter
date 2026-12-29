@@ -4,6 +4,7 @@
 //! person reads and answers it; a link it prints opens in this computer's
 //! browser. When it ends or the dialog closes, the agents are read again.
 
+use crate::i18n::{say, say_with};
 use gpui::{
     AnyElement, AppContext, Context, Entity, SharedString, Subscription, Window, prelude::*,
 };
@@ -53,9 +54,9 @@ impl Settings {
     ) -> Option<AnyElement> {
         let setup = offered(agent)?;
         let label = match (setup, &agent.state) {
-            (Setup::SignIn, _) => "Entrar",
-            (Setup::Install, AgentState::Problem(_)) => "Reinstalar",
-            (Setup::Install, _) => "Instalar",
+            (Setup::SignIn, _) => say("machines.common.signIn"),
+            (Setup::Install, AgentState::Problem(_)) => say("machines.setup.reinstall"),
+            (Setup::Install, _) => say("machines.common.install"),
         };
         let busy = self.connections.machines.setup.is_some();
         let (machine_id, agent) = (machine_id.to_string(), agent.clone());
@@ -102,14 +103,14 @@ impl Settings {
             return;
         };
         let verb = match setup {
-            Setup::Install => "Instalar",
-            Setup::SignIn => "Entrar no",
+            Setup::Install => say("machines.common.install"),
+            Setup::SignIn => say("machines.setup.signInTo"),
         };
         self.run_on_machine(
             machine_id,
             &agent.id,
             &agent.label,
-            verb,
+            &verb,
             command,
             window,
             cx,
@@ -150,13 +151,7 @@ impl Settings {
             _ => String::new(),
         };
         if home.is_empty() {
-            Toaster::error(
-                format!(
-                    "O DCC de {machine} é anterior à 0.3.26 e não instala agentes pelo app. \
-                     Atualize o DCC lá e tente de novo."
-                ),
-                cx,
-            );
+            Toaster::error(say_with("machines.setup.old", &[("machine", &machine)]), cx);
             return;
         }
         // A shell of its own each time: one left from before is not reused.
@@ -167,7 +162,14 @@ impl Settings {
             uuid::Uuid::new_v4().simple()
         );
         let api = api.on_machine(machine_id);
-        let title = format!("{verb} {agent_label} em {machine}");
+        let title = say_with(
+            "machines.setup.title",
+            &[
+                ("verb", &verb),
+                ("agentLabel", &agent_label),
+                ("machine", &machine),
+            ],
+        );
         let detail = Some(SharedString::from(format!("· {command}")));
         let line = machine_line(command);
         let provider = agent_id.to_string();

@@ -3,6 +3,7 @@
 //! in `/api/v1/machine/prepare`, and the words of its row in "Preparar a
 //! VPS". A machine whose DCC says nothing of it shows no row.
 
+use crate::i18n::{heard, say, say_with};
 use serde::Deserialize;
 
 use super::machines::Machine;
@@ -24,26 +25,26 @@ impl AudioStep {
     }
 
     /// The row's title and what is under it.
-    pub fn words(&self, machine: &str) -> (&'static str, String) {
+    pub fn words(&self, machine: &str) -> (String, String) {
         match self {
-            AudioStep::Missing => ("Entender áudio anexado", "Falta instalar · 600 MB".into()),
+            AudioStep::Missing => (say("machines.audio.title"), say("machines.audio.missing")),
             AudioStep::Waiting => (
-                "Instalando a transcrição de áudio",
-                "Na fila, depois dos agentes".into(),
+                say("machines.audio.installing"),
+                say("machines.common.queued"),
             ),
             AudioStep::Installing { percent: 100.. } => (
-                "Instalando a transcrição de áudio",
-                "Testando na máquina".into(),
+                say("machines.audio.installing"),
+                say("machines.common.testing"),
             ),
             AudioStep::Installing { percent } => (
-                "Instalando a transcrição de áudio",
-                format!("Baixando 600 MB · {percent}%"),
+                say("machines.audio.installing"),
+                say_with("machines.audio.downloading", &[("percent", &percent)]),
             ),
             AudioStep::Installed => (
-                "Entende áudio anexado",
-                format!("WhatsApp e gravações · transcreve na própria {machine}"),
+                say("machines.audio.ready"),
+                say_with("machines.audio.readyHint", &[("machine", &machine)]),
             ),
-            AudioStep::Failed { message } => ("O áudio não instalou", message.clone()),
+            AudioStep::Failed { message } => (say("machines.audio.failed"), heard(message)),
         }
     }
 }
@@ -63,7 +64,10 @@ mod tests {
         let words = |step: AudioStep| step.words("VPS");
         assert_eq!(
             words(AudioStep::Missing),
-            ("Entender áudio anexado", "Falta instalar · 600 MB".into())
+            (
+                "Entender áudio anexado".to_string(),
+                "Falta instalar · 600 MB".into()
+            )
         );
         assert_eq!(
             words(AudioStep::Installing { percent: 42 }).1,
@@ -76,7 +80,7 @@ mod tests {
         assert_eq!(
             words(AudioStep::Installed),
             (
-                "Entende áudio anexado",
+                "Entende áudio anexado".to_string(),
                 "WhatsApp e gravações · transcreve na própria VPS".into()
             )
         );

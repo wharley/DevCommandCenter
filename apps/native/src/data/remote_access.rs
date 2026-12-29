@@ -4,6 +4,7 @@
 //! approval. All local: the relay never forwards `/api/v1/remote/`.
 //! Blocking: call it off the UI thread.
 
+use crate::i18n::say;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -104,7 +105,7 @@ pub fn audit_time(value: &str) -> String {
         || value.to_string(),
         |at| {
             at.with_timezone(&chrono::Local)
-                .format("%d/%m/%Y, %H:%M:%S")
+                .format(&format!("{}, %H:%M:%S", day()))
                 .to_string()
         },
     )
@@ -120,62 +121,43 @@ pub fn relative(value: Option<&str>, now: chrono::DateTime<chrono::Utc>) -> Stri
     };
     let seconds = (now - at).num_seconds();
     match seconds {
-        ..60 => "agora".into(),
+        ..60 => say("machines.audit.now"),
         60..3600 => format!("{} min", seconds / 60),
         3600..86_400 => format!("{}h", seconds / 3600),
         _ if seconds / 86_400 < 30 => format!("{}d", seconds / 86_400),
-        _ => at
-            .with_timezone(&chrono::Local)
-            .format("%d/%m/%Y")
-            .to_string(),
+        _ => at.with_timezone(&chrono::Local).format(day()).to_string(),
+    }
+}
+
+/// The day as the app's language writes it.
+fn day() -> &'static str {
+    match crate::i18n::spoken() {
+        crate::i18n::Locale::PtBr => "%d/%m/%Y",
+        crate::i18n::Locale::En => "%b %-d, %Y",
     }
 }
 
 /// `describeEvent`: the label and its tone (green, amber, red, quiet).
-pub fn event_label(event: &str) -> (&str, &'static str, Tone) {
+pub fn event_label(event: &str) -> (String, &'static str, Tone) {
     match event {
-        "pair" => ("Pareamento concluído", "circle-check", Tone::Success),
-        "revoke" => ("Dispositivo revogado", "circle-x", Tone::Warn),
+        "pair" => (say("machines.audit.paired"), "circle-check", Tone::Success),
+        "revoke" => (say("machines.audit.revoked"), "circle-x", Tone::Warn),
         // The retired LAN pairing wrote these; older logs still have them.
-        "pin_failure" => ("PIN incorreto", "triangle-alert", Tone::Warn),
-        "pin_locked" => (
-            "Nonce travado por brute-force",
-            "triangle-alert",
-            Tone::Danger,
-        ),
-        "relay_offer" => ("QR do relay gerado", "circle-check", Tone::Quiet),
-        "relay_offer_invalid" => (
-            "Código do relay inválido, expirado ou já usado",
-            "triangle-alert",
-            Tone::Warn,
-        ),
-        "relay_pair_denied" => ("Pareamento pelo relay recusado", "circle-x", Tone::Warn),
-        "legacy_device_retired" => (
-            "Pareamento antigo pela rede local desativado",
-            "circle-x",
-            Tone::Quiet,
-        ),
+        "pin_failure" => (say("machines.audit.badPin"), "triangle-alert", Tone::Warn),
+        "pin_locked" => (say("machines.audit.locked"), "triangle-alert", Tone::Danger),
+        "relay_offer" => (say("machines.audit.qr"), "circle-check", Tone::Quiet),
+        "relay_offer_invalid" => (say("machines.audit.badOffer"), "triangle-alert", Tone::Warn),
+        "relay_pair_denied" => (say("machines.audit.denied"), "circle-x", Tone::Warn),
+        "legacy_device_retired" => (say("machines.audit.legacy"), "circle-x", Tone::Quiet),
         "relay_refused" => (
-            "Aparelho não pareado tentou conectar pelo relay",
+            say("machines.audit.stranger"),
             "triangle-alert",
             Tone::Danger,
         ),
-        "push_token_set" => (
-            "Notificações ligadas no aparelho",
-            "circle-check",
-            Tone::Quiet,
-        ),
-        "push_token_cleared" => (
-            "Notificações desligadas no aparelho",
-            "circle-x",
-            Tone::Quiet,
-        ),
-        "push_token_forgotten" => (
-            "App removido do aparelho: notificações paradas",
-            "circle-x",
-            Tone::Quiet,
-        ),
-        other => (other, "circle-check", Tone::Quiet),
+        "push_token_set" => (say("machines.audit.pushOn"), "circle-check", Tone::Quiet),
+        "push_token_cleared" => (say("machines.audit.pushOff"), "circle-x", Tone::Quiet),
+        "push_token_forgotten" => (say("machines.audit.appGone"), "circle-x", Tone::Quiet),
+        other => (other.to_string(), "circle-check", Tone::Quiet),
     }
 }
 

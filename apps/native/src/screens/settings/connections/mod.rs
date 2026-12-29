@@ -32,6 +32,7 @@ mod servers;
 mod servers_view;
 mod view;
 
+use crate::i18n::{say, say_with};
 use std::time::{Duration, Instant};
 
 use gpui::{AppContext, Context, Entity, Subscription, Task, Window};
@@ -83,7 +84,7 @@ pub(super) struct Connections {
 fn message(error: ApiError, fallback: &str) -> String {
     match error {
         ApiError::Failed(message) if !message.trim().is_empty() => message,
-        ApiError::DesktopClosed => "o desktop não está aberto".into(),
+        ApiError::DesktopClosed => say("machines.relay.desktopClosed"),
         _ => fallback.into(),
     }
 }
@@ -109,7 +110,7 @@ impl Connections {
         });
         let machine_link = cx.new(|cx| TextInput::new(window, cx).with_placeholder("dcc://pair#…"));
         let ssh_field =
-            cx.new(|cx| TextInput::new(window, cx).with_placeholder("usuário@endereço"));
+            cx.new(|cx| TextInput::new(window, cx).with_placeholder(say("machines.route.example")));
         let servers = servers::Servers::new(window, cx);
         Self {
             machines: machines::Machines::default(),
@@ -212,7 +213,7 @@ impl Settings {
                 match read {
                     Ok(phones) => settings.connections.phones = phones,
                     Err(error) => {
-                        Toaster::error(message(error, "Falha ao carregar dispositivos"), cx)
+                        Toaster::error(message(error, &say("machines.relay.devicesFailed")), cx)
                     }
                 }
                 cx.notify();
@@ -284,8 +285,13 @@ impl Settings {
             let _ = this.update(cx, |settings, cx| {
                 settings.connections.revoking = None;
                 match done {
-                    Ok(_) => Toaster::success(format!("{} desvinculado", device.device_name), cx),
-                    Err(error) => Toaster::error(message(error, "Falha ao revogar"), cx),
+                    Ok(_) => Toaster::success(
+                        say_with("machines.relay.unlinked", &[("name", &device.device_name)]),
+                        cx,
+                    ),
+                    Err(error) => {
+                        Toaster::error(message(error, &say("machines.relay.revokeFailed")), cx)
+                    }
                 }
                 settings.load_devices(cx);
             });
@@ -325,15 +331,17 @@ impl Settings {
                     Ok(status) => {
                         Toaster::success(
                             if status.relay_url.is_some() {
-                                "Relay salvo"
+                                say("machines.relay.saved")
                             } else {
-                                "Acesso pelo relay desligado"
+                                say("machines.relay.off")
                             },
                             cx,
                         );
                         settings.connections.relay = Some(status);
                     }
-                    Err(error) => Toaster::error(message(error, "Falha ao salvar o relay"), cx),
+                    Err(error) => {
+                        Toaster::error(message(error, &say("machines.relay.saveFailed")), cx)
+                    }
                 }
                 cx.notify();
             });
@@ -375,7 +383,9 @@ impl Settings {
                         let ends = deadline(&offer.expires_at);
                         pairing.offer = Some((offer, ends));
                     }
-                    Err(error) => Toaster::error(message(error, "Falha ao gerar o QR"), cx),
+                    Err(error) => {
+                        Toaster::error(message(error, &say("machines.relay.qrFailed")), cx)
+                    }
                 }
                 cx.notify();
             });
@@ -404,13 +414,18 @@ impl Settings {
                 .await;
             let _ = this.update(cx, |settings, cx| {
                 match delivered {
-                    Ok(false) => Toaster::warning("O celular desistiu ou o pedido expirou", cx),
+                    Ok(false) => Toaster::warning(say("machines.relay.gone"), cx),
                     Ok(true) if approve => {
-                        Toaster::success(format!("{} pareado", current.device_name), cx);
+                        Toaster::success(
+                            say_with("machines.relay.paired", &[("name", &current.device_name)]),
+                            cx,
+                        );
                         settings.load_devices(cx);
                     }
                     Ok(true) => {}
-                    Err(error) => Toaster::error(message(error, "Falha ao responder"), cx),
+                    Err(error) => {
+                        Toaster::error(message(error, &say("machines.relay.answerFailed")), cx)
+                    }
                 }
                 let connections = &mut settings.connections;
                 connections.approvals.retain(|item| item.id != current.id);
@@ -448,7 +463,9 @@ impl Settings {
                 audit.1 = false;
                 match read {
                     Ok(entries) => audit.0 = entries,
-                    Err(error) => Toaster::error(message(error, "Falha ao carregar log"), cx),
+                    Err(error) => {
+                        Toaster::error(message(error, &say("machines.relay.auditFailed")), cx)
+                    }
                 }
                 cx.notify();
             });

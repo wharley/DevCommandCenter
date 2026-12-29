@@ -3,6 +3,7 @@
 //! its foot, and the steps card in each of its ends — the key to confirm,
 //! running, failed ("Nada foi mudado"), installed but not paired, ready.
 
+use crate::i18n::{heard, say, say_with};
 use gpui::{AnyElement, Context, FontWeight, Hsla, SharedString, div, prelude::*, px};
 
 use super::super::Settings;
@@ -14,17 +15,15 @@ use crate::ui::{Button, ButtonSize, ButtonVariant, Icon, Switch, spinner};
 
 /// The steps in the order they run, with what the card calls them.
 const STEPS: [(&str, &str); 6] = [
-    ("connect", "Conectando"),
-    ("probe", "Conferindo a máquina"),
-    ("user", "Preparando o acesso"),
-    ("engine", "Baixando o DCC"),
-    ("service", "Ligando o serviço"),
-    ("pair", "Pareando com este Mac"),
+    ("connect", "machines.server.stepConnect"),
+    ("probe", "machines.server.stepProbe"),
+    ("user", "machines.server.stepUser"),
+    ("engine", "machines.server.stepEngine"),
+    ("service", "machines.server.stepService"),
+    ("pair", "machines.server.stepPair"),
 ];
 
-const REQUIREMENTS: &str = "Precisa: Linux (Ubuntu 22.04+, Debian 12+) ou macOS, x86_64 ou arm64, \
-     2 GB de memória e 8 GB livres. Root funciona: o DCC cria um usuário próprio e nada roda como \
-     root.";
+const REQUIREMENTS: &str = "machines.server.needs";
 
 /// How a step row reads.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -35,11 +34,11 @@ enum Mark {
     Waiting,
 }
 
-fn label(step: &str) -> &'static str {
-    STEPS
+fn label(step: &str) -> String {
+    say(STEPS
         .iter()
         .find(|(id, _)| *id == step)
-        .map_or("Passo", |(_, label)| label)
+        .map_or("machines.server.step", |(_, label)| label))
 }
 
 /// The rows a job shows: "Conectando" done, its steps, then the ones still
@@ -70,7 +69,7 @@ fn rows(job: &ServerJob) -> Vec<(String, Mark, Option<String>, Option<u64>)> {
     out
 }
 
-fn field_label(text: &'static str, muted: Hsla) -> AnyElement {
+fn field_label(text: String, muted: Hsla) -> AnyElement {
     div()
         .text_size(px(12.0))
         .font_weight(FontWeight::MEDIUM)
@@ -126,7 +125,7 @@ impl Settings {
                         .pb(px(2.0))
                         .text_size(px(11.0))
                         .text_color(colors.muted_foreground)
-                        .child("Do seu ~/.ssh/config"),
+                        .child(say("machines.server.fromConfig")),
                 )
                 .children(suggestions.into_iter().map(|host| {
                     let shown = format!("{}@{}", host.user, host.host);
@@ -158,7 +157,7 @@ impl Settings {
             div()
                 .text_size(px(12.0))
                 .text_color(colors.muted_foreground)
-                .child("Com a chave do seu ~/.ssh ou do agente SSH deste Mac.")
+                .child(say("machines.server.withKey"))
                 .into_any_element()
         } else {
             self.input_box(servers.password.clone().into_any_element(), cx)
@@ -176,12 +175,9 @@ impl Settings {
                 .text_color(StateTone::Failed.text(cx.theme()))
                 .child(Icon::new("circle-alert").size(14.0))
                 .child(div().flex_1().min_w_0().child(if penalty {
-                    format!(
-                        "{error}. Se a senha foi errada várias vezes, o servidor bloqueia este Mac \
-                         por alguns minutos."
-                    )
+                    say_with("machines.server.lockedOut", &[("error", &error)])
                 } else {
-                    error
+                    heard(&error)
                 }))
         });
         card(cx)
@@ -196,17 +192,14 @@ impl Settings {
                         div()
                             .text_size(px(15.0))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("Adicionar servidor"),
+                            .child(say("machines.server.add")),
                     )
                     .child(
                         div()
                             .mt(px(4.0))
                             .text_size(px(12.0))
                             .text_color(colors.muted_foreground)
-                            .child(
-                                "Um Linux ou Mac seu. O DCC instala lá, como serviço, e as tarefas \
-                                 passam a rodar nele.",
-                            ),
+                            .child(say("machines.server.hint")),
                     ),
             )
             .child(
@@ -214,7 +207,10 @@ impl Settings {
                     .flex()
                     .flex_col()
                     .gap(px(6.0))
-                    .child(field_label("Endereço", colors.muted_foreground))
+                    .child(field_label(
+                        say("machines.server.address"),
+                        colors.muted_foreground,
+                    ))
                     .child(div().flex().gap(px(8.0)).child(address).child(port))
                     .children(hosts),
             )
@@ -228,7 +224,10 @@ impl Settings {
                             .flex()
                             .flex_col()
                             .gap(px(6.0))
-                            .child(field_label("Usuário", colors.muted_foreground))
+                            .child(field_label(
+                                say("machines.server.user"),
+                                colors.muted_foreground,
+                            ))
                             .child(self.input_box(servers.user.clone().into_any_element(), cx)),
                     )
                     .child(
@@ -237,7 +236,10 @@ impl Settings {
                             .flex()
                             .flex_col()
                             .gap(px(6.0))
-                            .child(field_label("Nome (opcional)", colors.muted_foreground))
+                            .child(field_label(
+                                say("machines.server.name"),
+                                colors.muted_foreground,
+                            ))
                             .child(self.input_box(servers.name.clone().into_any_element(), cx)),
                     ),
             )
@@ -251,7 +253,10 @@ impl Settings {
                             .flex()
                             .items_center()
                             .justify_between()
-                            .child(field_label("Senha", colors.muted_foreground))
+                            .child(field_label(
+                                say("machines.server.password"),
+                                colors.muted_foreground,
+                            ))
                             .child(
                                 div()
                                     .flex()
@@ -259,7 +264,7 @@ impl Settings {
                                     .gap(px(6.0))
                                     .text_size(px(12.0))
                                     .text_color(colors.muted_foreground)
-                                    .child("usar minha chave SSH")
+                                    .child(say("machines.server.useKey"))
                                     .child(Switch::new("server-use-key", use_key).on_toggle(
                                         move |on, _, cx| {
                                             let _ = entity.update(cx, |settings, cx| {
@@ -279,10 +284,7 @@ impl Settings {
                             .text_size(px(11.0))
                             .text_color(colors.muted_foreground)
                             .child(Icon::new("lock-keyhole").size(12.0))
-                            .child(
-                                "Usada uma vez para pôr uma chave própria do DCC lá. A senha não \
-                                 fica guardada.",
-                            ),
+                            .child(say("machines.server.passwordHint")),
                     ),
             )
             .children(error)
@@ -297,7 +299,7 @@ impl Settings {
                             .text_size(12.0)
                             .disabled(!ready)
                             .on_click(cx.listener(|settings, _, _, cx| settings.connect_server(cx)))
-                            .child("Conectar"),
+                            .child(say("machines.server.connect")),
                     )
                     .child(
                         Button::new("server-cancel")
@@ -305,7 +307,7 @@ impl Settings {
                             .size(ButtonSize::Sm)
                             .text_size(12.0)
                             .on_click(cx.listener(|settings, _, _, cx| settings.close_server(cx)))
-                            .child("Cancelar"),
+                            .child(say("machines.common.cancel")),
                     ),
             )
             .child(
@@ -316,7 +318,7 @@ impl Settings {
                     .text_size(px(11.0))
                     .line_height(px(17.0))
                     .text_color(colors.muted_foreground)
-                    .child(REQUIREMENTS),
+                    .child(say(REQUIREMENTS)),
             )
             .into_any_element()
     }
@@ -375,6 +377,7 @@ impl Settings {
                             .child(label(step)),
                     )
                     .children(detail.map(|detail| {
+                        let detail = heard(&detail);
                         div()
                             .mt(px(2.0))
                             .text_size(px(12.0))
@@ -436,7 +439,7 @@ impl Settings {
                         .size(ButtonSize::Sm)
                         .text_size(12.0)
                         .on_click(cx.listener(|settings, _, _, cx| settings.stop_server_job(cx)))
-                        .child("Parar"),
+                        .child(say("machines.common.stop")),
                 )
             })
             .into_any_element()
@@ -452,20 +455,22 @@ impl Settings {
                 before,
                 fingerprint,
             } => (
-                format!("A chave de {name} mudou"),
-                "Normal se você reinstalou o sistema pelo painel. Se não reinstalou, não confie.",
+                say_with("machines.server.keyChanged", &[("name", &name)]),
+                say("machines.server.keyChangedHint"),
                 vec![
-                    format!("antes · {before}"),
-                    format!("agora · {} · {fingerprint}", kind_label(kind)),
+                    say_with("machines.server.keyBefore", &[("before", &before)]),
+                    say_with(
+                        "machines.server.keyNow",
+                        &[("kind", &kind_label(kind)), ("fingerprint", &fingerprint)],
+                    ),
                 ],
-                "Confiar na nova",
+                say("machines.server.trustNew"),
             ),
             HostTrust::Unknown { kind, fingerprint } => (
-                format!("É esta a máquina {}?", check.host),
-                "É a primeira vez que este Mac fala com ela. Confira a impressão digital no painel \
-                 do provedor, se puder.",
+                say_with("machines.server.keyAsk", &[("host", &check.host)]),
+                say("machines.server.keyAskHint"),
                 vec![format!("{} · {fingerprint}", kind_label(kind))],
-                "Confiar",
+                say("machines.server.trust"),
             ),
             HostTrust::Known => return div().into_any_element(),
         };
@@ -520,7 +525,7 @@ impl Settings {
                             .size(ButtonSize::Sm)
                             .text_size(12.0)
                             .on_click(cx.listener(|settings, _, _, cx| settings.retry_server(cx)))
-                            .child("Cancelar"),
+                            .child(say("machines.common.cancel")),
                     )
                     .child(
                         Button::new("server-key-trust")
@@ -556,23 +561,33 @@ impl Settings {
         let mut foot: Vec<AnyElement> = Vec::new();
         match adding {
             Some(Adding::Checking) | Some(Adding::Starting) => {
-                head = self.steps_head(format!("Adicionando {name}"), typed, false, cx);
+                head = self.steps_head(
+                    say_with("machines.server.adding", &[("name", &name)]),
+                    typed,
+                    false,
+                    cx,
+                );
                 body.push(self.step_row("connect", Mark::Running, None, None, cx));
             }
             Some(Adding::Confirm(check)) => {
                 let address = format!("{}@{}", check.user, check.host);
-                head = self.steps_head(format!("Adicionando {name}"), address, false, cx);
+                head = self.steps_head(
+                    say_with("machines.server.adding", &[("name", &name)]),
+                    address,
+                    false,
+                    cx,
+                );
                 body.push(self.step_row("connect", Mark::Running, None, None, cx));
                 body.push(self.confirm_key(&check, cx));
             }
             Some(Adding::Job(job)) => {
                 let state = job.outcome.state.as_str();
                 let title = match state {
-                    "ready" => format!("{} está pronta", job.name),
-                    "installed" => format!("{} está pronta, mas não conectou", job.name),
-                    "failed" => format!("Não deu para adicionar {}", job.name),
-                    "stopped" => format!("Parou de adicionar {}", job.name),
-                    _ => format!("Adicionando {}", job.name),
+                    "ready" => say_with("machines.server.ready", &[("name", &job.name)]),
+                    "installed" => say_with("machines.server.installed", &[("name", &job.name)]),
+                    "failed" => say_with("machines.server.failed", &[("name", &job.name)]),
+                    "stopped" => say_with("machines.server.stopped", &[("name", &job.name)]),
+                    _ => say_with("machines.server.adding", &[("name", &job.name)]),
                 };
                 head = self.steps_head(title, job.address.clone(), job.running(), cx);
                 for (step, mark, detail, seconds) in rows(&job) {
@@ -587,11 +602,11 @@ impl Settings {
                         .ml(px(24.0))
                         .text_size(px(12.0))
                         .line_height(px(17.0))
-                        .child(problem.what.clone())
+                        .child(heard(&problem.what))
                         .child(
                             div()
                                 .text_color(colors.muted_foreground)
-                                .child(format!("Como resolver: {}", problem.fix)),
+                                .child(say_with("machines.server.fix", &[("fix", &problem.fix)])),
                         )
                         .into_any_element()
                 }));
@@ -605,7 +620,7 @@ impl Settings {
                             .text_size(px(12.0))
                             .text_color(StateTone::Done.text(cx.theme()))
                             .child(Icon::new("circle-check").size(14.0))
-                            .child("Nada foi mudado na máquina.")
+                            .child(say("machines.server.unchanged"))
                             .into_any_element(),
                     );
                 }
@@ -616,10 +631,7 @@ impl Settings {
                             .text_size(px(12.0))
                             .line_height(px(18.0))
                             .text_color(colors.muted_foreground)
-                            .child(
-                                "O DCC já roda lá. Só a conexão com este Mac falhou. Tentar de novo \
-                                 não instala de novo.",
-                            )
+                            .child(say("machines.server.installedHint"))
                             .into_any_element(),
                     );
                 }
@@ -642,22 +654,26 @@ impl Settings {
     }
 
     fn steps_foot(&self, job: &ServerJob, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let button = |id: &'static str, text: &'static str, variant: ButtonVariant| {
+        let button = |id: &'static str, text: String, variant: ButtonVariant| {
             Button::new(id)
                 .variant(variant)
                 .size(ButtonSize::Sm)
                 .text_size(12.0)
                 .child(text)
         };
-        let close = button("server-close", "Fechar", ButtonVariant::Ghost)
-            .on_click(cx.listener(|settings, _, _, cx| settings.close_server(cx)))
-            .into_any_element();
+        let close = button(
+            "server-close",
+            say("machines.common.close"),
+            ButtonVariant::Ghost,
+        )
+        .on_click(cx.listener(|settings, _, _, cx| settings.close_server(cx)))
+        .into_any_element();
         match job.outcome.state.as_str() {
             "ready" => vec![
                 close,
                 button(
                     "server-add-another",
-                    "Adicionar outro",
+                    say("machines.server.another"),
                     ButtonVariant::Outline,
                 )
                 .on_click(cx.listener(|settings, _, _, cx| settings.open_add_server(true, cx)))
@@ -667,20 +683,28 @@ impl Settings {
                 close,
                 button(
                     "server-pair-again",
-                    "Conectar de novo",
+                    say("machines.server.pairAgain"),
                     ButtonVariant::Default,
                 )
                 .on_click(cx.listener(|settings, _, _, cx| settings.pair_server_again(cx)))
                 .into_any_element(),
             ],
             "failed" | "stopped" => vec![
-                button("server-copy", "Copiar detalhes", ButtonVariant::Ghost)
-                    .on_click(cx.listener(|settings, _, _, cx| settings.copy_server_details(cx)))
-                    .into_any_element(),
+                button(
+                    "server-copy",
+                    say("machines.server.copy"),
+                    ButtonVariant::Ghost,
+                )
+                .on_click(cx.listener(|settings, _, _, cx| settings.copy_server_details(cx)))
+                .into_any_element(),
                 close,
-                button("server-retry", "Tentar de novo", ButtonVariant::Default)
-                    .on_click(cx.listener(|settings, _, _, cx| settings.retry_server(cx)))
-                    .into_any_element(),
+                button(
+                    "server-retry",
+                    say("machines.common.retry"),
+                    ButtonVariant::Default,
+                )
+                .on_click(cx.listener(|settings, _, _, cx| settings.retry_server(cx)))
+                .into_any_element(),
             ],
             _ => Vec::new(),
         }

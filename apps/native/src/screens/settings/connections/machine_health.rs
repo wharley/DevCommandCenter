@@ -3,6 +3,7 @@
 //! open, the others every 20 s for the list's "memória 41%"; "Parar" stops a
 //! task's turn and ends its processes there.
 
+use crate::i18n::{heard, say_with};
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
@@ -115,7 +116,7 @@ impl Settings {
                 health.asking.remove(&key);
                 let read = match read {
                     Ok(read) => HealthRead::Read(read),
-                    Err(error) => HealthRead::Failed(error.to_string()),
+                    Err(error) => HealthRead::Failed(heard(&error.to_string())),
                 };
                 if health.read.get(&key) != Some(&read) {
                     health.read.insert(key, read);
@@ -152,8 +153,11 @@ impl Settings {
             let _ = this.update(cx, |settings, cx| {
                 settings.connections.machines.health.stopping = None;
                 match done {
-                    Ok(_) => Toaster::success(format!("{title} parada"), cx),
-                    Err(error) => Toaster::error(error.to_string(), cx),
+                    Ok(_) => Toaster::success(
+                        say_with("machines.health.stopped", &[("title", &title)]),
+                        cx,
+                    ),
+                    Err(error) => Toaster::error(heard(&error.to_string()), cx),
                 }
                 settings.load_health(key, cx);
                 cx.notify();

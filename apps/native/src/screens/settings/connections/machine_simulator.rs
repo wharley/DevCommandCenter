@@ -3,6 +3,7 @@
 //! (the card's "Permitir" turns it on); without Xcode there is none to
 //! lend. Only on a Mac.
 
+use crate::i18n::{heard, say};
 use std::collections::HashMap;
 
 use gpui::{AnyElement, Context, FontWeight, div, prelude::*, px};
@@ -77,7 +78,7 @@ impl Settings {
                 .await;
             let _ = this.update(cx, |settings, cx| {
                 let now = saved.unwrap_or_else(|error| {
-                    Toaster::error(error.to_string(), cx);
+                    Toaster::error(heard(&error.to_string()), cx);
                     before
                 });
                 let simulators = &mut settings.connections.machines.simulators;
@@ -93,17 +94,11 @@ impl Settings {
         let state = *self.connections.machines.simulators.read.get(id)?;
         let colors = cx.theme().colors.clone();
         let (body, color) = if !state.simulators {
-            ("Falta o Xcode neste Mac.", colors.warning_foreground)
+            (say("machines.simulator.noXcode"), colors.warning_foreground)
         } else if state.allowed {
-            (
-                "Os agentes desta máquina veem e tocam no simulador, com este Mac ligado.",
-                colors.muted_foreground,
-            )
+            (say("machines.simulator.allowed"), colors.muted_foreground)
         } else {
-            (
-                "Os agentes desta máquina pedem antes de usar.",
-                colors.muted_foreground,
-            )
+            (say("machines.simulator.asks"), colors.muted_foreground)
         };
         let action = if state.simulators {
             let (entity, id) = (cx.entity().downgrade(), id.to_string());
@@ -119,7 +114,7 @@ impl Settings {
                 .variant(ButtonVariant::Outline)
                 .size(ButtonSize::Sm)
                 .on_click(|_, _, cx| cx.open_url(XCODE))
-                .child("Como instalar")
+                .child(say("machines.simulator.howTo"))
                 .into_any_element()
         };
         Some(
@@ -139,7 +134,7 @@ impl Settings {
                             div()
                                 .text_size(px(13.0))
                                 .font_weight(FontWeight::MEDIUM)
-                                .child("Simulador deste Mac"),
+                                .child(say("machines.simulator.title")),
                         )
                         .child(div().text_size(px(12.0)).text_color(color).child(body)),
                 )

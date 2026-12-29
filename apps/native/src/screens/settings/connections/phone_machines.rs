@@ -3,6 +3,7 @@
 //! reaches by itself, and the phones revoked here that a machine out of
 //! reach has not been told about.
 
+use crate::i18n::{say, say_with};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
@@ -20,20 +21,20 @@ fn listed(names: &[String]) -> String {
     match names {
         [] => String::new(),
         [one] => one.clone(),
-        [first @ .., last] => format!("{} e {last}", first.join(", ")),
+        [first @ .., last] => say_with(
+            "machines.phone.listed",
+            &[("rest", &first.join(", ")), ("last", &last)],
+        ),
     }
 }
 
 fn pending(machines: &[String]) -> String {
-    let away = if machines.len() > 1 {
-        "que estão"
+    let key = if machines.len() > 1 {
+        "machines.phone.pendingMany"
     } else {
-        "que está"
+        "machines.phone.pendingOne"
     };
-    format!(
-        "Revogado aqui. Falta avisar a {}, {away} fora do ar.",
-        listed(machines)
-    )
+    say_with(key, &[("names", &listed(machines))])
 }
 
 fn small(text: String, cx: &gpui::App) -> gpui::Div {
@@ -46,10 +47,13 @@ fn small(text: String, cx: &gpui::App) -> gpui::Div {
 /// Under a phone's name: the machines it reaches with this computer off.
 pub(super) fn direct_line(machines: &[String], cx: &gpui::App) -> Option<AnyElement> {
     (!machines.is_empty()).then(|| {
-        small(format!("Também direto com {}", listed(machines)), cx)
-            .debug_selector(|| "settings-device-direct".into())
-            .mt(px(2.0))
-            .into_any_element()
+        small(
+            say_with("machines.phone.direct", &[("names", &listed(machines))]),
+            cx,
+        )
+        .debug_selector(|| "settings-device-direct".into())
+        .mt(px(2.0))
+        .into_any_element()
     })
 }
 
@@ -98,7 +102,7 @@ pub(super) fn leaving_row(phone: &Leaving, now: DateTime<Utc>, cx: &gpui::App) -
                 .justify_end()
                 .px(px(12.0))
                 .text_color(colors.muted_foreground)
-                .child("Revogado"),
+                .child(say("machines.phone.revoked")),
         )
         .into_any_element()
 }

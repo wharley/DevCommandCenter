@@ -2,6 +2,7 @@
 //! on this Mac starts no agent and new tasks go to a machine. Read with the
 //! machines; turned on only when a machine is there to take the tasks.
 
+use crate::i18n::{heard, say, say_with};
 use gpui::{AnyElement, Context, FontWeight, div, prelude::*, px};
 
 use super::super::Settings;
@@ -54,7 +55,7 @@ impl Settings {
             let _ = this.update(cx, |settings, cx| {
                 if let Err(error) = saved {
                     settings.connections.machines.screen_only = before;
-                    Toaster::error(error.to_string(), cx);
+                    Toaster::error(heard(&error.to_string()), cx);
                     cx.notify();
                 }
             });
@@ -73,18 +74,13 @@ impl Settings {
             .and_then(|id| machines.list.iter().find(|machine| &machine.id == id))
             .or(machines.list.first());
         let body = match (state.on, target) {
-            (_, None) => {
-                "Adicione uma máquina primeiro: é nela que as tarefas vão rodar.".to_string()
+            (_, None) => say("machines.screenOnly.addFirst"),
+            (true, Some(machine)) => {
+                say_with("machines.screenOnly.on", &[("machine", &machine.name)])
             }
-            (true, Some(machine)) => format!(
-                "Este Mac não roda agentes. As tarefas novas vão para {}.",
-                machine.name
-            ),
-            (false, Some(machine)) => format!(
-                "Ligado, este Mac não roda agentes e as tarefas novas vão para {}. Bom quando \
-                 a memória daqui não dá conta.",
-                machine.name
-            ),
+            (false, Some(machine)) => {
+                say_with("machines.screenOnly.off", &[("machine", &machine.name)])
+            }
         };
         let entity = cx.entity().downgrade();
         let can = target.is_some() || state.on;
@@ -106,7 +102,7 @@ impl Settings {
                             .text_size(px(13.0))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(colors.foreground)
-                            .child("Só como tela"),
+                            .child(say("machines.screenOnly.title")),
                     )
                     .child(
                         div()

@@ -4,6 +4,7 @@
 //! refuses it, the row asks for the administrator and the password, used
 //! once and never kept.
 
+use crate::i18n::say;
 use std::collections::HashMap;
 
 use gpui::{AnyElement, Context, Entity, FontWeight, Window, div, prelude::*, px};
@@ -89,13 +90,17 @@ impl Settings {
         // it asks the machine to download it.
         let button = match (step, &allow) {
             (BrowserStep::NeedsAdmin, Allow::Idle) => {
-                Some((ButtonVariant::Outline, "Liberar", false))
+                Some((ButtonVariant::Outline, say("machines.browser.allow"), false))
             }
             (BrowserStep::NeedsAdmin, Allow::Failed(_)) => {
-                Some((ButtonVariant::Ghost, "Tentar de novo", false))
+                Some((ButtonVariant::Ghost, say("machines.common.retry"), false))
             }
-            (BrowserStep::Missing, _) => Some((ButtonVariant::Outline, "Instalar", true)),
-            (BrowserStep::Failed { .. }, _) => Some((ButtonVariant::Ghost, "Tentar de novo", true)),
+            (BrowserStep::Missing, _) => {
+                Some((ButtonVariant::Outline, say("machines.common.install"), true))
+            }
+            (BrowserStep::Failed { .. }, _) => {
+                Some((ButtonVariant::Ghost, say("machines.common.retry"), true))
+            }
             _ => None,
         };
         let button = button.map(|(variant, label, download)| {
@@ -135,7 +140,7 @@ impl Settings {
             .min_h(px(41.0))
             .child(check(&mark, cx))
             .child(globe)
-            .child(texts(title, detail, cx))
+            .child(texts(&title, detail, cx))
             .children(button);
         div()
             .debug_selector(|| "machine-ready-browser-row".into())
@@ -204,7 +209,7 @@ impl Settings {
                                 .truncate()
                                 .text_size(px(11.0))
                                 .text_color(colors.muted_foreground)
-                                .child("Usada uma vez, não fica guardada."),
+                                .child(say("machines.browser.usedOnce")),
                         )
                         .child(
                             Button::new("machine-ready-browser-password-allow")
@@ -213,7 +218,7 @@ impl Settings {
                                 .on_click(cx.listener(move |settings, _, window, cx| {
                                     settings.allow_browser(&id, true, window, cx)
                                 }))
-                                .child("Liberar"),
+                                .child(say("machines.browser.allow")),
                         ),
                 )
                 .into_any_element(),
@@ -247,7 +252,7 @@ impl Settings {
             user.update(cx, |input, cx| input.set_text(ADMIN, cx));
             let password = cx.new(|cx| {
                 TextInput::new(window, cx)
-                    .with_placeholder("Senha do root")
+                    .with_placeholder(say("machines.browser.rootPassword"))
                     .masked()
             });
             allows.form = Some(Form {

@@ -3,6 +3,7 @@
 //! The agents this Mac uses, and any the machine has, come first; the rest
 //! wait under "Não usados neste Mac" as "Outros CLIs".
 
+use crate::i18n::{say, say_with};
 use dcc_core::domain::provider::ProviderDescriptor;
 
 use super::machine_agents::{AgentState, agent_state};
@@ -52,15 +53,18 @@ pub fn line(provider: &ProviderDescriptor, snapshot: &Snapshot, signed_in: usize
         .get(&provider.id.0)
         .is_some_and(|step| step.running())
     {
-        return Line::Running("Instalando…".into());
+        return Line::Running(say("machines.providers.installing"));
     }
     match agent_state(provider) {
-        AgentState::Ready if signed_in > 1 => Line::Ready(format!("Pronto · {signed_in} contas")),
-        AgentState::Ready => Line::Ready("Pronto".into()),
-        AgentState::SignedOut => Line::Attention("Falta entrar".into()),
-        AgentState::Problem(_) => Line::Attention("Com problema".into()),
-        AgentState::NotInstalled => Line::Off("Não instalado".into()),
-        AgentState::Off => Line::Off("Desligado".into()),
+        AgentState::Ready if signed_in > 1 => Line::Ready(say_with(
+            "machines.providers.readyAccounts",
+            &[("signedIn", &signed_in)],
+        )),
+        AgentState::Ready => Line::Ready(say("machines.providers.ready")),
+        AgentState::SignedOut => Line::Attention(say("machines.providers.signedOut")),
+        AgentState::Problem(_) => Line::Attention(say("machines.providers.problem")),
+        AgentState::NotInstalled => Line::Off(say("machines.providers.notInstalled")),
+        AgentState::Off => Line::Off(say("machines.providers.off")),
     }
 }
 
@@ -112,7 +116,10 @@ mod tests {
     fn lines_say_the_state_there() {
         let snapshot = Snapshot::default();
         let ready = provider("claude_code", json!("Healthy"), true);
-        assert_eq!(line(&ready, &snapshot, 2), Line::Ready("Pronto · 2 contas".into()));
+        assert_eq!(
+            line(&ready, &snapshot, 2),
+            Line::Ready("Pronto · 2 contas".into())
+        );
         assert_eq!(line(&ready, &snapshot, 1), Line::Ready("Pronto".into()));
         assert_eq!(
             line(&provider("x", missing(), true), &snapshot, 0),

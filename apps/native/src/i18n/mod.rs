@@ -2,11 +2,18 @@
 //! read with i18next's rules: dotted keys, `{{name}}` interpolation and
 //! `_one`/`_other` plurals.
 
+mod heard;
+mod here;
+
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use gpui::{App, Global, SharedString};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+pub use heard::heard;
+pub use here::{say, say_with, spoken};
 
 const PT_BR: &str = include_str!("../../locales/pt-BR/common.json");
 const EN: &str = include_str!("../../locales/en/common.json");
@@ -68,6 +75,7 @@ impl I18n {
     }
 
     pub fn init(locale: Locale, cx: &mut App) {
+        here::give(locale);
         cx.set_global(Self::new(locale));
     }
 
@@ -136,7 +144,7 @@ impl I18n {
 #[derive(Clone, Debug, Default)]
 pub struct Args {
     count: Option<i64>,
-    values: HashMap<&'static str, String>,
+    values: HashMap<Cow<'static, str>, String>,
 }
 
 impl Args {
@@ -146,12 +154,12 @@ impl Args {
 
     pub fn with_count(mut self, count: i64) -> Self {
         self.count = Some(count);
-        self.values.insert("count", count.to_string());
+        self.values.insert("count".into(), count.to_string());
         self
     }
 
     pub fn with(mut self, name: &'static str, value: impl Into<String>) -> Self {
-        self.values.insert(name, value.into());
+        self.values.insert(name.into(), value.into());
         self
     }
 }

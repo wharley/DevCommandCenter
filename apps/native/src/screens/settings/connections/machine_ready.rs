@@ -5,6 +5,7 @@
 //! installing, and again from the pill. The row "Skills e regras pessoais"
 //! comes with the slice that copies them.
 
+use crate::i18n::{heard, say, say_with};
 use std::collections::HashSet;
 
 use gpui::{AnyElement, Context, Entity, FontWeight, SharedString, Window, div, prelude::*, px};
@@ -152,11 +153,13 @@ impl Settings {
                 .text_size(px(12.0))
                 .font_weight(FontWeight::MEDIUM)
                 .child(ring(list.done, list.total, cx))
-                .child(format!(
-                    "{} pronta: {} de {}",
-                    self.machine_display_name(machine_id),
-                    list.done,
-                    list.total
+                .child(say_with(
+                    "machines.ready.progress",
+                    &[
+                        ("machine", &self.machine_display_name(machine_id)),
+                        ("done", &list.done),
+                        ("total", &list.total),
+                    ],
                 ))
                 .child(
                     Button::new("machine-ready-continue")
@@ -169,7 +172,7 @@ impl Settings {
                                 settings.open_ready_sheet(&id, cx)
                             }),
                         )
-                        .child("Continuar"),
+                        .child(say("machines.ready.continue")),
                 )
                 .into_any_element(),
         )
@@ -192,7 +195,7 @@ impl Settings {
                         machine_id,
                         &row.id,
                         &row.label,
-                        "Entrar no",
+                        &say("machines.ready.signInTo"),
                         command,
                         window,
                         cx,
@@ -224,8 +227,10 @@ impl Settings {
                 .clone()
                 .unwrap_or_default(),
         };
-        let name_input = cx.new(|cx| TextInput::new(window, cx).with_placeholder("Nome"));
-        let email_input = cx.new(|cx| TextInput::new(window, cx).with_placeholder("E-mail"));
+        let name_input =
+            cx.new(|cx| TextInput::new(window, cx).with_placeholder(say("machines.ready.name")));
+        let email_input =
+            cx.new(|cx| TextInput::new(window, cx).with_placeholder(say("machines.ready.email")));
         name_input.update(cx, |input, cx| input.set_text(name, cx));
         email_input.update(cx, |input, cx| input.set_text(email, cx));
         self.connections.machines.ready.git_edit = Some(GitEdit {
@@ -269,7 +274,7 @@ impl Settings {
                         if let Some(edit) = settings.connections.machines.ready.git_edit.as_mut() {
                             edit.saving = false;
                         }
-                        crate::ui::Toaster::error(error.to_string(), cx);
+                        crate::ui::Toaster::error(heard(&error.to_string()), cx);
                     }
                 }
                 cx.notify();
@@ -290,9 +295,9 @@ impl Settings {
         let done_tone = StateTone::Done.text(cx.theme());
         let left = list.left();
         let subtitle = match left {
-            0 => "Pronta para rodar tarefas lá como roda aqui.".to_string(),
-            1 => "Falta 1 passo para rodar tarefas lá como roda aqui.".to_string(),
-            n => format!("Faltam {n} passos para rodar tarefas lá como roda aqui."),
+            0 => say("machines.ready.allDone"),
+            1 => say("machines.ready.leftOne"),
+            n => say_with("machines.ready.leftMany", &[("n", &n)]),
         };
         let fraction = list.done as f32 / list.total.max(1) as f32;
         let close = cx.entity().downgrade();
@@ -325,7 +330,7 @@ impl Settings {
                         div()
                             .text_size(px(15.0))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(format!("Preparar a {machine}")),
+                            .child(say_with("machines.ready.title", &[("machine", &machine)])),
                     )
                     .child(
                         div()
@@ -359,7 +364,14 @@ impl Settings {
             );
         let left_column = self.alone_column(&id, &machine, &list, cx);
         let right_column = self.yours_column(&id, &list, cx);
-        let pill = format!("{machine} pronta: {} de {}", list.done, list.total);
+        let pill = say_with(
+            "machines.ready.progress",
+            &[
+                ("machine", &machine),
+                ("done", &list.done),
+                ("total", &list.total),
+            ],
+        );
         let footer = div()
             .flex()
             .items_center()
@@ -376,9 +388,7 @@ impl Settings {
                     .min_w_0()
                     .text_size(px(11.5))
                     .text_color(colors.muted_foreground)
-                    .child(format!(
-                        "Fechou? A pílula \u{201c}{pill}\u{201d} fica em Provedores e Máquinas."
-                    )),
+                    .child(say_with("machines.ready.pillHint", &[("pill", &pill)])),
             )
             .child(
                 Button::new("machine-ready-use-now")
@@ -386,7 +396,7 @@ impl Settings {
                     .size(ButtonSize::Sm)
                     .text_size(12.5)
                     .on_click(cx.listener(|settings, _, _, cx| settings.close_ready_sheet(cx)))
-                    .child("Usar com o que já está pronto"),
+                    .child(say("machines.ready.useNow")),
             )
             .child(
                 Button::new("machine-ready-done")
@@ -394,7 +404,7 @@ impl Settings {
                     .text_size(12.5)
                     .disabled(left > 0)
                     .on_click(cx.listener(|settings, _, _, cx| settings.close_ready_sheet(cx)))
-                    .child("Pronta"),
+                    .child(say("machines.ready.done")),
             );
         Some(
             Dialog::new("machine-ready", move |_, cx| {
@@ -442,13 +452,13 @@ impl Settings {
         let service = match self.ssh_address(id) {
             Some(address) => {
                 let user = address.split('@').next().unwrap_or_default().to_string();
-                format!("Serviço do usuário {user}, liga junto com a máquina")
+                say_with("machines.ready.service", &[("user", &user)])
             }
-            None => "Pelo relay, cifrado".to_string(),
+            None => say("machines.ready.relay"),
         };
         let mut rows = vec![item(
             Check::Done,
-            format!("DCC {version} rodando"),
+            say_with("machines.ready.running", &[("version", &version)]),
             service,
             None,
             cx,
@@ -457,8 +467,8 @@ impl Settings {
         rows.push(item(
             Check::Done,
             match installed.len() {
-                1 => "1 agente instalado".to_string(),
-                n => format!("{n} agentes instalados"),
+                1 => say("machines.ready.agentOne"),
+                n => say_with("machines.ready.agentMany", &[("n", &n)]),
             },
             installed.join(", "),
             None,
@@ -467,8 +477,8 @@ impl Settings {
         for (agent, label) in &list.alone.installing {
             rows.push(item(
                 Check::Running(format!("machine-ready-installing-{agent}")),
-                format!("Instalando o {label}"),
-                "Instalador oficial, no home, sem sudo".into(),
+                say_with("machines.ready.installing", &[("label", &label)]),
+                say("machines.ready.officialInstaller"),
                 None,
                 cx,
             ));
@@ -477,7 +487,7 @@ impl Settings {
             let (machine_id, agent) = (id.to_string(), agent.clone());
             rows.push(item(
                 Check::Todo,
-                format!("O {label} não instalou"),
+                say_with("machines.ready.notInstalled", &[("label", &label)]),
                 why.clone(),
                 Some(
                     Button::new(SharedString::from(format!("machine-ready-retry-{agent}")))
@@ -487,7 +497,7 @@ impl Settings {
                         .on_click(cx.listener(move |settings, _, _, cx| {
                             settings.install_on_machine(&machine_id, &agent, cx)
                         }))
-                        .child("Tentar de novo")
+                        .child(say("machines.common.retry"))
                         .into_any_element(),
                 ),
                 cx,
@@ -503,8 +513,8 @@ impl Settings {
             let (machine_id, others) = (id.to_string(), list.alone.others.clone());
             rows.push(item(
                 Check::Skip,
-                "Outros CLIs".into(),
-                "Não usados neste Mac".into(),
+                say("machines.ready.others"),
+                say("machines.ready.othersHint"),
                 Some(
                     Button::new("machine-ready-others")
                         .variant(ButtonVariant::Ghost)
@@ -519,7 +529,7 @@ impl Settings {
                                 cx,
                             )
                         }))
-                        .child("Instalar também")
+                        .child(say("machines.ready.installToo"))
                         .into_any_element(),
                 ),
                 cx,
@@ -530,9 +540,13 @@ impl Settings {
         div()
             .flex_1()
             .min_w_0()
-            .child(heading(Some("check"), "A VPS fez sozinha", machine, cx))
+            .child(heading(
+                Some("check"),
+                &say_with("machines.ready.alone", &[("machine", &machine)]),
+                cx,
+            ))
             .children(divided(rows, cx))
-            .child(heading(None, "Veio do seu Mac", machine, cx))
+            .child(heading(None, &say("machines.ready.fromMac"), cx))
             .children(divided(from_mac, cx))
             .into_any_element()
     }
@@ -562,8 +576,11 @@ impl Settings {
                 }))
                 .child(item(
                     Check::Done,
-                    "Lista de conectores".into(),
-                    format!("{} · sem os logins", names.join(", ")),
+                    say("machines.ready.connectors"),
+                    say_with(
+                        "machines.ready.connectorsHint",
+                        &[("names", &names.join(", "))],
+                    ),
                     None,
                     cx,
                 ))
@@ -597,7 +614,7 @@ impl Settings {
                     div()
                         .text_size(px(12.5))
                         .font_weight(FontWeight::MEDIUM)
-                        .child("Nome e e-mail do git"),
+                        .child(say("machines.ready.gitIdentity")),
                 )
                 .child(field(&edit.name, "machine-ready-git-name"))
                 .child(field(&edit.email, "machine-ready-git-email"))
@@ -615,7 +632,7 @@ impl Settings {
                                     settings.connections.machines.ready.git_edit = None;
                                     cx.notify();
                                 }))
-                                .child("Cancelar"),
+                                .child(say("machines.common.cancel")),
                         )
                         .child(
                             Button::new("machine-ready-git-save")
@@ -623,7 +640,7 @@ impl Settings {
                                 .text_size(11.5)
                                 .disabled(edit.saving)
                                 .on_click(cx.listener(|settings, _, _, cx| settings.save_git(cx)))
-                                .child("Salvar"),
+                                .child(say("machines.common.save")),
                         ),
                 )
                 .into_any_element();
@@ -632,26 +649,26 @@ impl Settings {
         let (check, detail) = match self.prepare_snapshot(id).git {
             Some(GitStep::Copied { name, .. }) => (
                 Check::Done,
-                format!("{name} · o mesmo dos seus commits aqui"),
+                say_with("machines.ready.gitSame", &[("name", &name)]),
             ),
             Some(GitStep::Kept { name, email }) => {
                 let same = mac.as_ref().is_some_and(|(n, e)| n == &name && e == &email);
                 let detail = if same {
-                    format!("{name} · o mesmo dos seus commits aqui")
+                    say_with("machines.ready.gitSame", &[("name", &name)])
                 } else {
-                    format!("{name} · o que já estava na {machine}")
+                    say_with(
+                        "machines.ready.gitKept",
+                        &[("name", &name), ("machine", &machine)],
+                    )
                 };
                 (Check::Done, detail)
             }
             Some(GitStep::Failed { message }) => (Check::Todo, message),
-            None => (
-                Check::Todo,
-                "Este Mac não tem nome e e-mail do git".to_string(),
-            ),
+            None => (Check::Todo, say("machines.ready.gitNone")),
         };
         item(
             check,
-            "Nome e e-mail do git".into(),
+            say("machines.ready.gitIdentity"),
             detail,
             Some(
                 Button::new("machine-ready-git-change")
@@ -661,7 +678,7 @@ impl Settings {
                     .on_click(
                         cx.listener(|settings, _, window, cx| settings.start_git_edit(window, cx)),
                     )
-                    .child("Mudar")
+                    .child(say("machines.ready.change"))
                     .into_any_element(),
             ),
             cx,
@@ -683,8 +700,8 @@ impl Settings {
                 let button = row.action.map(|action| {
                     let (machine_id, row_owned) = (id.to_string(), row.clone());
                     let label = match action {
-                        Action::Install => "Instalar",
-                        Action::SignIn | Action::Terminal => "Entrar",
+                        Action::Install => say("machines.common.install"),
+                        Action::SignIn | Action::Terminal => say("machines.common.signIn"),
                     };
                     Button::new(SharedString::from(format!("machine-ready-{}", row.id)))
                         .variant(if Some(at) == first {
@@ -720,21 +737,11 @@ impl Settings {
         div()
             .flex_1()
             .min_w_0()
-            .child(heading(
-                None,
-                "Só você pode fazer · 1 clique cada",
-                &machine,
-                cx,
-            ))
+            .child(heading(None, &say("machines.ready.onlyYou"), cx))
             .children(divided(rows, cx))
             .when(!code.is_empty(), |column| {
                 column
-                    .child(heading(
-                        None,
-                        "Contas de código dos seus projetos",
-                        &machine,
-                        cx,
-                    ))
+                    .child(heading(None, &say("machines.ready.codeAccounts"), cx))
                     .children(divided(code, cx))
             })
             .into_any_element()
@@ -847,9 +854,8 @@ fn provider_item(row: &Row, button: Option<AnyElement>, cx: &gpui::App) -> AnyEl
 
 /// `.stp`: the small capitals over each block ("A VPS fez sozinha" says the
 /// machine's own name).
-fn heading(icon: Option<&'static str>, text: &str, machine: &str, cx: &gpui::App) -> AnyElement {
+fn heading(icon: Option<&'static str>, text: &str, cx: &gpui::App) -> AnyElement {
     let colors = &cx.theme().colors;
-    let text = text.replace("A VPS", &format!("A {machine}"));
     div()
         .flex()
         .items_center()

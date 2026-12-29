@@ -5,6 +5,7 @@
 //! (`POST /api/v1/machines/:id/browser/allow`). A machine whose DCC says
 //! nothing of it shows no row.
 
+use crate::i18n::{heard, say, say_with};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -65,57 +66,63 @@ pub enum Look {
 }
 
 /// The row's mark, title and what is under it.
-pub fn words(machine: &str, step: &BrowserStep, allow: &Allow) -> (Look, &'static str, String) {
+pub fn words(machine: &str, step: &BrowserStep, allow: &Allow) -> (Look, String, String) {
     match (step, allow) {
         (BrowserStep::Ready, _) => (
             Look::Done,
-            "Navegador das tarefas",
-            format!("Abre sites e o localhost na {machine}"),
+            say("machines.browser.title"),
+            say_with("machines.browser.ready", &[("machine", &machine)]),
         ),
         (BrowserStep::NeedsAdmin, Allow::Allowing { user }) => (
             Look::Running,
-            "Liberando o navegador",
-            format!("Entrando na {machine} como {user}…"),
+            say("machines.browser.allowing"),
+            say_with(
+                "machines.browser.signingIn",
+                &[("machine", &machine), ("user", &user)],
+            ),
         ),
         (BrowserStep::NeedsAdmin, Allow::AsksPassword { user, typed }) => (
             Look::Todo,
-            "Navegador das tarefas",
+            say("machines.browser.title"),
             if *typed {
-                format!("Não aceitou essa senha de {user}")
+                say_with("machines.browser.badPassword", &[("user", &user)])
             } else {
-                format!("Não aceitou a chave deste Mac como {user}")
+                say_with("machines.browser.badKey", &[("user", &user)])
             },
         ),
         (BrowserStep::NeedsAdmin, Allow::Failed(why)) => {
-            (Look::Todo, "Navegador não liberado", why.clone())
+            (Look::Todo, say("machines.browser.notAllowed"), heard(why))
         }
         (BrowserStep::NeedsAdmin, Allow::Idle) => (
             Look::Todo,
-            "Navegador das tarefas",
-            "Liberar uma vez como administrador".to_string(),
+            say("machines.browser.title"),
+            say("machines.browser.allowOnce"),
         ),
         (BrowserStep::Missing, _) => (
             Look::Todo,
-            "Navegador das tarefas",
-            format!("Falta instalar · {SIZE}"),
+            say("machines.browser.title"),
+            say_with("machines.browser.missing", &[("size", &SIZE)]),
         ),
         (BrowserStep::Waiting, _) => (
             Look::Running,
-            "Instalando o navegador",
-            "Na fila, depois dos agentes".to_string(),
+            say("machines.browser.installing"),
+            say("machines.common.queued"),
         ),
         (BrowserStep::Installing { percent: 100.. }, _) => (
             Look::Running,
-            "Instalando o navegador",
-            "Testando na máquina".to_string(),
+            say("machines.browser.installing"),
+            say("machines.common.testing"),
         ),
         (BrowserStep::Installing { percent }, _) => (
             Look::Running,
-            "Instalando o navegador",
-            format!("Baixando {SIZE} · {percent}%"),
+            say("machines.browser.installing"),
+            say_with(
+                "machines.browser.downloading",
+                &[("size", &SIZE), ("percent", &percent)],
+            ),
         ),
         (BrowserStep::Failed { message }, _) => {
-            (Look::Todo, "O navegador não instalou", message.clone())
+            (Look::Todo, say("machines.browser.failed"), heard(message))
         }
     }
 }
@@ -130,8 +137,8 @@ pub fn after_refusal(error: &ApiError, user: &str, typed: bool) -> Allow {
         ApiError::Refused { message, .. } => Allow::Failed(message.clone()),
         // Its reason is long ("a máquina não respondeu (…)"): the row says
         // it in a line.
-        ApiError::TimedOut => Allow::Failed("A máquina demorou demais".into()),
-        _ => Allow::Failed("Não deu para entrar na máquina".into()),
+        ApiError::TimedOut => Allow::Failed(say("machines.browser.slow")),
+        _ => Allow::Failed(say("machines.browser.noEntry")),
     }
 }
 
@@ -176,7 +183,7 @@ mod tests {
             words(BrowserStep::NeedsAdmin, Allow::Idle),
             (
                 Look::Todo,
-                "Navegador das tarefas",
+                "Navegador das tarefas".to_string(),
                 "Liberar uma vez como administrador".into()
             )
         );
@@ -185,7 +192,7 @@ mod tests {
             words(BrowserStep::NeedsAdmin, Allow::Allowing { user: root() }),
             (
                 Look::Running,
-                "Liberando o navegador",
+                "Liberando o navegador".to_string(),
                 "Entrando na VPS como root…".into()
             )
         );
@@ -205,7 +212,7 @@ mod tests {
             words(BrowserStep::Ready, Allow::Idle),
             (
                 Look::Done,
-                "Navegador das tarefas",
+                "Navegador das tarefas".to_string(),
                 "Abre sites e o localhost na VPS".into()
             )
         );
@@ -223,7 +230,7 @@ mod tests {
             words(BrowserStep::Installing { percent: 42 }),
             (
                 Look::Running,
-                "Instalando o navegador",
+                "Instalando o navegador".to_string(),
                 "Baixando 132 MB · 42%".into()
             )
         );
@@ -236,7 +243,7 @@ mod tests {
             words(BrowserStep::Missing),
             (
                 Look::Todo,
-                "Navegador das tarefas",
+                "Navegador das tarefas".to_string(),
                 "Falta instalar · 132 MB".into()
             )
         );
@@ -247,7 +254,7 @@ mod tests {
             words(failed),
             (
                 Look::Todo,
-                "O navegador não instalou",
+                "O navegador não instalou".to_string(),
                 "A proteção do navegador não está liberada nesta máquina".into()
             )
         );

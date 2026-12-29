@@ -66,8 +66,13 @@ pub fn install_command(provider_id: &str) -> Option<&'static str> {
         "droid" => "curl -fsSL https://app.factory.ai/cli | sh",
         // npm only: it needs Node 20 or newer there.
         "gemini" => {
-            "if command -v npm >/dev/null 2>&1; then npm install -g @google/gemini-cli; \
+            if crate::i18n::spoken() == crate::i18n::Locale::En {
+                "if command -v npm >/dev/null 2>&1; then npm install -g @google/gemini-cli; \
+             else echo \"The Gemini CLI needs Node 20 or newer on this machine.\"; false; fi"
+            } else {
+                "if command -v npm >/dev/null 2>&1; then npm install -g @google/gemini-cli; \
              else echo \"O Gemini CLI precisa do Node 20 ou mais novo nesta máquina.\"; false; fi"
+            }
         }
         _ => return None,
     })
@@ -95,8 +100,10 @@ fn quoted(text: &str) -> String {
 /// nothing is left running there (a machine with tmux keeps a session per
 /// terminal until its shell ends).
 pub fn machine_line(command: &str) -> String {
-    let script =
-        format!("{command}; echo; echo \"Terminou. Aperte Enter para fechar.\"; read -r -t 600");
+    let script = format!(
+        "{command}; echo; echo \"{}\"; read -r -t 600",
+        crate::i18n::say("machines.setup.pressEnter")
+    );
     format!("cd ~ && exec bash -lc {}", quoted(&script))
 }
 
@@ -155,7 +162,8 @@ impl DesktopApi {
         let who = providers
             .iter()
             .filter(|provider| {
-                agent_state(provider) == AgentState::Ready && provider.capabilities.supports_accounts
+                agent_state(provider) == AgentState::Ready
+                    && provider.capabilities.supports_accounts
             })
             .filter_map(|provider| {
                 let status = self.provider_account_status(&provider.id.0, None).ok()?;
@@ -191,7 +199,8 @@ impl DesktopApi {
 
     /// The machine's agents, ready ones first in the catalog's order.
     pub fn machine_agents(&self, machine_id: &str) -> Result<Vec<MachineAgent>, ApiError> {
-        let MachineCatalog { providers, mut who } = self.on_machine(machine_id).machine_catalog()?;
+        let MachineCatalog { providers, mut who } =
+            self.on_machine(machine_id).machine_catalog()?;
         let mut agents: Vec<MachineAgent> = providers
             .iter()
             .map(|provider| MachineAgent {

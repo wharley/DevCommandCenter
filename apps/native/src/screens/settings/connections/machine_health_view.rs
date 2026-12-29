@@ -2,6 +2,7 @@
 //! Processador, Memória and Disco with their bars, the disk's warning, and
 //! "Rodando agora" with each task's memory and "Parar".
 
+use crate::i18n::{say, say_with};
 use gpui::{AnyElement, Context, FontWeight, Hsla, SharedString, div, prelude::*, px};
 
 use super::super::Settings;
@@ -16,10 +17,10 @@ pub(in crate::screens::settings) fn uptime(secs: u64) -> Option<String> {
     let hours = secs / 3600;
     match (hours, hours / 24) {
         (0, _) => None,
-        (1, _) => Some("ligada há 1 hora".into()),
-        (hours, 0) => Some(format!("ligada há {hours} horas")),
-        (_, 1) => Some("ligada há 1 dia".into()),
-        (_, days) => Some(format!("ligada há {days} dias")),
+        (1, _) => Some(say("machines.health.upHour")),
+        (hours, 0) => Some(say_with("machines.health.upHours", &[("hours", &hours)])),
+        (_, 1) => Some(say("machines.health.upDay")),
+        (_, days) => Some(say_with("machines.health.upDays", &[("days", &days)])),
     }
 }
 
@@ -27,9 +28,12 @@ pub(in crate::screens::settings) fn uptime(secs: u64) -> Option<String> {
 pub(in crate::screens::settings) fn list_line(health: &MachineHealth) -> Option<String> {
     let percent = health.memory_percent()?;
     Some(match health.running() {
-        0 => format!("memória {percent}%"),
-        1 => format!("1 tarefa rodando · {percent}%"),
-        running => format!("{running} tarefas rodando · {percent}%"),
+        0 => say_with("machines.health.memoryPercent", &[("percent", &percent)]),
+        1 => say_with("machines.health.oneRunning", &[("percent", &percent)]),
+        running => say_with(
+            "machines.health.manyRunning",
+            &[("running", &running), ("percent", &percent)],
+        ),
     })
 }
 
@@ -53,14 +57,14 @@ impl Settings {
                     .text_size(px(12.5))
                     .text_color(colors.muted_foreground)
                     .child(spinner("machine-health-reading", 14.0))
-                    .child("Lendo a saúde da máquina…")
+                    .child(say("machines.health.reading"))
                     .into_any_element();
             }
             Some(HealthRead::Failed(error)) => {
                 return note(if error.contains("404") || error.contains("not found") {
-                    "O DCC desta máquina ainda não mostra a saúde dela. Atualize o DCC lá.".into()
+                    say("machines.health.old")
                 } else {
-                    format!("Não deu para ler a saúde da máquina ({error}).")
+                    say_with("machines.health.failed", &[("error", &error)])
                 });
             }
             Some(HealthRead::Read(health)) => health.clone(),
@@ -81,39 +85,38 @@ impl Settings {
             .flex()
             .gap(px(12.0))
             .child(self.health_tile(
-                "Processador",
+                say("machines.health.cpu"),
                 cpu,
-                format!("de {} núcleos", health.cores),
+                say_with("machines.health.cores", &[("cores", &health.cores)]),
                 health.cpu_percent.unwrap_or(0.0) as f32 / 100.0,
                 Level::None,
                 cx,
             ))
             .child(self.health_tile(
-                "Memória",
+                say("machines.health.memory"),
                 size(health.memory_used),
-                format!("de {}", size(health.memory_total)),
+                say_with(
+                    "machines.health.of",
+                    &[("total", &size(health.memory_total))],
+                ),
                 share(health.memory_used, health.memory_total),
                 health.memory_level,
                 cx,
             ))
             .child(self.health_tile(
-                "Disco",
+                say("machines.health.disk"),
                 size(disk_used),
-                format!("de {}", size(health.disk_total)),
+                say_with("machines.health.of", &[("total", &size(health.disk_total))]),
                 share(disk_used, health.disk_total),
                 health.disk_level,
                 cx,
             ));
         let warning = match (health.memory_level, health.disk_level) {
-            (_, Level::Severe | Level::Elevated) => Some(format!(
-                "Disco quase cheio: os agentes falham quando ele enche. Restam {}.",
-                size(health.disk_free)
+            (_, Level::Severe | Level::Elevated) => Some(say_with(
+                "machines.health.diskLow",
+                &[("free", &size(health.disk_free))],
             )),
-            (Level::Severe | Level::Elevated, _) => Some(
-                "Pouca memória: os agentes esperam e podem cair. Parar a tarefa maior ajuda as \
-                 outras."
-                    .into(),
-            ),
+            (Level::Severe | Level::Elevated, _) => Some(say("machines.health.memoryLow").into()),
             _ => None,
         }
         .map(|text| {
@@ -139,7 +142,7 @@ impl Settings {
 
     fn health_tile(
         &self,
-        label: &'static str,
+        label: String,
         value: String,
         of: String,
         share: f32,
@@ -255,9 +258,9 @@ impl Settings {
                         }))
                         .child(
                             if stopping.as_deref() == Some(task.workspace_id.as_str()) {
-                                "Parando…"
+                                say("machines.health.stopping")
                             } else {
-                                "Parar"
+                                say("machines.common.stop")
                             },
                         ),
                     )
@@ -270,7 +273,7 @@ impl Settings {
                 .pb(px(10.0))
                 .text_size(px(12.5))
                 .text_color(colors.muted_foreground)
-                .child("Nenhuma tarefa usando memória agora.")
+                .child(say("machines.health.none"))
         });
         card(cx)
             .debug_selector(|| "machine-running-now".into())
@@ -289,13 +292,13 @@ impl Settings {
                             .text_size(px(12.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(colors.foreground)
-                            .child("Rodando agora"),
+                            .child(say("machines.health.now")),
                     )
                     .child(
                         div()
                             .text_size(px(11.5))
                             .text_color(colors.muted_foreground)
-                            .child("memória por tarefa"),
+                            .child(say("machines.health.perTask")),
                     ),
             )
             .children(empty)

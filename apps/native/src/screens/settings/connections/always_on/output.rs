@@ -1,6 +1,7 @@
 //! "Ver saída": what the command printed on the machine, with DCC's own
 //! lines ("[DCC 21/12 10:30] …"), read again while it shows.
 
+use crate::i18n::{heard, say};
 use std::time::Duration;
 
 use gpui::{
@@ -44,7 +45,7 @@ impl Output {
                         }
                         Ok(_) => return,
                         Err(error) if this.lines.is_none() => {
-                            this.error = Some(error.to_string());
+                            this.error = Some(heard(&error.to_string()));
                         }
                         Err(_) => return,
                     }
@@ -73,10 +74,10 @@ impl Render for Output {
         let mono = theme.fonts.mono.clone();
         let close = cx.entity().downgrade();
         let quiet = match (&self.lines, &self.error) {
-            (Some(lines), _) if lines.is_empty() => Some("Nada ainda.".to_string()),
+            (Some(lines), _) if lines.is_empty() => Some(say("machines.alwaysOn.nothingYet")),
             (Some(_), _) => None,
             (None, Some(error)) => Some(error.clone()),
-            (None, None) => Some("Lendo…".into()),
+            (None, None) => Some(say("machines.alwaysOn.readingOutput")),
         };
         let lines = self.lines.clone().unwrap_or_default();
         let empty = lines.is_empty();
@@ -112,9 +113,9 @@ impl Render for Output {
                         .disabled(empty)
                         .on_click(move |_, _, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
-                            crate::ui::Toaster::success("Saída copiada", cx);
+                            crate::ui::Toaster::success(say("machines.alwaysOn.outputCopied"), cx);
                         })
-                        .child("Copiar"),
+                        .child(say("machines.alwaysOn.copyOutput")),
                 ),
         )
         .child(

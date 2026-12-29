@@ -10,6 +10,7 @@ use super::machine_audio::AudioStep;
 use super::machine_browser::BrowserStep;
 use super::machine_prepare::{GitStep, ProgramsStep, Snapshot, Step, installable};
 use super::machine_sign_in::{Kind, kind};
+use crate::i18n::{say, say_with};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
@@ -202,7 +203,7 @@ fn agent_row(machine: &str, agent: &MachineAgent, step: Option<&Step>) -> Row {
         action,
     };
     if step.is_some_and(Step::running) {
-        return row(Mark::Skip, "Entra quando terminar de instalar".into(), None);
+        return row(Mark::Skip, say("machines.ready.afterInstall"), None);
     }
     match &agent.state {
         AgentState::Ready => row(
@@ -210,45 +211,51 @@ fn agent_row(machine: &str, agent: &MachineAgent, step: Option<&Step>) -> Row {
             agent
                 .signed_in_as
                 .clone()
-                .unwrap_or_else(|| "Pronto".into()),
+                .unwrap_or_else(|| say("machines.providers.ready")),
             None,
         ),
         AgentState::SignedOut => match kind(&agent.id) {
             Some(Kind::OneTimeCode) => row(
                 Mark::Todo,
-                "Código de aparelho".into(),
+                say("machines.ready.deviceCode"),
                 Some(Action::SignIn),
             ),
             Some(Kind::PastedCode) => row(
                 Mark::Todo,
-                "Link e código colado".into(),
+                say("machines.ready.linkAndCode"),
                 Some(Action::SignIn),
             ),
             Some(Kind::Link) => row(
                 Mark::Todo,
-                "Link no navegador deste Mac".into(),
+                say("machines.ready.linkHere"),
                 Some(Action::SignIn),
             ),
             None if login_command(&agent.id).is_some() => row(
                 Mark::Todo,
-                format!("Pelo terminal da {machine}"),
+                say_with("machines.ready.byTerminal", &[("machine", &machine)]),
                 Some(Action::Terminal),
             ),
             None => row(
                 Mark::Todo,
-                format!("Entre pelo terminal da {machine}"),
+                say_with("machines.ready.useTerminal", &[("machine", &machine)]),
                 None,
             ),
         },
         AgentState::NotInstalled => {
             let detail = match step {
-                Some(Step::Failed { message }) => format!("Não instalou: {message}"),
-                _ => format!("Não instalado na {machine}"),
+                Some(Step::Failed { message }) => {
+                    say_with("machines.ready.installFailed", &[("message", &message)])
+                }
+                _ => say_with("machines.ready.notOnMachine", &[("machine", &machine)]),
             };
             let action = installable(&agent.id).then_some(Action::Install);
             row(Mark::Todo, detail, action)
         }
-        AgentState::Off => row(Mark::Skip, format!("Desligado na {machine}"), None),
+        AgentState::Off => row(
+            Mark::Skip,
+            say_with("machines.ready.offThere", &[("machine", &machine)]),
+            None,
+        ),
         AgentState::Problem(reason) => row(
             Mark::Todo,
             reason.clone(),
@@ -269,15 +276,15 @@ fn code_row(machine: &str, card: &HostCard) -> CodeRow {
     } else if card.unreachable() {
         (
             Mark::Todo,
-            format!("A {machine} não alcança"),
+            say_with("machines.ready.unreachable", &[("machine", &machine)]),
             Some(CodeAction::See),
         )
     } else {
         let detail = match (card.to_carry, card.projects) {
-            (1, _) => "1 conta neste Mac".into(),
-            (0, 1) => "1 projeto deste Mac".into(),
-            (0, n) => format!("{n} projetos deste Mac"),
-            (n, _) => format!("{n} contas neste Mac"),
+            (1, _) => say("machines.ready.accountOne"),
+            (0, 1) => say("machines.ready.projectOne"),
+            (0, n) => say_with("machines.ready.projectMany", &[("n", &n)]),
+            (n, _) => say_with("machines.ready.accountMany", &[("n", &n)]),
         };
         // Its reach is still being asked: nothing to click yet.
         let action = (card.reaches != Reaches::Asking).then_some(if card.to_carry > 0 {

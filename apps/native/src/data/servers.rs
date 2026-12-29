@@ -2,6 +2,7 @@
 //! `~/.ssh/config` names to suggest, the machine's key to confirm ("É esta
 //! a máquina?"), and the install-then-pair job whose steps the card shows.
 
+use crate::i18n::say;
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -90,7 +91,7 @@ fn parse_check(value: &Value) -> Result<ServerCheck, ApiError> {
             before: text(&trust, "before"),
             fingerprint: text(&trust, "fingerprint"),
         },
-        _ => return Err(ApiError::Failed("resposta sem a chave da máquina".into())),
+        _ => return Err(ApiError::Failed(say("machines.server.noKey"))),
     };
     Ok(ServerCheck {
         host: text(&target, "host"),

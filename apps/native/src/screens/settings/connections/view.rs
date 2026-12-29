@@ -2,6 +2,7 @@
 //! the devices' table with "Revogar", and the audit log (collapsed until
 //! asked).
 
+use crate::i18n::say;
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
 
 use super::super::Settings;
@@ -70,7 +71,7 @@ impl Settings {
                                             .text_size(px(14.0))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(colors.foreground)
-                                            .child("Dispositivos pareados"),
+                                            .child(say("machines.devices.title")),
                                     ),
                             )
                             .child(
@@ -79,11 +80,7 @@ impl Settings {
                                     .text_size(px(12.0))
                                     .line_height(px(19.5))
                                     .text_color(colors.muted_foreground)
-                                    .child(
-                                        "Cada celular pareado pelo relay autentica com a própria chave \
-                                         (X25519), fixada quando você aprova o pareamento. A chave privada \
-                                         nunca sai do aparelho. Revogar derruba a conexão na hora.",
-                                    ),
+                                    .child(say("machines.devices.hint")),
                             ),
                     )
                     .child(
@@ -110,7 +107,7 @@ impl Settings {
                         .on_click(cx.listener(|settings, _, _, cx| settings.load_devices(cx)))
                         .child(icon_label(
                             refresh_icon("settings-connections-refreshing", connections.loading),
-                            "Atualizar",
+                            say("machines.devices.refresh"),
                         )),
                 ),
             );
@@ -125,7 +122,7 @@ impl Settings {
                 .text_center()
                 .text_size(px(12.0))
                 .text_color(colors.muted_foreground)
-                .child("Nenhum dispositivo pareado ainda.")
+                .child(say("machines.devices.none"))
                 .into_any_element()
         } else {
             self.devices_table(cx)
@@ -138,10 +135,7 @@ impl Settings {
             .text_size(px(12.0))
             .line_height(px(18.0))
             .text_color(colors.muted_foreground)
-            .child(
-                "Celulares e outros DCCs que você deixou entrar neste computador. Quem está aqui \
-                 roda tarefas e agentes nele.",
-            );
+            .child(say("machines.devices.who"));
         // The page's heading already says what machines are for.
         let page = div()
             .debug_selector(|| "settings-connections".into())
@@ -163,7 +157,7 @@ impl Settings {
     fn devices_table(&self, cx: &mut Context<Self>) -> AnyElement {
         let colors = cx.theme().colors.clone();
         let now = chrono::Utc::now();
-        let head = |label: &'static str| {
+        let head = |label: String| {
             div()
                 .flex_1()
                 .px(px(12.0))
@@ -189,9 +183,9 @@ impl Settings {
                     .bg(colors.muted.opacity(0.3))
                     .text_size(px(11.0))
                     .text_color(colors.muted_foreground)
-                    .child(head("Dispositivo").flex_grow(2.0))
-                    .child(head("Último uso"))
-                    .child(head("Pareado em"))
+                    .child(head(say("machines.devices.device")).flex_grow(2.0))
+                    .child(head(say("machines.devices.lastUsed")))
+                    .child(head(say("machines.devices.pairedAt")))
                     .child(div().w(px(96.0))),
             )
             .children(rows)
@@ -309,7 +303,7 @@ impl Settings {
                         } else {
                             Icon::new("trash-2").size(14.0).into_any_element()
                         },
-                        "Revogar",
+                        say("machines.devices.revoke"),
                     )),
                 ),
             )
@@ -334,7 +328,7 @@ impl Settings {
                 .cursor_pointer()
                 .hover(|row| row.bg(colors.muted.opacity(0.2)))
                 .on_click(cx.listener(|settings, _, _, cx| settings.toggle_audit(cx)))
-                .child("Ver log de auditoria de pareamentos →")
+                .child(say("machines.devices.seeAudit"))
                 .into_any_element();
         };
         let body = if entries.is_empty() {
@@ -345,9 +339,9 @@ impl Settings {
                 .text_size(px(12.0))
                 .text_color(colors.muted_foreground)
                 .child(if *loading {
-                    "Carregando…"
+                    say("machines.devices.loading")
                 } else {
-                    "Nenhum evento registrado."
+                    say("machines.devices.noEvents")
                 })
                 .into_any_element()
         } else {
@@ -380,7 +374,7 @@ impl Settings {
                             .text_size(px(12.0))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(colors.foreground)
-                            .child("Log de auditoria"),
+                            .child(say("machines.devices.audit")),
                     )
                     .child(
                         div()
@@ -407,7 +401,7 @@ impl Settings {
                                     .on_click(
                                         cx.listener(|settings, _, _, cx| settings.toggle_audit(cx)),
                                     )
-                                    .child("Fechar"),
+                                    .child(say("machines.common.close")),
                             ),
                     ),
             )

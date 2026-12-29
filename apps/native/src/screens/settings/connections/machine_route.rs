@@ -2,6 +2,7 @@
 //! a task's ports open on this Mac. Kept when "Adicionar servidor" pairs
 //! the machine; given here for one paired by link or before.
 
+use crate::i18n::{heard, say, say_with};
 use std::collections::HashMap;
 
 use gpui::{AnyElement, Context, Entity, FontWeight, SharedString, div, prelude::*, px};
@@ -82,7 +83,7 @@ impl Settings {
                     Ok(address) => {
                         if address.is_some() {
                             field.update(cx, |input, cx| input.set_text(String::new(), cx));
-                            Toaster::success("Portas das tarefas abrem pelo SSH", cx);
+                            Toaster::success(say("machines.route.saved"), cx);
                         }
                         settings
                             .connections
@@ -91,7 +92,7 @@ impl Settings {
                             .read
                             .insert(id, address);
                     }
-                    Err(error) => Toaster::error(error.to_string(), cx),
+                    Err(error) => Toaster::error(heard(&error.to_string()), cx),
                 }
                 cx.notify();
             });
@@ -125,7 +126,7 @@ impl Settings {
             .text_size(px(13.0))
             .font_weight(FontWeight::MEDIUM)
             .text_color(colors.foreground)
-            .child("Portas das tarefas");
+            .child(say("machines.route.title"));
         let body = |text: String| {
             div()
                 .text_size(px(12.5))
@@ -144,8 +145,9 @@ impl Settings {
                         .flex_col()
                         .gap(px(4.0))
                         .child(title)
-                        .child(body(format!(
-                            "Abrem neste Mac pelo SSH ({address}), com a chave do DCC."
+                        .child(body(say_with(
+                            "machines.route.on",
+                            &[("address", &address)],
                         ))),
                 )
                 .child(
@@ -157,18 +159,14 @@ impl Settings {
                         .on_click(cx.listener(move |settings, _, _, cx| {
                             settings.save_ssh_route(id.clone(), true, cx)
                         }))
-                        .child("Esquecer"),
+                        .child(say("machines.route.forget")),
                 ),
             None => div()
                 .flex()
                 .flex_col()
                 .gap(px(8.0))
                 .child(title)
-                .child(body(
-                    "Para abrir aqui o que a tarefa sobe em localhost, diga o endereço SSH da \
-                     máquina (a chave do DCC precisa entrar lá)."
-                        .into(),
-                ))
+                .child(body(say("machines.route.hint").into()))
                 .child(
                     div()
                         .flex()
@@ -184,7 +182,11 @@ impl Settings {
                                 .on_click(cx.listener(move |settings, _, _, cx| {
                                     settings.save_ssh_route(id.clone(), false, cx)
                                 }))
-                                .child(if saving { "Conferindo…" } else { "Usar" }),
+                                .child(if saving {
+                                    say("machines.common.checking")
+                                } else {
+                                    say("machines.route.use")
+                                }),
                         ),
                 ),
         };

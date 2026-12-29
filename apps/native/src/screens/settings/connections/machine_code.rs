@@ -2,6 +2,7 @@
 //! GitLab" in "Preparar a VPS" (`docs/mockups/contas-de-codigo.html`,
 //! screen 2, local): one row per host this Mac's projects are on.
 
+use crate::i18n::{heard, say};
 use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*, px};
 
 use super::super::{Settings, SettingsEvent};
@@ -34,9 +35,9 @@ impl Settings {
                     settings.code_action(&id, action, &row, window, cx)
                 }))
                 .child(match action {
-                    CodeAction::Carry => "Levar deste Mac",
-                    CodeAction::SignIn => "Entrar",
-                    CodeAction::See => "Ver",
+                    CodeAction::Carry => say("machines.ready.carry"),
+                    CodeAction::SignIn => say("machines.common.signIn"),
+                    CodeAction::See => say("machines.ready.see"),
                 })
         });
         let selector = format!("machine-ready-row-{}", row.host);
@@ -94,14 +95,18 @@ impl Settings {
                 Check::Running("machine-ready-programs-running".into()),
                 None,
             ),
-            ProgramsStep::Missing => (Check::Todo, Some((ButtonVariant::Outline, "Instalar"))),
-            ProgramsStep::Failed { .. } => {
-                (Check::Todo, Some((ButtonVariant::Ghost, "Tentar de novo")))
-            }
+            ProgramsStep::Missing => (
+                Check::Todo,
+                Some((ButtonVariant::Outline, say("machines.common.install"))),
+            ),
+            ProgramsStep::Failed { .. } => (
+                Check::Todo,
+                Some((ButtonVariant::Ghost, say("machines.common.retry"))),
+            ),
         };
         let detail = match step {
-            ProgramsStep::Failed { message } => message.clone(),
-            _ => "Versões oficiais, no home, sem sudo".into(),
+            ProgramsStep::Failed { message } => heard(message),
+            _ => say("machines.ready.officialVersions"),
         };
         let button = button.map(|(variant, label)| {
             let id = machine_id.to_string();
@@ -123,7 +128,7 @@ impl Settings {
             .debug_selector(|| "machine-ready-programs-row".into())
             .child(item(
                 mark,
-                "Programas do GitHub e do GitLab".into(),
+                say("machines.ready.codePrograms"),
                 detail,
                 button,
                 cx,

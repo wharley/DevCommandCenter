@@ -4,6 +4,7 @@
 //! top bar, its column and its terminal (`docs/mockups/tarefa-na-maquina.html`,
 //! local). This computer's tasks show none of it.
 
+use crate::i18n::say;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{LazyLock, RwLock};
@@ -84,14 +85,14 @@ pub fn of_machine(id: &str) -> Place {
         .and_then(|kept| kept.get(id).cloned())
         .map(|place| Place {
             name: if place.name.is_empty() {
-                "Máquina".into()
+                say("machines.common.machine")
             } else {
                 place.name
             },
             ..place
         })
         .unwrap_or(Place {
-            name: "Máquina".into(),
+            name: say("machines.common.machine"),
             connected: true,
             connecting: false,
         });

@@ -3,6 +3,7 @@
 //! person to approve this computer, and then it is listed with whether it
 //! answers now (its page is `machine_page`).
 
+use crate::i18n::{say, say_with};
 use std::collections::HashMap;
 
 use gpui::{AnyElement, Context, div, prelude::*, px};
@@ -17,32 +18,14 @@ use crate::ui::{Button, ButtonSize, Icon, Toaster, spinner};
 /// Why a pairing did not happen, in the screen's language (the server
 /// answers in English).
 pub(super) fn pairing_error(error: crate::data::desktop_api::ApiError) -> String {
-    let text = message(error, "Não foi possível parear com a máquina");
+    let text = message(error, &say("machines.pair.failed"));
     let known = [
-        (
-            "this computer's own",
-            "Esse link é deste computador. Cole o link de outra máquina.",
-        ),
-        (
-            "not a DCC pairing link",
-            "Isso não é um link de pareamento do DCC.",
-        ),
-        (
-            "refused on the machine",
-            "O pareamento foi recusado na máquina.",
-        ),
-        (
-            "is offline",
-            "A máquina está offline. Abra o DCC nela e gere outro link.",
-        ),
-        (
-            "timed out",
-            "Ninguém aprovou na máquina a tempo. Gere outro link e tente de novo.",
-        ),
-        (
-            "refused the connection",
-            "A máquina recusou: o link expirou ou já foi usado. Gere outro.",
-        ),
+        ("this computer's own", say("machines.pair.ownLink")),
+        ("not a DCC pairing link", say("machines.pair.badLink")),
+        ("refused on the machine", say("machines.pair.refused")),
+        ("is offline", say("machines.pair.offline")),
+        ("timed out", say("machines.pair.timedOut")),
+        ("refused the connection", say("machines.pair.expired")),
     ];
     known
         .iter()
@@ -52,9 +35,9 @@ pub(super) fn pairing_error(error: crate::data::desktop_api::ApiError) -> String
 
 /// How a machine is added, in the order it happens.
 const STEPS: [&str; 3] = [
-    "Na outra máquina, com o DCC aberto: Ajustes › Conexões › Parear pelo relay › Copiar link para outro DCC.",
-    "Neste computador: cole o link abaixo e clique em Adicionar máquina.",
-    "Na outra máquina: confira se o código é o mesmo deste computador (abaixo) e aprove.",
+    "machines.pair.step1",
+    "machines.pair.step2",
+    "machines.pair.step3",
 ];
 
 /// What is known of a machine since the section opened.
@@ -196,7 +179,10 @@ impl Settings {
                     Ok(machine) => {
                         let field = settings.connections.machine_link.clone();
                         field.update(cx, |input, cx| input.set_text(String::new(), cx));
-                        Toaster::success(format!("{} pareada", machine.name), cx);
+                        Toaster::success(
+                            say_with("machines.pair.done", &[("name", &machine.name)]),
+                            cx,
+                        );
                         settings.load_machines(cx);
                     }
                     Err(error) => Toaster::error(pairing_error(error), cx),
@@ -227,7 +213,9 @@ impl Settings {
                         settings.connections.machines.reach.remove(&id);
                         settings.connections.machines.agents.remove(&id);
                     }
-                    Err(error) => Toaster::error(message(error, "Falha ao remover a máquina"), cx),
+                    Err(error) => {
+                        Toaster::error(message(error, &say("machines.pair.removeFailed")), cx)
+                    }
                 }
                 cx.notify();
             });
@@ -269,7 +257,7 @@ impl Settings {
                                     .text_color(colors.muted_foreground)
                                     .child(format!("{}.", index + 1)),
                             )
-                            .child(div().flex_1().min_w_0().child(*step))
+                            .child(div().flex_1().min_w_0().child(say(step)))
                     })),
             )
             .child(
@@ -301,12 +289,12 @@ impl Settings {
                             .child(if machines.pairing {
                                 icon_label(
                                     spinner("settings-machine-pairing", 14.0).into_any_element(),
-                                    "Aguardando aprovação na máquina…",
+                                    say("machines.pair.waiting"),
                                 )
                             } else {
                                 icon_label(
                                     Icon::new("plus").size(14.0).into_any_element(),
-                                    "Adicionar máquina",
+                                    say("machines.pair.add"),
                                 )
                             }),
                     ),

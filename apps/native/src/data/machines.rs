@@ -3,6 +3,7 @@
 //! machine's own card (name, system, version), read through its channel —
 //! which is also how the app learns it is online.
 
+use crate::i18n::say;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -93,7 +94,7 @@ pub fn with_place(project: Option<String>, path: &str, elsewhere: &str) -> Optio
         return project;
     };
     let short = super::machine_places::short(&place.name);
-    let short = if short.is_empty() || place.name == "Máquina" {
+    let short = if short.is_empty() || place.name == say("machines.common.machine") {
         elsewhere.to_string()
     } else {
         short

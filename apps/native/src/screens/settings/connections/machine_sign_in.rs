@@ -8,6 +8,7 @@
 //! signs a named account of the machine in, and "Adicionar conta do Claude
 //! na VPS" adds one: it asks the account's name too.
 
+use crate::i18n::{heard, say, say_with};
 use std::time::Duration;
 
 use gpui::{
@@ -80,8 +81,12 @@ impl MachineSignIn {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let code = cx.new(|cx| TextInput::new(window, cx).with_placeholder("Cole aqui"));
-        let name = cx.new(|cx| TextInput::new(window, cx).with_placeholder("Zedy"));
+        let code = cx.new(|cx| {
+            TextInput::new(window, cx).with_placeholder(say("machines.signIn.pasteHere"))
+        });
+        let name = cx.new(|cx| {
+            TextInput::new(window, cx).with_placeholder(say("machines.signIn.accountExample"))
+        });
         let code_events = cx.subscribe(&code, |this: &mut Self, _, event, cx| match event {
             TextInputEvent::Submitted => this.send_code(cx),
             TextInputEvent::Changed => cx.notify(),
@@ -162,7 +167,7 @@ impl MachineSignIn {
                         if missing(&error) {
                             cx.emit(SignInEvent::UseTerminal);
                         } else {
-                            this.error = Some(error.to_string());
+                            this.error = Some(heard(&error.to_string()));
                             cx.notify();
                         }
                     });
@@ -187,7 +192,7 @@ impl MachineSignIn {
                     // A short drop of the channel: ask again.
                     Err(error) if missing(&error) => {
                         flow.state = State::Failed {
-                            message: "A máquina não tem mais este login. Comece de novo.".into(),
+                            message: say("machines.signIn.gone"),
                         };
                     }
                     Err(_) => {}
@@ -260,7 +265,7 @@ impl MachineSignIn {
                 Ok(flow) => this.saw(flow, cx),
                 Err(error) => {
                     this.sending = false;
-                    this.error = Some(error.to_string());
+                    this.error = Some(heard(&error.to_string()));
                     cx.notify();
                 }
             });
@@ -383,7 +388,7 @@ impl MachineSignIn {
                     .px(px(22.0))
                     .pb(px(16.0))
                     .mt(px(-2.0))
-                    .child(step_row(Some("3"), "Nome da conta", cx).mb(px(8.0)))
+                    .child(step_row(Some("3"), &say("machines.signIn.accountName"), cx).mb(px(8.0)))
                     .child(
                         div()
                             .debug_selector(|| "machine-sign-in-name".into())
@@ -409,7 +414,7 @@ impl MachineSignIn {
         let state = self.flow.as_ref().map(|flow| flow.state.clone());
         let failure = match (&self.error, &state) {
             (Some(error), _) => Some(error.clone()),
-            (_, Some(State::Failed { message })) => Some(message.clone()),
+            (_, Some(State::Failed { message })) => Some(heard(message)),
             _ => None,
         };
         if let Some(message) = failure {
@@ -440,9 +445,9 @@ impl MachineSignIn {
                         .text_color(colors.muted_foreground)
                         .child(spinner("machine-sign-in-starting", 13.0))
                         .child(if state == Some(State::Verifying) {
-                            format!("Conferindo o código na {}…", self.machine)
+                            say_with("machines.signIn.verifying", &[("machine", &self.machine)])
                         } else {
-                            format!("Abrindo o login na {}…", self.machine)
+                            say_with("machines.signIn.opening", &[("machine", &self.machine)])
                         }),
                 )
                 .into_any_element();
@@ -450,7 +455,7 @@ impl MachineSignIn {
         if let Some(code) = user_code {
             let shown = code.replace('-', "\u{2011}");
             return column
-                .child(step_row(Some("1"), "Copie o código", cx).mb(px(8.0)))
+                .child(step_row(Some("1"), &say("machines.signIn.copyCode"), cx).mb(px(8.0)))
                 .child(
                     div()
                         .debug_selector(|| "machine-sign-in-code".into())
@@ -467,7 +472,7 @@ impl MachineSignIn {
                         .child(spaced(&shown)),
                 )
                 .child(
-                    step_row(Some("2"), "Confirme no navegador deste Mac", cx)
+                    step_row(Some("2"), &say("machines.signIn.confirmHere"), cx)
                         .mt(px(14.0))
                         .mb(px(8.0)),
                 )
@@ -484,7 +489,7 @@ impl MachineSignIn {
                                 .gap(px(6.0))
                                 .text_size(px(12.5))
                                 .child(Icon::new("copy").size(14.0))
-                                .child("Copiar e abrir o navegador"),
+                                .child(say("machines.signIn.copyAndOpen")),
                         ),
                 )
                 .into_any_element();
@@ -504,7 +509,7 @@ impl MachineSignIn {
                     .items_center()
                     .gap(px(5.0))
                     .child(Icon::new("arrow-up-right").size(13.0))
-                    .child("Abrir de novo"),
+                    .child(say("machines.signIn.openAgain")),
             );
         let opened = div()
             .flex()
@@ -516,7 +521,7 @@ impl MachineSignIn {
                     .flex_1()
                     .text_size(px(12.5))
                     .text_color(colors.muted_foreground)
-                    .child("Link aberto no navegador deste Mac"),
+                    .child(say("machines.signIn.opened")),
             )
             .child(again);
         if !needs_code {
@@ -527,7 +532,7 @@ impl MachineSignIn {
             .child(
                 step_row(
                     Some("2"),
-                    &format!("Cole o código que o {} mostrou", self.label),
+                    &say_with("machines.signIn.pasteCode", &[("label", &self.label)]),
                     cx,
                 )
                 .mb(px(8.0)),
@@ -561,7 +566,10 @@ impl MachineSignIn {
                 .size(ButtonSize::Sm)
                 .text_size(11.5)
                 .on_click(cx.listener(|this, _, _, cx| this.use_terminal(cx)))
-                .child(format!("Usar o terminal da {}", self.machine))
+                .child(say_with(
+                    "machines.signIn.useTerminal",
+                    &[("machine", &self.machine)],
+                ))
         });
         let bar = div()
             .flex()
@@ -581,7 +589,7 @@ impl MachineSignIn {
                         .size(ButtonSize::Sm)
                         .text_size(12.0)
                         .on_click(cx.listener(|this, _, _, cx| this.start(cx)))
-                        .child("Tentar de novo"),
+                        .child(say("machines.common.retry")),
                 )
                 .into_any_element();
         }
@@ -602,7 +610,7 @@ impl MachineSignIn {
                         .size(ButtonSize::Sm)
                         .text_size(12.0)
                         .on_click(cx.listener(|this, _, _, cx| this.close(cx)))
-                        .child("Cancelar"),
+                        .child(say("machines.common.cancel")),
                 )
                 .child(
                     Button::new("machine-sign-in-send")
@@ -611,9 +619,9 @@ impl MachineSignIn {
                         .disabled(empty || self.sending)
                         .on_click(cx.listener(|this, _, _, cx| this.send_code(cx)))
                         .child(if self.sending {
-                            "Entrando…"
+                            say("machines.signIn.signingIn")
                         } else {
-                            "Entrar"
+                            say("machines.common.signIn")
                         }),
                 )
                 .into_any_element();
@@ -626,7 +634,10 @@ impl MachineSignIn {
                     .truncate()
                     .text_size(px(12.0))
                     .text_color(colors.muted_foreground)
-                    .child(format!("Esperando a {} confirmar…", self.machine)),
+                    .child(say_with(
+                        "machines.signIn.waiting",
+                        &[("machine", &self.machine)],
+                    )),
             )
             .children(terminal.map(|terminal| div().flex_none().child(terminal)))
             .into_any_element()
@@ -653,16 +664,22 @@ impl Render for MachineSignIn {
         let close_button = cx.entity().downgrade();
         let adding = matches!(self.account, Some(ForAccount::New(_)));
         let title = if self.provider_id == "aws" {
-            format!("Entrar na AWS na {}", self.machine)
+            say_with("machines.signIn.titleAws", &[("machine", &self.machine)])
         } else if adding {
-            format!("Adicionar conta do {} na {}", self.label, self.machine)
+            say_with(
+                "machines.signIn.titleAdd",
+                &[("label", &self.label), ("machine", &self.machine)],
+            )
         } else {
-            format!("Entrar no {} na {}", self.label, self.machine)
+            say_with(
+                "machines.signIn.title",
+                &[("label", &self.label), ("machine", &self.machine)],
+            )
         };
         let subtitle = if adding {
-            "Ex.: Zedy. As contas deste Mac não mudam.".to_string()
+            say("machines.signIn.addHint")
         } else {
-            format!("O login fica guardado na {}.", self.machine)
+            say_with("machines.signIn.keptThere", &[("machine", &self.machine)])
         };
         let body = self.body(cx);
         let footer = self.footer(cx);
@@ -789,7 +806,13 @@ impl super::super::Settings {
                         settings.turn_always_on(id.clone(), item, true, cx);
                     }
                     SignInEvent::SignedIn => {
-                        crate::ui::Toaster::success(format!("{label} entrou na {machine}"), cx);
+                        crate::ui::Toaster::success(
+                            say_with(
+                                "machines.signIn.done",
+                                &[("label", &label), ("machine", &machine)],
+                            ),
+                            cx,
+                        );
                         settings.load_machine_agents(id.clone(), cx);
                         if settings.providers.machine.place.as_deref() == Some(id.as_str()) {
                             settings.load_machine_providers(cx);
@@ -797,9 +820,9 @@ impl super::super::Settings {
                     }
                     SignInEvent::UseTerminal => {
                         if let Some(command) = terminal_login(&provider) {
-                            let verb = "Entrar no";
+                            let verb = say("machines.setup.signInTo");
                             settings
-                                .run_on_machine(&id, &provider, &label, verb, command, window, cx);
+                                .run_on_machine(&id, &provider, &label, &verb, command, window, cx);
                         }
                     }
                     SignInEvent::Closed => {}
@@ -840,9 +863,10 @@ impl super::super::Settings {
         let api = api.on_machine(machine_id);
         cx.spawn_in(window, async move |this, cx| {
             let asked = provider.clone();
+            let named = say("machines.signIn.newAccount");
             let made = cx
                 .background_executor()
-                .spawn(async move { api.create_provider_account(&asked, "Nova conta") })
+                .spawn(async move { api.create_provider_account(&asked, &named) })
                 .await;
             let _ = this.update_in(cx, |settings, window, cx| {
                 settings.providers.machine.adding_account = false;

@@ -3,6 +3,7 @@
 //! dialog (5 minutes, "Gerar outro" once it expires) and "Aprovar …?" for
 //! each phone that scanned it.
 
+use crate::i18n::{say, say_with};
 use std::time::Instant;
 
 use gpui::{AnyElement, Context, FontWeight, div, prelude::*, px};
@@ -57,17 +58,10 @@ fn qr(value: &str) -> AnyElement {
 
 /// What approving means: a phone drives sessions; another DCC also runs
 /// tasks and opens terminals here, as the person of this computer.
-pub(super) fn approval_text(platform: Option<&str>) -> &'static str {
+pub(super) fn approval_text(platform: Option<&str>) -> String {
     match platform {
-        Some("macos" | "linux" | "windows") => {
-            "Outro computador com o DCC pediu acesso a este. Ele vai poder criar tarefas, rodar \
-             agentes e abrir terminais aqui, com as suas contas e os seus projetos. Aprove só se \
-             for alguém em quem você confia e o código abaixo for o mesmo que ele mostra."
-        }
-        _ => {
-            "Um celular escaneou o QR deste desktop. Aprove só se o código abaixo for o mesmo \
-             que ele mostra."
-        }
+        Some("macos" | "linux" | "windows") => say("machines.relay.computerAsks"),
+        _ => say("machines.relay.phoneAsks"),
     }
 }
 
@@ -146,7 +140,7 @@ impl Settings {
                                                 .text_size(px(14.0))
                                                 .font_weight(FontWeight::MEDIUM)
                                                 .text_color(colors.foreground)
-                                                .child("Celular de qualquer rede"),
+                                                .child(say("machines.relay.title")),
                                         ),
                                 )
                                 .child(
@@ -155,21 +149,17 @@ impl Settings {
                                         .text_size(px(12.0))
                                         .line_height(px(19.5))
                                         .text_color(colors.muted_foreground)
-                                        .child(
-                                            "O app do celular fala com este desktop por um relay, cifrado \
-                                             de ponta a ponta: o relay só repassa bytes. Sem rede local, \
-                                             Tailscale ou conta.",
-                                        ),
+                                        .child(say("machines.relay.hint")),
                                 ),
                         )
                         .child(
                             Badge::new(
                                 if !configured {
-                                    "Sem relay"
+                                    say("machines.relay.none")
                                 } else if status.connected {
-                                    "Conectado"
+                                    say("machines.relay.connected")
                                 } else {
-                                    "Ocioso"
+                                    say("machines.relay.idle")
                                 },
                                 if status.connected {
                                     BadgeVariant::Success
@@ -189,36 +179,37 @@ impl Settings {
                         .text_size(px(12.0))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(colors.foreground)
-                        .child("Endereço do relay")
-                        .child(
-                            div()
-                                .mt(px(8.0))
-                                .flex()
-                                .gap(px(8.0))
-                                .child(field)
-                                .when(!status.relay_url_from_env, |row| {
-                                    row.child(
-                                        Button::new("settings-relay-save")
-                                            .variant(ButtonVariant::Outline)
-                                            .size(ButtonSize::Sm)
-                                            .text_size(12.0)
-                                            .disabled(saving || unchanged)
-                                            .on_click(
-                                                cx.listener(|settings, _, _, cx| settings.save_relay(cx)),
-                                            )
-                                            .child(
-                                                div()
-                                                    .flex()
-                                                    .items_center()
-                                                    .gap(px(6.0))
-                                                    .when(saving, |label| {
-                                                        label.child(spinner("settings-relay-saving", 14.0))
-                                                    })
-                                                    .child("Salvar"),
-                                            ),
-                                    )
-                                }),
-                        )
+                        .child(say("machines.relay.address"))
+                        .child(div().mt(px(8.0)).flex().gap(px(8.0)).child(field).when(
+                            !status.relay_url_from_env,
+                            |row| {
+                                row.child(
+                                    Button::new("settings-relay-save")
+                                        .variant(ButtonVariant::Outline)
+                                        .size(ButtonSize::Sm)
+                                        .text_size(12.0)
+                                        .disabled(saving || unchanged)
+                                        .on_click(
+                                            cx.listener(|settings, _, _, cx| {
+                                                settings.save_relay(cx)
+                                            }),
+                                        )
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .gap(px(6.0))
+                                                .when(saving, |label| {
+                                                    label.child(spinner(
+                                                        "settings-relay-saving",
+                                                        14.0,
+                                                    ))
+                                                })
+                                                .child(say("machines.common.save")),
+                                        ),
+                                )
+                            },
+                        ))
                         .child(
                             div()
                                 .mt(px(8.0))
@@ -227,11 +218,9 @@ impl Settings {
                                 .font_weight(FontWeight::NORMAL)
                                 .text_color(colors.muted_foreground)
                                 .child(if status.relay_url_from_env {
-                                    "Definido pela variável DCC_RELAY_URL."
+                                    say("machines.relay.fromEnv")
                                 } else {
-                                    "Padrão: o relay do projeto (wss://relay.devcommandcenter.com). Dá para \
-                                     usar um seu (apps/relay); apagar e salvar desliga. Fica conectado só \
-                                     enquanto houver celular pareado por aqui ou um QR aberto."
+                                    say("machines.relay.addressHint")
                                 }),
                         ),
                 )
@@ -246,10 +235,12 @@ impl Settings {
                                 .size(ButtonSize::Sm)
                                 .text_size(12.0)
                                 .disabled(!configured)
-                                .on_click(cx.listener(|settings, _, _, cx| settings.open_pairing(cx)))
+                                .on_click(
+                                    cx.listener(|settings, _, _, cx| settings.open_pairing(cx)),
+                                )
                                 .child(icon_label(
                                     Icon::new("qr-code").size(14.0).into_any_element(),
-                                    "Parear pelo relay",
+                                    say("machines.relay.pair"),
                                 )),
                         )
                         .children(status.desktop_fingerprint.map(|fingerprint| {
@@ -258,7 +249,10 @@ impl Settings {
                                 .font_family(mono.clone())
                                 .text_size(px(11.0))
                                 .text_color(colors.muted_foreground)
-                                .child(format!("este desktop: {fingerprint}"))
+                                .child(say_with(
+                                    "machines.relay.thisDesktop",
+                                    &[("fingerprint", &fingerprint)],
+                                ))
                         })),
                 )
                 .into_any_element(),
@@ -290,7 +284,7 @@ impl Settings {
                                 .text_size(px(13.0))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(colors.foreground)
-                                .child("Código expirado"),
+                                .child(say("machines.relay.expired")),
                         )
                         .child(
                             Button::new("settings-relay-regenerate")
@@ -301,7 +295,7 @@ impl Settings {
                                 )
                                 .child(icon_label(
                                     Icon::new("refresh-cw").size(14.0).into_any_element(),
-                                    "Gerar outro",
+                                    say("machines.relay.another"),
                                 )),
                         )
                         .into_any_element()
@@ -318,7 +312,7 @@ impl Settings {
                                 .gap(px(4.0))
                                 .text_size(px(11.0))
                                 .text_color(colors.muted_foreground)
-                                .child("expira em")
+                                .child(say("machines.relay.expiresIn"))
                                 .child(
                                     div()
                                         .font_family(mono.clone())
@@ -331,7 +325,10 @@ impl Settings {
                                 .font_family(mono.clone())
                                 .text_size(px(11.0))
                                 .text_color(colors.muted_foreground)
-                                .child(format!("este desktop: {}", offer.desktop_fingerprint)),
+                                .child(say_with(
+                                    "machines.relay.thisDesktop",
+                                    &[("fingerprint", &offer.desktop_fingerprint)],
+                                )),
                         )
                         // Another DCC has no camera: it takes the link.
                         .child({
@@ -345,13 +342,13 @@ impl Settings {
                                         link.clone(),
                                     ));
                                     crate::ui::Toaster::success(
-                                        "Link copiado: cole em Conexões › Máquinas do outro DCC",
+                                        say("machines.relay.linkCopied"),
                                         cx,
                                     );
                                 })
                                 .child(icon_label(
                                     Icon::new("copy").size(14.0).into_any_element(),
-                                    "Copiar link para outro DCC",
+                                    say("machines.relay.copyLink"),
                                 ))
                         })
                         .into_any_element()
@@ -372,12 +369,8 @@ impl Settings {
                     .flex_col()
                     .gap(px(16.0))
                     .child(dialog_header(
-                        "Parear pelo relay",
-                        Some(
-                            "Escaneie com o app DCC no celular. O código vale por 5 minutos e para um \
-                             aparelho; depois você aprova o aparelho aqui."
-                                .into(),
-                        ),
+                        say("machines.relay.pair"),
+                        Some(say("machines.relay.scan").into()),
                         cx,
                     ))
                     .child(
@@ -395,9 +388,10 @@ impl Settings {
                             .size(ButtonSize::Default)
                             .text_size(14.0)
                             .on_click(move |_, _, cx| {
-                                let _ = close_footer.update(cx, |settings, cx| settings.close_pairing(cx));
+                                let _ = close_footer
+                                    .update(cx, |settings, cx| settings.close_pairing(cx));
                             })
-                            .child("Fechar")
+                            .child(say("machines.common.close"))
                             .into_any_element()],
                         cx,
                     )),
@@ -422,7 +416,10 @@ impl Settings {
                     .flex_col()
                     .gap(px(16.0))
                     .child(dialog_header(
-                        format!("Aprovar {}?", current.device_name),
+                        say_with(
+                            "machines.relay.approveTitle",
+                            &[("name", &current.device_name)],
+                        ),
                         Some(approval_text(current.platform.as_deref()).into()),
                         cx,
                     ))
@@ -468,7 +465,7 @@ impl Settings {
                                 .on_click(cx.listener(|settings, _, _, cx| {
                                     settings.answer_pairing(false, cx)
                                 }))
-                                .child("Recusar")
+                                .child(say("machines.relay.refuse"))
                                 .into_any_element(),
                             Button::new("settings-relay-approve")
                                 .size(ButtonSize::Default)
@@ -477,7 +474,7 @@ impl Settings {
                                 .on_click(cx.listener(|settings, _, _, cx| {
                                     settings.answer_pairing(true, cx)
                                 }))
-                                .child("Aprovar")
+                                .child(say("machines.relay.approve"))
                                 .into_any_element(),
                         ],
                         cx,

@@ -3,6 +3,7 @@
 //! the same of the projects they share, and the switch that stops the
 //! exchange. Turning it off erases nothing, so it asks nothing.
 
+use crate::i18n::{heard, say, say_with, spoken};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -15,7 +16,6 @@ use crate::data::always_on::lasting;
 use crate::data::desktop_api::ApiError;
 use crate::data::machine_memory::Shared;
 use crate::data::usage::grouped;
-use crate::i18n::Locale;
 use crate::theme::{ActiveTheme, StateTone};
 use crate::ui::{Switch, Toaster, spinner};
 
@@ -50,75 +50,77 @@ fn ago(since: i64, now: i64) -> String {
 }
 
 fn thousands(count: usize) -> String {
-    grouped(count as u64, Locale::PtBr)
+    grouped(count as u64, spoken())
 }
 
 fn line(shared: &Shared, machine: &str, now: i64) -> (Mark, String) {
     match shared {
-        Shared::Off => (
-            Mark::Quiet,
-            "Desligada · o que já foi trocado continua nos dois lados".into(),
-        ),
-        Shared::Apart => (
-            Mark::Quiet,
-            "Nenhum projeto está nos dois lados com o mesmo repositório".into(),
-        ),
+        Shared::Off => (Mark::Quiet, say("machines.memory.off")),
+        Shared::Apart => (Mark::Quiet, say("machines.memory.apart")),
         Shared::Away { waiting: 0 } => (
             Mark::Quiet,
-            format!("Nada para enviar · a troca segue quando a {machine} voltar"),
+            say_with("machines.memory.awayNone", &[("machine", &machine)]),
         ),
         Shared::Away { waiting } => (
             Mark::Quiet,
-            format!(
-                "{} {} esperando a {machine} voltar",
-                thousands(*waiting),
+            say_with(
                 if *waiting == 1 {
-                    "mensagem"
+                    "machines.memory.awayOne"
                 } else {
-                    "mensagens"
-                }
+                    "machines.memory.awayMany"
+                },
+                &[("count", &thousands(*waiting)), ("machine", &machine)],
             ),
         ),
-        Shared::Checking => (Mark::Moving, "Conferindo…".into()),
+        Shared::Checking => (Mark::Moving, say("machines.common.checking")),
         Shared::Sending {
             project,
             sent,
             total,
         } => (
             Mark::Moving,
-            format!(
-                "Enviando o histórico de {project} · {} de {} mensagens",
-                thousands(*sent),
-                thousands(*total)
+            say_with(
+                "machines.memory.sending",
+                &[
+                    ("project", &project),
+                    ("sent", &thousands(*sent)),
+                    ("total", &thousands(*total)),
+                ],
             ),
         ),
-        Shared::Receiving { project } => {
-            (Mark::Moving, format!("Trazendo o histórico de {project}"))
-        }
+        Shared::Receiving { project } => (
+            Mark::Moving,
+            say_with("machines.memory.receiving", &[("project", &project)]),
+        ),
         Shared::Failed { here, last } => {
-            let whose = if *here {
-                "deste Mac".to_string()
-            } else {
-                format!("da {machine}")
-            };
             let last = last
-                .map(|last| format!(" · última troca há {}", ago(last, now)))
+                .map(|last| say_with("machines.memory.last", &[("ago", &ago(last, now))]))
                 .unwrap_or_default();
             (
                 Mark::NeedsYou,
-                format!("A memória {whose} não respondeu{last} · tentando de novo"),
+                if *here {
+                    say_with("machines.memory.failedHere", &[("last", &last)])
+                } else {
+                    say_with(
+                        "machines.memory.failedThere",
+                        &[("machine", &machine), ("last", &last)],
+                    )
+                },
             )
         }
         Shared::Current { projects, checked } => {
             let names = match projects.as_slice() {
-                [first, rest @ ..] if !rest.is_empty() => format!("{first} e mais {}", rest.len()),
+                [first, rest @ ..] if !rest.is_empty() => say_with(
+                    "machines.memory.andMore",
+                    &[("first", &first), ("count", &rest.len())],
+                ),
                 names => names.join(""),
             };
             (
                 Mark::On,
-                format!(
-                    "Em dia com este Mac · {names} · conferida há {}",
-                    ago(*checked, now)
+                say_with(
+                    "machines.memory.current",
+                    &[("names", &names), ("ago", &ago(*checked, now))],
                 ),
             )
         }
@@ -214,7 +216,7 @@ impl Settings {
                         if let Some(before) = before {
                             kept.read.insert(machine, before);
                         }
-                        Toaster::error(error.to_string(), cx);
+                        Toaster::error(heard(&error.to_string()), cx);
                     }
                 }
                 cx.notify();
@@ -275,7 +277,7 @@ impl Settings {
                                 .text_size(px(12.5))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(colors.foreground)
-                                .child("Memória dos projetos"),
+                                .child(say("machines.memory.title")),
                         )
                         .child(
                             div()

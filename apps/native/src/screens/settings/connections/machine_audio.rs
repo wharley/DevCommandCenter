@@ -1,6 +1,7 @@
 //! The audio's row in "Preparar a VPS" (`docs/mockups/
 //! audio-na-maquina.html`, local), under the agents in "A VPS fez sozinha".
 
+use crate::i18n::say;
 use gpui::{AnyElement, Context, div, prelude::*};
 
 use super::super::Settings;
@@ -25,8 +26,8 @@ impl Settings {
             AudioStep::Missing | AudioStep::Failed { .. } => Check::Todo,
         };
         let button = match step {
-            AudioStep::Missing => Some((ButtonVariant::Outline, "Instalar")),
-            AudioStep::Failed { .. } => Some((ButtonVariant::Ghost, "Tentar de novo")),
+            AudioStep::Missing => Some((ButtonVariant::Outline, say("machines.common.install"))),
+            AudioStep::Failed { .. } => Some((ButtonVariant::Ghost, say("machines.common.retry"))),
             _ => None,
         };
         let button = button.map(|(variant, label)| {

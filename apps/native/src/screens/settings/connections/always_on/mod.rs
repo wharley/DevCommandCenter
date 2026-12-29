@@ -7,6 +7,7 @@
 mod dialog;
 mod output;
 
+use crate::i18n::{heard, say, say_with};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -84,29 +85,45 @@ fn row(item: &Item, machine: &str, now: i64) -> Row {
         output,
     };
     match &item.state {
-        State::Off => row(Mark::Off, "parado por você".into(), Step::TurnOn, false),
+        State::Off => row(
+            Mark::Off,
+            say("machines.alwaysOn.stoppedByYou"),
+            Step::TurnOn,
+            false,
+        ),
         State::Installing => row(
             Mark::Moving,
-            "Instalando os programas da AWS…".into(),
+            say("machines.alwaysOn.installingAws"),
             Step::Cancel,
             false,
         ),
-        State::Starting => row(Mark::Moving, "Ligando…".into(), Step::TurnOff, true),
+        State::Starting => row(
+            Mark::Moving,
+            say("machines.alwaysOn.startingShort"),
+            Step::TurnOff,
+            true,
+        ),
         State::Up { since } => row(
             Mark::On,
-            format!("respondendo há {}", lasting(*since, now)),
+            say_with("machines.alwaysOn.up", &[("time", &lasting(*since, now))]),
             Step::TurnOff,
             true,
         ),
         State::Retrying { attempt, fell } => row(
             Mark::Moving,
-            format!(
-                "{} · religando, tentativa {attempt}",
-                if *fell {
-                    "A porta parou de responder"
-                } else {
-                    "A porta ainda não respondeu"
-                }
+            say_with(
+                "machines.alwaysOn.retrying",
+                &[
+                    (
+                        "what",
+                        &if *fell {
+                            say("machines.alwaysOn.fell")
+                        } else {
+                            say("machines.alwaysOn.notYet")
+                        },
+                    ),
+                    ("attempt", &attempt),
+                ],
             ),
             Step::TurnOff,
             true,
@@ -114,21 +131,24 @@ fn row(item: &Item, machine: &str, now: i64) -> Row {
         State::SignIn { first } => row(
             Mark::NeedsYou,
             if *first {
-                "Falta entrar na AWS para ligar.".into()
+                say("machines.alwaysOn.awsFirst")
             } else {
-                "O acesso à AWS venceu. Entre de novo para religar.".into()
+                say("machines.alwaysOn.awsExpired")
             },
             Step::SignIn,
             false,
         ),
-        State::Key { message } => row(Mark::Failed, message.clone(), Step::ChangeKey, true),
+        State::Key { message } => row(Mark::Failed, heard(message), Step::ChangeKey, true),
         State::PortBusy => row(
             Mark::Failed,
-            format!("Outro programa da {machine} usa a porta {}.", item.port),
+            say_with(
+                "machines.alwaysOn.portBusy",
+                &[("machine", &machine), ("port", &item.port)],
+            ),
             Step::ChangePort,
             false,
         ),
-        State::Failed { message } => row(Mark::Failed, message.clone(), Step::TurnOn, true),
+        State::Failed { message } => row(Mark::Failed, heard(message), Step::TurnOn, true),
     }
 }
 
@@ -215,7 +235,7 @@ impl Settings {
                 settings.connections.machines.always_on.acting = None;
                 match done {
                     Ok(item) => settings.saw_always_on(&machine, item),
-                    Err(error) => Toaster::error(error.to_string(), cx),
+                    Err(error) => Toaster::error(heard(&error.to_string()), cx),
                 }
                 cx.notify();
             });
@@ -363,7 +383,7 @@ impl Settings {
                 }))
                 .child(icon_label(
                     Icon::new("plus").size(14.0).into_any_element(),
-                    "Adicionar",
+                    say("machines.alwaysOn.add"),
                 ))
         };
         let head = div()
@@ -380,16 +400,16 @@ impl Settings {
                         div()
                             .text_size(px(13.0))
                             .font_weight(FontWeight::MEDIUM)
-                            .child("Sempre ligados"),
+                            .child(say("machines.alwaysOn.heading")),
                     )
                     .child(
                         div()
                             .mt(px(2.0))
                             .text_size(px(12.0))
                             .text_color(colors.muted_foreground)
-                            .child(format!(
-                                "Túneis e serviços que as tarefas usam. Rodam na {machine}, mesmo \
-                                 com este Mac desligado."
+                            .child(say_with(
+                                "machines.alwaysOn.headingHint",
+                                &[("machine", &machine)],
                             )),
                     ),
             )
@@ -451,15 +471,15 @@ impl Settings {
                 .on_click(cx.listener(move |settings, _, _, cx| {
                     settings.open_always_on_output(&machine, &item, cx)
                 }))
-                .child("Ver saída")
+                .child(say("machines.alwaysOn.seeOutput"))
         });
         let (label, variant) = match row.step {
-            Step::TurnOn => ("Ligar", ButtonVariant::Outline),
-            Step::TurnOff => ("Parar", ButtonVariant::Outline),
-            Step::Cancel => ("Cancelar", ButtonVariant::Ghost),
-            Step::SignIn => ("Entrar na AWS", ButtonVariant::Default),
-            Step::ChangePort => ("Trocar porta", ButtonVariant::Outline),
-            Step::ChangeKey => ("Trocar chave", ButtonVariant::Outline),
+            Step::TurnOn => (say("machines.alwaysOn.start"), ButtonVariant::Outline),
+            Step::TurnOff => (say("machines.common.stop"), ButtonVariant::Outline),
+            Step::Cancel => (say("machines.common.cancel"), ButtonVariant::Ghost),
+            Step::SignIn => (say("machines.alwaysOn.signInAws"), ButtonVariant::Default),
+            Step::ChangePort => (say("machines.alwaysOn.changePort"), ButtonVariant::Outline),
+            Step::ChangeKey => (say("machines.alwaysOn.changeKey"), ButtonVariant::Outline),
         };
         let step = {
             let (machine, item, step) = (machine_id.to_string(), item.clone(), row.step);
