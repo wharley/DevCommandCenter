@@ -1,15 +1,16 @@
-//! "{máquina} está com pouca memória" at the rail's foot (T3; mockup E1,
+//! "{máquina} está com a memória apertada" at the rail's foot (T3; mockup E1,
 //! screen 7): this Mac and each connected machine are asked their health
-//! every 30 s while the app is in front; one pressed for memory lights an
-//! amber icon (the list does not move), whose card names the tasks eating
-//! the most, with "Parar", and hides until it passes, for an hour or until
-//! tomorrow.
+//! every 30 s while the app is in front; one worth a warning
+//! (`super::memory_rule`) lights an amber icon (the list does not move),
+//! whose card says how much is DCC's and names the tasks eating the most,
+//! with "Parar", and hides until it passes, for an hour or until tomorrow.
 
 use std::collections::HashMap;
 
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
 
 use super::Sidebar;
+use super::memory_rule::MemoryTrack;
 use crate::data::desktop_api::DesktopApi;
 use crate::data::machine_health::{Level, MachineHealth, TaskUse, size};
 use crate::theme::{ActiveTheme, StateTone};
@@ -22,7 +23,7 @@ const SHOWN_TASKS: usize = 3;
 /// This computer's key.
 const THIS_MAC: &str = "this-mac";
 
-/// A machine short of memory.
+/// A machine and its health; in `MemoryWatch::pressed`, one that warns.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Pressed {
     pub key: String,
@@ -41,6 +42,7 @@ pub(super) enum Hidden {
 #[derive(Default)]
 pub(super) struct MemoryWatch {
     pub(super) pressed: Vec<Pressed>,
+    tracks: HashMap<String, MemoryTrack>,
     pub(super) hidden: HashMap<String, Hidden>,
     pub(super) open: bool,
     read_at_ms: i64,
@@ -69,20 +71,31 @@ impl MemoryWatch {
             .collect()
     }
 
-    /// A new read: machines fine again forget "até resolver".
-    pub(super) fn take(&mut self, pressed: Vec<Pressed>) {
-        self.hidden.retain(|key, hidden| {
-            *hidden != Hidden::UntilFine || pressed.iter().any(|p| &p.key == key)
-        });
+    /// A new read of the machines that answered; whether the warnings changed.
+    /// A machine fine for a while forgets "até resolver".
+    pub(super) fn take(&mut self, now: i64, read: Vec<Pressed>) -> bool {
+        let mut pressed = Vec::new();
+        for machine in read {
+            let track = self.tracks.entry(machine.key.clone()).or_default();
+            let warns = track.take(now, &machine.health);
+            if track.recovered() && self.hidden.get(&machine.key) == Some(&Hidden::UntilFine) {
+                self.hidden.remove(&machine.key);
+            }
+            if warns {
+                pressed.push(machine);
+            }
+        }
+        let changed = self.pressed != pressed;
         self.pressed = pressed;
         if self.pressed.is_empty() {
             self.open = false;
         }
+        changed
     }
 }
 
-/// The machines' health, those pressed for memory kept.
-fn read_pressed(api: &DesktopApi) -> Vec<Pressed> {
+/// The health of the machines that answer.
+fn read_machines(api: &DesktopApi) -> Vec<Pressed> {
     let mut asked = vec![(THIS_MAC.to_string(), "Este Mac".to_string(), api.clone())];
     if let Ok(list) = api.machine_list() {
         asked.extend(
@@ -102,7 +115,7 @@ fn read_pressed(api: &DesktopApi) -> Vec<Pressed> {
         .into_iter()
         .filter_map(|(key, name, api)| {
             let health = api.machine_health().ok()?;
-            (health.memory_level != Level::None).then_some(Pressed { key, name, health })
+            Some(Pressed { key, name, health })
         })
         .collect()
 }
@@ -125,9 +138,9 @@ impl Sidebar {
         watch.read_at_ms = now;
         watch.reading = true;
         cx.spawn(async move |this, cx| {
-            let pressed = cx
+            let read = cx
                 .background_executor()
-                .spawn(async move { read_pressed(&api) })
+                .spawn(async move { read_machines(&api) })
                 .await;
             let _ = this.update(cx, |sidebar, cx| {
                 sidebar.memory_watch.reading = false;
@@ -137,8 +150,7 @@ impl Sidebar {
                     sidebar.memory_watch.places_seen = places;
                     cx.notify();
                 }
-                if sidebar.memory_watch.pressed != pressed {
-                    sidebar.memory_watch.take(pressed);
+                if sidebar.memory_watch.take(crate::data::time::now_ms(), read) {
                     cx.notify();
                 }
             });
@@ -245,6 +257,7 @@ fn card(sidebar: &Sidebar, cx: &mut Context<Sidebar>) -> AnyElement {
         .shown(now)
         .into_iter()
         .map(|pressed| {
+            let severe = pressed.health.memory_level == Level::Severe;
             let tasks: Vec<AnyElement> = pressed
                 .health
                 .tasks
@@ -324,7 +337,11 @@ fn card(sidebar: &Sidebar, cx: &mut Context<Sidebar>) -> AnyElement {
                                 .text_size(px(12.5))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(colors.foreground)
-                                .child(format!("{} está com pouca memória", pressed.name)),
+                                .child(format!(
+                                    "{} está com a memória {}",
+                                    pressed.name,
+                                    if severe { "crítica" } else { "apertada" }
+                                )),
                         ),
                 )
                 .child(
@@ -332,10 +349,15 @@ fn card(sidebar: &Sidebar, cx: &mut Context<Sidebar>) -> AnyElement {
                         .mb(px(4.0))
                         .text_size(px(11.5))
                         .text_color(colors.muted_foreground)
-                        .child(
-                            "Os agentes esperam e podem cair. Parar a tarefa maior ajuda as \
-                             outras.",
-                        ),
+                        .child(format!(
+                            "{} {}",
+                            if severe {
+                                "Os agentes podem cair."
+                            } else {
+                                "Os agentes podem ficar lentos."
+                            },
+                            pressed.health.memory_advice()
+                        )),
                 )
                 .children(tasks)
                 .child(
@@ -382,28 +404,45 @@ fn tomorrow(now: i64) -> i64 {
 mod tests {
     use super::*;
 
-    fn pressed(key: &str) -> Pressed {
+    fn machine(key: &str, memory_level: Level) -> Pressed {
         Pressed {
             key: key.into(),
             name: key.into(),
-            health: MachineHealth::default(),
+            health: MachineHealth {
+                memory_level,
+                ..Default::default()
+            },
         }
     }
 
     #[test]
     fn a_hidden_warning_returns_when_its_time_ends_or_the_machine_recovers() {
         let mut watch = MemoryWatch::default();
-        watch.take(vec![pressed("vps"), pressed("this-mac")]);
+        let mut now = 0;
+        let mut read = |watch: &mut MemoryWatch, times: usize, mac: Level| {
+            for _ in 0..times {
+                now += EVERY_MS;
+                watch.take(
+                    now,
+                    vec![machine("vps", Level::Severe), machine(THIS_MAC, mac)],
+                );
+            }
+        };
+        read(&mut watch, 2, Level::Severe);
         assert_eq!(watch.shown(0).len(), 2);
         watch.hidden.insert("vps".into(), Hidden::Until(100));
-        watch.hidden.insert("this-mac".into(), Hidden::UntilFine);
+        watch.hidden.insert(THIS_MAC.into(), Hidden::UntilFine);
         assert!(watch.shown(50).is_empty());
         // The hour is over.
         assert_eq!(watch.shown(150).len(), 1);
-        // This Mac recovered, then ran short again: it warns again.
-        watch.take(vec![pressed("vps")]);
-        watch.take(vec![pressed("vps"), pressed("this-mac")]);
-        assert!(watch.shown(150).iter().any(|p| p.key == "this-mac"));
+        // This Mac dipped and is short again: still hidden.
+        read(&mut watch, 2, Level::None);
+        read(&mut watch, 2, Level::Severe);
+        assert_eq!(watch.shown(150).len(), 1);
+        // It recovered, then ran short again: it warns again.
+        read(&mut watch, 12, Level::None);
+        read(&mut watch, 2, Level::Severe);
+        assert_eq!(watch.shown(150).len(), 2);
     }
 
     #[test]

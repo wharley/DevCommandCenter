@@ -2,8 +2,9 @@
 //! processor, memory and the home's disk, how hard each is pressed (T3's
 //! levels, with its hysteresis so a level does not blink), and "Rodando
 //! agora": the memory each task's processes use, grouped by the folder they
-//! run in, with the heaviest command. "Parar" ends a task's processes, not
-//! the agents DCC runs (those stop with the turn).
+//! run in, with the heaviest command, and how much is DCC's altogether.
+//! "Parar" ends a task's processes, not the agents DCC runs (those stop with
+//! the turn).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -13,6 +14,8 @@ use std::time::{Duration, Instant};
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
 use sysinfo::{Disks, Pid, ProcessRefreshKind, System, UpdateKind};
+
+use crate::machine_memory::{footprint, started_by_dcc, swapped_out, Kin};
 
 const GIB: u64 = 1024 * 1024 * 1024;
 /// A level holds until its value falls below this share of the threshold.
@@ -141,6 +144,10 @@ pub struct TaskFolder {
 #[derive(Clone, Debug)]
 pub struct Measured {
     pub pid: u32,
+    pub parent: Option<u32>,
+    /// An agent DCC runs: it counts in its running task, but "Parar" ends it
+    /// through the turn.
+    pub agent: bool,
     pub cwd: Option<PathBuf>,
     pub memory: u64,
     pub command: String,
@@ -179,6 +186,9 @@ pub fn group(tasks: &[TaskFolder], processes: &[Measured]) -> Vec<TaskUse> {
         let Some(task) = process.cwd.as_deref().and_then(|cwd| owner(tasks, cwd)) else {
             continue;
         };
+        if process.agent && !task.running {
+            continue;
+        }
         let (entry, heaviest) = uses.entry(&task.workspace_id).or_insert_with(|| {
             (
                 TaskUse {
@@ -195,7 +205,9 @@ pub fn group(tasks: &[TaskFolder], processes: &[Measured]) -> Vec<TaskUse> {
             )
         });
         entry.memory_bytes += process.memory;
-        entry.pids.push(process.pid);
+        if !process.agent {
+            entry.pids.push(process.pid);
+        }
         if process.memory > *heaviest {
             *heaviest = process.memory;
             entry.heaviest = process.command.clone();
@@ -241,6 +253,10 @@ pub struct Health {
     pub memory_level: Level,
     pub disk_level: Level,
     pub uptime_secs: u64,
+    /// What DCC, its agents and all they started hold.
+    pub dcc_bytes: u64,
+    /// Bytes a Mac wrote to swap since it started.
+    pub swapped_out: Option<u64>,
     pub tasks: Vec<TaskUse>,
 }
 
@@ -342,6 +358,7 @@ impl Sampler {
         self.disk = disk_level(self.disk, disk_free, disk_total);
 
         let processes = measured(&self.system, &own);
+        let dcc_bytes = dcc_memory(tasks, &own, &processes);
 
         Health {
             cpu_percent: warm.then(|| f64::from(self.system.global_cpu_info().cpu_usage())),
@@ -353,32 +370,60 @@ impl Sampler {
             memory_level: self.memory,
             disk_level: self.disk,
             uptime_secs: System::uptime(),
-            tasks: group(tasks, &processes),
+            dcc_bytes,
+            swapped_out: swapped_out(),
+            tasks: group(
+                tasks,
+                &processes
+                    .into_iter()
+                    .filter(|process| !own.contains(&process.pid))
+                    .collect::<Vec<_>>(),
+            ),
         }
     }
 }
 
-/// What the tasks run: DCC itself and the agents it runs are left out, and
-/// so are threads. Linux lists each one with its process's whole memory, and
-/// a signal to one reaches the process.
+/// Every process, DCC's direct children marked as its agents. Threads are
+/// left out: Linux lists each one with its process's whole memory, and a
+/// signal to one reaches the process.
 fn measured(system: &System, own: &[u32]) -> Vec<Measured> {
     system
         .processes()
         .iter()
-        .filter(|(pid, process)| {
-            process.thread_kind().is_none()
-                && !own.contains(&pid.as_u32())
-                && !process
-                    .parent()
-                    .is_some_and(|parent| own.contains(&parent.as_u32()))
-        })
-        .map(|(pid, process)| Measured {
-            pid: pid.as_u32(),
-            cwd: process.cwd().map(Path::to_path_buf),
-            memory: process.memory(),
-            command: command_label(process.name(), process.cmd()),
+        .filter(|(_, process)| process.thread_kind().is_none())
+        .map(|(pid, process)| {
+            let parent = process.parent().map(Pid::as_u32);
+            Measured {
+                pid: pid.as_u32(),
+                parent,
+                agent: parent.is_some_and(|parent| own.contains(&parent)),
+                cwd: process.cwd().map(Path::to_path_buf),
+                memory: footprint(pid.as_u32()).unwrap_or_else(|| process.memory()),
+                command: command_label(process.name(), process.cmd()),
+            }
         })
         .collect()
+}
+
+/// What DCC and everything it started hold.
+fn dcc_memory(tasks: &[TaskFolder], own: &[u32], processes: &[Measured]) -> u64 {
+    let kin: Vec<Kin> = processes
+        .iter()
+        .map(|process| Kin {
+            pid: process.pid,
+            parent: process.parent,
+            in_task: process
+                .cwd
+                .as_deref()
+                .is_some_and(|cwd| owner(tasks, cwd).is_some()),
+        })
+        .collect();
+    let ours = started_by_dcc(own, &kin);
+    processes
+        .iter()
+        .filter(|process| ours.contains(&process.pid))
+        .map(|process| process.memory)
+        .sum()
 }
 
 /// The disk holding the home: the deepest mount point above it.
@@ -508,6 +553,8 @@ mod tests {
     fn process(pid: u32, cwd: &str, mib: u64, command: &str) -> Measured {
         Measured {
             pid,
+            parent: None,
+            agent: false,
             cwd: Some(cwd.into()),
             memory: mib * 1024 * 1024,
             command: command.into(),
@@ -599,6 +646,26 @@ mod tests {
             [("relay", 3100, "cargo test"), ("sms", 2400, "yarn test")]
         );
         assert_eq!(uses[1].pids.len(), 2);
+    }
+
+    #[test]
+    fn an_agent_counts_in_its_running_task_but_is_not_stopped_there() {
+        let agent = |pid, cwd| Measured {
+            agent: true,
+            ..process(pid, cwd, 900, "codex app-server")
+        };
+        let tasks = [task("on", "/w/on", true), task("off", "/w/off", false)];
+        let uses = group(
+            &tasks,
+            &[
+                agent(1, "/w/on"),
+                process(2, "/w/on", 100, "yarn test"),
+                agent(3, "/w/off"),
+            ],
+        );
+        assert_eq!(uses.len(), 1);
+        assert_eq!(uses[0].memory_bytes, 1000 * 1024 * 1024);
+        assert_eq!(uses[0].pids, [2]);
     }
 
     /// Only Linux lists them.

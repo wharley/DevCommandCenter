@@ -27,6 +27,7 @@ pub(crate) mod deliverable;
 mod list;
 mod machine_agents;
 pub mod mascot;
+mod memory_rule;
 mod memory_watch;
 pub(crate) mod merged;
 mod meta_chips;

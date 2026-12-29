@@ -50,6 +50,7 @@ pub mod machine_link;
 pub mod machines;
 pub mod machine_direct;
 pub mod machine_health;
+mod machine_memory;
 pub mod cli_upkeep;
 pub mod always_on;
 pub mod uploads;

@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::desktop_api::{ApiError, DesktopApi};
+use crate::i18n::{say, say_with};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -41,6 +42,10 @@ pub struct MachineHealth {
     pub memory_level: Level,
     pub disk_level: Level,
     pub uptime_secs: u64,
+    /// What DCC and its agents hold; `None` from an older DCC.
+    pub dcc_bytes: Option<u64>,
+    /// Bytes a Mac wrote to swap since it started.
+    pub swapped_out: Option<u64>,
     pub tasks: Vec<TaskUse>,
 }
 
@@ -49,6 +54,29 @@ impl MachineHealth {
     pub fn memory_percent(&self) -> Option<u64> {
         (self.memory_total > 0)
             .then(|| (self.memory_used as f64 * 100.0 / self.memory_total as f64).round() as u64)
+    }
+
+    /// Whether DCC holds enough of the memory (a fifth) for stopping a task to
+    /// help. An older DCC does not say: it is taken as so.
+    pub fn dcc_weighs(&self) -> bool {
+        self.dcc_bytes
+            .is_none_or(|bytes| bytes.saturating_mul(5) >= self.memory_total)
+    }
+
+    /// Who holds the memory and what helps, under a memory warning.
+    pub fn memory_advice(&self) -> String {
+        let Some(bytes) = self.dcc_bytes else {
+            return say("machines.health.memoryUnknown");
+        };
+        let key = match (self.dcc_weighs(), self.tasks.is_empty()) {
+            (false, _) => "machines.health.memoryOthers",
+            (true, false) => "machines.health.memoryTasks",
+            (true, true) => "machines.health.memoryDcc",
+        };
+        say_with(
+            key,
+            &[("used", &size(bytes)), ("total", &size(self.memory_total))],
+        )
     }
 
     /// How many tasks have an agent at work.
@@ -96,6 +124,29 @@ mod tests {
         assert_eq!(size(6_600 * 1024 * 1024 + 50 * 1024 * 1024), "6,5 GB");
         assert_eq!(size(193 * 1024 * 1024 * 1024), "193 GB");
         assert_eq!(size(512 * 1024 * 1024), "512 MB");
+    }
+
+    #[test]
+    fn the_advice_says_whose_memory_it_is() {
+        const GB: u64 = 1024 * 1024 * 1024;
+        let mut health = MachineHealth {
+            memory_total: 8 * GB,
+            dcc_bytes: Some(GB / 2),
+            ..Default::default()
+        };
+        assert!(!health.dcc_weighs());
+        assert!(health.memory_advice().contains("outros programas"));
+        health.dcc_bytes = Some(2 * GB);
+        assert!(health.dcc_weighs());
+        assert!(!health.memory_advice().contains("Parar"));
+        health.tasks = vec![TaskUse::default()];
+        assert_eq!(
+            health.memory_advice(),
+            "O DCC e os agentes usam 2,0 GB de 8,0 GB. Parar a tarefa maior ajuda."
+        );
+        // An older DCC does not measure itself.
+        health.dcc_bytes = None;
+        assert!(health.dcc_weighs());
     }
 
     #[test]

@@ -116,7 +116,16 @@ impl Settings {
                 "machines.health.diskLow",
                 &[("free", &size(health.disk_free))],
             )),
-            (Level::Severe | Level::Elevated, _) => Some(say("machines.health.memoryLow").into()),
+            (Level::Severe, _) => Some(format!(
+                "{} {}",
+                say("machines.health.memoryCritical"),
+                health.memory_advice()
+            )),
+            (Level::Elevated, _) => Some(format!(
+                "{} {}",
+                say("machines.health.memoryTight"),
+                health.memory_advice()
+            )),
             _ => None,
         }
         .map(|text| {
