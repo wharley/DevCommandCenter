@@ -27,6 +27,7 @@ pub mod pr_hub_paths;
 pub mod pr_hub_received;
 pub mod pr_hub_since;
 pub mod pr_review_checkout;
+mod pr_review_checks;
 pub(crate) mod pr_review_rounds;
 pub mod provider_commands;
 pub mod session_commands;

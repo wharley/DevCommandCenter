@@ -9,6 +9,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use dcc_core::domain::pr_review::checkout::PullRequestToRead;
+use dcc_core::domain::pr_review::checks::{self, ReadCheck};
 use dcc_core::domain::pr_review::record::{
     finish_prompt, gaps, given_again, held_back, risky_files, round_rules, ReviewRecord, Told,
     HISTORY_FILE, SINCE_FILE,
@@ -66,7 +67,10 @@ fn round(folder: &ReviewFolder, pull: &PullRequestToRead, before: Option<ReviewR
         .and_then(|record| folder.since(&record.head));
     if let (Some(record), Some(moved)) = (&round.before, moved) {
         let paths: Vec<String> = moved.iter().map(|(path, _)| path.clone()).collect();
-        if !pull.asked && record.still_holds(folder.change(), &pull.talk, &files, &paths) {
+        if !pull.asked
+            && pull.checks.same_as(&record.failed)
+            && record.still_holds(folder.change(), &pull.talk, &files, &paths)
+        {
             round.again = given_again(&record.answer).ok();
         }
         let mine: Vec<(String, String)> = moved
@@ -132,18 +136,35 @@ pub(super) async fn review(
             turn.await.map_err(|error| error.to_string())
         }
     };
-    review_with(state, input, pull, &folder, repository, run).await
+    let failed = || {
+        let (db_path, root) = (state.db_path.clone(), input.working_directory.clone());
+        let (pull, folder) = (pull.clone(), folder.path().to_path_buf());
+        async move {
+            tokio::task::spawn_blocking(move || {
+                super::pr_review_checks::read(&db_path, root.trim(), &pull, &folder)
+            })
+            .await
+            .unwrap_or_default()
+        }
+    };
+    review_with(state, input, pull, &folder, repository, failed, run).await
 }
 
-/// The rounds themselves, with who answers a prompt left to `run`.
-async fn review_with<Answer: Future<Output = Result<String, String>>>(
+/// The rounds themselves, with who reads the failed checks left to `failed`
+/// and who answers a prompt to `run`.
+async fn review_with<Failed, Answer>(
     state: &SessionCommandState,
     input: &RunPullRequestReviewAgentInput,
     pull: &PullRequestToRead,
     folder: &ReviewFolder,
     repository: Option<String>,
+    failed: impl FnOnce() -> Failed,
     run: impl Fn(String, Duration) -> Answer,
-) -> Result<String, String> {
+) -> Result<String, String>
+where
+    Failed: Future<Output = Vec<ReadCheck>>,
+    Answer: Future<Output = Result<String, String>>,
+{
     let before = repository.as_deref().and_then(|repository| {
         state
             .pr_review_record(repository, pull.number)
@@ -169,17 +190,24 @@ async fn review_with<Answer: Future<Output = Result<String, String>>>(
     }
 
     let history = write_history(folder.path(), round.before.as_ref(), &pull.history);
+    let failed = failed().await;
     let prompt = format!(
-        "{}{}",
+        "{}{}{}",
         pull.prompt.trim(),
-        round_rules(round.since.is_some(), history, &round.risky)
+        round_rules(round.since.is_some(), history, &round.risky),
+        checks::rules(&failed, &pull.checks.running)
     );
+    let owed = |told: &Told| {
+        let mut owed = gaps(told, round.before.as_ref(), &round.risky);
+        owed.extend(checks::gaps(told, &failed));
+        owed
+    };
     let mut answer = run(prompt, REVIEW_LIMIT).await?;
     // An answer nobody can read is the caller's to tell; nothing is kept.
     let Ok(mut told) = Told::read(&answer) else {
         return Ok(answer);
     };
-    let mut holes = gaps(&told, round.before.as_ref(), &round.risky);
+    let mut holes = owed(&told);
     if !holes.is_empty() {
         eprintln!(
             "[DCC] review of #{}: the approval has {} to settle",
@@ -190,7 +218,7 @@ async fn review_with<Answer: Future<Output = Result<String, String>>>(
             Ok(second) => {
                 if let Ok(settled) = Told::read(&second) {
                     if settled.verdict.is_some() {
-                        holes = gaps(&settled, round.before.as_ref(), &round.risky);
+                        holes = owed(&settled);
                         (answer, told) = (second, settled);
                     }
                 }
@@ -230,6 +258,7 @@ async fn review_with<Answer: Future<Output = Result<String, String>>>(
         answer: answer.clone(),
         blockers,
         checked,
+        failed: pull.checks.failed_names(),
     });
     Ok(answer)
 }
@@ -295,7 +324,27 @@ mod tests {
 
         /// One round, answered by `answers` in order; none may be left.
         async fn round(&self, answers: &[&str]) -> serde_json::Value {
-            let pull = pull(None);
+            self.round_with(answers, &[]).await
+        }
+
+        /// The same with these checks failed, each with a log.
+        async fn round_with(&self, answers: &[&str], failed: &[&str]) -> serde_json::Value {
+            let mut pull = pull(None);
+            pull.checks.failed = failed
+                .iter()
+                .map(|name| checks::FailedCheck {
+                    name: name.to_string(),
+                    link: None,
+                })
+                .collect();
+            let logs: Vec<ReadCheck> = failed
+                .iter()
+                .map(|name| ReadCheck {
+                    name: name.to_string(),
+                    log: Some("checks/1.log".into()),
+                    ending: "FAIL".into(),
+                })
+                .collect();
             let folder = prepared(self.dir.path(), &self.mine, &pull).unwrap();
             let left = RefCell::new(answers.iter());
             let run = |prompt: String, _| {
@@ -304,9 +353,17 @@ mod tests {
                 async move { Ok(answer.to_string()) }
             };
             let place = Some("github.com/acme/app".to_string());
-            let answer = review_with(&self.state, &self.input, &pull, &folder, place, run)
-                .await
-                .unwrap();
+            let answer = review_with(
+                &self.state,
+                &self.input,
+                &pull,
+                &folder,
+                place,
+                || async { logs },
+                run,
+            )
+            .await
+            .unwrap();
             assert!(left.borrow_mut().next().is_none());
             serde_json::from_str(&answer).unwrap()
         }
@@ -364,5 +421,23 @@ mod tests {
         let folder = prepared(desk.dir.path(), &desk.mine, &pull(None)).unwrap();
         assert_eq!(desk.record().head, folder.head());
         assert!(desk.round(&[APPROVE]).await.get("reused").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_failed_check_is_explained_before_an_approval_and_is_news_after_one() {
+        let desk = Desk::new();
+        desk.round(&[APPROVE]).await;
+        // Nothing else changed, but a check failed since.
+        desk.push("main", "docs/other.md", "other\n");
+        let held = desk.round_with(&[APPROVE, APPROVE], &["Tests"]).await;
+        assert_eq!(held["verdict"], "undecided");
+        assert!(held["summary"].as_str().unwrap().contains("Tests"));
+        assert!(desk.prompts.borrow()[1].contains("checks/1.log"));
+        assert_eq!(desk.record().failed, ["Tests"]);
+
+        // The same failure after another merge of the base is no news.
+        desk.push("main", "docs/more.md", "more\n");
+        let again = desk.round_with(&[], &["Tests"]).await;
+        assert_eq!(again["reused"], true);
     }
 }

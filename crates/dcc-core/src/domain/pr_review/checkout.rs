@@ -43,6 +43,9 @@ pub struct PullRequestToRead {
     /// The person asked for something in particular: always a new reading.
     #[serde(default)]
     pub asked: bool,
+    /// How its checks were at that commit.
+    #[serde(default)]
+    pub checks: super::checks::ChecksSeen,
 }
 
 impl PullRequestToRead {
@@ -68,6 +71,7 @@ impl PullRequestToRead {
             history: super::history::said(detail),
             talk: super::history::talk(detail, item.forge_login.as_deref(), rules),
             asked: !instruction.trim().is_empty(),
+            checks: super::checks::seen(detail),
         })
     }
 

@@ -4,6 +4,7 @@
 
 pub mod agent;
 pub mod checkout;
+pub mod checks;
 pub mod code;
 pub mod follow_up;
 pub mod guide;
