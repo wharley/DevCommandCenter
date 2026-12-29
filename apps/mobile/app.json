@@ -16,8 +16,9 @@
     "android": {
       "package": "com.devcommandcenter.mobile",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/icon.png",
-        "backgroundColor": "#0a0b0d"
+        "foregroundImage": "./assets/adaptive-foreground.png",
+        "backgroundImage": "./assets/adaptive-background.png",
+        "backgroundColor": "#2468ee"
       },
       "permissions": [
         "android.permission.CAMERA"

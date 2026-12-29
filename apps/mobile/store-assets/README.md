@@ -9,7 +9,7 @@ vêm do modo demonstração ("Explorar demonstração"), no iPhone 17 Pro Max
 
 | Arquivo | Tamanho | Onde vai no Play Console |
 | --- | --- | --- |
-| `icon-512.png` | 512×512, 80 KB | Presença na loja → Detalhes principais → Ícone do app |
+| `icon-512.png` | 512×512, 122 KB | Presença na loja → Detalhes principais → Ícone do app |
 | `feature-graphic-1024x500.png` | 1024×500 | Detalhes principais → Recurso gráfico |
 | `phone/01…05-*.png` | 1080×1920 (9:16) | Detalhes principais → Capturas de tela do smartphone (na ordem dos números) |
 
@@ -24,8 +24,9 @@ Os prints do Play cortam a barra de status do iOS, para não parecerem de iPhone
 | `raw/01…05-*.png` | 1320×2868 | Prints crus sem legenda (também aceitos no iPhone 6,9"); fonte das versões com legenda |
 
 O ícone do App Store não sobe à parte: vem do build. `ios.icon` no `app.json`
-aponta para `../assets/icon-ios.png` (1024×1024, sem alpha, o mesmo desenho
-sobre o fundo `#05091c` do ícone); o Android segue com `assets/icon.png`.
+aponta para `../assets/icon-ios.png` (1024×1024, sem alpha, com o fundo até a
+borda, porque o iOS faz o recorte); o Android usa o ícone adaptativo, com
+`assets/adaptive-foreground.png` sobre `assets/adaptive-background.png`.
 
 ## Telas e legendas
 
