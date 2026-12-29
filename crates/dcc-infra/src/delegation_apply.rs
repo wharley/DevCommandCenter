@@ -18,6 +18,9 @@ use uuid::Uuid;
 
 use crate::git::{run_git_output_with_timeout, GIT_LOCAL_TIMEOUT};
 
+mod merge;
+pub use merge::{prepare_merge_artifacts, MERGE_CONFLICT_PREFIX, NOTHING_TO_APPLY};
+
 pub const MAX_ARTIFACT_FILES: usize = 10_000;
 pub const MAX_ARTIFACT_BYTES: u64 = 512 * 1024 * 1024;
 
@@ -116,6 +119,9 @@ struct Manifest {
     source: ApplyIdentity,
     destination: ApplyIdentity,
     files: Vec<FileArtifact>,
+    /// Merged onto a checkout with edits of its own (`merge`).
+    #[serde(default)]
+    merged: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -158,6 +164,24 @@ pub fn prepare_apply_artifacts(
     source_root: &Path,
     artifact_root: &Path,
 ) -> Result<PreparedApply, String> {
+    prepare(
+        transaction_id,
+        destination_root,
+        source_root,
+        artifact_root,
+        None,
+    )
+}
+
+/// `merge_base`: merge into a checkout that moved on, instead of requiring
+/// it clean and at the worktree's own commit.
+fn prepare(
+    transaction_id: &str,
+    destination_root: &Path,
+    source_root: &Path,
+    artifact_root: &Path,
+    merge_base: Option<&str>,
+) -> Result<PreparedApply, String> {
     validate_transaction_id(transaction_id)?;
     ensure_git_root(destination_root, GitSide::Destination)?;
     ensure_git_root(source_root, GitSide::Source)?;
@@ -165,10 +189,12 @@ pub fn prepare_apply_artifacts(
 
     let destination_identity = inspect_identity(destination_root, GitSide::Destination)?;
     let source_identity = inspect_identity(source_root, GitSide::Source)?;
-    ensure_clean_repository(destination_root, GitSide::Destination)?;
+    if merge_base.is_none() {
+        ensure_clean_repository(destination_root, GitSide::Destination)?;
+    }
     ensure_no_operation_in_progress(destination_root)?;
     ensure_no_operation_in_progress(source_root)?;
-    if destination_identity.head != source_identity.head {
+    if merge_base.is_none() && destination_identity.head != source_identity.head {
         return Err("destination and delegation HEAD differ from the same baseline".to_string());
     }
 
@@ -178,7 +204,7 @@ pub fn prepare_apply_artifacts(
     paths.dedup();
     validate_case_distinct_paths(&paths)?;
     if paths.is_empty() {
-        return Err("delegation worktree has no changes to apply".to_string());
+        return Err(NOTHING_TO_APPLY.to_string());
     }
     if paths.len() > MAX_ARTIFACT_FILES {
         return Err(format!(
@@ -186,7 +212,9 @@ pub fn prepare_apply_artifacts(
             MAX_ARTIFACT_FILES
         ));
     }
-    ensure_no_untracked_collision(destination_root, &paths)?;
+    if merge_base.is_none() {
+        ensure_no_untracked_collision(destination_root, &paths)?;
+    }
 
     let transaction_dir = transaction_dir(artifact_root, transaction_id)?;
     if transaction_dir.exists() {
@@ -201,11 +229,30 @@ pub fn prepare_apply_artifacts(
     let result = (|| {
         let mut files = Vec::with_capacity(paths.len());
         let mut artifact_bytes = 0_u64;
+        let mut conflicts = Vec::new();
         for (ordinal, path) in paths.iter().enumerate() {
             validate_relative_path(path)?;
             reject_submodule(source_root, path)?;
-            let (pre, pre_bytes) = capture_snapshot(destination_root, path)?;
-            let (post, post_bytes) = capture_snapshot(source_root, path)?;
+            let pre = capture_snapshot(destination_root, path)?;
+            let mut post = capture_snapshot(source_root, path)?;
+            if let Some(base) = merge_base {
+                match merge::merged_post(
+                    destination_root,
+                    source_root,
+                    &transaction_dir,
+                    base,
+                    path,
+                    &pre,
+                    post,
+                )? {
+                    Some(merged) => post = merged,
+                    None => {
+                        conflicts.push(path.clone());
+                        continue;
+                    }
+                }
+            }
+            let ((pre, pre_bytes), (post, post_bytes)) = (pre, post);
             artifact_bytes = artifact_bytes
                 .checked_add(pre_bytes.as_ref().map_or(0, Vec::len) as u64)
                 .and_then(|value| value.checked_add(post_bytes.as_ref().map_or(0, Vec::len) as u64))
@@ -240,12 +287,17 @@ pub fn prepare_apply_artifacts(
             });
         }
 
+        if !conflicts.is_empty() {
+            return Err(format!("{MERGE_CONFLICT_PREFIX}{}", conflicts.join(", ")));
+        }
+
         let manifest = Manifest {
             version: 1,
             transaction_id: transaction_id.to_string(),
             source: source_identity.clone(),
             destination: destination_identity.clone(),
             files,
+            merged: merge_base.is_some(),
         };
         let bytes = serde_json::to_vec(&manifest)
             .map_err(|error| format!("failed to serialize apply manifest: {error}"))?;
@@ -306,7 +358,9 @@ pub fn apply_prepared_artifacts(
         &manifest.destination,
         GitSide::Destination,
     )?;
-    ensure_clean_repository(destination_root, GitSide::Destination)?;
+    if !manifest.merged {
+        ensure_clean_repository(destination_root, GitSide::Destination)?;
+    }
 
     match classify_manifest(&manifest, destination_root)? {
         ApplyClassification::AllPre => {}
@@ -1279,7 +1333,7 @@ mod tests {
     use std::{fs, path::Path, process::Command};
     use tempfile::TempDir;
 
-    fn git(root: &Path, args: &[&str]) {
+    pub(super) fn git(root: &Path, args: &[&str]) {
         let output = Command::new("git")
             .current_dir(root)
             .args(args)
@@ -1288,7 +1342,7 @@ mod tests {
         assert!(output.status.success(), "git failed: {:?}", output);
     }
 
-    fn repo() -> (TempDir, TempDir, PathBuf, PathBuf, PathBuf) {
+    pub(super) fn repo() -> (TempDir, TempDir, PathBuf, PathBuf, PathBuf) {
         let temp = tempfile::tempdir().expect("temp");
         let source = temp.path().join("source");
         let destination = temp.path().join("destination");
@@ -1320,7 +1374,7 @@ mod tests {
         )
     }
 
-    fn id() -> String {
+    pub(super) fn id() -> String {
         Uuid::new_v4().to_string()
     }
 

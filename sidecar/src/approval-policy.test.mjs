@@ -4,6 +4,7 @@ import test from "node:test";
 import {
 	mergedDisallowedTools,
 	READ_ONLY_DISALLOWED_TOOLS,
+	readOnlyDenial,
 	resolveClaudeApprovalOptions,
 } from "./approval-policy.mjs";
 
@@ -60,7 +61,11 @@ test("read-only turns cannot edit files or write from Bash, and never prompt", (
 		["/shared"],
 	);
 
-	assert.equal(options.permissionMode, "dontAsk");
+	assert.equal(options.permissionMode, "default");
+	assert.equal(readOnlyDenial({ approvalPolicy: "read_only" }).behavior, "deny");
+	for (const approvalPolicy of ["ask", "auto", "full_access", undefined]) {
+		assert.equal(readOnlyDenial({ approvalPolicy }), null);
+	}
 	assert.deepEqual(options.disallowedTools, READ_ONLY_DISALLOWED_TOOLS);
 	assert.equal(options.sandbox.enabled, true);
 	assert.equal(options.sandbox.failIfUnavailable, true);

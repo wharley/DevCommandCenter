@@ -97,6 +97,7 @@ fn outcome_key(outcome: HandBackOutcome) -> &'static str {
         HandBackOutcome::Applied => "delegation.handBack.applied",
         HandBackOutcome::Discarded => "delegation.handBack.discarded",
         HandBackOutcome::TaskTurn => "delegation.handBack.taskTurn",
+        HandBackOutcome::Question => "delegation.handBack.question",
     }
 }
 

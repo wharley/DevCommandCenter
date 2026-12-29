@@ -69,6 +69,7 @@ pub mod menu_bar_snapshot;
 pub(crate) mod menu_bar_machines;
 pub mod named_events;
 pub mod open_task_tool;
+pub mod task_answer_tool;
 pub mod overview_own_tasks;
 pub mod change_tool;
 pub mod grant_tool;

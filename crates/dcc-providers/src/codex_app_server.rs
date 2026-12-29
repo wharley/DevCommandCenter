@@ -2252,6 +2252,7 @@ fn is_auto_allowed_dcc_browser_tool(
                 | "dcc_delegate_task"
                 | "dcc_propose_task"
                 | "dcc_task_message"
+                | "dcc_task_answer"
                 | "dcc_task_status"
                 | "dcc_task_wait"
                 | "dcc_task_cancel"
@@ -6182,7 +6183,7 @@ unified_exec                         stable             true
             "unrelated_tool",
             McpToolPolicyDecision::Allow,
         ));
-        for task_tool in ["dcc_propose_task", "dcc_task_message"] {
+        for task_tool in ["dcc_propose_task", "dcc_task_message", "dcc_task_answer"] {
             assert!(is_auto_allowed_dcc_browser_tool(
                 &internal,
                 task_tool,

@@ -187,7 +187,8 @@
       "applied": "Agente avisado: você aplicou as mudanças delegadas",
       "discarded": "Agente avisado: você descartou as mudanças delegadas",
       "showSent": "ver texto enviado",
-      "taskTurn": "Status da tarefa enviado ao agente"
+      "taskTurn": "Status da tarefa enviado ao agente",
+      "question": "Pergunta de uma tarefa enviada ao agente"
     },
     "task": {
       "open": "Aberta",
@@ -4691,11 +4692,11 @@
         "steps": [
           "Peça no chat, em linguagem natural, dizendo o provider e a tarefa: \"delega pro Codex revisar este diff\" ou \"pede pro Claude escrever os testes\". Diga também se é para revisar, explicar ou implementar: revisar e explicar só leem o código.",
           "Acompanhe pelo card [Delegação] na conversa: o robô do agente anda enquanto ele trabalha, e o link da conversa dele mostra o trabalho em andamento.",
-          "Quando a filha termina, o agente recebe o resultado e segue a tarefa. Delegações de implementação ficam isoladas até você usar [Revisar mudanças] (no card ou na faixa no fim da conversa) e aplicar ou descartar.",
-          "Para comparar, peça no chat a mesma tarefa a outro provider."
+          "Quando a filha termina, o agente recebe o resultado, com as edições já no seu checkout, e segue a tarefa. Se ela fizer uma pergunta, o agente responde o que você já disse e, no resto, pergunta a você. Permissões, só você aprova.",
+          "Para editar em paralelo, peça várias partes ao mesmo tempo: cada filha trabalha numa worktree própria e o DCC junta tudo no seu checkout. Se duas mudarem as mesmas linhas, a segunda espera em [Revisar mudanças]."
         ],
         "prompt": "Delega pro Codex revisar o diff atual como code review: priorizar bugs, regressão e testes faltando, responder com achados por severidade e não editar arquivos. Enquanto ele revisa, continue implementando a paginação.",
-        "tip": "Delegar é para outro provider. Se você pedir outro modelo do mesmo provider (por exemplo, Opus estando no Claude), o agente usa os subagentes dele, sem sessão filha. Funciona nos providers que recebem as ferramentas do DCC (Claude, Codex e Cursor), e um agente delegado não delega de novo.",
+        "tip": "Para continuar uma delegação terminada, peça ao agente para falar de novo com ela: ela lembra do que já leu. Delegar é para outro provider. Se você pedir outro modelo do mesmo provider (por exemplo, Opus estando no Claude), o agente usa os subagentes dele, sem sessão filha. Funciona nos providers que recebem as ferramentas do DCC (Claude, Codex e Cursor), e um agente delegado não delega de novo.",
         "keywords": "delegar delegação agente sessão filha paralelo provider codex claude cursor dcc_delegate_task revisão segunda opinião fan-out"
       },
       "handoff": {

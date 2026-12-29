@@ -114,8 +114,8 @@ use crate::{
     },
     delegation_apply::{
         apply_prepared_artifacts, classify_apply_artifacts, cleanup_apply_artifacts,
-        prepare_apply_artifacts, rollback_apply_artifacts, try_lock_apply_operation,
-        ApplyClassification,
+        prepare_apply_artifacts, prepare_merge_artifacts, rollback_apply_artifacts,
+        try_lock_apply_operation, ApplyClassification,
     },
     delivery_failure::{
         capture_workspace_delivery_failure, clear_workspace_delivery_failure,
@@ -624,6 +624,10 @@ pub struct WorkspacePrepareDelegationWorktreeInput {
     pub workspace_id: WorkspaceId,
     pub parent_session_id: SessionId,
     pub delegation_key: Option<String>,
+    /// Cut the worktree at HEAD even with uncommitted edits in the parent;
+    /// they stay out of it.
+    #[serde(default)]
+    pub allow_uncommitted: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Type)]
@@ -656,6 +660,10 @@ pub struct WorkspaceRemoveDelegationWorktreeInput {
 pub struct WorkspaceApplyDelegationWorktreeInput {
     pub workspace_root: String,
     pub delegation_id: DelegationId,
+    /// Merge into a parent that moved on, instead of requiring it clean and
+    /// at the commit the worktree was cut from.
+    #[serde(default)]
+    pub merge: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Type)]
@@ -4322,6 +4330,7 @@ pub async fn workspace_prepare_delegation_worktree_with_state(
     }
 
     let suffix = delegation_key_suffix(input.delegation_key.as_deref());
+    let allow_uncommitted = input.allow_uncommitted;
     let (trusted_root, worktree_path, branch, base_commit) = state
         .run_git_workspace_mutation_blocking(&requested_root, move |trusted_root| {
             let root = trusted_root
@@ -4344,7 +4353,7 @@ pub async fn workspace_prepare_delegation_worktree_with_state(
                     .iter()
                     .filter(|entry| entry.status != "?")
                     .count();
-            if changed_count > 0 {
+            if changed_count > 0 && !allow_uncommitted {
                 return Err(format!(
                     "commit, stash, or discard {changed_count} existing worktree change{} before creating a delegation worktree",
                     if changed_count == 1 { "" } else { "s" },
@@ -4622,7 +4631,17 @@ pub async fn workspace_apply_delegation_worktree_with_state(
         .run_git_workspace_pair_mutation_blocking(&requested_root, worktree_path.clone(), {
             let transaction_id = transaction_id.0.clone();
             let artifact_root = artifact_root.clone();
+            let merge_base = input.merge.then(|| operation.base_commit.clone());
             move |destination_root, source_root| {
+                if let Some(base_commit) = merge_base {
+                    return prepare_merge_artifacts(
+                        &transaction_id,
+                        destination_root,
+                        source_root,
+                        &artifact_root,
+                        &base_commit,
+                    );
+                }
                 prepare_apply_artifacts(
                     &transaction_id,
                     destination_root,
@@ -4663,10 +4682,11 @@ pub async fn workspace_apply_delegation_worktree_with_state(
             .is_none_or(|expected| !prepared.source_identity.head.eq_ignore_ascii_case(expected))
         {
             Some("delegation worktree HEAD changed after it was journaled".to_string())
-        } else if !prepared
-            .destination_identity
-            .head
-            .eq_ignore_ascii_case(&operation.base_commit)
+        } else if !input.merge
+            && !prepared
+                .destination_identity
+                .head
+                .eq_ignore_ascii_case(&operation.base_commit)
         {
             Some("destination HEAD no longer matches the delegation baseline".to_string())
         } else {
@@ -6735,6 +6755,7 @@ mod editor_workspace_file_tests {
                 approval_policy: None,
                 shared_checkout: false,
                 new_task: None,
+                effort: None,
             },
             result_summary: Some("done".to_string()),
             touched_files: Vec::new(),

@@ -90,6 +90,10 @@ pub struct DelegationBudget {
     /// a task of its own in this project, not a conversation of the caller.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new_task: Option<super::agent_conversation::NewTaskTarget>,
+    /// The reasoning effort its turns run with, follow-ups included. Absent
+    /// on older records and on proposals that did not name one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
 }
 
 impl Default for DelegationBudget {
@@ -101,6 +105,7 @@ impl Default for DelegationBudget {
             approval_policy: None,
             shared_checkout: false,
             new_task: None,
+            effort: None,
         }
     }
 }

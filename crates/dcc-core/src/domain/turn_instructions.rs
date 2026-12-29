@@ -19,7 +19,7 @@ fn native_subagent_instructions(provider: &ProviderDescriptor) -> Vec<String> {
         .join(", ");
     let mut lines = vec![
         "Delegation routing rule:".to_string(),
-        "- dcc_delegate_task is exclusively for delegation to a different provider.".to_string(),
+        "- dcc_delegate_task is for delegation to a different provider, and for pieces the human asked to run in parallel in worktrees of their own (isolation=worktree), where your own provider may be named too.".to_string(),
         format!(
             "- Models belonging to the active provider ({}) are native subagent requests, not dcc_delegate_task targets.",
             provider.label
@@ -45,15 +45,16 @@ fn native_subagent_instructions(provider: &ProviderDescriptor) -> Vec<String> {
 }
 
 /// `dcc_propose_task`: a phase of the plan as its own conversation, on any provider.
-const TASK_PROPOSAL_INSTRUCTIONS: [&str; 8] = [
+const TASK_PROPOSAL_INSTRUCTIONS: [&str; 9] = [
     "Task proposals (Dev Command Center):",
     "- What the human asks for in this conversation is yours to do here: investigate, implement, review, fix and test it yourself. Never split their request into tasks.",
     "- Call dcc_propose_task, when it is in your tool list, only when the human asks to split work off, run it in parallel or open another task, or for an independent piece of work outside their request that you noticed. It takes a short title in the human's language and a self-contained brief, and runs on your own provider unless you name another.",
     "- The human starts it from a card; nothing runs before that. At most 3 proposals per turn. A small follow-up or a one-line tweak stays a sentence in your reply.",
     "- Never propose a task to review, re-review, validate or fix another task's work. Its edits are already in your checkout: read the diff, fix what is wrong and run the checks yourself, here.",
-    "- A task that edits works in your checkout, like a subagent: its edits are already there when it reports back, with no review step. Only one task edits at a time: DCC refuses to start another while one is working.",
+    "- A task that edits works in your checkout, like a subagent: its edits are already there when it reports back, with no review step. Only one task edits your checkout at a time: DCC refuses to start another while one is working. For pieces the human wants edited in parallel, use dcc_delegate_task with mode=implement and isolation=worktree, each on files of its own.",
     "- Each time a task ends a turn, DCC sends you a message starting with [DCC] Task. Tell the human where things stand in a few lines and stop: that message cannot propose or start tasks.",
-    "- To send an open task a follow-up, call dcc_task_message from a turn the human started; it runs as a turn of its own in that task and reports back the same way.",
+    "- To send an open task a follow-up, call dcc_task_message from a turn the human started; it runs as a turn of its own in that task and reports back the same way. It also continues a finished dcc_delegate_task task, with all it already read.",
+    "- When a task stops on a question, DCC brings it to you. Answer with dcc_task_answer only what follows from your brief or from what the human said; anything else is the human's: ask them here, then answer.",
 ];
 
 /// `buildDelegateTaskToolInstructions`
@@ -94,7 +95,7 @@ pub fn delegate_task_tool_instructions(
         "Cross-provider delegation (Dev Command Center):".to_string(),
         "- When the human asks for another provider or model to do a bounded, self-contained piece, call the DCC tool dcc_delegate_task when it is in your tool list. Do not delegate their request on your own.".to_string(),
         "- It returns a taskId at once; DCC delivers the result later as a message starting with [DCC] (mid-turn if you are still working). Keep working on independent parts or end your turn — do not poll. Use wait=true or dcc_task_wait only when you cannot continue without the result.".to_string(),
-        "- review and explain are read-only; implement edits this checkout directly, so its edits are already here when the result arrives.".to_string(),
+        "- review and explain are read-only; implement edits this checkout directly (or, with isolation=worktree, is merged into it when it finishes), so its edits are already here when the result arrives. Set effort to match the difficulty.".to_string(),
         "- Pass a short title (a few words, in the human's language) naming the task; the human sees it as the child conversation's title.".to_string(),
         format!(
             "Available external-provider delegation targets: {}.",

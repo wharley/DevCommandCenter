@@ -24,6 +24,7 @@ import { promptImageBlocks } from "./prompt-images.mjs";
 import { handlePermissionRequest } from "./permission-bridge.mjs";
 import {
 	mergedDisallowedTools,
+	readOnlyDenial,
 	resolveClaudeApprovalOptions,
 } from "./approval-policy.mjs";
 import { createDccMcpPermissionHooks } from "./mcp-permission-hook.mjs";
@@ -374,7 +375,10 @@ async function runTurn(payload, state, trace = createTurnTrace()) {
 							"The client captured your proposed plan. Stop here and wait for the user's next turn.",
 					};
 				}
-				return handlePermissionRequest(toolName, input, options, state, emit);
+				return (
+					readOnlyDenial(payload) ??
+					handlePermissionRequest(toolName, input, options, state, emit)
+				);
 			},
 		},
 	});

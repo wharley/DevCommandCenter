@@ -66,13 +66,14 @@ pub async fn remove_journaled_delegation_worktree<R: DeletionRuntime>(
     let _operation_lock = try_lock_apply_operation(&artifact_root, &operation.operation_id.0)?
         .ok_or_else(|| "delegation operation is owned by another live process".to_string())?;
     // Edits already applied to the parent are not lost when the worktree goes.
-    let mut edits_reached_parent = false;
+    // The operation says so: its apply transaction is dropped once settled.
+    let mut edits_reached_parent = operation.state == DelegationWorktreeOperationState::Applied;
     if let Some(apply) = journal_repo
         .get_delegation_apply_transaction_by_operation_id(&operation.operation_id)
         .await
         .map_err(|error| error.to_string())?
     {
-        edits_reached_parent = apply.state == DelegationApplyTransactionState::Applied;
+        edits_reached_parent |= apply.state == DelegationApplyTransactionState::Applied;
         match apply.state {
             DelegationApplyTransactionState::Preparing
             | DelegationApplyTransactionState::Prepared

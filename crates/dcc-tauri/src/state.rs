@@ -6875,6 +6875,10 @@ impl SessionCommandState {
                                     },
                                 )
                                 .await;
+                            crate::delegation_questions::spawn_on_child_question(
+                                &state,
+                                &session_id,
+                            );
                         }
                     }
                     Ok(ProviderEvent::UserInputResolved { id, answers, .. }) => {
@@ -6896,6 +6900,10 @@ impl SessionCommandState {
                                     },
                                 )
                                 .await;
+                            crate::delegation_questions::spawn_on_child_question(
+                                &state,
+                                &session_id,
+                            );
                         }
                     }
                     Ok(ProviderEvent::PermissionRequested { request, .. }) => {

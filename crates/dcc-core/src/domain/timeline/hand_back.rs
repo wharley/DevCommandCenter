@@ -10,6 +10,8 @@ pub enum HandBackOutcome {
     Applied,
     Discarded,
     TaskTurn,
+    /// A task stopped on a question for the agent that opened it.
+    Question,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,6 +70,12 @@ pub fn parse_delegation_hand_back(content: &str) -> Option<DelegationHandBack> {
             return hand_back(id, HandBackOutcome::TaskTurn);
         }
     }
+    // `[DCC] Task ".*" asks a question — …(task id).`
+    if line.starts_with("[DCC] Task \"") && line.contains("\" asks a question — ") {
+        if let Some(id) = task_id_after(line, "\" asks a question — ") {
+            return hand_back(id, HandBackOutcome::Question);
+        }
+    }
     // `[DCC] The human (APPLIED|DISCARDED) the edits from your delegated \w+ task — …`
     for (word, outcome) in [
         ("APPLIED", HandBackOutcome::Applied),
@@ -85,4 +93,19 @@ pub fn parse_delegation_hand_back(content: &str) -> Option<DelegationHandBack> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_task_question_reads_as_a_note() {
+        let note = parse_delegation_hand_back(
+            "[DCC] Task \"Banco\" asks a question — Codex (task t-1).\nRequest: r-1",
+        )
+        .expect("note");
+        assert_eq!(note.outcome, HandBackOutcome::Question);
+        assert_eq!(note.delegation_id, "t-1");
+    }
 }

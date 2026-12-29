@@ -58,7 +58,7 @@ pub fn classify_tool_action(action: &str) -> ToolKind {
     let bare = action.rsplit("__").next().unwrap_or(action);
     if matches!(
         bare,
-        "dcc_delegate_task" | "dcc_propose_task" | "dcc_task_message"
+        "dcc_delegate_task" | "dcc_propose_task" | "dcc_task_message" | "dcc_task_answer"
     ) {
         return ToolKind::Agent;
     }

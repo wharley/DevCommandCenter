@@ -70,7 +70,7 @@ pub const MAX_ACTIVE_AGENT_DELEGATIONS_PER_PARENT: usize = 4;
 pub const MAX_AGENT_DELEGATIONS_PER_TURN: usize = 6;
 /// Every turn DCC itself sends to an agent (hand-backs, review outcomes)
 /// starts with this, so a turn it started is never mistaken for the person's.
-const DCC_TURN_PREFIX: &str = "[DCC] ";
+pub(crate) const DCC_TURN_PREFIX: &str = "[DCC] ";
 /// Task proposals one parent turn may add; past that a card is noise.
 pub const MAX_TASK_PROPOSALS_PER_TURN: usize = 3;
 /// A proposal nobody started within this window is withdrawn.
@@ -171,14 +171,14 @@ fn mode_label(mode: &DelegationMode) -> &'static str {
     }
 }
 
-fn is_edit_capable(delegation: &Delegation) -> bool {
+pub(crate) fn is_edit_capable(delegation: &Delegation) -> bool {
     matches!(delegation.mode, DelegationMode::Implement) || delegation.budget.allow_file_edits
 }
 
 /// The parent's child that is editing its checkout right now. Children that
 /// share the checkout take turns: two writing the same files at once is how
 /// edits get lost. An open task only counts while a turn of it runs.
-async fn child_editing_the_checkout(
+pub(crate) async fn child_editing_the_checkout(
     state: &SessionCommandState,
     parent_session_id: &SessionId,
     except: Option<&DelegationId>,
@@ -217,7 +217,7 @@ async fn child_editing_the_checkout(
     Ok(None)
 }
 
-fn busy_checkout_error(child: &Delegation) -> String {
+pub(crate) fn busy_checkout_error(child: &Delegation) -> String {
     format!(
         "\"{}\" is still editing this checkout; only one child edits at a time. Wait for it to end its turn, then try again",
         task_title(child)
@@ -289,7 +289,7 @@ fn delegation_instruction(delegation: &Delegation) -> String {
         .unwrap_or_else(|| extract_delegation_instruction(&delegation.prompt))
 }
 
-fn agent_label(delegation: &Delegation) -> String {
+pub(crate) fn agent_label(delegation: &Delegation) -> String {
     let provider = provider_label(&delegation.target_provider_id.0);
     match delegation
         .target_model_id
@@ -663,6 +663,8 @@ pub struct DelegationPromptContext<'a> {
     pub writes_guarded: bool,
     /// Edits land straight in the parent's checkout instead of a worktree.
     pub shared_checkout: bool,
+    /// Isolated, and DCC merges the edits back on its own.
+    pub merges_itself: bool,
 }
 
 pub fn build_delegation_prompt(context: &DelegationPromptContext<'_>) -> String {
@@ -694,9 +696,16 @@ pub fn build_delegation_prompt(context: &DelegationPromptContext<'_>) -> String 
                 "- Inspect the current git status before editing and avoid overwriting unrelated work.",
                 "- Do not commit, push, delete branches, reset history, or run destructive commands.",
                 "- Run focused validation where practical and report the exact commands/results.",
-                "- Stop after implementation; Dev Command Center will require human review before the edits reach the parent.",
             ]
             .map(str::to_string),
+        );
+        lines.push(
+            if context.merges_itself {
+                "- Uncommitted edits in the parent's checkout are not here, and neither are installed dependencies. Dev Command Center merges your edits into the parent's checkout when you finish; keep to your task's files so they merge cleanly."
+            } else {
+                "- Stop after implementation; Dev Command Center will require human review before the edits reach the parent."
+            }
+            .to_string(),
         );
     } else {
         lines.extend(
@@ -986,6 +995,74 @@ pub(crate) async fn remove_delegation_worktree(
     }
 }
 
+/// Whether `parent`'s agent may start (or reopen) a delegation now; the turn
+/// it asks from, when one is open.
+pub(crate) async fn may_delegate(
+    state: &SessionCommandState,
+    parent: &SessionId,
+) -> Result<Option<TurnId>, String> {
+    // A delegated agent works on a bounded task; letting it fan out again
+    // turns one request into an unbounded tree of paid runs.
+    if DelegationRepo::get_delegation_by_child_session(state, parent)
+        .await
+        .map_err(|error| error.to_string())?
+        .is_some()
+    {
+        return Err(
+            "a delegated agent cannot delegate further; finish your task and report back"
+                .to_string(),
+        );
+    }
+    let parent_events = SessionEventRepo::list_events_by_session(state, parent)
+        .await
+        .map_err(|error| error.to_string())?;
+    let open_turn = open_turn_prompt(&parent_events);
+    // A turn DCC started (a result coming back) is not the person asking
+    // for more work; delegating from it chains paid runs nobody requested.
+    if open_turn
+        .as_ref()
+        .is_some_and(|(_, prompt)| prompt.starts_with(DCC_TURN_PREFIX))
+    {
+        return Err("this turn was started by DCC handing you a result, not by the human; do not delegate again on your own — report what you have and, if more work is needed, suggest it to the human so they can ask for it".to_string());
+    }
+    let agent_delegations: Vec<Delegation> =
+        DelegationRepo::list_delegations(state, None, Some(parent))
+            .await
+            .map_err(|error| error.to_string())?
+            .into_iter()
+            .filter(|delegation| {
+                delegation.origin == DelegationOrigin::Agent
+                    && delegation.kind == DelegationKind::Delegation
+            })
+            .collect();
+    let active = agent_delegations
+        .iter()
+        .filter(|delegation| {
+            matches!(
+                delegation.status,
+                DelegationStatus::Draft | DelegationStatus::Queued | DelegationStatus::Running
+            )
+        })
+        .count();
+    if active >= MAX_ACTIVE_AGENT_DELEGATIONS_PER_PARENT {
+        return Err(format!(
+            "{active} delegations are already running for this session; wait for their results before delegating more"
+        ));
+    }
+    if let Some((turn_id, _)) = &open_turn {
+        let this_turn = agent_delegations
+            .iter()
+            .filter(|delegation| delegation.parent_turn_id.as_ref() == Some(turn_id))
+            .count();
+        if this_turn >= MAX_AGENT_DELEGATIONS_PER_TURN {
+            return Err(format!(
+                "you already delegated {this_turn} tasks in this turn; finish with what you have and let the human decide on more"
+            ));
+        }
+    }
+    Ok(open_turn.map(|(turn_id, _)| turn_id))
+}
+
 /// Starts a delegation: isolated worktree (implement), child thread, durable
 /// record, then the child's turn in the background. Returns once the record is
 /// `running`, so tool callers get a task id immediately.
@@ -1004,65 +1081,7 @@ pub async fn run_delegation(
 
     // A started proposal is the person's go-ahead, not the agent fanning out.
     if input.origin == DelegationOrigin::Agent && input.proposal_id.is_none() {
-        // A delegated agent works on a bounded task; letting it fan out again
-        // turns one request into an unbounded tree of paid runs.
-        if DelegationRepo::get_delegation_by_child_session(state, &parent.id)
-            .await
-            .map_err(|error| error.to_string())?
-            .is_some()
-        {
-            return Err(
-                "a delegated agent cannot delegate further; finish your task and report back"
-                    .to_string(),
-            );
-        }
-        let parent_events = SessionEventRepo::list_events_by_session(state, &parent.id)
-            .await
-            .map_err(|error| error.to_string())?;
-        let open_turn = open_turn_prompt(&parent_events);
-        // A turn DCC started (a result coming back) is not the person asking
-        // for more work; delegating from it chains paid runs nobody requested.
-        if open_turn
-            .as_ref()
-            .is_some_and(|(_, prompt)| prompt.starts_with(DCC_TURN_PREFIX))
-        {
-            return Err("this turn was started by DCC handing you a result, not by the human; do not delegate again on your own — report what you have and, if more work is needed, suggest it to the human so they can ask for it".to_string());
-        }
-        let agent_delegations: Vec<Delegation> =
-            DelegationRepo::list_delegations(state, None, Some(&parent.id))
-                .await
-                .map_err(|error| error.to_string())?
-                .into_iter()
-                .filter(|delegation| {
-                    delegation.origin == DelegationOrigin::Agent
-                        && delegation.kind == DelegationKind::Delegation
-                })
-                .collect();
-        let active = agent_delegations
-            .iter()
-            .filter(|delegation| {
-                matches!(
-                    delegation.status,
-                    DelegationStatus::Draft | DelegationStatus::Queued | DelegationStatus::Running
-                )
-            })
-            .count();
-        if active >= MAX_ACTIVE_AGENT_DELEGATIONS_PER_PARENT {
-            return Err(format!(
-                "{active} delegations are already running for this session; wait for their results before delegating more"
-            ));
-        }
-        if let Some((turn_id, _)) = &open_turn {
-            let this_turn = agent_delegations
-                .iter()
-                .filter(|delegation| delegation.parent_turn_id.as_ref() == Some(turn_id))
-                .count();
-            if this_turn >= MAX_AGENT_DELEGATIONS_PER_TURN {
-                return Err(format!(
-                    "you already delegated {this_turn} tasks in this turn; finish with what you have and let the human decide on more"
-                ));
-            }
-        }
+        may_delegate(state, &parent.id).await?;
     }
 
     // SessionCommandState's WorkspaceRepo impl is a stub that never finds a
@@ -1093,6 +1112,7 @@ pub async fn run_delegation(
         approval_policy: None,
         shared_checkout: allow_file_edits && input.shared_checkout,
         new_task: input.new_task.clone(),
+        effort: None,
     };
     // A task of its own edits its own folder, not the parent's checkout.
     if budget.shared_checkout && budget.new_task.is_none() {
@@ -1109,6 +1129,11 @@ pub async fn run_delegation(
         &input.mode,
         &budget,
     )?;
+    budget.effort = Some(crate::delegation_effort::child_effort(
+        &target_provider_id,
+        input.target_model_id.as_deref(),
+        input.effort.as_deref(),
+    )?);
     // An agent's own conversation: its tasks take the mode the person set
     // for the agent, not the conversation's "ask".
     let parent_policy = match crate::agent_task_policy::for_agent_parent(state, &parent.id) {
@@ -1201,6 +1226,8 @@ pub async fn run_delegation(
                     workspace_id: parent.workspace_id.clone(),
                     parent_session_id: parent.id.clone(),
                     delegation_key: Some(Uuid::new_v4().simple().to_string()),
+                    // Its edits are merged back, so the parent may be mid-work.
+                    allow_uncommitted: input.origin == DelegationOrigin::Agent,
                 },
             )
             .await?,
@@ -1250,6 +1277,7 @@ pub async fn run_delegation(
                         Some(ProviderApprovalPolicy::ReadOnly | ProviderApprovalPolicy::Ask)
                     ),
                     shared_checkout: budget.shared_checkout,
+                    merges_itself: input.origin == DelegationOrigin::Agent && !is_task,
                 })
             }
         };
@@ -1366,7 +1394,7 @@ pub async fn run_delegation(
     // finish in the background and let the watchdog own any loss.
     let background = state.clone();
     let delegation_id = running.id.clone();
-    let effort = input.effort.clone().or_else(|| Some("medium".to_string()));
+    let effort = running.budget.effort.clone();
     let approval_policy = running.budget.approval_policy;
     let fast_mode = input.fast_mode.or(Some(false));
     tokio::spawn(async move {
@@ -1406,10 +1434,10 @@ fn finalizing() -> &'static Mutex<HashSet<String>> {
 }
 
 /// Exactly one finalizer per delegation; the turn hook and the watchdog race.
-struct FinalizeGuard(String);
+pub(crate) struct FinalizeGuard(String);
 
 impl FinalizeGuard {
-    fn acquire(delegation_id: &DelegationId) -> Option<Self> {
+    pub(crate) fn acquire(delegation_id: &DelegationId) -> Option<Self> {
         let mut set = finalizing().lock().ok()?;
         set.insert(delegation_id.0.clone())
             .then(|| Self(delegation_id.0.clone()))
@@ -1424,7 +1452,7 @@ impl Drop for FinalizeGuard {
     }
 }
 
-async fn fail_and_hand_back(
+pub(crate) async fn fail_and_hand_back(
     state: &SessionCommandState,
     delegation_id: &DelegationId,
     reason: &str,
@@ -1487,6 +1515,8 @@ pub async fn on_session_turn_terminal(state: SessionCommandState, session_id: Se
     else {
         return;
     };
+    // Its turn is over: a question nobody read no longer waits.
+    crate::delegation_questions::withdraw_questions(&state, &delegation, None).await;
     if delegation.status == DelegationStatus::Running {
         match delegation.kind {
             DelegationKind::Task => {
@@ -1525,6 +1555,21 @@ fn child_outcome(events: &[dcc_core::domain::session::SessionEventRecord]) -> Ch
     ChildOutcome::NotStarted
 }
 
+/// A reopened delegation whose newest turn is still the one that came back
+/// before: the follow-up is on its way, and that turn is not its answer.
+fn follow_up_not_started(
+    delegation: &Delegation,
+    events: &[dcc_core::domain::session::SessionEventRecord],
+) -> bool {
+    delegation.kind == DelegationKind::Delegation
+        && matches!(
+            child_outcome(events),
+            ChildOutcome::Completed | ChildOutcome::Aborted(_)
+        )
+        && delegation.reported_turn_id.is_some()
+        && last_ended_turn(events).map(|(turn_id, _)| turn_id) == delegation.reported_turn_id
+}
+
 async fn finalize_running_delegation(state: &SessionCommandState, delegation: Delegation) {
     let Some(_guard) = FinalizeGuard::acquire(&delegation.id) else {
         return;
@@ -1545,6 +1590,9 @@ async fn finalize_running_delegation(state: &SessionCommandState, delegation: De
             return;
         }
     };
+    if follow_up_not_started(&delegation, &events) {
+        return;
+    }
     match child_outcome(&events) {
         ChildOutcome::Running(_) | ChildOutcome::NotStarted => {}
         ChildOutcome::Aborted(reason) => {
@@ -1600,7 +1648,22 @@ async fn finalize_running_delegation(state: &SessionCommandState, delegation: De
                     return;
                 }
             };
-            if completed.origin == DelegationOrigin::Agent {
+            if crate::delegation_isolated::merges_itself(&completed)
+                && completed.status == DelegationStatus::ReviewPending
+            {
+                use crate::delegation_isolated::{merge_into_parent, outcome_note, MergeOutcome};
+                let outcome = merge_into_parent(state, &completed).await;
+                let settled = match &outcome {
+                    MergeOutcome::Merged(settled) | MergeOutcome::Nothing(settled) => settled,
+                    MergeOutcome::Held { .. } => &completed,
+                };
+                let turn = format!(
+                    "{}\n\n{}",
+                    delegation_result_turn(settled, None),
+                    outcome_note(&outcome)
+                );
+                deliver_result(state, settled, turn).await;
+            } else if completed.origin == DelegationOrigin::Agent {
                 deliver_result(state, &completed, delegation_result_turn(&completed, None)).await;
             }
         }
@@ -1778,6 +1841,20 @@ pub fn task_result_turn(
     lines.join("\n")
 }
 
+/// A child by name: its title, else the start of what it was asked.
+pub(crate) fn task_name(task: &Delegation) -> String {
+    match task.title.as_deref().map(str::trim) {
+        Some(title) if !title.is_empty() => title.to_string(),
+        _ => clip(
+            delegation_instruction(task)
+                .lines()
+                .next()
+                .unwrap_or_default(),
+            MAX_CHILD_TITLE_CHARS,
+        ),
+    }
+}
+
 fn task_title(task: &Delegation) -> &str {
     task.title
         .as_deref()
@@ -1798,7 +1875,7 @@ fn task_status_label(status: &DelegationStatus) -> &'static str {
 
 /// The turn that ended last in a child's history, and the abort reason when
 /// it was interrupted.
-fn last_ended_turn(
+pub(crate) fn last_ended_turn(
     events: &[dcc_core::domain::session::SessionEventRecord],
 ) -> Option<(TurnId, Option<String>)> {
     events.iter().rev().find_map(|event| match &event.kind {
@@ -1973,6 +2050,15 @@ pub async fn message_task(
     // moves here (`task_adoption`).
     let (task, moved) =
         crate::task_adoption::task_for_agent(state, parent_session_id, task_id).await?;
+    if task.kind == DelegationKind::Delegation && task.origin == DelegationOrigin::Agent {
+        return crate::delegation_follow_up::message_delegation(
+            state,
+            parent_session_id,
+            task,
+            message,
+        )
+        .await;
+    }
     if task.kind != DelegationKind::Task || task.status != DelegationStatus::Running {
         return Err("only an open task takes messages; propose a new task instead".to_string());
     }
@@ -2021,6 +2107,7 @@ pub async fn message_task(
     }
     let mut turn = hand_back_turn(&child_session_id, prompt);
     turn.approval_policy = task.budget.approval_policy;
+    turn.effort = task.budget.effort.clone();
     if child_busy {
         run_queue_turn(state, state, QueueTurnInput { turn })
             .await
@@ -2066,6 +2153,8 @@ pub struct ProposeTaskInput {
     /// Omitted: the parent's own provider.
     pub target_provider_id: Option<String>,
     pub target_model_id: Option<String>,
+    /// The task's reasoning effort; `new_task` carries its own.
+    pub effort: Option<String>,
     /// Start without a card; only for a turn the person started.
     pub start_now: bool,
     /// Start when DCC allows it — the person started this turn, or an event
@@ -2185,12 +2274,19 @@ pub async fn propose_task(
         // of its own keeps its edits in its own folder, also with no review.
         shared_checkout: input.edits,
         new_task: input.new_task.clone(),
+        effort: input.effort.clone(),
     };
     let target_provider_id = input
         .target_provider_id
         .map(|provider| provider.trim().to_string())
         .filter(|provider| !provider.is_empty())
         .unwrap_or_else(|| parent.provider_id.clone());
+    // Refused now, not when the person clicks Start.
+    crate::delegation_effort::child_effort(
+        &target_provider_id,
+        input.target_model_id.as_deref(),
+        input.effort.as_deref(),
+    )?;
     let target_provider_id = dcc_core::domain::provider::ProviderId(target_provider_id);
     state
         .validate_delegation_target(&target_provider_id, &mode, &budget)
@@ -2261,7 +2357,8 @@ pub async fn start_task_proposal(
                 .budget
                 .new_task
                 .as_ref()
-                .and_then(|target| target.effort.clone()),
+                .and_then(|target| target.effort.clone())
+                .or_else(|| proposal.budget.effort.clone()),
             fast_mode: None,
             provider_runtime: None,
             title: proposal.title.clone(),
@@ -2310,7 +2407,11 @@ async fn expire_task_proposals(state: &SessionCommandState) {
 
 /// Longest a tool call may block on a child.
 pub const MAX_WAIT_SECONDS: u64 = 600;
-pub const DEFAULT_WAIT_SECONDS: u64 = 300;
+/// A longer request is held only this long: Node's fetch, under some MCP
+/// clients, drops a response that has not started after 300 s, and the task
+/// goes on either way.
+pub const LONGEST_WAIT_SECONDS: u64 = 240;
+pub const DEFAULT_WAIT_SECONDS: u64 = LONGEST_WAIT_SECONDS;
 /// Concurrent blocking waits across the app; each holds an MCP request open.
 const MAX_CONCURRENT_WAITS: usize = 4;
 /// A finished child whose result was not handed to the waiter within this
@@ -2331,7 +2432,11 @@ fn waits() -> &'static Mutex<HashMap<String, WaitSlot>> {
 
 /// A result goes to a waiting tool call when there is one, otherwise back
 /// to the parent as a turn. Exactly one of the two delivers it.
-async fn deliver_result(state: &SessionCommandState, delegation: &Delegation, prompt: String) {
+pub(crate) async fn deliver_result(
+    state: &SessionCommandState,
+    delegation: &Delegation,
+    prompt: String,
+) {
     let handed_to_waiter = waits()
         .lock()
         .map(|mut waits| match waits.get_mut(&delegation.id.0) {
@@ -2434,7 +2539,18 @@ pub async fn wait_for_delegation(
         return Err("only delegations you requested can be waited on".to_string());
     }
     let guard = WaitGuard::register(state, &delegation)?;
-    let deadline = Instant::now() + timeout.min(Duration::from_secs(MAX_WAIT_SECONDS));
+    // Already stopped on a question: that is the answer, not a wait.
+    if let Some(question) =
+        crate::delegation_questions::question_for_waiter(state, &delegation).await
+    {
+        guard.mark_returned();
+        return Ok(WaitOutcome {
+            delegation,
+            result: Some(question),
+            timed_out: false,
+        });
+    }
+    let deadline = Instant::now() + timeout.min(Duration::from_secs(LONGEST_WAIT_SECONDS));
     let mut finished_since: Option<Instant> = None;
     loop {
         let current = delegation_for_parent(state, parent_session_id, delegation_id).await?;
@@ -2487,7 +2603,7 @@ pub async fn wait_for_delegation(
 // Hand-back
 // ---------------------------------------------------------------------------
 
-fn hand_back_turn(parent_session_id: &SessionId, prompt: String) -> SendTurnInput {
+pub(crate) fn hand_back_turn(parent_session_id: &SessionId, prompt: String) -> SendTurnInput {
     SendTurnInput {
         session_id: parent_session_id.clone(),
         prompt,
@@ -2557,7 +2673,7 @@ pub async fn hand_back_to_parent(
 
 /// Injects the hand-back into the parent's running turn and records it as
 /// steering guidance, exactly like a person steering from the composer.
-async fn steer_into_open_turn(
+pub(crate) async fn steer_into_open_turn(
     state: &SessionCommandState,
     parent_session_id: &SessionId,
     prompt: &str,
@@ -2602,7 +2718,11 @@ pub fn notify_parent_of_review_outcome(
 // Watchdog
 // ---------------------------------------------------------------------------
 
-fn timed_out(delegation: &Delegation, now: DateTime<Utc>) -> bool {
+fn timed_out(
+    delegation: &Delegation,
+    events: &[dcc_core::domain::session::SessionEventRecord],
+    now: DateTime<Utc>,
+) -> bool {
     if delegation.kind == DelegationKind::Task {
         return false;
     }
@@ -2615,8 +2735,10 @@ fn timed_out(delegation: &Delegation, now: DateTime<Utc>) -> bool {
         .as_deref()
         .and_then(|started| DateTime::parse_from_rfc3339(started).ok())
         .is_some_and(|started| {
-            (now - started.with_timezone(&Utc)).num_seconds()
-                > i64::try_from(timeout).unwrap_or(i64::MAX)
+            let started = started.with_timezone(&Utc);
+            let worked = (now - started).num_seconds()
+                - crate::delegation_clock::seconds_waiting(events, started, now);
+            worked > i64::try_from(timeout).unwrap_or(i64::MAX)
         })
 }
 
@@ -2659,7 +2781,7 @@ pub async fn reconcile_running_delegations(state: &SessionCommandState) {
         };
         match child_outcome(&events) {
             ChildOutcome::Running(turn_id) => {
-                if timed_out(&delegation, now) {
+                if timed_out(&delegation, &events, now) {
                     let reason = format!(
                         "Delegation timed out after {} seconds.",
                         delegation
@@ -2676,6 +2798,16 @@ pub async fn reconcile_running_delegations(state: &SessionCommandState) {
                         eprintln!("[DCC] delegation timeout abort failed: {error}");
                         fail_and_hand_back(state, &delegation.id, &reason).await;
                     }
+                }
+            }
+            _ if follow_up_not_started(&delegation, &events) => {
+                if start_grace_elapsed(&delegation, now) {
+                    fail_and_hand_back(
+                        state,
+                        &delegation.id,
+                        "The delegated agent never started on the follow-up.",
+                    )
+                    .await;
                 }
             }
             ChildOutcome::Completed | ChildOutcome::Aborted(_) => match delegation.kind {
@@ -2772,7 +2904,7 @@ pub async fn cancel_delegation_for_parent(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use dcc_core::domain::session::SessionEventRecord;
 
@@ -2958,10 +3090,12 @@ mod tests {
             .with_timezone(&Utc);
         assert!(!timed_out(
             &running,
+            &[],
             started + chrono::Duration::seconds(599)
         ));
         assert!(timed_out(
             &running,
+            &[],
             started + chrono::Duration::seconds(601)
         ));
     }
@@ -3071,6 +3205,7 @@ mod tests {
             git_context: None,
             writes_guarded,
             shared_checkout: false,
+            merges_itself: false,
         };
         assert!(
             build_delegation_prompt(&context(false)).contains("DCC cannot sandbox this provider")
@@ -3093,6 +3228,7 @@ mod tests {
             git_context: None,
             writes_guarded: false,
             shared_checkout: true,
+            merges_itself: false,
         });
         assert!(prompt.contains("You edit the parent's checkout directly"));
         assert!(!prompt.contains("isolated git worktree"));
@@ -3108,7 +3244,7 @@ mod tests {
         assert!(!text.contains("NOT applied"));
     }
 
-    mod lifecycle {
+    pub(crate) mod lifecycle {
         use super::*;
         use dcc_core::domain::{
             project::ProjectId,
@@ -3117,12 +3253,12 @@ mod tests {
         };
         use dcc_infra::db::SqliteWorkspaceRepo;
 
-        struct Fixture {
-            _root: tempfile::TempDir,
-            state: SessionCommandState,
+        pub(crate) struct Fixture {
+            pub(crate) _root: tempfile::TempDir,
+            pub(crate) state: SessionCommandState,
         }
 
-        fn session(id: &str, provider_id: &str) -> Session {
+        pub(crate) fn session(id: &str, provider_id: &str) -> Session {
             Session {
                 id: SessionId(id.to_string()),
                 project_id: ProjectId("project".to_string()),
@@ -3138,7 +3274,7 @@ mod tests {
             }
         }
 
-        async fn fixture() -> Fixture {
+        pub(crate) async fn fixture() -> Fixture {
             let root = tempfile::tempdir().expect("state root");
             let physical = std::fs::canonicalize(root.path()).expect("physical root");
             let state = SessionCommandState::new_headless(
@@ -3173,7 +3309,11 @@ mod tests {
             Fixture { _root: root, state }
         }
 
-        async fn append(state: &SessionCommandState, session_id: &str, kind: SessionEventKind) {
+        pub(crate) async fn append(
+            state: &SessionCommandState,
+            session_id: &str,
+            kind: SessionEventKind,
+        ) {
             let session_id = SessionId(session_id.to_string());
             let sequence = SessionEventRepo::list_events_by_session(state, &session_id)
                 .await
@@ -3195,7 +3335,7 @@ mod tests {
             .expect("append");
         }
 
-        fn started(turn: &str, prompt: &str) -> SessionEventKind {
+        pub(crate) fn started(turn: &str, prompt: &str) -> SessionEventKind {
             SessionEventKind::TurnStarted {
                 turn_id: TurnId(turn.to_string()),
                 prompt: prompt.to_string(),
@@ -3207,7 +3347,7 @@ mod tests {
             }
         }
 
-        async fn running_delegation(
+        pub(crate) async fn running_delegation(
             state: &SessionCommandState,
             origin: DelegationOrigin,
         ) -> Delegation {
@@ -3229,7 +3369,10 @@ mod tests {
             delegation
         }
 
-        async fn queued_prompts(state: &SessionCommandState, session_id: &str) -> Vec<String> {
+        pub(crate) async fn queued_prompts(
+            state: &SessionCommandState,
+            session_id: &str,
+        ) -> Vec<String> {
             SessionEventRepo::list_events_by_session(state, &SessionId(session_id.to_string()))
                 .await
                 .expect("history")
@@ -3491,6 +3634,7 @@ mod tests {
                 // stops at the provider check.
                 target_provider_id: Some("not-a-provider".to_string()),
                 target_model_id: None,
+                effort: None,
                 start_now: false,
                 start_when_allowed: false,
                 new_task: None,
@@ -3598,6 +3742,7 @@ mod tests {
                     approval_policy: None,
                     shared_checkout: true,
                     new_task,
+                    effort: None,
                 },
                 origin: DelegationOrigin::Agent,
                 instruction: None,
@@ -3811,6 +3956,7 @@ mod tests {
                 approval_policy: None,
                 shared_checkout: false,
                 new_task: None,
+                effort: None,
             };
             DelegationRepo::save_delegation(state, &task)
                 .await

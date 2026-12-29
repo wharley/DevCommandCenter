@@ -37,6 +37,8 @@ pub(super) async fn apply(
         WorkspaceApplyDelegationWorktreeInput {
             workspace_root: input.workspace_root,
             delegation_id: id.clone(),
+            // Its siblings may have landed since; it merges like they did.
+            merge: dcc_tauri::delegation_isolated::merges_itself(&delegation),
         },
     )
     .await

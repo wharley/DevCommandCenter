@@ -93,10 +93,11 @@ const BROWSER_MCP_TOOL_NAMES: [&str; 14] = [
     "dcc_browser_evidence_read",
 ];
 #[cfg(test)]
-const DELEGATION_MCP_TOOL_NAMES: [&str; 6] = [
+const DELEGATION_MCP_TOOL_NAMES: [&str; 7] = [
     "dcc_delegate_task",
     "dcc_propose_task",
     "dcc_task_message",
+    "dcc_task_answer",
     "dcc_task_status",
     "dcc_task_wait",
     "dcc_task_cancel",
@@ -115,7 +116,7 @@ const MAX_DELEGATED_TASK_CHARS: usize = 32_000;
 const MAX_DELEGATED_TITLE_CHARS: usize = 80;
 /// A little past the five minutes a Browser or computer-use approval waits.
 const COMPUTER_CONTROL_REQUEST_HTTP_TIMEOUT: Duration = Duration::from_secs(5 * 60 + 10);
-const DCC_MCP_SERVER_INSTRUCTIONS: &str = "DCC exposes browser and desktop tools for this session. For a web task, call dcc_browser_status first. If the target is not open, call dcc_browser_open with an explicit HTTP(S) URL and a concise reason. It waits for the user to approve the visible DCC Browser. At sign-in, MFA, CAPTCHA, payment, or identity-sensitive steps, let the user complete the handoff; never request, copy, import, or invent cookies, passwords, or credentials. The user can use the Browser Sessions menu to import an eligible existing site session locally or sign in manually, including in an owned login popup; agents never receive or import cookies. After every navigation, click, fill, select, key press, reload, or user handoff, call dcc_browser_context again and use its fresh anchors before reporting a result, login state, or blocker; never infer one from the action alone. Do not use curl or another HTTP client to judge that Browser's authenticated access. Computer Use is a separate capability for an explicitly user-requested external desktop-app task; it is never an automatic Browser fallback. Its observation is a screenshot plus an element list: act on a listed element by ref, and use x/y on the screenshot only for what the list does not show. Every action returns the window as it looks afterwards with a new generation; check it before reporting a result. What the human asks for in this conversation is yours to do here — investigate, implement, review, fix and test it yourself; never split their request into child tasks. When the human asks for another coding agent (another provider or model) on a bounded piece, call dcc_delegate_task: it returns a taskId at once and DCC later delivers the result into this conversation as a message starting with [DCC] (mid-turn when you are still working). Continue independent work or end your turn instead of polling; pass wait=true, or call dcc_task_wait, only when you cannot continue without the result. Only when the human asks to split work off, run it in parallel or open another task, or for an independent piece outside their request, call dcc_propose_task: the human starts it from a card, and each time it ends a turn DCC sends you a short [DCC] status to report, not to act on.";
+const DCC_MCP_SERVER_INSTRUCTIONS: &str = "DCC exposes browser and desktop tools for this session. For a web task, call dcc_browser_status first. If the target is not open, call dcc_browser_open with an explicit HTTP(S) URL and a concise reason. It waits for the user to approve the visible DCC Browser. At sign-in, MFA, CAPTCHA, payment, or identity-sensitive steps, let the user complete the handoff; never request, copy, import, or invent cookies, passwords, or credentials. The user can use the Browser Sessions menu to import an eligible existing site session locally or sign in manually, including in an owned login popup; agents never receive or import cookies. After every navigation, click, fill, select, key press, reload, or user handoff, call dcc_browser_context again and use its fresh anchors before reporting a result, login state, or blocker; never infer one from the action alone. Do not use curl or another HTTP client to judge that Browser's authenticated access. Computer Use is a separate capability for an explicitly user-requested external desktop-app task; it is never an automatic Browser fallback. Its observation is a screenshot plus an element list: act on a listed element by ref, and use x/y on the screenshot only for what the list does not show. Every action returns the window as it looks afterwards with a new generation; check it before reporting a result. What the human asks for in this conversation is yours to do here — investigate, implement, review, fix and test it yourself; never split their request into child tasks. When the human asks for another coding agent (another provider or model) on a bounded piece, call dcc_delegate_task: it returns a taskId at once and DCC later delivers the result into this conversation as a message starting with [DCC] (mid-turn when you are still working). Continue independent work or end your turn instead of polling; pass wait=true, or call dcc_task_wait, only when you cannot continue without the result. When a task asks something, DCC brings you the question: answer with dcc_task_answer only what follows from the brief or the human's words, else ask the human. Only when the human asks to split work off, run it in parallel or open another task, or for an independent piece outside their request, call dcc_propose_task: the human starts it from a card, and each time it ends a turn DCC sends you a short [DCC] status to report, not to act on.";
 
 /// Whether the task's latest turn runs with Full access, which allows the
 /// visible DCC Browser without a prompt.
@@ -875,6 +876,7 @@ fn rpc_timeout(value: &Value) -> Duration {
                     | "dcc_propose_task"
                     | "dcc_open_task"
                     | "dcc_task_message"
+                    | "dcc_task_answer"
                     | "dcc_task_wait"
             ) && tool_call_is_well_formed(call)
         });
@@ -1166,6 +1168,10 @@ struct DelegateTaskArgs {
     timeout_seconds: Option<u64>,
     #[serde(default)]
     title: Option<String>,
+    #[serde(default)]
+    effort: Option<String>,
+    #[serde(default)]
+    isolation: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -1178,6 +1184,8 @@ struct ProposeTaskArgs {
     provider: Option<String>,
     #[serde(default)]
     model: Option<String>,
+    #[serde(default)]
+    effort: Option<String>,
     #[serde(default)]
     start: Option<String>,
     /// No longer offered: a task always edits the caller's checkout. Still
@@ -1223,6 +1231,10 @@ fn delegation_mode_arg(mode: Option<&str>) -> Option<DelegationMode> {
     }
 }
 
+fn valid_effort(effort: Option<&str>) -> bool {
+    effort.is_none_or(|effort| dcc_tauri::agent_task::EFFORTS.contains(&effort.trim()))
+}
+
 fn propose_task_args_are_well_formed(args: &ProposeTaskArgs) -> bool {
     let title = args.title.trim();
     !title.is_empty()
@@ -1236,6 +1248,7 @@ fn propose_task_args_are_well_formed(args: &ProposeTaskArgs) -> bool {
         && args.model.as_deref().is_none_or(|model| {
             model.chars().count() <= 128 && !model.chars().any(char::is_control)
         })
+        && valid_effort(args.effort.as_deref())
         && matches!(args.start.as_deref(), None | Some("propose") | Some("now"))
 }
 
@@ -1250,6 +1263,13 @@ fn delegate_task_args_are_well_formed(args: &DelegateTaskArgs) -> bool {
             model.chars().count() <= 128 && !model.chars().any(char::is_control)
         })
         && valid_wait_seconds(args.timeout_seconds)
+        && valid_effort(args.effort.as_deref())
+        && match args.isolation.as_deref() {
+            None | Some("shared") => true,
+            // A read-only task has nothing to isolate.
+            Some("worktree") => args.mode.as_deref().map(str::trim) == Some("implement"),
+            Some(_) => false,
+        }
         && args.title.as_deref().is_none_or(|title| {
             title.chars().count() <= MAX_DELEGATED_TITLE_CHARS
                 && !title.chars().any(char::is_control)
@@ -1263,7 +1283,12 @@ fn valid_wait_seconds(value: Option<u64>) -> bool {
 }
 
 fn wait_duration(value: Option<u64>) -> Duration {
-    Duration::from_secs(value.unwrap_or(dcc_tauri::delegation_runtime::DEFAULT_WAIT_SECONDS))
+    use dcc_tauri::delegation_runtime::{DEFAULT_WAIT_SECONDS, LONGEST_WAIT_SECONDS};
+    Duration::from_secs(
+        value
+            .unwrap_or(DEFAULT_WAIT_SECONDS)
+            .min(LONGEST_WAIT_SECONDS),
+    )
 }
 
 fn valid_task_id(task_id: &str) -> bool {
@@ -1510,6 +1535,9 @@ fn tool_call_is_well_formed(call: &ToolCall) -> bool {
                     && args.message.chars().count() <= MAX_DELEGATED_TASK_CHARS
             })
         }),
+        crate::task_answer_tool::NAME => {
+            crate::task_answer_tool::call_is_well_formed(&call.arguments)
+        }
         "dcc_task_status" => call.arguments.as_ref().is_some_and(|arguments| {
             serde_json::from_value::<TaskStatusArgs>(arguments.clone())
                 .is_ok_and(|args| valid_task_id(&args.task_id))
@@ -2112,7 +2140,7 @@ async fn dispatch_tool(
             }
         }
         "dcc_delegate_task" | "dcc_propose_task" | "dcc_open_task" | "dcc_task_message"
-        | "dcc_task_status" | "dcc_task_wait" | "dcc_task_cancel" => {
+        | "dcc_task_answer" | "dcc_task_status" | "dcc_task_wait" | "dcc_task_cancel" => {
             if !bridge.lease_is_current(binding) {
                 return ToolDispatch::computer_error(
                     "delegation is unavailable for this provider session",
@@ -2905,6 +2933,8 @@ async fn wait_reply(
         Ok(outcome) => {
             let mut view = delegation_task_view(&outcome.delegation);
             view["waitTimedOut"] = json!(outcome.timed_out);
+            crate::task_answer_tool::add_hold(&bridge.sessions, &outcome.delegation, &mut view)
+                .await;
             let text = match (&outcome.result, outcome.timed_out) {
                 (Some(result), _) => result.clone(),
                 (None, true) => {
@@ -2967,14 +2997,15 @@ async fn dispatch_delegation_tool(
                     },
                     origin: DelegationOrigin::Agent,
                     prebuilt_prompt: None,
-                    effort: None,
+                    effort: args.effort,
                     fast_mode: None,
                     provider_runtime: None,
                     title: args.title,
                     kind: Default::default(),
                     proposal_id: None,
-                    // implement edits this conversation's checkout directly.
-                    shared_checkout: true,
+                    // implement edits this conversation's checkout directly,
+                    // unless it asked for a worktree of its own.
+                    shared_checkout: args.isolation.as_deref() != Some("worktree"),
                     new_task: None,
                 },
             )
@@ -3019,6 +3050,7 @@ async fn dispatch_delegation_tool(
                     edits: args.edits,
                     target_provider_id: args.provider,
                     target_model_id: args.model,
+                    effort: args.effort,
                     start_now,
                     start_when_allowed: false,
                     new_task: None,
@@ -3087,11 +3119,23 @@ async fn dispatch_delegation_tool(
                 Ok(task) => {
                     let mut view = delegation_task_view(&task);
                     view["delivery"] = json!(
-                        "The task got your message. When its turn ends, DCC sends you a short status starting with [DCC]. Do not poll."
+                        "The task got your message. When its turn ends, DCC sends you the outcome starting with [DCC]. Do not poll."
                     );
                     reply("Message sent to the task.", view)
                 }
                 Err(error) => ToolDispatch::computer_error(&format!("Message not sent: {error}")),
+            }
+        }
+        crate::task_answer_tool::NAME => {
+            match crate::task_answer_tool::answer(&bridge.sessions, &parent, call.arguments).await {
+                Ok(task) => {
+                    let mut view = delegation_task_view(&task);
+                    view["delivery"] = json!(
+                        "The task goes on with your answer. DCC sends you what comes next as a message starting with [DCC]. Do not poll."
+                    );
+                    reply("Answer sent to the task.", view)
+                }
+                Err(error) => ToolDispatch::computer_error(&format!("Not answered: {error}")),
             }
         }
         "dcc_task_status" => {
@@ -3109,7 +3153,10 @@ async fn dispatch_delegation_tool(
             .await
             {
                 Ok(delegation) => {
-                    reply("Delegated task status.", delegation_task_view(&delegation))
+                    let mut view = delegation_task_view(&delegation);
+                    crate::task_answer_tool::add_hold(&bridge.sessions, &delegation, &mut view)
+                        .await;
+                    reply("Delegated task status.", view)
                 }
                 Err(error) => ToolDispatch::computer_error(&error),
             }
@@ -3574,11 +3621,12 @@ fn tools() -> Vec<Value> {
         json!({"name":"dcc_computer_set_value","description":"Replace the whole value of an element listed as editable, by ref, through accessibility. Prefer it over typing to fill a text field: it is exact and does not move the pointer. Returns the window afterwards with a new generation.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"target":computer_target.clone(),"ref":computer_ref,"value":{"type":"string","maxLength":2000}},"required":["target","ref","value"]},"annotations":{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true}}),
         json!({"name":"dcc_computer_type","description":"Type bounded text at the keyboard focus of an observed allowed window; click or set focus first. A newline presses Return, which may submit a form. The keys go to that window in the background. Returns the window afterwards with a new generation.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"target":computer_target.clone(),"text":{"type":"string","minLength":1,"maxLength":2000},"foreground":{"type":"boolean","default":false,"description":"Bring the app to the front and use the real cursor and keyboard. Only after a background action had no visible effect."}},"required":["target","text"]},"annotations":{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true}}),
         json!({"name":"dcc_computer_key","description":"Press one supported key combination in an observed allowed window, for example COMMAND+L, ENTER, TAB or PAGE_DOWN. It reaches only that app, so system-wide shortcuts do not apply. Returns the window afterwards with a new generation.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"target":computer_target,"key":{"type":"string","enum":computer_keys},"modifiers":{"type":"array","maxItems":4,"items":{"type":"string","enum":["SHIFT","CONTROL","OPTION","COMMAND"]}},"foreground":{"type":"boolean","default":false,"description":"Bring the app to the front and use the real cursor and keyboard. Only after a background action had no visible effect."}},"required":["target","key"]},"annotations":{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true}}),
-        json!({"name":"dcc_delegate_task","description":"Only when the human asks for it: delegate a bounded, self-contained task to another coding agent (a different provider or model) working in this same workspace. Never use it to split up the human's own request. Returns a taskId immediately; DCC later sends you the result as a new message starting with [DCC]. End your turn or keep working on independent parts — do not poll. The child sees only `task` plus the workspace's git context, so include everything it needs. review and explain are read-only. implement edits your checkout directly, so its edits are already in your workspace when the result arrives; if it touches files you are editing, check git status before continuing. A delegated agent cannot delegate again, and a turn started by a [DCC] result cannot delegate either: report it and let the human ask for more.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"task":{"type":"string","minLength":1,"maxLength":MAX_DELEGATED_TASK_CHARS},"title":{"type":"string","maxLength":MAX_DELEGATED_TITLE_CHARS,"description":"A short name for the task (a few words, in the human's language), shown to them as the child conversation's title, e.g. \"Corrigir respostas antigas\"."},"mode":{"type":"string","enum":["review","explain","implement"],"default":"review"},"provider":{"type":"string","enum":dcc_tauri::delegation_runtime::DELEGATION_PROVIDER_IDS,"description":"Target provider. Omit to let DCC pick an available provider other than yours."},"model":{"type":"string","maxLength":128,"description":"Target model id. Omit for the provider's default."},"wait":{"type":"boolean","default":false,"description":"Block until the task finishes (or timeoutSeconds) and return its result. Use only when you cannot continue without it."},"timeoutSeconds":{"type":"integer","minimum":1,"maximum":600,"default":300}},"required":["task"]},"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}}),
-        json!({"name":"dcc_propose_task","description":"Propose a piece of work as its own task: a separate, long-lived conversation in this workspace, on your own provider unless you name another, that the human starts with one click. What the human asked for in this conversation is yours to do here, not a task. Use this only when the human asks to split work off, run it in parallel or open another task, or for an independent piece of work outside their request that you noticed; small follow-ups stay a sentence in your reply. Only one task edits files at a time. Never propose a task to review, re-review, validate or fix another task's work: read its diff, fix it and run the checks yourself in this conversation. Nothing runs until the human starts it. The task sees only your brief plus the workspace, so make it self-contained. Each time the task ends a turn, DCC sends you a short status starting with [DCC]: tell the human where things stand and stop; a [DCC] turn cannot propose tasks. At most 3 proposals per turn. Use start=now only when the human, in this turn, explicitly asked you to start the work. A task cannot propose tasks.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"title":{"type":"string","minLength":1,"maxLength":MAX_DELEGATED_TITLE_CHARS,"description":"A short name in the human's language, shown on the card and as the task's title, e.g. \"Fase 2: notificações push\"."},"task":{"type":"string","minLength":1,"maxLength":MAX_DELEGATED_TASK_CHARS,"description":"The self-contained brief: goal, files or area, constraints, and what done looks like."},"edits":{"type":"boolean","default":true,"description":"The task changes files, straight in your checkout: its edits are there when it reports back. false keeps it read-only."},"provider":{"type":"string","enum":dcc_tauri::delegation_runtime::DELEGATION_PROVIDER_IDS,"description":"Omit to use your own provider."},"model":{"type":"string","maxLength":128,"description":"Model id. Omit for the provider's default."},"start":{"type":"string","enum":["propose","now"],"default":"propose","description":"propose shows a card the human starts; now starts at once and is refused unless the human started this turn."}},"required":["title","task"]},"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}}),
-        json!({"name":"dcc_task_message","description":"Send a follow-up to one of your open tasks (from dcc_propose_task or dcc_open_task; dcc_overview lists yours under yourOpenTasks). While the task works, it goes into the running turn as guidance where its provider takes that, else it runs as the task's next turn; either way, when the turn ends DCC sends you a short status starting with [DCC]. Only from a turn the human started; from a [DCC] status, tell the human what you would send instead.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"taskId":{"type":"string","minLength":1,"maxLength":128},"message":{"type":"string","minLength":1,"maxLength":MAX_DELEGATED_TASK_CHARS}},"required":["taskId","message"]},"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}}),
+        json!({"name":"dcc_delegate_task","description":"Only when the human asks for it: delegate a bounded, self-contained task to another coding agent (a different provider or model) working in this same workspace. Never use it to split up the human's own request. Returns a taskId immediately; DCC later sends you the result as a new message starting with [DCC]. End your turn or keep working on independent parts — do not poll. The child sees only `task` plus the workspace's git context, so include everything it needs. review and explain are read-only. implement edits your checkout directly, so its edits are already in your workspace when the result arrives; if it touches files you are editing, check git status before continuing. When the human asks for pieces that edit in parallel, give each isolation=worktree and files of its own: DCC merges each one back when it finishes. If the task stops on a question, DCC brings it to you (dcc_task_answer). To continue a finished task with all it already knows, send it dcc_task_message instead of delegating again. A delegated agent cannot delegate again, and a turn started by a [DCC] result cannot delegate either: report it and let the human ask for more.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"task":{"type":"string","minLength":1,"maxLength":MAX_DELEGATED_TASK_CHARS},"title":{"type":"string","maxLength":MAX_DELEGATED_TITLE_CHARS,"description":"A short name for the task (a few words, in the human's language), shown to them as the child conversation's title, e.g. \"Corrigir respostas antigas\"."},"mode":{"type":"string","enum":["review","explain","implement"],"default":"review"},"isolation":{"type":"string","enum":["shared","worktree"],"default":"shared","description":"Only with mode implement. shared: edits your checkout directly, one editing task at a time. worktree: edits a git worktree of its own, cut from your last commit, so several can edit at once; DCC merges each into your checkout when it finishes. Your uncommitted edits are not in it."},"effort":{"type":"string","enum":dcc_tauri::agent_task::EFFORTS,"default":"medium","description":"Its reasoning effort, follow-ups included. Raise it for hard work, lower it for mechanical work; fitted to what the model takes."},"provider":{"type":"string","enum":dcc_tauri::delegation_runtime::DELEGATION_PROVIDER_IDS,"description":"Target provider. Omit to let DCC pick an available provider other than yours."},"model":{"type":"string","maxLength":128,"description":"Target model id. Omit for the provider's default."},"wait":{"type":"boolean","default":false,"description":"Block until the task finishes (or timeoutSeconds) and return its result. Use only when you cannot continue without it."},"timeoutSeconds":{"type":"integer","minimum":1,"maximum":240,"default":240}},"required":["task"]},"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}}),
+        json!({"name":"dcc_propose_task","description":"Propose a piece of work as its own task: a separate, long-lived conversation in this workspace, on your own provider unless you name another, that the human starts with one click. What the human asked for in this conversation is yours to do here, not a task. Use this only when the human asks to split work off, run it in parallel or open another task, or for an independent piece of work outside their request that you noticed; small follow-ups stay a sentence in your reply. Only one task edits files at a time. Never propose a task to review, re-review, validate or fix another task's work: read its diff, fix it and run the checks yourself in this conversation. Nothing runs until the human starts it. The task sees only your brief plus the workspace, so make it self-contained. Each time the task ends a turn, DCC sends you a short status starting with [DCC]: tell the human where things stand and stop; a [DCC] turn cannot propose tasks. At most 3 proposals per turn. Use start=now only when the human, in this turn, explicitly asked you to start the work. A task cannot propose tasks.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"title":{"type":"string","minLength":1,"maxLength":MAX_DELEGATED_TITLE_CHARS,"description":"A short name in the human's language, shown on the card and as the task's title, e.g. \"Fase 2: notificações push\"."},"task":{"type":"string","minLength":1,"maxLength":MAX_DELEGATED_TASK_CHARS,"description":"The self-contained brief: goal, files or area, constraints, and what done looks like."},"edits":{"type":"boolean","default":true,"description":"The task changes files, straight in your checkout: its edits are there when it reports back. false keeps it read-only."},"provider":{"type":"string","enum":dcc_tauri::delegation_runtime::DELEGATION_PROVIDER_IDS,"description":"Omit to use your own provider."},"model":{"type":"string","maxLength":128,"description":"Model id. Omit for the provider's default."},"effort":{"type":"string","enum":dcc_tauri::agent_task::EFFORTS,"default":"medium","description":"Its reasoning effort; fitted to what the model takes."},"start":{"type":"string","enum":["propose","now"],"default":"propose","description":"propose shows a card the human starts; now starts at once and is refused unless the human started this turn."}},"required":["title","task"]},"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}}),
+        json!({"name":"dcc_task_message","description":"Send a follow-up to one of your tasks: an open one (from dcc_propose_task or dcc_open_task; dcc_overview lists yours under yourOpenTasks) or one you delegated with dcc_delegate_task, even finished — the same agent goes on with all it already read, and its new result comes back like the first. While the task works, it goes into the running turn as guidance where its provider takes that, else it runs as the task's next turn; either way, when the turn ends DCC sends you the outcome starting with [DCC]. A delegated task that worked in a worktree of its own is done once merged and takes no follow-up. Only from a turn the human started; from a [DCC] status, tell the human what you would send instead.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"taskId":{"type":"string","minLength":1,"maxLength":128},"message":{"type":"string","minLength":1,"maxLength":MAX_DELEGATED_TASK_CHARS}},"required":["taskId","message"]},"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}}),
+        crate::task_answer_tool::definition(),
         json!({"name":"dcc_task_status","description":"Read the status and, once finished, the result of a task you delegated with dcc_delegate_task. Only needed if you must check before DCC delivers the result.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"taskId":{"type":"string","minLength":1,"maxLength":64}},"required":["taskId"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}}),
-        json!({"name":"dcc_task_wait","description":"Block until a task you delegated finishes, up to timeoutSeconds, and return its result. Use only when you cannot continue without it; otherwise DCC delivers the result on its own. If it times out the task keeps running and the result still arrives as a [DCC] message.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"taskId":{"type":"string","minLength":1,"maxLength":64},"timeoutSeconds":{"type":"integer","minimum":1,"maximum":600,"default":300}},"required":["taskId"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}}),
+        json!({"name":"dcc_task_wait","description":"Block until a task you delegated finishes or stops on a question, up to timeoutSeconds, and return its result or the question. Use only when you cannot continue without it; otherwise DCC delivers the result on its own. If it times out the task keeps running and the result still arrives as a [DCC] message.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"taskId":{"type":"string","minLength":1,"maxLength":64},"timeoutSeconds":{"type":"integer","minimum":1,"maximum":240,"default":240}},"required":["taskId"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}}),
         json!({"name":"dcc_task_cancel","description":"Cancel a task you delegated that is still running. Its partial work is discarded.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"taskId":{"type":"string","minLength":1,"maxLength":64},"reason":{"type":"string","maxLength":2000}},"required":["taskId"]},"annotations":{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}}),
     ]
     .into_iter()
@@ -4958,6 +5006,25 @@ mod tests {
             "dcc_task_message",
             json!({"taskId":"abc","message":"  "})
         )));
+        for (arguments, fits) in [
+            (
+                json!({"task":"x","mode":"implement","isolation":"worktree","effort":"high"}),
+                true,
+            ),
+            (json!({"task":"x","isolation":"shared"}), true),
+            (json!({"task":"x","isolation":"worktree"}), false),
+            (
+                json!({"task":"x","mode":"implement","isolation":"branch"}),
+                false,
+            ),
+            (json!({"task":"x","effort":"turbo"}), false),
+        ] {
+            assert_eq!(
+                tool_call_is_well_formed(&call("dcc_delegate_task", arguments.clone())),
+                fits,
+                "{arguments}"
+            );
+        }
         // Every task tool the schema lists must get through the gate.
         for tool in tools() {
             let name = tool["name"].as_str().unwrap_or_default();
@@ -4965,6 +5032,9 @@ mod tests {
                 let arguments = match name {
                     "dcc_propose_task" => json!({"title":"t","task":"b"}),
                     "dcc_task_message" => json!({"taskId":"abc","message":"m"}),
+                    "dcc_task_answer" => {
+                        json!({"taskId":"abc","requestId":"r","answers":["a"]})
+                    }
                     _ => json!({"taskId":"abc"}),
                 };
                 assert!(
@@ -5078,6 +5148,7 @@ mod tests {
                 "dcc_delegate_task",
                 "dcc_propose_task",
                 "dcc_task_message",
+                "dcc_task_answer",
                 "dcc_task_status",
                 "dcc_task_wait",
                 "dcc_task_cancel",

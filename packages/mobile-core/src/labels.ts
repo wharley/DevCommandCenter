@@ -277,7 +277,8 @@ export function classifyToolAction(action: string): ToolKind {
 	if (
 		bareAction === "dcc_delegate_task" ||
 		bareAction === "dcc_propose_task" ||
-		bareAction === "dcc_task_message"
+		bareAction === "dcc_task_message" ||
+		bareAction === "dcc_task_answer"
 	)
 		return "agent";
 	if (action.startsWith("mcp__")) return "mcp";

@@ -159,7 +159,7 @@ fn now_iso() -> String {
     Utc::now().to_rfc3339()
 }
 
-async fn append_and_publish_parent_event(
+pub(crate) async fn append_and_publish_parent_event(
     state: &SessionCommandState,
     session_id: &SessionId,
     kind: SessionEventKind,
@@ -811,12 +811,26 @@ pub async fn approve_delegation_with_state(
         }
     }
 
+    let updated = settle_reviewed_delegation(state, delegation, input.summary).await?;
+    crate::delegation_runtime::notify_parent_of_review_outcome(state, &updated, true);
+    Ok(ApproveDelegationOutput {
+        delegation: updated,
+    })
+}
+
+/// Marks a delegation whose edits reached the parent completed and drops its
+/// worktree. Telling the parent is the caller's.
+pub(crate) async fn settle_reviewed_delegation(
+    state: &SessionCommandState,
+    delegation: Delegation,
+    summary: Option<String>,
+) -> Result<Delegation, String> {
     let now = now_iso();
     let mut updated = delegation;
     updated.status = DelegationStatus::Completed;
     updated.updated_at = now.clone();
-    if input.summary.is_some() {
-        updated.result_summary = input.summary.clone();
+    if summary.is_some() {
+        updated.result_summary = summary;
     }
     DelegationRepo::save_delegation(&*state, &updated)
         .await
@@ -836,7 +850,6 @@ pub async fn approve_delegation_with_state(
         now,
     )
     .await?;
-    crate::delegation_runtime::notify_parent_of_review_outcome(state, &updated, true);
     if updated.budget.allow_file_edits || matches!(updated.mode, DelegationMode::Implement) {
         // The edits live in the parent now; the child's checkout only costs
         // disk. In the background: removing node_modules can take a while.
@@ -852,10 +865,40 @@ pub async fn approve_delegation_with_state(
             .await;
         });
     }
+    Ok(updated)
+}
 
-    Ok(ApproveDelegationOutput {
-        delegation: updated,
-    })
+/// Puts a finished delegation back to work on a follow-up
+/// (`delegation_follow_up`), already changed by the caller.
+pub(crate) async fn reopen_delegation(
+    state: &SessionCommandState,
+    mut delegation: Delegation,
+) -> Result<Delegation, String> {
+    validate_stored_delegation_target(state, &delegation).await?;
+    let now = now_iso();
+    delegation.updated_at = now.clone();
+    DelegationRepo::save_delegation(state, &delegation)
+        .await
+        .map_err(|error| error.to_string())?;
+    append_and_publish_parent_event(
+        state,
+        &delegation.parent_session_id,
+        SessionEventKind::DelegationStarted {
+            delegation_id: delegation.id.clone(),
+            child_session_id: delegation.child_session_id.clone(),
+        },
+        CoreEvent::SessionDelegationStarted {
+            session_id: delegation.parent_session_id.0.clone(),
+            delegation_id: delegation.id.0.clone(),
+            child_session_id: delegation
+                .child_session_id
+                .as_ref()
+                .map(|session_id| session_id.0.clone()),
+        },
+        now,
+    )
+    .await?;
+    Ok(delegation)
 }
 
 pub async fn fail_delegation_with_state(

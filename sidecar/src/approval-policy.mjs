@@ -41,11 +41,13 @@ export function resolveClaudeApprovalOptions(payload, additionalDirectories) {
 
 	switch (payload?.approvalPolicy) {
 		case "read_only":
-			// Delegated read-only work (review, explain). `dontAsk` denies
-			// anything not pre-approved without prompting anyone, so the child
-			// cannot stall on an approval and cannot write.
+			// Delegated read-only work (review, explain). What is not
+			// pre-approved reaches `canUseTool`, where `readOnlyDenial` refuses
+			// it without prompting anyone: the child cannot stall on an
+			// approval and cannot write. Not `dontAsk`: it also refuses
+			// AskUserQuestion, and the child may have a question.
 			return {
-				permissionMode: "dontAsk",
+				permissionMode: "default",
 				disallowedTools: [...READ_ONLY_DISALLOWED_TOOLS],
 				sandbox: readOnlySandbox(additionalDirectories),
 			};
@@ -71,6 +73,17 @@ export function resolveClaudeApprovalOptions(payload, additionalDirectories) {
 				sandbox: protectedSandbox(additionalDirectories),
 			};
 	}
+}
+
+/** The refusal of a tool a read-only turn would have to ask for, else null. */
+export function readOnlyDenial(payload) {
+	return payload?.approvalPolicy === "read_only" && payload?.planMode !== true
+		? {
+				behavior: "deny",
+				message:
+					"This task is read-only and nobody approves tools for it. Go on without this one.",
+			}
+		: null;
 }
 
 /**

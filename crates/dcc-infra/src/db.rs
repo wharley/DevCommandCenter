@@ -11777,6 +11777,7 @@ mod tests {
                 approval_policy: None,
                 shared_checkout: false,
                 new_task: None,
+                effort: None,
             },
             result_summary: Some("No blocking issues.".to_string()),
             touched_files: vec!["src/lib.rs".to_string()],
