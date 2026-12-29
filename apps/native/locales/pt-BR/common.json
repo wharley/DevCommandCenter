@@ -5921,6 +5921,15 @@
     }
   },
   "skills": {
+    "savesIn": "Grava em “{{task}}”.",
+    "readOnly": "Só leitura: nenhuma tarefa aberta neste projeto. As mudanças são gravadas na pasta de uma tarefa.",
+    "edit": "Editar",
+    "delete": "Excluir",
+    "place": {
+      "project": "Projeto",
+      "task": "Gravar na tarefa",
+      "newTask": "Nova tarefa"
+    },
     "catalog": {
       "title": "Catálogo DCC",
       "hint": "Modelos prontos do DCC para adicionar e personalizar no seu projeto.",
@@ -5933,7 +5942,7 @@
       "updateHint": "Esta versão substituirá a descrição e as instruções salvas. Revise antes de salvar; seus agentes selecionados e a preferência de ativação foram mantidos."
     },
     "github": {
-      "urlLabel": "Importar skill do GitHub",
+      "open": "Importar do GitHub",
       "urlPlaceholder": "https://github.com/owner/repo/tree/main/caminho/da/skill",
       "urlHint": "Cole a URL pública de uma pasta do GitHub que contenha SKILL.md. O DCC valida o conteúdo antes de mostrar a revisão.",
       "previewImport": "Localizar skill",
@@ -5951,7 +5960,6 @@
     },
     "design": {
       "subtitle": "Instruções reutilizáveis para os agentes deste projeto.",
-      "project": "Projeto",
       "back": "Voltar às skills",
       "edit": "Editar skill",
       "formHint": "Defina quando usar, o que fazer e quais agentes recebem a skill.",
@@ -5963,8 +5971,7 @@
       "presetHint": "Coordena subagentes do provedor atual quando a tarefa se beneficia de trabalho paralelo.",
       "usePreset": "Usar modelo",
       "noResults": "Nenhuma skill corresponde à busca.",
-      "clearSearch": "Limpar busca",
-      "source": "Fonte do projeto"
+      "clearSearch": "Limpar busca"
     },
     "title": "Skills",
     "description": "Escreva uma vez em uma fonte neutra; o DCC compila para cada agente. Fonte:",
@@ -5997,7 +6004,6 @@
     "slashOnlyBadge": "só slash",
     "editAria": "Editar {{name}}",
     "deleteAria": "Excluir {{name}}",
-    "compileNote": "Compila para o checkout ativo para o agente em execução ver as mudanças.",
     "detected": {
       "title": "Detectado no projeto",
       "hint": "Inventário passivo: o DCC mostra o que existe, sem importar ou reescrever arquivos externos.",
@@ -6034,6 +6040,7 @@
     "legacyTargetHint": "Esta skill ainda está vinculada ao AGENTS.md legado. Você pode remover esse vínculo ao salvar.",
     "removeLegacyTarget": "Remover vínculo com AGENTS.md",
     "rules": {
+      "appliesTo": "Vale para",
       "tab": "Regras",
       "intro": "Regras valem sempre, em toda tarefa e para todo agente: o DCC escreve cada uma no CLAUDE.md, AGENTS.md e GEMINI.md deste checkout. Com conferência, o DCC olha o que mudou no fim do turno e devolve ao agente o que faltou.",
       "new": "Nova regra",

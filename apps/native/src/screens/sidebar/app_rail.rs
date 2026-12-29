@@ -108,6 +108,7 @@ impl Sidebar {
             Some(NavPage::PullRequests) => Some(Area::PullRequests),
             Some(NavPage::Agents) => Some(Area::Agents),
             Some(NavPage::Notes) => Some(Area::Notes),
+            Some(NavPage::Skills) => Some(Area::Skills),
             Some(NavPage::Place(SectionId::Connections)) => Some(Area::Machines),
             Some(NavPage::Place(SectionId::Model)) => Some(Area::Providers),
             Some(NavPage::Place(SectionId::Integrations)) => Some(Area::Connectors),

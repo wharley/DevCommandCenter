@@ -62,12 +62,12 @@ impl Shell {
             .unwrap_or_else(|| gpui::div().into_any_element())
     }
 
-    /// An area of its own on screen (PRs, Agentes, Anotações, Máquinas, Provedores,
-    /// Conectores): the rail alone, the area's own list beside it.
+    /// An area of its own on screen (PRs, Agentes, Anotações, Skills, Máquinas,
+    /// Provedores, Conectores): the rail alone, the area's own list beside it.
     pub(super) fn on_area(&self) -> bool {
         matches!(
             self.surface,
-            Surface::Agent | Surface::PullRequests | Surface::Notes | Surface::Place(_)
+            Surface::Agent | Surface::PullRequests | Surface::Notes | Surface::Skills | Surface::Place(_)
         )
     }
 

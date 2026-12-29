@@ -5,9 +5,21 @@
 use gpui::Context;
 
 use super::Sidebar;
+use crate::data::skill_places::SkillPlaces;
 use dcc_infra::skills_context::total_skill_context_count;
 
 impl Sidebar {
+    /// Where the Skills page can go.
+    pub fn skill_places(&self) -> SkillPlaces {
+        SkillPlaces::new(self.projects(), self.tasks(), |root| {
+            self.project_at(root).cloned()
+        })
+    }
+
+    pub fn open_task_id(&self) -> Option<String> {
+        self.state.selected_task_id.clone()
+    }
+
     pub fn refresh_skill_count(&mut self, cx: &mut Context<Self>) {
         let root = self
             .state

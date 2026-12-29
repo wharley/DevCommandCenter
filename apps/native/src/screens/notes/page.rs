@@ -4,20 +4,15 @@
 //! on the right the picked one, written in place (`detail.rs`).
 
 use gpui::{
-    AnyElement, Context, Entity, FontWeight, Render, SharedString, Subscription, Window, div,
-    prelude::*, px,
+    AnyElement, Context, Entity, Render, SharedString, Subscription, Window, div, prelude::*, px,
 };
 
 use super::{NotesWorkspace, StatusFilter, conversations, filtered};
 use crate::data::notes::ProjectNote;
 use crate::i18n::Translate;
 use crate::theme::ActiveTheme;
+use crate::ui::list_page::{list_page, page_head, search_field};
 use crate::ui::{Button, ButtonSize, ButtonVariant, Icon, Menu, MenuEntry, MenuItem, spinner};
-
-/// The list's width, and in a narrow window.
-const LIST_WIDTH: f32 = 340.0;
-const LIST_NARROW: f32 = 300.0;
-const NARROW: f32 = 1000.0;
 
 /// The page's place in the main area; what it shows is the workspace's,
 /// which also draws the balloons and dialogs over the window.
@@ -61,8 +56,6 @@ impl NotesWorkspace {
     fn page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let shown = self.shown(cx);
         self.follow_selection(&shown, window, cx);
-        let colors = cx.theme().colors.clone();
-        let edge = crate::ui::surface_edge(cx.theme());
         let store = self.store.read(cx);
         let (loading, failed) = (store.loading, store.error.is_some());
         let detail = match &self.editor {
@@ -72,80 +65,11 @@ impl NotesWorkspace {
                 .update(cx, |note, cx| note.detail(window, cx)),
             _ => self.no_detail(loading, failed, cx),
         };
-        let width = if f32::from(window.viewport_size().width) < NARROW {
-            LIST_NARROW
-        } else {
-            LIST_WIDTH
-        };
         let list = self.list(&shown, cx);
-        div()
-            .id("notes-page")
-            .debug_selector(|| "notes-page".into())
-            .size_full()
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .bg(colors.background)
-            .text_color(colors.foreground)
-            .text_size(px(14.0))
-            .line_height(gpui::relative(1.45))
-            .child(self.page_head(cx))
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_h_0()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_none()
-                            .w(px(width))
-                            .min_h_0()
-                            .border_r_1()
-                            .border_color(edge)
-                            .child(list),
-                    )
-                    .child(div().flex().flex_1().min_w_0().min_h_0().child(detail)),
-            )
-            .into_any_element()
-    }
-
-    fn page_head(&self, cx: &mut Context<Self>) -> AnyElement {
-        let colors = cx.theme().colors.clone();
-        let edge = crate::ui::surface_edge(cx.theme());
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(18.0))
-            .px(px(28.0))
-            .pt(px(22.0))
-            .pb(px(16.0))
-            .border_b_1()
-            .border_color(edge)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .text_size(px(20.0))
-                            .line_height(px(26.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(cx.t("notes.headingShort")),
-                    )
-                    .child(
-                        div()
-                            .mt(px(4.0))
-                            .text_size(px(12.5))
-                            .line_height(px(19.0))
-                            .text_color(colors.muted_foreground)
-                            .child(cx.t("notes.description")),
-                    ),
-            )
+        let head = page_head(cx.t("notes.headingShort"), cx.t("notes.description"), cx)
             .child(self.new_button("notes-new", true, cx))
-            .into_any_element()
+            .into_any_element();
+        list_page("notes-page", vec![head], list, detail, window, cx)
     }
 
     /// "Nova anotação", with its shortcut on the page's head.
@@ -274,7 +198,6 @@ impl NotesWorkspace {
     }
 
     fn list(&self, shown: &[ProjectNote], cx: &mut Context<Self>) -> AnyElement {
-        let colors = cx.theme().colors.clone();
         let edge = crate::ui::surface_edge(cx.theme());
         let rows: Vec<AnyElement> = shown
             .iter()
@@ -315,29 +238,7 @@ impl NotesWorkspace {
                     .px(px(14.0))
                     .pt(px(14.0))
                     .pb(px(10.0))
-                    .child(
-                        div()
-                            .debug_selector(|| "notes-search".into())
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .h(px(32.0))
-                            .px(px(10.0))
-                            .rounded(px(8.0))
-                            .border_1()
-                            .border_color(colors.border)
-                            .bg(colors.popover)
-                            .text_color(colors.muted_foreground)
-                            .child(Icon::new("search").size(14.0))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_size(px(12.5))
-                                    .text_color(colors.foreground)
-                                    .child(self.search.clone()),
-                            ),
-                    )
+                    .child(search_field("notes-search", self.search.clone(), cx))
                     .child(self.status_tabs(cx))
                     .child(self.filters(cx)),
             )

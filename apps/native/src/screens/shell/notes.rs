@@ -37,7 +37,10 @@ impl Shell {
             }
         });
         let follow = vec![
-            cx.observe(sidebar, |shell, _, cx| shell.feed_notes(cx)),
+            cx.observe(sidebar, |shell, _, cx| {
+                shell.feed_notes(cx);
+                shell.feed_skills(cx);
+            }),
             cx.observe(conversation, |shell, _, cx| shell.feed_notes(cx)),
             cx.subscribe_in(&notes, window, |shell, _, event, window, cx| match event {
                 NotesEvent::OpenPage => shell.open_notes(cx),

@@ -19,6 +19,7 @@ pub enum NavPage {
     /// The team's screen (an agent's page).
     Agents,
     Notes,
+    Skills,
     /// A page beside the rail: Máquinas (`Connections`), Provedores
     /// (`Model`) or Conectores (`Integrations`).
     Place(crate::screens::settings::SectionId),

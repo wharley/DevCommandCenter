@@ -1,22 +1,18 @@
 //! "Regras": what always holds in the project (`ProjectRule`), next to the
-//! skills. The list with each rule's card, the examples, and the writes —
-//! saved or deleted on the desktop, which rewrites the agents' instruction
-//! files in the same step.
+//! skills: the form's fields, and the writes — saved or deleted on the
+//! desktop, which rewrites the agents' instruction files in the same step.
 
 use dcc_core::domain::project_rules::ProjectRule;
-use gpui::{
-    AnyElement, AppContext, Context, Entity, FontWeight, Subscription, Window, div, prelude::*, px,
-};
+use gpui::{AppContext, Context, Entity, Subscription, Window};
 
 use super::Skills;
 use crate::data::desktop_api::{ApiError, DesktopApi};
-use crate::data::project_rules::{critical_flow_example, joined, tests_example};
+use crate::data::project_rules::joined;
+use crate::data::task_place::TaskPlace;
 use crate::i18n::{Args, Translate};
-use crate::theme::color::mix_srgb;
-use crate::theme::{ActiveTheme, fonts};
+use crate::ui::Toaster;
 use crate::ui::text_area::{TextArea, TextAreaEvent};
 use crate::ui::text_input::{TextInput, TextInputEvent};
-use crate::ui::{Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, Icon, Toaster};
 
 /// One rule being written; `name` empty for a new one.
 pub(super) struct RuleForm {
@@ -131,7 +127,11 @@ impl Skills {
         self._work = Some(cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { write(&api.ok_or(ApiError::DesktopClosed)?, &root, &task) })
+                .spawn(async move {
+                    // On the computer that has the checkout.
+                    let (api, root) = TaskPlace::reach(&root, api)?;
+                    write(&api, &root, &task)
+                })
                 .await;
             let _ = this.update(cx, |skills, cx| {
                 skills.busy = false;
@@ -179,7 +179,7 @@ impl Skills {
         );
     }
 
-    fn delete_rule(&mut self, rule: &ProjectRule, cx: &mut Context<Self>) {
+    pub(super) fn delete_rule(&mut self, rule: &ProjectRule, cx: &mut Context<Self>) {
         let (name, title) = (rule.name.clone(), rule.title.clone());
         self.rule_write(
             move |api, root, task| api.rules_delete(root, task, &name).map(|()| title),
@@ -187,211 +187,5 @@ impl Skills {
             "skills.rules.deleted",
             cx,
         );
-    }
-
-    /// The intro, "Nova regra" and the two examples.
-    pub(super) fn rules_tools(&self, cx: &mut Context<Self>) -> AnyElement {
-        let colors = cx.theme().colors.clone();
-        let blocked = self.busy || self.loading || !self.can_write();
-        let example = |id: &'static str, key: &'static str, tests: bool, cx: &mut Context<Self>| {
-            Button::new(id)
-                .variant(ButtonVariant::Outline)
-                .size(ButtonSize::Sm)
-                .disabled(blocked)
-                .on_click(cx.listener(move |skills, _, window, cx| {
-                    let title = Translate::t(&**cx, key).to_string();
-                    let body = Translate::t(&**cx, &format!("{key}Body")).to_string();
-                    let rule = if tests {
-                        tests_example(&title, &body)
-                    } else {
-                        critical_flow_example(&title, &body)
-                    };
-                    skills.open_rule(rule, window, cx);
-                }))
-                .child(cx.t(key))
-        };
-        div()
-            .px(px(28.0))
-            .pt(px(18.0))
-            .pb(px(12.0))
-            .child(
-                div()
-                    .text_size(px(11.0))
-                    .line_height(px(17.6))
-                    .text_color(colors.muted_foreground)
-                    .child(cx.t("skills.rules.intro")),
-            )
-            .child(
-                div()
-                    .mt(px(12.0))
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(8.0))
-                    .child(
-                        Button::new("rules-new")
-                            .size(ButtonSize::Sm)
-                            .disabled(blocked)
-                            .on_click(cx.listener(|skills, _, window, cx| {
-                                skills.open_rule(ProjectRule::default(), window, cx)
-                            }))
-                            .child(Icon::new("plus").size(15.0))
-                            .child(cx.t("skills.rules.new")),
-                    )
-                    .child(
-                        div()
-                            .ml(px(6.0))
-                            .text_size(px(10.0))
-                            .text_color(colors.muted_foreground)
-                            .child(cx.t("skills.rules.examples")),
-                    )
-                    .child(example(
-                        "rules-example-tests",
-                        "skills.rules.exampleTests",
-                        true,
-                        cx,
-                    ))
-                    .child(example(
-                        "rules-example-critical",
-                        "skills.rules.exampleCritical",
-                        false,
-                        cx,
-                    )),
-            )
-            .into_any_element()
-    }
-
-    pub(super) fn rules_list(&self, cx: &mut Context<Self>) -> AnyElement {
-        let colors = cx.theme().colors.clone();
-        let edge = crate::ui::surface_edge(cx.theme());
-        let surface = cx.theme().radius.surface;
-        if self.rules.is_empty() {
-            return div()
-                .py(px(40.0))
-                .px(px(30.0))
-                .text_center()
-                .text_size(px(12.0))
-                .line_height(px(20.4))
-                .text_color(colors.muted_foreground)
-                .child(cx.t("skills.rules.empty"))
-                .into_any_element();
-        }
-        let blocked = self.busy || !self.can_write();
-        let cards = self.rules.iter().enumerate().map(|(index, rule)| {
-            let (edit, gone) = (rule.clone(), rule.clone());
-            let scope = if rule.paths.is_empty() {
-                cx.t("skills.rules.wholeProject").to_string()
-            } else {
-                joined(&rule.paths)
-            };
-            let first_line = rule
-                .body
-                .lines()
-                .find(|line| !line.trim().is_empty())
-                .unwrap_or_default();
-            div()
-                .id(("rules-card", index))
-                .debug_selector(move || format!("rules-card-{index}"))
-                .flex()
-                .gap(px(12.0))
-                .min_w_0()
-                .p(px(17.0))
-                .rounded(surface)
-                .border_1()
-                .border_color(edge)
-                .bg(colors.background)
-                .shadow(crate::ui::card_shadow())
-                .hover(|card| card.border_color(mix_srgb(colors.accent_calm, 0.3, colors.border)))
-                .child(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .size(px(34.0))
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(11.0))
-                        .text_color(colors.accent_calm)
-                        .bg(colors.accent_calm.opacity(0.1))
-                        .child(Icon::new("shield-check").size(17.0)),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .items_center()
-                                .gap(px(7.0))
-                                .child(
-                                    div()
-                                        .text_size(px(13.0))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .child(rule.title.clone()),
-                                )
-                                .when(rule.has_check(), |heading| {
-                                    heading.child(
-                                        Badge::new(
-                                            cx.t("skills.rules.checked"),
-                                            BadgeVariant::Outline,
-                                        )
-                                        .text_size(9.0),
-                                    )
-                                }),
-                        )
-                        .child(
-                            div()
-                                .mt(px(5.0))
-                                .text_size(px(12.0))
-                                .line_height(px(19.8))
-                                .text_color(colors.muted_foreground)
-                                .child(first_line.to_string()),
-                        )
-                        .child(
-                            div()
-                                .mt(px(8.0))
-                                .font_family(fonts::MONO)
-                                .text_size(px(10.0))
-                                .text_color(colors.muted_foreground)
-                                .child(scope),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .gap(px(2.0))
-                        .child(
-                            Button::new(("rules-edit", index))
-                                .variant(ButtonVariant::Ghost)
-                                .size(ButtonSize::IconSm)
-                                .disabled(blocked)
-                                .on_click(cx.listener(move |skills, _, window, cx| {
-                                    skills.open_rule(edit.clone(), window, cx)
-                                }))
-                                .child(Icon::new("pencil").size(14.0)),
-                        )
-                        .child(
-                            Button::new(("rules-delete", index))
-                                .variant(ButtonVariant::Ghost)
-                                .size(ButtonSize::IconSm)
-                                .muted()
-                                .hover_text_color(colors.destructive)
-                                .disabled(blocked)
-                                .on_click(cx.listener(move |skills, _, _, cx| {
-                                    skills.delete_rule(&gone, cx)
-                                }))
-                                .child(Icon::new("trash-2").size(14.0)),
-                        ),
-                )
-                .into_any_element()
-        });
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(10.0))
-            .children(cards)
-            .into_any_element()
     }
 }

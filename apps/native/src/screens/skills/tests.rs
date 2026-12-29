@@ -1,12 +1,14 @@
-//! The dialog over a checkout of its own and a desktop that answers the
+//! The page over a checkout of its own and a desktop that answers the
 //! writes: it lists the source's skills and the context, a new skill is
 //! checked then saved and compiled, a card is deleted, the catalog's preset
-//! opens with its agents, no project asks for one.
+//! opens with its agents, no project asks for one, a project with no task is
+//! only read, and a draft holds the page where it is.
 
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, WindowAppearance};
 
 use super::{Section, Skills};
 use crate::data::desktop_api::DesktopApi;
+use crate::data::skill_places::{SkillPlaces, SkillProject, SkillTask};
 use crate::test_support::fake_desktop_routes;
 use crate::theme::{Theme, ThemePreference};
 
@@ -41,10 +43,36 @@ fn checkout() -> tempfile::TempDir {
 
 fn open(root: Option<String>, cx: &mut TestAppContext) -> (Entity<Skills>, &mut VisualTestContext) {
     setup(cx);
-    let (skills, cx) =
-        cx.add_window_view(move |window, cx| Skills::new(root, Some("t-1".into()), window, cx));
+    let (skills, cx) = cx.add_window_view(Skills::new);
+    cx.simulate_resize(gpui::size(gpui::px(1200.0), gpui::px(900.0)));
+    skills.update(cx, |skills, cx| {
+        let places = root.map_or_else(SkillPlaces::default, |root| SkillPlaces {
+            projects: vec![project(&root)],
+            tasks: vec![task("t-1", &root, &root)],
+        });
+        skills.set_places(places, cx);
+        skills.enter(Some("t-1".into()), cx);
+    });
     cx.run_until_parked();
     (skills, cx)
+}
+
+fn project(root: &str) -> SkillProject {
+    SkillProject {
+        root: root.into(),
+        name: root.into(),
+    }
+}
+
+fn task(id: &str, project: &str, checkout: &str) -> SkillTask {
+    SkillTask {
+        id: id.into(),
+        task: id.into(),
+        name: id.into(),
+        project: project.into(),
+        checkout: checkout.into(),
+        machine: None,
+    }
 }
 
 fn click(cx: &mut VisualTestContext, selector: &'static str) {
@@ -66,7 +94,9 @@ fn it_lists_the_source_and_saves_a_new_skill(cx: &mut TestAppContext) {
         assert!(!skills.detections.is_empty());
     });
     assert!(cx.debug_bounds("skills-card-0").is_some());
-    // The search narrows the cards.
+    assert!(cx.debug_bounds("skills-detail").is_some());
+    // The search narrows the list.
+    click(cx, "skills-search");
     cx.simulate_input("nada");
     cx.run_until_parked();
     assert!(cx.debug_bounds("skills-card-0").is_none());
@@ -96,7 +126,7 @@ fn it_lists_the_source_and_saves_a_new_skill(cx: &mut TestAppContext) {
     click(cx, "skills-target-codex");
     click(cx, "skills-save");
     cx.update(|_, cx| assert!(skills.read(cx).form.is_none()));
-    click(cx, "skills-delete-0");
+    click(cx, "skills-delete");
     let seen = server.join().unwrap();
     let paths: Vec<&str> = seen.iter().map(|(request, _)| request.as_str()).collect();
     assert_eq!(
@@ -132,13 +162,13 @@ fn the_sections_and_the_catalogs_preset(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("skills-detection-0").is_some());
     click(cx, "skills-section-2");
     assert!(cx.debug_bounds("skills-preset-0").is_some());
-    click(cx, "skills-preset-use-0");
+    click(cx, "skills-preset-use");
     cx.update(|_, cx| {
         let form = skills.read(cx).form.as_ref().expect("the preset's form");
         assert!(form.from_catalog);
         assert_eq!(form.targets.len(), 5);
     });
-    click(cx, "skills-back");
+    click(cx, "skills-cancel");
     assert!(cx.update(|_, cx| skills.read(cx).form.is_none()));
 }
 
@@ -184,7 +214,7 @@ fn a_rule_is_written_from_the_example_and_deleted(cx: &mut TestAppContext) {
     });
     click(cx, "rules-save");
     assert!(cx.update(|_, cx| skills.read(cx).rule_form.is_none()));
-    click(cx, "rules-delete-0");
+    click(cx, "rules-delete");
     let seen = server.join().unwrap();
     let paths: Vec<&str> = seen.iter().map(|(request, _)| request.as_str()).collect();
     assert_eq!(
@@ -197,4 +227,62 @@ fn a_rule_is_written_from_the_example_and_deleted(cx: &mut TestAppContext) {
     assert_eq!(saved["rule"]["whenChanged"][0], "src/**");
     let deleted: serde_json::Value = serde_json::from_str(&seen[1].1).unwrap();
     assert_eq!(deleted["name"], "checkout-nunca-trava");
+}
+
+/// Two projects, one with two tasks and one with none.
+#[gpui::test]
+fn the_page_follows_the_open_task_and_a_draft_holds_it(cx: &mut TestAppContext) {
+    let (one, two, bare) = (checkout(), checkout(), checkout());
+    let [one, two, bare] = [&one, &two, &bare].map(|dir| dir.path().to_string_lossy().into_owned());
+    let (skills, cx) = open(None, cx);
+    let places = SkillPlaces {
+        projects: vec![project("/app"), project(&bare)],
+        tasks: vec![task("t-1", "/app", &one), task("t-2", "/app", &two)],
+    };
+    skills.update(cx, |skills, cx| {
+        skills.set_places(places.clone(), cx);
+        skills.enter(Some("t-2".into()), cx);
+    });
+    cx.run_until_parked();
+    let place = |cx: &mut VisualTestContext| {
+        skills.read_with(cx, |skills, _| (skills.root.clone(), skills.task.clone()))
+    };
+    assert_eq!(place(cx), (Some(two.clone()), Some("t-2".into())));
+    // A draft: the page stays there though another task was opened.
+    click(cx, "skills-edit");
+    skills.update(cx, |skills, cx| skills.enter(Some("t-1".into()), cx));
+    cx.run_until_parked();
+    assert_eq!(place(cx).1, Some("t-2".into()));
+    // Another section and back: still being written.
+    click(cx, "skills-section-1");
+    click(cx, "skills-section-0");
+    assert!(cx.debug_bounds("skills-form").is_some());
+    click(cx, "skills-cancel");
+    skills.update(cx, |skills, cx| skills.enter(Some("t-1".into()), cx));
+    cx.run_until_parked();
+    assert_eq!(place(cx), (Some(one), Some("t-1".into())));
+    // Its task finished: the project's next one takes the writes.
+    skills.update(cx, |skills, cx| {
+        let mut places = places.clone();
+        places.tasks.remove(0);
+        skills.set_places(places, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(place(cx), (Some(two), Some("t-2".into())));
+    // A project with no task is read from its own folder, never written.
+    skills.update(cx, |skills, cx| {
+        skills.set_places(
+            SkillPlaces {
+                projects: vec![project(&bare)],
+                tasks: vec![],
+            },
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    assert_eq!(place(cx), (Some(bare), None));
+    assert!(cx.debug_bounds("skills-read-only").is_some());
+    assert!(cx.debug_bounds("skills-card-0").is_some());
+    click(cx, "skills-edit");
+    assert!(skills.read_with(cx, |skills, _| skills.form.is_none()));
 }

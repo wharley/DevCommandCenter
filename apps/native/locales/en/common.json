@@ -5921,6 +5921,15 @@
     }
   },
   "skills": {
+    "savesIn": "Saves in “{{task}}”.",
+    "readOnly": "Read only: this project has no open task. Changes are written to a task's folder.",
+    "edit": "Edit",
+    "delete": "Delete",
+    "place": {
+      "project": "Project",
+      "task": "Save in task",
+      "newTask": "New task"
+    },
     "catalog": {
       "title": "DCC catalog",
       "hint": "Ready-to-use DCC templates to add and customize in your project.",
@@ -5933,7 +5942,7 @@
       "updateHint": "This version will replace the saved description and instructions. Review before saving; your selected agents and invocation preference have been preserved."
     },
     "github": {
-      "urlLabel": "Import a skill from GitHub",
+      "open": "Import from GitHub",
       "urlPlaceholder": "https://github.com/owner/repo/tree/main/path/to/skill",
       "urlHint": "Paste a public GitHub folder URL containing SKILL.md. DCC checks it before showing the import review.",
       "previewImport": "Find skill",
@@ -5951,7 +5960,6 @@
     },
     "design": {
       "subtitle": "Reusable instructions for the agents in this project.",
-      "project": "Project",
       "back": "Back to skills",
       "edit": "Edit skill",
       "formHint": "Define when to use it, what to do, and which agents receive it.",
@@ -5963,8 +5971,7 @@
       "presetHint": "Coordinates the current provider's subagents when the task benefits from parallel work.",
       "usePreset": "Use template",
       "noResults": "No skills match your search.",
-      "clearSearch": "Clear search",
-      "source": "Project source"
+      "clearSearch": "Clear search"
     },
     "title": "Skills",
     "description": "Write once in a neutral source; DCC compiles to each agent. Source:",
@@ -5997,7 +6004,6 @@
     "slashOnlyBadge": "slash-only",
     "editAria": "Edit {{name}}",
     "deleteAria": "Delete {{name}}",
-    "compileNote": "Compiles into the active checkout so the running agent sees changes.",
     "detected": {
       "title": "Detected in project",
       "hint": "Passive inventory: DCC shows what exists without importing or rewriting external files.",
@@ -6034,6 +6040,7 @@
     "legacyTargetHint": "This skill is still linked to legacy AGENTS.md. You can remove that link when saving.",
     "removeLegacyTarget": "Remove AGENTS.md link",
     "rules": {
+      "appliesTo": "Applies to",
       "tab": "Rules",
       "intro": "Rules always apply, in every task and for every agent: DCC writes each one into this checkout's CLAUDE.md, AGENTS.md and GEMINI.md. With a check, DCC looks at what changed when a turn ends and sends the agent back what is missing.",
       "new": "New rule",

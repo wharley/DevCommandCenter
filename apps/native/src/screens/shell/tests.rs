@@ -842,10 +842,13 @@ fn the_sidebars_sparkles_open_the_skills(cx: &mut TestAppContext) {
     let sidebar = shell.read_with(cx, |shell, _| shell.sidebar.clone());
     sidebar.update(cx, |_, cx| cx.emit(SidebarEvent::OpenSkills));
     cx.run_until_parked();
-    assert!(cx.debug_bounds("skills-dialog").is_some());
-    cx.simulate_keystrokes("escape");
+    shell.read_with(cx, |shell, _| {
+        assert_eq!(shell.surface, super::Surface::Skills)
+    });
+    assert!(cx.debug_bounds("skills-page").is_some());
+    sidebar.update(cx, |_, cx| cx.emit(SidebarEvent::ShowTasks));
     cx.run_until_parked();
-    assert!(cx.debug_bounds("skills-dialog").is_none());
+    assert!(cx.debug_bounds("skills-page").is_none());
 }
 
 #[gpui::test]

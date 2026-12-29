@@ -10,10 +10,10 @@ use crate::i18n::Translate;
 use crate::theme::color::mix_srgb;
 use crate::theme::{ActiveTheme, fonts};
 use crate::ui::text_input::TextInput;
-use crate::ui::{Button, ButtonSize, ButtonVariant, Icon, spinner};
+use crate::ui::{Button, ButtonVariant, Icon, spinner};
 
 impl Skills {
-    pub(super) fn rule_heading(&self, form: &RuleForm, cx: &mut Context<Self>) -> AnyElement {
+    fn rule_heading(&self, form: &RuleForm, cx: &mut Context<Self>) -> AnyElement {
         let colors = cx.theme().colors.clone();
         let title = if form.name.is_empty() {
             "skills.rules.new"
@@ -21,37 +21,19 @@ impl Skills {
             "skills.rules.editTitle"
         };
         div()
-            .flex()
-            .items_center()
-            .gap(px(9.0))
-            .px(px(24.0))
-            .py(px(12.0))
-            .border_t_1()
-            .border_color(crate::ui::surface_edge(cx.theme()))
             .child(
-                Button::new("rules-back")
-                    .variant(ButtonVariant::Ghost)
-                    .size(ButtonSize::IconSm)
-                    .disabled(self.busy)
-                    .on_click(cx.listener(|skills, _, _, cx| skills.close_rule(cx)))
-                    .child(Icon::new("arrow-left").size(15.0)),
+                div()
+                    .text_size(px(16.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(cx.t(title)),
             )
             .child(
                 div()
-                    .child(
-                        div()
-                            .text_size(px(13.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(cx.t(title)),
-                    )
-                    .child(
-                        div()
-                            .mt(px(3.0))
-                            .text_size(px(11.0))
-                            .line_height(px(16.5))
-                            .text_color(colors.muted_foreground)
-                            .child(cx.t("skills.rules.formHint")),
-                    ),
+                    .mt(px(3.0))
+                    .text_size(px(12.0))
+                    .line_height(px(18.0))
+                    .text_color(colors.muted_foreground)
+                    .child(cx.t("skills.rules.formHint")),
             )
             .into_any_element()
     }
@@ -123,7 +105,7 @@ impl Skills {
                 .child(cx.t(key))
         };
         let body_focus = gpui::Focusable::focus_handle(form.body.read(cx), cx).is_focused(window);
-        let text = section()
+        let text = div()
             .child(self.rule_field(cx.t("skills.rules.title"), &form.title, false, window, cx))
             .child(
                 div()
@@ -203,32 +185,26 @@ impl Skills {
             .flex_col()
             .min_w_0()
             .gap(px(18.0))
+            .child(self.rule_heading(form, cx))
             .child(text)
             .child(check)
             .into_any_element()
     }
 
     pub(super) fn rule_footer(&self, cx: &mut Context<Self>) -> AnyElement {
-        let colors = cx.theme().colors.clone();
-        div()
+        let note = cx.theme().colors.muted_foreground;
+        let actions = div()
             .flex()
-            .flex_wrap()
-            .flex_none()
             .items_center()
             .gap(px(8.0))
-            .px(px(28.0))
-            .py(px(14.0))
-            .border_t_1()
-            .border_color(crate::ui::surface_edge(cx.theme()))
-            .bg(mix_srgb(colors.muted, 0.25, colors.popover))
             .child(
                 div()
                     .flex_1()
-                    .min_w(px(120.0))
-                    .text_size(px(10.0))
-                    .line_height(px(15.0))
-                    .text_color(colors.muted_foreground)
-                    .child(cx.t("skills.rules.compileNote")),
+                    .min_w_0()
+                    .text_size(px(11.5))
+                    .line_height(px(16.0))
+                    .text_color(note)
+                    .children(self.saves_in(cx)),
             )
             .child(
                 Button::new("rules-cancel")
@@ -243,7 +219,21 @@ impl Skills {
                     .on_click(cx.listener(|skills, _, _, cx| skills.save_rule(cx)))
                     .children(self.busy.then(|| spinner("rules-saving", 14.0)))
                     .child(cx.t("skills.rules.save")),
+            );
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .line_height(px(16.0))
+                    .text_color(note)
+                    .child(cx.t("skills.rules.compileNote")),
             )
+            .child(actions)
             .into_any_element()
     }
 }

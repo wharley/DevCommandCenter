@@ -1,4 +1,4 @@
-//! The form (`FormState`): name and description side by side, the body in
+//! The form (`FormState`), beside the list: name, description, the body in
 //! mono, what a GitHub import brings, the agents it compiles to and "only
 //! when called"; the footer saves, adds from the catalog or imports.
 
@@ -14,7 +14,7 @@ use crate::theme::color::mix_srgb;
 use crate::theme::{ActiveTheme, fonts};
 use crate::ui::text_area::{TextArea, TextAreaEvent};
 use crate::ui::text_input::{TextInput, TextInputEvent};
-use crate::ui::{Button, ButtonSize, ButtonVariant, Icon, Switch, spinner};
+use crate::ui::{Button, ButtonVariant, Icon, Switch, spinner};
 
 /// The record the form starts from.
 struct Start {
@@ -223,9 +223,8 @@ impl Skills {
         }
     }
 
-    pub(super) fn form_heading(&self, form: &Form, cx: &mut Context<Self>) -> AnyElement {
+    fn form_heading(&self, form: &Form, cx: &mut Context<Self>) -> AnyElement {
         let colors = cx.theme().colors.clone();
-        let edge = crate::ui::surface_edge(cx.theme());
         let title = if form.editing_existing {
             "skills.design.edit"
         } else if form.github.is_some() {
@@ -247,37 +246,19 @@ impl Skills {
             "skills.design.formHint"
         };
         div()
-            .flex()
-            .items_center()
-            .gap(px(9.0))
-            .px(px(24.0))
-            .py(px(12.0))
-            .border_t_1()
-            .border_color(edge)
             .child(
-                Button::new("skills-back")
-                    .variant(ButtonVariant::Ghost)
-                    .size(ButtonSize::IconSm)
-                    .disabled(self.busy)
-                    .on_click(cx.listener(|skills, _, _, cx| skills.back_to_library(cx)))
-                    .child(Icon::new("arrow-left").size(15.0)),
+                div()
+                    .text_size(px(16.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(cx.t(title)),
             )
             .child(
                 div()
-                    .child(
-                        div()
-                            .text_size(px(13.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(cx.t(title)),
-                    )
-                    .child(
-                        div()
-                            .mt(px(3.0))
-                            .text_size(px(11.0))
-                            .line_height(px(16.5))
-                            .text_color(colors.muted_foreground)
-                            .child(cx.t(hint)),
-                    ),
+                    .mt(px(3.0))
+                    .text_size(px(12.0))
+                    .line_height(px(18.0))
+                    .text_color(colors.muted_foreground)
+                    .child(cx.t(hint)),
             )
             .into_any_element()
     }
@@ -332,37 +313,16 @@ impl Skills {
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(text)
         };
-        let section = || {
-            div()
-                .p(px(18.0))
-                .rounded(surface)
-                .border_1()
-                .border_color(edge)
-                .bg(colors.background)
-        };
         let fixed_name = form.editing_existing || form.from_catalog;
         let body_focus = gpui::Focusable::focus_handle(form.body.read(cx), cx).is_focused(window);
-        let fields = section()
+        let fields = div()
+            .child(label(cx.t("skills.fields.name")))
+            .child(self.input_box(&form.name, fixed_name, window, cx))
             .child(
                 div()
-                    .flex()
-                    .gap(px(14.0))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(label(cx.t("skills.fields.name")))
-                            .child(self.input_box(&form.name, fixed_name, window, cx)),
-                    )
-                    .child({
-                        let mut wide = div()
-                            .min_w_0()
-                            .flex_basis(px(0.0))
-                            .child(label(cx.t("skills.fields.description")))
-                            .child(self.input_box(&form.description, false, window, cx));
-                        wide.style().flex_grow = Some(2.0);
-                        wide
-                    }),
+                    .mt(px(16.0))
+                    .child(label(cx.t("skills.fields.description")))
+                    .child(self.input_box(&form.description, false, window, cx)),
             )
             .child(
                 div()
@@ -503,10 +463,11 @@ impl Skills {
             .flex_col()
             .min_w_0()
             .gap(px(18.0))
+            .child(self.form_heading(form, cx))
             .child(fields)
             .children(review)
             .child(
-                section()
+                div()
                     .child(
                         div()
                             .mb(px(12.0))
@@ -656,7 +617,6 @@ impl Skills {
 
     pub(super) fn form_footer(&self, form: &Form, cx: &mut Context<Self>) -> AnyElement {
         let colors = cx.theme().colors.clone();
-        let edge = crate::ui::surface_edge(cx.theme());
         let action = if form.from_catalog && !form.editing_existing {
             "skills.catalog.add"
         } else if form.github.is_some() {
@@ -666,23 +626,18 @@ impl Skills {
         };
         div()
             .flex()
-            .flex_wrap()
-            .flex_none()
+            .flex_1()
+            .min_w_0()
             .items_center()
             .gap(px(8.0))
-            .px(px(28.0))
-            .py(px(14.0))
-            .border_t_1()
-            .border_color(edge)
-            .bg(mix_srgb(colors.muted, 0.25, colors.popover))
             .child(
                 div()
                     .flex_1()
-                    .min_w(px(120.0))
-                    .text_size(px(10.0))
-                    .line_height(px(15.0))
+                    .min_w_0()
+                    .text_size(px(11.5))
+                    .line_height(px(16.0))
                     .text_color(colors.muted_foreground)
-                    .child(cx.t("skills.compileNote")),
+                    .children(self.saves_in(cx)),
             )
             .child(
                 Button::new("skills-cancel")

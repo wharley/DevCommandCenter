@@ -95,6 +95,8 @@ pub enum Surface {
     PullRequests,
     /// "Anotações": the notes, one written beside the list.
     Notes,
+    /// Skills and rules, of a project's task.
+    Skills,
     /// A page beside the rail: Máquinas, Provedores or Conectores.
     Place(crate::screens::settings::SectionId),
 }
@@ -839,6 +841,7 @@ impl Shell {
             Surface::PullRequests => Some(NavPage::PullRequests),
             Surface::Agent => Some(NavPage::Agents),
             Surface::Notes => Some(NavPage::Notes),
+            Surface::Skills => Some(NavPage::Skills),
             Surface::Place(section) => Some(NavPage::Place(section)),
             _ => None,
         };
@@ -1233,6 +1236,10 @@ impl Render for Shell {
                     self.hide_browser_page(cx);
                     self.notes_page_element()
                 }
+                Surface::Skills => {
+                    self.hide_browser_page(cx);
+                    self.skills_page_element()
+                }
                 Surface::Place(_) => {
                     self.hide_browser_page(cx);
                     self.place_element()
@@ -1248,7 +1255,6 @@ impl Render for Shell {
                     .map(|(search, _)| search.clone()),
             )
             .children(self.settings_overlay())
-            .children(self.skills_overlay())
             .children(self.feedback_overlay())
             .child(self.notes_overlay())
             .children(self.usage_overlay())

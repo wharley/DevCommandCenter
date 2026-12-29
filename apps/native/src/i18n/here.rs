@@ -91,6 +91,7 @@ mod tests {
 
     #[test]
     fn a_thread_speaks_the_locale_it_was_given() {
+        give(Locale::PtBr);
         assert_eq!(say("machines.common.retry"), "Tentar de novo");
         give(Locale::En);
         assert_eq!(say("machines.common.retry"), "Try again");

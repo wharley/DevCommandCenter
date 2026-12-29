@@ -1,10 +1,16 @@
-//! Skills (`SkillsDialog`): the open task's checkout's skills (one source in
-//! `.devcommandcenter/skills/`, compiled to each agent), the context its
-//! agents already get, and the bundled catalog; a skill made, edited,
-//! taken from the catalog or imported from GitHub, then compiled.
+//! Skills as a page beside the rail (`docs/mockups/anotacoes-e-skills.html`,
+//! local): a checkout's skills (one source in `.devcommandcenter/skills/`,
+//! compiled to each agent), its rules, the context its agents already get,
+//! and the bundled catalog; a skill made, edited, taken from the catalog or
+//! imported from GitHub, then compiled. The checkout is a task's, picked on
+//! the page (`place.rs`); a project with no task is only read.
 
+mod detail;
 mod form;
-mod library;
+mod list;
+#[cfg(all(test, target_os = "macos"))]
+mod picture_tests;
+mod place;
 mod rule_form;
 mod rules;
 #[cfg(test)]
@@ -16,6 +22,7 @@ use dcc_infra::skills_context::SkillContextDetection;
 use gpui::{AppContext, Context, Entity, EventEmitter, Subscription, Task, Window};
 
 use crate::data::desktop_api::{ApiError, DesktopApi};
+use crate::data::skill_places::SkillPlaces;
 use crate::data::skills::valid_name;
 use crate::data::task_place::TaskPlace;
 use crate::i18n::{Args, Translate};
@@ -24,7 +31,8 @@ use crate::ui::text_area::TextArea;
 use crate::ui::text_input::{TextInput, TextInputEvent};
 
 pub enum SkillsEvent {
-    Closed,
+    /// "Nova tarefa" in the project (its folder), to write in it.
+    NewTask(String),
     /// Saved, imported or deleted: the sidebar recounts.
     Changed,
 }
@@ -53,12 +61,21 @@ pub(super) struct Form {
 }
 
 pub struct Skills {
-    /// The open task's checkout (`resolveActiveSkillsCheckout`).
+    places: SkillPlaces,
+    /// The project picked, by its folder.
+    project: Option<String>,
+    /// The open task the page last started on.
+    started_on: Option<Option<String>>,
+    /// The checkout read: the task's, else the project's own folder.
     root: Option<String>,
     /// The task, which authorises the writes.
     task: Option<String>,
     api: Option<DesktopApi>,
     section: Section,
+    /// What is picked in the section's list, by its key (`list.rs`).
+    picked: Option<String>,
+    /// The GitHub address is being asked.
+    importing: bool,
     search: Entity<TextInput>,
     github_url: Entity<TextInput>,
     skills: Vec<SkillRecord>,
@@ -86,12 +103,7 @@ fn message(error: &ApiError, fallback: gpui::SharedString) -> String {
 }
 
 impl Skills {
-    pub fn new(
-        root: Option<String>,
-        task: Option<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let t = |key: &str, cx: &Context<Self>| Translate::t(&**cx, key);
         let search_placeholder = t("skills.design.search", cx);
         let url_placeholder = t("skills.github.urlPlaceholder", cx);
@@ -99,22 +111,27 @@ impl Skills {
         let github_url = cx.new(|cx| TextInput::new(window, cx).with_placeholder(url_placeholder));
         let inputs = vec![
             cx.subscribe(&search, |skills, _, event, cx| match event {
-                TextInputEvent::Changed => cx.notify(),
-                TextInputEvent::Cancelled => skills.close(cx),
+                TextInputEvent::Changed => skills.pick_first(cx),
+                TextInputEvent::Cancelled => skills.clear_search(cx),
                 _ => {}
             }),
             cx.subscribe(&github_url, |skills, _, event, cx| match event {
                 TextInputEvent::Changed => cx.notify(),
                 TextInputEvent::Submitted => skills.preview_import(cx),
-                TextInputEvent::Cancelled => skills.close(cx),
+                TextInputEvent::Cancelled => skills.toggle_import(cx),
                 _ => {}
             }),
         ];
-        let mut skills = Self {
-            root,
-            task,
+        Self {
+            places: SkillPlaces::default(),
+            project: None,
+            started_on: None,
+            root: None,
+            task: None,
             api: if cfg!(test) { None } else { DesktopApi::load() },
             section: Section::Library,
+            picked: None,
+            importing: false,
             search,
             github_url,
             skills: Vec::new(),
@@ -126,9 +143,7 @@ impl Skills {
             busy: false,
             _inputs: inputs,
             _work: None,
-        };
-        skills.refresh(cx);
-        skills
+        }
     }
 
     #[cfg(test)]
@@ -136,14 +151,20 @@ impl Skills {
         self.api = Some(api);
     }
 
-    pub fn search_input(&self) -> Entity<TextInput> {
-        self.search.clone()
+    fn clear_search(&mut self, cx: &mut Context<Self>) {
+        self.search.update(cx, |input, cx| input.set_text("", cx));
+        self.pick_first(cx);
     }
 
-    fn close(&mut self, cx: &mut Context<Self>) {
-        if !self.busy {
-            cx.emit(SkillsEvent::Closed);
-        }
+    /// The list changed under the pick: its first is shown.
+    fn pick_first(&mut self, cx: &mut Context<Self>) {
+        self.picked = None;
+        cx.notify();
+    }
+
+    fn toggle_import(&mut self, cx: &mut Context<Self>) {
+        self.importing = !self.importing;
+        cx.notify();
     }
 
     /// Writes need the task (`workspaceId`).
@@ -182,7 +203,7 @@ impl Skills {
 
     fn set_section(&mut self, section: Section, cx: &mut Context<Self>) {
         self.section = section;
-        cx.notify();
+        self.pick_first(cx);
     }
 
     fn filtered(&self, cx: &gpui::App) -> Vec<&SkillRecord> {
@@ -270,6 +291,7 @@ impl Skills {
                 skills.busy = false;
                 match read {
                     Ok(preview) => {
+                        skills.importing = false;
                         skills
                             .github_url
                             .update(cx, |input, cx| input.set_text("", cx));
@@ -329,12 +351,13 @@ impl Skills {
                 let text = Translate::t_with(
                     &**cx,
                     "skills.toast.saved",
-                    &Args::default().with("name", name),
+                    &Args::default().with("name", name.clone()),
                 );
                 Toaster::success(text, cx);
                 skills.form = None;
                 skills.section = Section::Library;
                 skills.search.update(cx, |input, cx| input.set_text("", cx));
+                skills.picked = Some(name);
             },
             cx,
         );

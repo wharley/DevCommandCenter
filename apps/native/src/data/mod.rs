@@ -170,6 +170,7 @@ pub mod setup_report;
 pub mod shipped;
 pub mod shortcuts;
 pub mod side_questions;
+pub mod skill_places;
 pub mod skills;
 pub mod skills_checkout;
 pub mod snooze;
