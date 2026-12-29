@@ -19,7 +19,7 @@ independent `.mcp.json`/`settingSources` path in the
 
 The bundled integration dependencies are:
 
-- `@anthropic-ai/claude-agent-sdk` `0.2.126`.
+- `@anthropic-ai/claude-agent-sdk` `0.3.358`.
 
 Claude Code itself is an external prerequisite installed and authenticated by
 the user. The previous bundled baseline was `2.1.258`; it is not a pinned DCC
@@ -178,7 +178,7 @@ is discarded. Missing booleans remain unknown rather than receiving inferred
 defaults.
 
 The Claude adapter declares the projection key
-`claude-agent-sdk@0.2.126+claude-code@external`. A test binds the SDK portion to
+`claude-agent-sdk@0.3.358+claude-code@external`. A test binds the SDK portion to
 the pinned SDK dependency. Claude Code is installed and authenticated by the user;
 DCC does not bundle, install, update or fall back to a private copy of the CLI.
 The sidecar's `--resolve-cli` probe reports the actual executable path and version.

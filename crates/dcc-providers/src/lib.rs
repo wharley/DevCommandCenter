@@ -570,7 +570,7 @@ mod tests {
                 .expect("Claude provider")
                 .dcc_mcp_projection_version()
                 .as_deref(),
-            Some("claude-agent-sdk@0.2.126+claude-code@external")
+            Some("claude-agent-sdk@0.3.358+claude-code@external")
         );
         assert!(matches!(
             provider_runtime("codex")

@@ -32,7 +32,7 @@ const MAX_SECRET_COUNT: usize = 64;
 const MAX_TOOL_COUNT: usize = 256;
 
 // Projection identity pins our integration, not the user's independently updated CLI.
-pub(crate) const CLAUDE_MCP_RUNTIME_VERSION: &str = "claude-agent-sdk@0.2.126+claude-code@external";
+pub(crate) const CLAUDE_MCP_RUNTIME_VERSION: &str = "claude-agent-sdk@0.3.358+claude-code@external";
 
 pub(crate) fn claude_mcp_runtime_version(cli_version: Option<&str>) -> String {
     let sdk_identity = CLAUDE_MCP_RUNTIME_VERSION
@@ -718,7 +718,7 @@ mod tests {
         assert_eq!(CLAUDE_MCP_RUNTIME_VERSION, expected);
         assert_eq!(
             claude_mcp_runtime_version(Some("2.1.280 (Claude Code)")),
-            "claude-agent-sdk@0.2.126+claude-code@2.1.280"
+            "claude-agent-sdk@0.3.358+claude-code@2.1.280"
         );
         assert_eq!(claude_mcp_runtime_version(None), CLAUDE_MCP_RUNTIME_VERSION);
         assert!(!dependencies.contains_key("@anthropic-ai/claude-code"));

@@ -26,17 +26,6 @@ const APP_SCHEMA_SQL: &str = include_str!("../sql/schema.sql");
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct RepoTaskTriggerPayload {
-    #[serde(default)]
-    pub when: Option<String>,
-    #[serde(default)]
-    pub prompt: Option<String>,
-    #[serde(default)]
-    pub provider_id: Option<String>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct RepoTaskPayload {
     pub id: String,
     pub name: String,
@@ -48,16 +37,6 @@ pub struct RepoTaskPayload {
     pub cwd_mode: Option<String>,
     #[serde(default)]
     pub enabled: Option<bool>,
-    #[serde(default)]
-    pub trigger: Option<RepoTaskTriggerPayload>,
-}
-
-#[derive(Debug, Clone)]
-struct ProviderRow {
-    provider_type: String,
-    api_key: String,
-    base_url: Option<String>,
-    model: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -102,18 +81,6 @@ struct RepoTaskTomlLite {
     cwd_mode: Option<String>,
     #[serde(default)]
     enabled: Option<bool>,
-    #[serde(default)]
-    trigger: Option<RepoTaskTriggerTomlLite>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-struct RepoTaskTriggerTomlLite {
-    #[serde(default)]
-    when: Option<String>,
-    #[serde(default)]
-    prompt: Option<String>,
-    #[serde(default)]
-    provider_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -446,11 +413,6 @@ fn parse_task_toml_from_repo_config(path: &Path) -> Vec<RepoTaskPayload> {
                     description: task.description,
                     cwd_mode: task.cwd_mode,
                     enabled: task.enabled,
-                    trigger: task.trigger.map(|trigger| RepoTaskTriggerPayload {
-                        when: trigger.when,
-                        prompt: trigger.prompt,
-                        provider_id: trigger.provider_id,
-                    }),
                 })
                 .collect::<Vec<_>>()
         })
@@ -543,7 +505,6 @@ fn upsert_daemon_task_state(
     cwd_mode: &str,
     enabled: bool,
 ) -> Result<(), String> {
-    let trigger = runtime.task.trigger.clone();
     let id = format!(
         "daemon-task-state-{}-{}",
         runtime.project_id, runtime.task.id
@@ -552,15 +513,13 @@ fn upsert_daemon_task_state(
         "
         INSERT INTO daemon_task_runs (
           id, project_id, task_id, task_name, command, schedule, cwd_mode, enabled,
-          trigger_when, trigger_prompt, trigger_provider_id,
           status, attached, pty_id, pane_id, comb_id,
           next_run_at, last_run_at, last_exit_code, last_output_excerpt, last_error,
           created_at, updated_at
         ) VALUES (
           ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
-          ?9, ?10, ?11,
-          ?12, ?13, ?14, ?15, ?16,
-          ?17, ?18, ?19, ?20, ?21,
+          ?9, ?10, ?11, ?12, ?13,
+          ?14, ?15, ?16, ?17, ?18,
           datetime('now'), datetime('now')
         )
         ON CONFLICT(project_id, task_id) DO UPDATE SET
@@ -569,9 +528,6 @@ fn upsert_daemon_task_state(
           schedule = excluded.schedule,
           cwd_mode = excluded.cwd_mode,
           enabled = excluded.enabled,
-          trigger_when = excluded.trigger_when,
-          trigger_prompt = excluded.trigger_prompt,
-          trigger_provider_id = excluded.trigger_provider_id,
           status = excluded.status,
           attached = excluded.attached,
           pty_id = COALESCE(excluded.pty_id, daemon_task_runs.pty_id),
@@ -593,9 +549,6 @@ fn upsert_daemon_task_state(
             &runtime.task.schedule,
             cwd_mode,
             if enabled { 1 } else { 0 },
-            trigger.as_ref().and_then(|trigger| trigger.when.clone()),
-            trigger.as_ref().and_then(|trigger| trigger.prompt.clone()),
-            trigger.as_ref().and_then(|trigger| trigger.provider_id.clone()),
             state.status.clone(),
             if state.attached { 1 } else { 0 },
             state.pty_id.clone(),
@@ -641,7 +594,6 @@ fn daemon_task_state_to_payload(
         "lastExitCode": state.last_exit_code,
         "lastError": state.last_error,
         "lastOutputExcerpt": state.last_output_excerpt,
-        "trigger": runtime.task.trigger.clone(),
         "updatedAt": state.updated_at,
     })
 }
@@ -1205,8 +1157,6 @@ impl DaemonService {
             return Ok(());
         }
 
-        let mut triggers_to_execute = Vec::new();
-
         self.with_conn(|conn| {
             for (_, runtime, started_at, code, output_buffer, _, _) in finished {
                 let excerpt = output_buffer.lock().ok().and_then(|buffer| {
@@ -1240,32 +1190,9 @@ impl DaemonService {
                     &cwd_mode,
                     runtime.task.enabled.unwrap_or(true),
                 )?;
-
-                // Coletar trigger para execução posterior
-                if let Some(trigger) = &runtime.task.trigger {
-                    if should_trigger_execute(trigger, code) {
-                        triggers_to_execute.push((
-                            runtime.clone(),
-                            trigger.clone(),
-                            code,
-                            row.last_output_excerpt.clone(),
-                        ));
-                    }
-                }
             }
             Ok(())
         })?;
-
-        // Executar triggers coletados (fora do with_conn para evitar deadlock)
-        for (runtime, trigger, exit_code, output_excerpt) in triggers_to_execute {
-            if let Err(err) = execute_trigger(&runtime, &trigger, exit_code, &output_excerpt, self)
-            {
-                eprintln!(
-                    "[DCC][trigger] Erro ao executar trigger para task '{}': {}",
-                    runtime.task.name, err
-                );
-            }
-        }
 
         Ok(())
     }
@@ -2701,210 +2628,6 @@ impl DaemonService {
         }
         Ok(())
     }
-
-    fn get_provider(&self, provider_id: &str) -> Result<ProviderRow, String> {
-        self.with_conn(|conn| {
-            conn.query_row(
-                "SELECT provider_type, api_key, base_url, model
-                 FROM providers WHERE id = ?1",
-                params![provider_id],
-                |row| {
-                    Ok(ProviderRow {
-                        provider_type: row.get(0)?,
-                        api_key: row.get(1)?,
-                        base_url: row.get(2)?,
-                        model: row.get(3)?,
-                    })
-                },
-            )
-            .map_err(|e| format!("Provider '{}' não encontrado: {}", provider_id, e))
-        })
-    }
-}
-
-fn should_trigger_execute(trigger: &RepoTaskTriggerPayload, exit_code: i32) -> bool {
-    match trigger.when.as_deref() {
-        Some("success") => exit_code == 0,
-        Some("failure") => exit_code != 0,
-        Some("complete") => true,
-        _ => false,
-    }
-}
-
-fn render_trigger_prompt(
-    template: &str,
-    task_name: &str,
-    command: &str,
-    exit_code: i32,
-    output: &str,
-) -> String {
-    template
-        .replace("{{task_name}}", task_name)
-        .replace("{{command}}", command)
-        .replace("{{exit_code}}", &exit_code.to_string())
-        .replace("{{output}}", output)
-        .replace(
-            "{{status}}",
-            if exit_code == 0 { "success" } else { "failure" },
-        )
-}
-
-fn call_anthropic_api(provider: &ProviderRow, prompt: &str) -> Result<String, String> {
-    let client = reqwest::blocking::Client::new();
-    let model = provider
-        .model
-        .as_deref()
-        .unwrap_or("claude-3-5-sonnet-20241022");
-    let base_url = provider
-        .base_url
-        .as_deref()
-        .unwrap_or("https://api.anthropic.com");
-
-    let response = client
-        .post(format!("{}/v1/messages", base_url))
-        .header("x-api-key", &provider.api_key)
-        .header("anthropic-version", "2023-06-01")
-        .header("content-type", "application/json")
-        .json(&serde_json::json!({
-            "model": model,
-            "max_tokens": 1024,
-            "messages": [{
-                "role": "user",
-                "content": prompt
-            }]
-        }))
-        .send()
-        .map_err(|e| format!("Erro HTTP Anthropic: {e}"))?;
-
-    if !response.status().is_success() {
-        return Err(format!(
-            "Anthropic API erro {}: {}",
-            response.status(),
-            response.text().unwrap_or_default()
-        ));
-    }
-
-    let data: Value = response
-        .json()
-        .map_err(|e| format!("Erro ao parsear response Anthropic: {e}"))?;
-
-    let text = data["content"][0]["text"]
-        .as_str()
-        .ok_or("Response sem campo 'content[0].text'")?;
-
-    Ok(text.to_string())
-}
-
-fn call_openai_api(provider: &ProviderRow, prompt: &str) -> Result<String, String> {
-    let client = reqwest::blocking::Client::new();
-    let model = provider.model.as_deref().unwrap_or("gpt-4");
-    let base_url = provider
-        .base_url
-        .as_deref()
-        .unwrap_or("https://api.openai.com");
-
-    let response = client
-        .post(format!("{}/v1/chat/completions", base_url))
-        .header("Authorization", format!("Bearer {}", provider.api_key))
-        .header("content-type", "application/json")
-        .json(&serde_json::json!({
-            "model": model,
-            "max_tokens": 1024,
-            "messages": [{
-                "role": "user",
-                "content": prompt
-            }]
-        }))
-        .send()
-        .map_err(|e| format!("Erro HTTP OpenAI: {e}"))?;
-
-    if !response.status().is_success() {
-        return Err(format!(
-            "OpenAI API erro {}: {}",
-            response.status(),
-            response.text().unwrap_or_default()
-        ));
-    }
-
-    let data: Value = response
-        .json()
-        .map_err(|e| format!("Erro ao parsear response OpenAI: {e}"))?;
-
-    let text = data["choices"][0]["message"]["content"]
-        .as_str()
-        .ok_or("Response sem campo 'choices[0].message.content'")?;
-
-    Ok(text.to_string())
-}
-
-fn call_ai_provider(provider: &ProviderRow, prompt: &str) -> Result<String, String> {
-    match provider.provider_type.as_str() {
-        "anthropic" => call_anthropic_api(provider, prompt),
-        "openai" => call_openai_api(provider, prompt),
-        _ => Err(format!(
-            "Provider type '{}' não suportado",
-            provider.provider_type
-        )),
-    }
-}
-
-fn log_trigger_execution(
-    runtime: &RepoTaskRuntime,
-    trigger: &RepoTaskTriggerPayload,
-    response: &str,
-) -> Result<(), String> {
-    let response_preview = if response.len() > 200 {
-        format!("{}... (truncated)", &response[..200])
-    } else {
-        response.to_string()
-    };
-
-    println!(
-        "[DCC][trigger] Task '{}' trigger executado: provider={} when={} response=\"{}\"",
-        runtime.task.name,
-        trigger.provider_id.as_deref().unwrap_or("(none)"),
-        trigger.when.as_deref().unwrap_or("(none)"),
-        response_preview
-    );
-    Ok(())
-}
-
-fn execute_trigger(
-    runtime: &RepoTaskRuntime,
-    trigger: &RepoTaskTriggerPayload,
-    exit_code: i32,
-    output_excerpt: &Option<String>,
-    service: &DaemonService,
-) -> Result<(), String> {
-    // 1. Validar se há prompt e provider_id
-    let prompt_template = trigger
-        .prompt
-        .as_ref()
-        .ok_or("Trigger sem prompt configurado")?;
-    let provider_id = trigger
-        .provider_id
-        .as_ref()
-        .ok_or("Trigger sem provider_id configurado")?;
-
-    // 2. Buscar provider no banco
-    let provider = service.get_provider(provider_id)?;
-
-    // 3. Substituir variáveis no prompt
-    let prompt = render_trigger_prompt(
-        prompt_template,
-        &runtime.task.name,
-        &runtime.task.command,
-        exit_code,
-        output_excerpt.as_deref().unwrap_or("(sem output)"),
-    );
-
-    // 4. Enviar para provider
-    let response = call_ai_provider(&provider, &prompt)?;
-
-    // 5. Logar execução
-    log_trigger_execution(runtime, trigger, &response)?;
-
-    Ok(())
 }
 
 fn request_loop(service: Arc<DaemonService>, runtime_file: PathBuf) {

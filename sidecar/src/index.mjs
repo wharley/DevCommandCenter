@@ -339,6 +339,10 @@ async function runTurn(payload, state, trace = createTurnTrace()) {
 			includePartialMessages: true,
 			settingSources: ["user", "project", "local"],
 			settings: DCC_SESSION_SETTINGS,
+			// The SDK's newer 'initialize' delivery needs Claude Code 2.1.327, and
+			// the CLI here is the person's own, which can be older than that.
+			settingsDelivery: "argv",
+			mcpServersDelivery: "argv",
 			...mcpOptions,
 			...mergedDisallowedTools(approvalOptions, mcpOptions),
 			hooks: {
