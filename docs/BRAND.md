@@ -1,43 +1,36 @@
 # DCC brand identity
 
-The Dev Command Center mark represents orchestration without turning DCC into a
-literal mascot.
+The Dev Command Center mark is an octopus with a terminal for a face.
 
-At first glance, the mark is a compact technology symbol: multiple execution
-flows cross through a shared command core. On a second look, its four continuous
-paths and eight endpoints suggest an abstract octopus coordinating several
-agents at once.
-
-The small terminal prompt inside the core preserves a connection to the original
-DCC icon. It is intentionally a secondary detail; the outer silhouette must
-remain recognizable when the prompt is too small to see.
+The octopus coordinates several agents at once, one arm for each piece of work.
+The screen on its face shows a prompt with the cursor lit: it is the window the
+agent runs in. That is the product in one picture, so the mark needs nothing
+else to explain it.
 
 ## Visual principles
 
-- **Orchestration, not a network diagram.** The paths represent coordinated work,
-  not a fixed number of providers, agents, or processes.
-- **Abstract, not a mascot.** The mark has no face, eyes, head, or literal animal
-  anatomy.
-- **Strong at small sizes.** The silhouette is the primary identifier. Gradients,
-  glow, and the terminal detail are supporting layers.
-- **Blue continuity.** Electric blue preserves the existing DCC identity. Cyan
-  adds clarity and violet distinguishes one flow without dominating the mark.
-- **Calm depth.** Dimensional effects should stay restrained so the mark remains
+- **The screen is the face.** A dark screen with `>_`, a white prompt and a
+  light blue cursor. No eyes, mouth, headset or other accessory.
+- **One character, simply drawn.** A round head, four visible arms, no text and
+  no scenery.
+- **Strong at small sizes.** At 32 px the prompt gets thicker and the glow goes;
+  at 16 px only the head and its screen remain.
+- **Blue continuity.** Electric blue is the ground of the icon, with the octopus
+  in white. Without the ground, the octopus itself is blue.
+- **Calm depth.** Soft shading and a restrained cursor glow keep the mark
   suitable for a professional developer tool.
 
 ## The agent mascot
 
-DCC agents, such as the Reviewer, are shown as a small octopus with a face. It
-comes from the same idea as the mark, an octopus coordinating several agents,
-but it is a separate element with a separate job: the mark identifies the
-application and stays abstract, while the mascot identifies an agent and shows
-its state (resting, working, blocked on the person, result ready).
+DCC agents, such as the Reviewer, are shown as a small character with eyes. The
+mark and the agents belong to the same family, with separate jobs: the mark
+identifies the application and always wears the screen, while a mascot
+identifies an agent and its eyes show its state (resting, working, blocked on
+the person, result ready).
 
-The rules above still hold for the mark: no face, eyes or animal anatomy. Do not
-use the mascot as the application icon, and do not draw the mark with a face.
-The mascot is drawn in code
-([`agent-avatar.tsx`](../apps/desktop/src/features/agents/agent-avatar.tsx));
-colour, number of arms and eyes vary per agent.
+Do not use an agent's mascot as the application icon, and do not give an agent
+the mark's screen. The mascot is drawn in code
+([`clay.rs`](../apps/native/src/agent/clay.rs)); shape and colour vary per agent.
 
 ## Project mascots: Brazilian fauna
 
@@ -71,7 +64,7 @@ application icon and never replace the mark.
 
 | Asset | Purpose |
 | --- | --- |
-| [`docs/assets/dcc-mark.svg`](assets/dcc-mark.svg) | Master of the complete mark with the dark squircle container, used in the documentation |
+| [`docs/assets/dcc-mark.svg`](assets/dcc-mark.svg) | Master of the complete mark with the blue squircle container, used in the documentation |
 | [`apps/native/assets/app-icon/`](../apps/native/assets/app-icon/) | The application icon the native app bundles (`icon.icns` for macOS, `icon.png`) |
 | [`apps/native/assets/dcc-glyph.svg`](../apps/native/assets/dcc-glyph.svg) | Standalone glyph for compact product UI |
 
@@ -79,14 +72,19 @@ Use the complete mark for application icons, launchers, favicons, and prominent
 brand placement. Use the standalone glyph inside DCC when another rounded-square
 container would feel redundant.
 
-Do not add a face, separate the paths into generic node-and-connector graphics,
-change the proportions, or rely on glow to make the silhouette legible.
+On iOS and Android the system cuts the icon's shape, so those files carry the
+ground to the edge and never the squircle.
+
+Do not replace the screen with eyes, change the proportions, or rely on glow to
+make the silhouette legible.
 
 ## Regenerating platform icons
 
 After changing the master SVG, export it again as the 512 px `icon.png` and the
 `icon.icns` in `apps/native/assets/app-icon/` (the macOS bundle copies
-`icon.icns`; build it with `iconutil` from an `.iconset`).
+`icon.icns`; build it with `iconutil` from an `.iconset`), and as the Linux PNGs
+beside them. The 16 and 32 px sizes have their own simpler drawing: do not scale
+the master down to them.
 
 Review at least the 32 px icon, the macOS Dock icon, and the standalone glyph in
 the sidebar before accepting a visual change.
