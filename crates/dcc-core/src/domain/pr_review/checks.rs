@@ -1,6 +1,7 @@
 //! The pull request's checks, for a review that reads it whole: what failed
 //! at its commit goes to the reviewer with the log, and an approval waits
-//! until each failure with a log has its cause. A check still running says
+//! until each failure with a log has its cause. What passed is told too, or
+//! the reviewer writes that it did not see the CI; a check still running says
 //! nothing either way.
 
 use serde::{Deserialize, Serialize};
@@ -19,6 +20,7 @@ pub const CHECKS_DIR: &str = "checks";
 pub struct ChecksSeen {
     pub failed: Vec<FailedCheck>,
     pub running: Vec<String>,
+    pub passed: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -62,6 +64,7 @@ pub fn seen(detail: &Detail) -> ChecksSeen {
             })
             .collect(),
         running: of("pending").map(|check| check.name.clone()).collect(),
+        passed: of("success").map(|check| check.name.clone()).collect(),
     }
 }
 
@@ -84,9 +87,9 @@ impl ChecksSeen {
     }
 }
 
-/// What the reviewer is told and asked about them; empty when none failed
-/// nor runs.
-pub fn rules(failed: &[ReadCheck], running: &[String]) -> String {
+/// What the reviewer is told and asked about them; empty when the pull
+/// request has none.
+pub fn rules(failed: &[ReadCheck], running: &[String], passed: &[String]) -> String {
     let mut text = String::new();
     if !failed.is_empty() {
         text.push_str("\n\nThese checks failed at this commit:");
@@ -107,6 +110,12 @@ pub fn rules(failed: &[ReadCheck], running: &[String]) -> String {
         text.push_str(&format!(
             "\n\nStill running, so they say nothing yet: {}.",
             running.join(", ")
+        ));
+    }
+    if !passed.is_empty() {
+        text.push_str(&format!(
+            "\n\nThese checks passed at this commit: {}. You did see their result: never say otherwise. They prove only what they run, so they do not replace reading the code.",
+            passed.join(", ")
         ));
     }
     text
@@ -210,8 +219,25 @@ mod tests {
         assert!(at(vec![check("a", "pending"), check("b", "pending")]).same_as(&before));
         assert!(!at(vec![check("a", "success")]).same_as(&before));
         assert!(!at(vec![check("a", "failure"), check("b", "failure")]).same_as(&before));
-        assert!(rules(&[], &[]).is_empty());
-        assert!(rules(&[], &["b".into()]).contains("nothing yet: b."));
-        assert!(rules(&[failed(Some("checks/1.log"))], &[]).contains("FAIL a.test.ts"));
+        assert!(rules(&[], &[], &[]).is_empty());
+        assert!(rules(&[], &["b".into()], &[]).contains("nothing yet: b."));
+        assert!(rules(&[failed(Some("checks/1.log"))], &[], &[]).contains("FAIL a.test.ts"));
+    }
+
+    #[test]
+    fn the_reviewer_is_told_what_passed_and_not_what_was_skipped() {
+        let check = |name: &str, state: &str| Check {
+            name: name.into(),
+            state: state.into(),
+            details_url: None,
+        };
+        let seen = seen(&Detail {
+            checks: vec![check("tests", "success"), check("archive", "skipped")],
+            ..Default::default()
+        });
+        assert_eq!(seen.passed, ["tests"]);
+        let text = rules(&[], &seen.running, &seen.passed);
+        assert!(text.contains("passed at this commit: tests."));
+        assert!(!text.contains("archive"));
     }
 }

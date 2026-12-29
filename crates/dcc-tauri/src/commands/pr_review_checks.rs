@@ -101,7 +101,7 @@ mod tests {
                     check("Preview", "https://vercel.com/x"),
                     check("Gone", "https://github.com/a/b/actions/runs/1/job/10"),
                 ],
-                running: vec![],
+                ..Default::default()
             },
             ..Default::default()
         };

@@ -195,7 +195,7 @@ where
         "{}{}{}",
         pull.prompt.trim(),
         round_rules(round.since.is_some(), history, &round.risky),
-        checks::rules(&failed, &pull.checks.running)
+        checks::rules(&failed, &pull.checks.running, &pull.checks.passed)
     );
     let owed = |told: &Told| {
         let mut owed = gaps(told, round.before.as_ref(), &round.risky);

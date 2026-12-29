@@ -1156,9 +1156,12 @@ fn hub_actor(value: &Value, provider: ForgeCliProvider) -> Option<PullRequestHub
     })
 }
 
+/// A check run ends with a `conclusion`; a commit status (Vercel and other
+/// outside services) has only a `state`.
 fn github_check_state(value: &Value) -> String {
     let conclusion = value
         .get("conclusion")
+        .or_else(|| value.get("state"))
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_ascii_lowercase();
@@ -1171,15 +1174,17 @@ fn github_check_state(value: &Value) -> String {
         "success".to_string()
     } else if matches!(
         conclusion.as_str(),
-        "failure" | "timed_out" | "cancelled" | "action_required"
+        "failure" | "error" | "timed_out" | "cancelled" | "action_required" | "startup_failure"
     ) {
         "failure".to_string()
     } else if conclusion == "skipped" {
         "skipped".to_string()
-    } else if matches!(
-        status.as_str(),
-        "queued" | "in_progress" | "pending" | "waiting"
-    ) {
+    } else if matches!(conclusion.as_str(), "pending" | "expected")
+        || matches!(
+            status.as_str(),
+            "queued" | "in_progress" | "pending" | "waiting"
+        )
+    {
         "pending".to_string()
     } else {
         "unknown".to_string()
@@ -4713,10 +4718,14 @@ mod tests {
     fn normalizes_github_check_rollup_for_hub() {
         let checks = github_checks(&json!([
             { "name": "tests", "status": "COMPLETED", "conclusion": "SUCCESS" },
-            { "context": "deploy", "status": "IN_PROGRESS", "conclusion": "" }
+            { "context": "deploy", "status": "IN_PROGRESS", "conclusion": "" },
+            { "context": "Vercel", "state": "SUCCESS" },
+            { "context": "Preview", "state": "ERROR" },
+            { "context": "Audit", "state": "PENDING" }
         ]));
 
-        assert_eq!(checks.len(), 2);
+        let states: Vec<_> = checks.iter().map(|check| check.state.as_str()).collect();
+        assert_eq!(states, ["success", "pending", "success", "failure", "pending"]);
         assert_eq!(checks[0].state, "success");
         assert_eq!(checks[1].name, "deploy");
         assert_eq!(checks[1].state, "pending");
