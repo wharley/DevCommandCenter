@@ -10,7 +10,7 @@ use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
 use crate::theme::color::hex;
 use crate::theme::tailwind as tw;
-use crate::ui::popover::{Popover, PopoverSide};
+use crate::ui::popover::Popover;
 use crate::ui::{Button, Dialog, Icon, Tooltip, dialog_footer, dialog_header};
 
 /// `--plan`
@@ -214,7 +214,7 @@ pub(super) fn approval_menu(composer: &Composer, cx: &mut Context<Composer>) -> 
             });
         },
     )
-    .side(PopoverSide::Top)
+    .side(composer.menu_side())
     .width(320.0)
     .padding(4.0)
     .into_any_element()

@@ -25,6 +25,8 @@ pub(super) enum After {
     /// `/btw …`, asked in the panel beside its conversation: it also waits
     /// for that one to be on screen.
     Ask(String),
+    /// The quick composer's launch, once its host can have the files.
+    Quick(Box<super::QuickTurn>),
 }
 
 /// The files of one conversation's field.
@@ -218,7 +220,7 @@ impl Composer {
         let paths = self.uploads.field.paths.clone();
         let busy = match &after {
             After::Launch(launch) => launch.busy,
-            After::Ask(_) => Busy::Sending,
+            After::Ask(_) | After::Quick(_) => Busy::Sending,
         };
         let text = self.prompt(cx);
         let waited = key.clone();
@@ -258,6 +260,7 @@ impl Composer {
                             this.take_field(cx);
                             cx.emit(ComposerEvent::SideQuestion(question));
                         }
+                        After::Quick(turn) => cx.emit(ComposerEvent::QuickSubmit(turn)),
                     }
                 }
                 cx.notify();

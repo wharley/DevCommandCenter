@@ -16,7 +16,7 @@ use crate::theme::ActiveTheme;
 use crate::theme::color::mix_oklab;
 use crate::ui::{Button, ButtonSize, ButtonVariant, Icon, Tooltip, spinner};
 
-fn model_chip(composer: &Composer, cx: &mut Context<Composer>) -> Option<AnyElement> {
+pub(super) fn model_chip(composer: &Composer, cx: &mut Context<Composer>) -> Option<AnyElement> {
     let model_id = composer.selected_model_id()?;
     let provider = composer.selected_provider_id();
     let colors = cx.theme().colors.clone();
@@ -85,10 +85,16 @@ fn model_chip(composer: &Composer, cx: &mut Context<Composer>) -> Option<AnyElem
                         .text_size(px(12.0))
                         .line_height(px(16.0))
                         .text_color(colors.muted_foreground)
-                        .child(format!(
-                            "· {}",
-                            cx.t(&format!("composer.effort.{}", composer.effort_label_id()))
-                        )),
+                        .child({
+                            let id = composer.effort_label_id();
+                            let effort = cx.t(&format!("composer.effort.{id}"));
+                            // The quick bar sets it apart by its tone alone.
+                            if composer.quick {
+                                effort.to_string()
+                            } else {
+                                format!("· {effort}")
+                            }
+                        }),
                 )
             },
         )
@@ -103,7 +109,7 @@ fn model_chip(composer: &Composer, cx: &mut Context<Composer>) -> Option<AnyElem
         composer,
         "model-picker-popover",
         trigger,
-        crate::ui::popover::PopoverSide::Top,
+        composer.menu_side(),
         cx,
     ))
 }
@@ -210,6 +216,9 @@ pub(super) fn render(
     window: &mut Window,
     cx: &mut Context<Composer>,
 ) -> AnyElement {
+    if composer.quick {
+        return super::quick_surface::render(composer, cx);
+    }
     let theme = cx.theme();
     let colors = theme.colors.clone();
     let focused = composer

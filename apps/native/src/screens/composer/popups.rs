@@ -16,6 +16,7 @@ pub(super) fn attach_menu(composer: &Composer, cx: &mut Context<Composer>) -> An
     let disabled = !composer.session.usable();
     let muted = cx.theme().colors.muted_foreground;
     let entity = cx.entity().downgrade();
+    let opened = entity.clone();
     let label = cx.t("composer.attachments.add");
     let capture = cx.t("appshots.captureWindow");
     Menu::dropdown(
@@ -58,6 +59,12 @@ pub(super) fn attach_menu(composer: &Composer, cx: &mut Context<Composer>) -> An
             entries
         },
     )
+    .on_open_change(move |open, _, cx| {
+        let _ = opened.update(cx, |composer, cx| {
+            composer.attach_open = open;
+            cx.notify();
+        });
+    })
     .into_any_element()
 }
 
@@ -203,10 +210,17 @@ pub(super) fn mention_popup(composer: &Composer, cx: &mut Context<Composer>) -> 
             div()
                 .absolute()
                 .left_0()
-                .bottom(gpui::relative(1.0))
                 .w(px(640.0))
                 .max_w_full()
-                .pb(px(8.0))
+                // Over the field; under it in the quick composer, whose
+                // window only grows down.
+                .map(|spot| {
+                    if composer.quick {
+                        spot.top(gpui::relative(1.0)).px(px(12.0)).pt(px(4.0))
+                    } else {
+                        spot.bottom(gpui::relative(1.0)).pb(px(8.0))
+                    }
+                })
                 .child(list),
         )
         .with_priority(1)

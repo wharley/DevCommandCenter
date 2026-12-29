@@ -18,6 +18,7 @@ use gpui::{
 
 use super::buffer::CHIP;
 use super::chip::{self, ChipLayout};
+use super::plain_chip;
 use super::links;
 use super::{Layout, TextArea};
 use crate::theme::ActiveTheme;
@@ -97,7 +98,8 @@ pub struct LayoutState {
     text: SharedString,
     runs: Vec<TextRun>,
     map: DisplayMap,
-    chips: Vec<(usize, chip::Chip, ChipLayout)>,
+    /// `true`: read as plain writing (`plain_chip`).
+    chips: Vec<(usize, chip::Chip, ChipLayout, bool)>,
 }
 
 pub struct PrepaintState {
@@ -184,9 +186,14 @@ fn display(
         out.push_str(&text[previous..offset]);
         let (width, text_len) = match data {
             Some(data) => {
-                let laid = chip::layout(data, window, cx);
+                let plain = area
+                    .plain_chips
+                    .then(|| plain_chip::layout(data, window, cx))
+                    .flatten();
+                let is_plain = plain.is_some();
+                let laid = plain.unwrap_or_else(|| chip::layout(data, window, cx));
                 let width = laid.width;
-                chips.push((offset, data.clone(), laid));
+                chips.push((offset, data.clone(), laid, is_plain));
                 (width, CHIP.len_utf8())
             }
             None => (px(links::ICON + links::GAP + 2.0), 0),
@@ -608,9 +615,13 @@ impl Element for TextAreaElement {
             for icon in &mut prepaint.icons {
                 icon.paint(window, cx);
             }
-            for (offset, data, laid) in &state.chips {
+            for (offset, data, laid, plain) in &state.chips {
                 let at = layout.insert_origin(*offset);
                 let origin = point(bounds.left() + at.x, bounds.top() + at.y - scroll);
+                if *plain {
+                    plain_chip::paint(laid, origin, line_height, window, cx);
+                    continue;
+                }
                 let close = chip::paint(data, laid, origin, line_height, window, cx);
                 layout.chip_closes.push((close, *offset));
             }

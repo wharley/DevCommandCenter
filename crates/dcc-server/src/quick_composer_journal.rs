@@ -5,7 +5,10 @@
 use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf, sync::Mutex};
 
-pub const DEFAULT_SHORTCUT: &str = "Super+Shift+KeyC";
+/// A new installation's key (⌘⇧C is Chrome's "inspect element").
+pub const DEFAULT_SHORTCUT: &str = "Super+Shift+Space";
+/// The default until v0.3.28: an installation that never saved a key has it.
+const EARLIER_SHORTCUT: &str = "Super+Shift+KeyC";
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -185,6 +188,8 @@ impl QuickComposerState {
     /// `quick-composer/state.json` in the data directory (private to the user).
     pub fn open(app_data: &std::path::Path) -> Result<Self, String> {
         let root = app_data.join("quick-composer");
+        // The folder is made on the first start, whatever the person does.
+        let installed_before = root.is_dir();
         fs::create_dir_all(&root).map_err(|e| e.to_string())?;
         #[cfg(unix)]
         {
@@ -192,16 +197,32 @@ impl QuickComposerState {
             fs::set_permissions(&root, fs::Permissions::from_mode(0o700))
                 .map_err(|e| e.to_string())?;
         }
+        let mut first_start = false;
         let saved = match fs::read(root.join("state.json")) {
             Ok(bytes) => serde_json::from_slice::<Saved>(&bytes).map_err(|e| e.to_string())?,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Saved::default(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                first_start = true;
+                Saved {
+                    shortcut: Some(if installed_before {
+                        EARLIER_SHORTCUT.into()
+                    } else {
+                        DEFAULT_SHORTCUT.into()
+                    }),
+                    launch: None,
+                }
+            }
             Err(error) => return Err(error.to_string()),
         };
-        Ok(Self {
+        let state = Self {
             root,
-            saved: Mutex::new(saved),
+            saved: Mutex::new(saved.clone()),
             shortcut_error: Mutex::new(false),
-        })
+        };
+        // Written down, so the next start does not take it for an earlier one.
+        if first_start {
+            state.persist(&saved)?;
+        }
+        Ok(state)
     }
 
     /// The saved key, when it is the one registered.
@@ -254,6 +275,17 @@ mod tests {
         next.phase = "starting".into();
         next.workspace_id = Some("another".into());
         assert!(transition(&current, &next).is_err());
+    }
+    #[test]
+    fn a_new_installation_gets_the_new_key_and_an_earlier_one_keeps_its_own() {
+        let key = |dir: &std::path::Path| QuickComposerState::open(dir).unwrap().shortcut();
+        let new = tempfile::tempdir().unwrap();
+        assert_eq!(key(new.path()).as_deref(), Some(DEFAULT_SHORTCUT));
+        assert_eq!(key(new.path()).as_deref(), Some(DEFAULT_SHORTCUT));
+        let earlier = tempfile::tempdir().unwrap();
+        fs::create_dir(earlier.path().join("quick-composer")).unwrap();
+        assert_eq!(key(earlier.path()).as_deref(), Some(EARLIER_SHORTCUT));
+        assert_eq!(key(earlier.path()).as_deref(), Some(EARLIER_SHORTCUT));
     }
     #[test]
     fn journal_survives_reopen_and_validates_requests() {

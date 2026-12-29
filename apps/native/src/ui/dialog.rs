@@ -36,6 +36,7 @@ pub struct Dialog {
     shadow_2xl: bool,
     /// A 1px `border` (the command dialogs' `border-border/60`).
     border: Option<Hsla>,
+    dimmed: bool,
     on_close: OnClose,
     children: SmallVec<[AnyElement; 4]>,
 }
@@ -58,6 +59,7 @@ impl Dialog {
             surface: None,
             shadow_2xl: false,
             border: None,
+            dimmed: true,
             on_close: Rc::new(on_close),
             children: SmallVec::new(),
         }
@@ -113,6 +115,13 @@ impl Dialog {
     /// A 1px border around the card, inside the ring.
     pub fn border(mut self, color: Hsla) -> Self {
         self.border = Some(color);
+        self
+    }
+
+    /// Whether it darkens what is behind it: not in a transparent window,
+    /// where that would paint the empty area around the card.
+    pub fn dimmed(mut self, dimmed: bool) -> Self {
+        self.dimmed = dimmed;
         self
     }
 
@@ -243,7 +252,9 @@ impl RenderOnce for Dialog {
                         })
                         .justify_center()
                         .relative()
-                        .bg(Hsla::black().opacity(0.15))
+                        .when(self.dimmed, |backdrop| {
+                            backdrop.bg(Hsla::black().opacity(0.15))
+                        })
                         .child(super::occlusion::marker())
                         .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
                             if !busy {

@@ -36,6 +36,7 @@ pub(crate) mod picker_host;
 mod popups;
 pub(crate) mod prompt;
 mod queue;
+mod quick_surface;
 pub(crate) mod reply;
 mod settings;
 mod side_question;
@@ -187,6 +188,8 @@ pub struct Composer {
     pub(crate) session: ComposerSession,
     /// In the quick composer: the send goes to the host (`QuickSubmit`).
     pub(crate) quick: bool,
+    /// The quick composer's host says why nothing goes now.
+    pub(crate) quick_held: bool,
     /// Drafts by conversation, also kept on disk.
     drafts: HashMap<String, String>,
     /// Per conversation, the turn whose access level the chip took last.
@@ -208,6 +211,8 @@ pub struct Composer {
     cli_models_read: Option<gpui::Task<()>>,
     pub(crate) settings: crate::data::composer_settings::ComposerSettings,
     pub(crate) approval_menu_open: bool,
+    /// The + menu is open.
+    pub(crate) attach_open: bool,
     /// "Ativar acesso completo?" waits for an answer.
     pub(crate) confirm_full_access: bool,
     /// The conversation so far, for a provider handoff.
@@ -295,6 +300,7 @@ impl Composer {
             width: Default::default(),
             session: ComposerSession::default(),
             quick: false,
+            quick_held: false,
             drafts: drafts::load(),
             access_synced: HashMap::new(),
             busy: None,
@@ -312,6 +318,7 @@ impl Composer {
             cli_models_read: None,
             settings: settings::load_settings(),
             approval_menu_open: false,
+            attach_open: false,
             confirm_full_access: false,
             history: Default::default(),
             picker: picker::PickerState::new(window, cx),
@@ -342,6 +349,15 @@ impl Composer {
     /// follow-up queued meanwhile must not switch provider under it.
     pub(crate) fn turn_settings_disabled(&self) -> bool {
         !self.session.usable() || self.session.running
+    }
+
+    /// Over the bar; under it in the quick composer, whose window grows down.
+    pub(crate) fn menu_side(&self) -> crate::ui::popover::PopoverSide {
+        if self.quick {
+            crate::ui::popover::PopoverSide::Bottom
+        } else {
+            crate::ui::popover::PopoverSide::Top
+        }
     }
 
     /// Whether the toolbar is wider than `max` (unknown before the first frame).
@@ -471,6 +487,7 @@ impl Composer {
     pub(crate) fn can_send(&self, cx: &App) -> bool {
         (self.session.session_id.is_some() || self.new_task_pick().is_some())
             && self.busy.is_none()
+            && !self.quick_held
             && !self.uploads_hold(cx)
             && !self.prompt(cx).trim().is_empty()
             && machine_away::away(self).is_none()
@@ -577,12 +594,18 @@ impl Composer {
             if retry_of.is_none()
                 && let Some(pick) = self.new_task_pick()
             {
-                cx.emit(ComposerEvent::QuickSubmit(Box::new(QuickTurn {
+                let turn = Box::new(QuickTurn {
                     prompt,
                     options,
                     provider_id: pick.provider_id,
                     model_id: pick.model_id,
-                })));
+                });
+                // Files still going to the machine: the launch waits.
+                if self.files_going() {
+                    self.wait_for_files(uploads::After::Quick(turn), cx);
+                } else {
+                    cx.emit(ComposerEvent::QuickSubmit(turn));
+                }
             }
             return;
         }

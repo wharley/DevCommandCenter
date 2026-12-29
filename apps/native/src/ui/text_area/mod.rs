@@ -11,6 +11,7 @@ mod handler;
 mod keys_tests;
 pub(crate) mod links;
 mod lists;
+mod plain_chip;
 #[cfg(test)]
 mod wrap_tests;
 
@@ -247,6 +248,8 @@ pub struct TextArea {
     disabled: bool,
     /// Writes Markdown lists and emphasis and marks links (the composer's).
     lists: bool,
+    /// Files read as `@path` in the text, images only under it.
+    plain_chips: bool,
     /// Copied files come in as `PastedFiles`, not as their paths (the composer's).
     attachments: bool,
     /// The links in the text and their favicons, found at each render.
@@ -284,6 +287,7 @@ impl TextArea {
             min_height: None,
             disabled: false,
             lists: false,
+            plain_chips: false,
             attachments: false,
             links: Vec::new(),
             command: None,
@@ -325,6 +329,10 @@ impl TextArea {
     pub fn with_lists(mut self) -> Self {
         self.lists = true;
         self
+    }
+
+    pub fn set_plain_chips(&mut self) {
+        self.plain_chips = true;
     }
 
     /// Copied files are attached, not pasted as their paths.

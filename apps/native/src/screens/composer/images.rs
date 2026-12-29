@@ -29,7 +29,7 @@ fn on_disk(stored: &str, workspace: Option<&str>) -> PathBuf {
 
 /// Each image chip in the prompt: its offset in the text, the path as the
 /// chip keeps it, and its file.
-fn images(composer: &Composer, cx: &gpui::App) -> Vec<(usize, String, PathBuf)> {
+pub(super) fn images(composer: &Composer, cx: &gpui::App) -> Vec<(usize, String, PathBuf)> {
     let workspace = composer.session.workspace_path.as_deref();
     composer
         .input

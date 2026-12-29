@@ -55,8 +55,10 @@ impl Composer {
             return;
         };
         let original = source.clone();
+        let quick = self.quick;
         let editor = cx.new(|cx| {
-            let editor = ImageAnnotator::new(source, natural, cx);
+            let mut editor = ImageAnnotator::new(source, natural, cx);
+            editor.dimmed = !quick;
             match &earlier {
                 Some(earlier) => {
                     editor.with_marks(earlier.marks.clone(), &earlier.notes, window, cx)

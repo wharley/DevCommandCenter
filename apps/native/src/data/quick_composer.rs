@@ -3,17 +3,18 @@
 //! options), and its journal in the desktop (`begin`, `checkpoint`). Intent
 //! is saved before each step outside — create the task, start the
 //! conversation, send — and an interrupted step is never replayed: the
-//! prompt and what is known stay for the person. The project and its
-//! environment last picked live in `quick-composer.json`.
-
-use std::collections::BTreeMap;
-use std::path::Path;
+//! prompt and what is known stay for the person. A task may run on a paired
+//! machine: the journal stays here, the three steps happen there. What was
+//! picked last is `quick_selection`.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::conversation::ThreadStart;
 use super::desktop_api::{ApiError, CreateTaskRequest, DesktopApi, TurnOptions};
+use super::machine_clone::Clonable;
 use super::sse::{Body, SseFrames};
+use super::tasks::Project;
 
 /// `isolationMode`
 pub const LOCAL: &str = "localDirect";
@@ -41,10 +42,16 @@ pub struct Turn {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Request {
+    /// The paired machine the task runs on; none is this computer.
+    pub machine: Option<String>,
+    /// Where that machine clones the project from, when it lacks it.
+    pub clone_url: Option<String>,
     pub project_id: String,
+    pub name: String,
     pub root_path: String,
     pub base_branch: String,
     pub isolation_mode: String,
+    pub include_linked_folders: bool,
     pub provider_id: String,
     pub model_id: String,
     pub provider_runtime: Option<dcc_core::ports::provider::ProviderRuntimeConfig>,
@@ -202,6 +209,35 @@ fn message(error: ApiError) -> String {
     error.to_string()
 }
 
+impl DesktopSteps {
+    /// The computer the task runs on.
+    fn there(&self, request: &Request) -> DesktopApi {
+        match &request.machine {
+            Some(machine) => self.api.on_machine(machine),
+            None => self.api.clone(),
+        }
+    }
+
+    /// The project the machine lacks, as "Nova tarefa" clones it.
+    fn clonable(request: &Request) -> Option<Clonable> {
+        Some(Clonable {
+            url: request.clone_url.clone()?,
+            project: Project {
+                id: String::new(),
+                root_path: request.root_path.clone(),
+                display_name: request.name.clone(),
+                icon: None,
+                color: None,
+                pinned_at: None,
+                project_id: request.project_id.clone(),
+                name: request.name.clone(),
+                base_branch: request.base_branch.clone(),
+                missing: false,
+            },
+        })
+    }
+}
+
 impl Steps for DesktopSteps {
     fn begin(&self, launch: &Launch) -> Result<Launch, String> {
         self.api.quick_launch("begin", launch).map_err(message)
@@ -214,41 +250,60 @@ impl Steps for DesktopSteps {
     fn create_task(&self, launch: &Launch) -> Result<String, String> {
         let request = &launch.request;
         let name = request.task_name();
-        let created = self
-            .api
-            .create_task(&CreateTaskRequest {
-                project_id: request.project_id.clone(),
-                workspace_root: request.root_path.clone(),
-                base_branch: request.base_branch.clone(),
-                worktree: request.isolation_mode == WORKTREE,
-                include_linked_folders: true,
-                bundle_name: name.clone(),
-                name: Some(name),
-            })
-            .map_err(message)?;
+        let task = CreateTaskRequest {
+            project_id: request.project_id.clone(),
+            workspace_root: request.root_path.clone(),
+            base_branch: request.base_branch.clone(),
+            worktree: request.isolation_mode == WORKTREE,
+            include_linked_folders: request.include_linked_folders,
+            bundle_name: name.clone(),
+            name: Some(name),
+        };
+        let created = match (&request.machine, Self::clonable(request)) {
+            (Some(machine), Some(project)) => self.api.clone_on_machine(machine, &project),
+            (Some(machine), None) => self.api.create_machine_task(machine, &task),
+            (None, _) => self.api.create_task(&task),
+        }
+        .map_err(message)?;
         Ok(created.workspace_id)
     }
 
     fn start_session(&self, launch: &Launch) -> Result<String, String> {
         let workspace = launch.workspace_id.as_deref().unwrap_or_default();
-        // From the task as saved, so a resumed launch finds the same projects.
-        let start = super::conversation::thread_start_for(&self.db_path, workspace)
-            .map_err(|error| error.to_string())?;
         let request = &launch.request;
-        self.api
+        let start = match &request.machine {
+            // The task is in the machine's database, and is of one project.
+            Some(_) => ThreadStart {
+                workspace_id: workspace.to_string(),
+                project_id: request.project_id.clone(),
+                additional_workspace_ids: Vec::new(),
+                name: None,
+                auto_named: request.clone_url.is_some(),
+            },
+            // From the task as saved, so a resumed launch finds the same projects.
+            None => super::conversation::thread_start_for(&self.db_path, workspace)
+                .map_err(|error| error.to_string())?,
+        };
+        let (there, title) = (self.there(request), request.task_name());
+        let session = there
             .start_thread(
                 &start,
                 &request.provider_id,
                 Some(&request.model_id),
-                Some(&request.task_name()),
+                Some(&title),
             )
-            .map_err(message)
+            .map_err(message)?;
+        // A clone names its task by itself; the conversation is what matters.
+        if request.clone_url.is_some() {
+            let _ = there.apply_task_title(&session, workspace, &title);
+        }
+        Ok(session)
     }
 
     fn send(&self, launch: &Launch) -> Result<(), String> {
         let session = launch.session_id.as_deref().unwrap_or_default();
         let request = &launch.request;
-        self.api
+        self.there(request)
             .send_turn(
                 session,
                 &request.turn.raw_prompt,
@@ -262,39 +317,6 @@ impl Steps for DesktopSteps {
 /// `quick_composer_status`'s launch.
 pub fn launch_of(status: &Value) -> Option<Launch> {
     serde_json::from_value(status.get("launch")?.clone()).ok()
-}
-
-/// The project and the environment per project last picked.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Selection {
-    pub project_id: String,
-    pub modes: BTreeMap<String, String>,
-}
-
-impl Selection {
-    pub fn load(path: &Path) -> Self {
-        std::fs::read_to_string(path)
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
-    }
-
-    pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        std::fs::write(
-            path,
-            serde_json::to_vec(self).map_err(std::io::Error::other)?,
-        )
-    }
-
-    /// `protectedWorktree` unless `localDirect` was picked for the project.
-    pub fn mode(&self) -> &'static str {
-        if self.modes.get(&self.project_id).map(String::as_str) == Some(LOCAL) {
-            LOCAL
-        } else {
-            WORKTREE
-        }
-    }
 }
 
 /// The key's presses (`toggle` frames); `None` once the stream ends.

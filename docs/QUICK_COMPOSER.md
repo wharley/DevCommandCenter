@@ -1,43 +1,32 @@
 # Quick composer
 
-On macOS, **Command + Shift + C** opens a floating composer over the current
+On macOS, **Command + Shift + Space** opens a floating composer over the current
 application while DCC is running. Change or disable the shortcut in
 **Settings → Shortcuts → Quick composer**, or use **Open** there. Conflicting
-shortcuts are reported without taking over the Appshots shortcut.
+shortcuts are reported without taking over the Appshots shortcut. Installations
+from before this default keep the shortcut they had (Command + Shift + C unless
+it was changed).
 
-Existing installations retain their saved shortcut. To adopt the new default,
-click the shortcut in these settings and press Command + Shift + C.
+The first line says where the task goes: the project, the computer, and whether
+it gets a worktree. Click any of them, or press Command + P, to choose. The
+computer appears once a machine is paired in **Machines**; each computer lists its
+own projects. A project that exists only on this Mac can be cloned to the
+machine: choosing it creates nothing, the clone happens when you send. When this
+Mac is set to be only a screen, the window opens on the machine. **Worktree** is
+remembered for each project and starts on; without it the agent works in the
+project's original directory and current branch, including uncommitted changes.
+Linked folders come along unless you untick them.
 
-Select a registered project, choose **Local** or **Worktree**, pick a provider and
-model, and send a message. Local uses the project's original directory and current
-branch, including uncommitted changes. Worktree uses DCC's existing isolated task
-creation flow and the project's configured base branch. The panel remembers the
-environment separately for each project; a project without a saved choice starts
-with Worktree. Concurrent Local tasks share the same files.
+The text field takes file and image attachments, window captures, `@` mentions of
+the project's files, dictation, and the model, effort, and approval settings.
+There is one draft: changing the project or the computer keeps the text. Escape
+closes the open panel first and then the window, and the close button and the
+global shortcut hide the window; none of them discards the draft.
 
-The existing composer supplies rich text, file/image attachments, Appshots,
-planning, effort, and approval settings. Type `@` to search Git-tracked files in
-the selected project before creating a task. Mentions keep project-relative paths,
-so `@src/App.tsx` is resolved in the eventual Local directory or Worktree. The
-suggestions describe the current project checkout; files only present on that
-branch may not exist in a Worktree created from another base branch. File previews
-use the selected project. The suggestion list stays within the floating panel.
-
-Attachments use absolute paths because
-the execution worktree does not exist yet. Appshots picker captures go only to
-this panel's draft; the independent Appshots global shortcut continues to target
-the main conversation. Drafts are separate for each project and from the main
-conversation. Escape, the close button, and the global shortcut hide the panel
-without discarding its draft. Sending starts a new session and hides the panel
-after the first turn is accepted. Reopen the panel and use **Open in DCC** to
-navigate to the task. On reopen, the panel checks the current task list and removes
-the previous-task notice when that task is completed, archived, or removed. Every
-send creates a new task; it never resumes the last task implicitly. Uncertain
-launches retain their separate recovery gate.
-
-Model selection uses a single dialog bounded by the panel, with a searchable
-list, shared favorites, effort, and response style. Lists scroll inside the dialog
-instead of opening side submenus. Returning to the request restores editor focus.
+Sending creates a new task, starts its session on the chosen computer, and hides
+the window after the first turn is accepted. Attachments going to a machine
+are uploaded before the launch starts. If the machine does not answer, the window
+says so and keeps the text.
 
 DCC must remain running. On macOS, closing the main window hides it while the
 [menu bar companion](MENU_BAR.md) remains available. **Quit DCC** / Command + Q
@@ -54,8 +43,8 @@ the normal workspace/session commands and the existing MCP authentication prefli
 it does not create a separate provider runtime or bypass approval policies.
 
 An interrupted creation or uncertain send is **never replayed automatically**.
-The panel preserves the request and offers **Open in DCC** and **Copy request**.
-Check the partial task before explicitly allowing a new request. A failure during
+The window puts the request back in the field and says what is known, with **Open
+task** when there is one. Check it, then choose **I checked** to send again. A failure during
 session startup may have persisted a session before returning an error; inspect
 the task's conversations. If a creation response was lost before its identifier
 was saved, find the task in the main project list. Earlier launch journals are
@@ -63,33 +52,18 @@ retained as files named by request ID when starting the next request.
 
 ## Native implementation
 
-The hidden Tauri WebView is created during startup. A macOS `NSPanel`, created with
-public AppKit APIs, hosts its content view. The panel joins Spaces and is configured
-as a full-screen auxiliary window. It can receive keyboard focus without becoming
-the app's main window. No private activation selector or runtime class replacement
-is used. The native host is restored before destruction. The quick entry route
-mounts only its own React surface and uses an independent, non-persisted query
-cache; it does not mount a second workbench.
-
-The shared global-shortcut handler dispatches by registered shortcut. New panel
-commands accept only DCC's main/quick-composer WebViews as appropriate. Panel
-navigation is restricted to the local frontend entry. Appshots checks the panel's
-draft namespace, and drag/drop subscriptions are scoped to the receiving WebView.
+The window is a transparent GPUI popup (a non-activating `NSPanel` that joins
+Spaces) with the card and its shadow inside; it grows downward while a menu is
+open and keeps its top edge. It reuses DCC's own composer, task services, and
+model picker. A launch on a machine goes through that machine's paired connection;
+the launch journal stays on this Mac.
 
 ## Validation
 
-- Frontend delivery tests cover Local/Worktree, repeated and concurrent delivery,
-  uncertain sends, startup errors, and checkpoint failures.
-- Rust tests cover journal persistence, revision/phase checks, immutable task
-  identity, and input validation; existing Appshots tests cover draft delivery.
-- The isolated browser fixture is
-  `/apps/desktop/tests/quick-composer.html` on the root OJ dev server. `?failure=1`
-  simulates provider startup failure; `?empty=1` shows the empty project state.
-  It never starts a real provider or reads DCC's database.
-- Native smoke testing uses a separate app identifier/data directory. Release
-  validation should also check a physical global shortcut from another app,
-  returning focus, full-screen Spaces, multiple monitors, and a real provider
-  first turn in both environments. Browser mocks cannot validate those behaviors.
-
-The product reference was MonoCode's public quick composer. This implementation
-uses DCC's own composer, task services, and a separate AppKit panel host.
+- `cargo test --lib quick_` in `apps/native` covers local and machine launches,
+  cloning, interrupted launches, choosing by keyboard, and keeping the text.
+- `cargo test -p dcc-server --lib quick_composer_journal` covers journal
+  persistence, revision and phase checks, and the default shortcut.
+- Release validation should also check the physical shortcut from another app,
+  returning focus, full-screen Spaces, multiple monitors, and a real first turn on
+  this Mac and on a machine.

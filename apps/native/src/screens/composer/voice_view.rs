@@ -15,7 +15,7 @@ use crate::ui::{Button, ButtonSize, ButtonVariant, Icon, Tooltip, spinner};
 /// The microphone beside send (hidden while a dictation runs: the bar shows
 /// it instead).
 pub(super) fn mic_button(composer: &Composer, cx: &mut Context<Composer>) -> Option<AnyElement> {
-    if composer.voice.active() || composer.quick {
+    if composer.voice.active() {
         return None;
     }
     let downloading = matches!(

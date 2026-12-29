@@ -53,6 +53,8 @@ struct Layer {
 }
 
 pub struct ImageAnnotator {
+    /// Not in the quick composer's transparent window.
+    pub dimmed: bool,
     path: PathBuf,
     natural: (f32, f32),
     tool: Tool,
@@ -91,6 +93,7 @@ impl ImageAnnotator {
 
     pub fn new(path: PathBuf, natural: (f32, f32), cx: &mut Context<Self>) -> Self {
         Self {
+            dimmed: true,
             path,
             natural,
             tool: Tool::Arrow,
@@ -757,6 +760,7 @@ impl Render for ImageAnnotator {
             .child(footer)
             .into_any_element();
         Dialog::new("annotate-dialog", |_, _| {})
+            .dimmed(self.dimmed)
             .max_width(shown.0.max(TOOLBAR_WIDTH) + 24.0)
             .padding(12.0)
             .gap(0.0)

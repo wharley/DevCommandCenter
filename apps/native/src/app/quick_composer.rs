@@ -1,6 +1,6 @@
-//! The quick composer's window: 720×440 in the middle of the screen, over
-//! any app without bringing the DCC forward (a non-activating panel that
-//! joins every Space, like the desktop's). The desktop keeps the global key
+//! The quick composer's window: a card near the top of the screen the person
+//! is on (`float_window`), over any app without bringing the DCC forward (a
+//! non-activating panel that joins every Space). The desktop keeps the global key
 //! until the switch (screen 12): while this app listens on its stream, the
 //! key (and Settings' "Abrir") open this one. A launch that went, Esc and ✕
 //! close it; the draft stays in the composer.
@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use gpui::{
-    App, AppContext, Bounds, Focusable, Global, WindowBounds, WindowHandle, WindowKind,
+    App, AppContext, Bounds, Global, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind,
     WindowOptions, px, size,
 };
 
@@ -76,20 +76,19 @@ pub fn show(cx: &mut App) {
     let bounds = Bounds::centered(None, size(px(WIDTH), px(HEIGHT)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        // Titled, full-size content, no close/minimize/zoom: the panel's own
-        // header has the X (`quick_composer_macos.m`'s style mask).
         titlebar: None,
         focus: true,
         show: true,
         kind: WindowKind::PopUp,
         is_movable: true,
         is_resizable: false,
+        window_background: WindowBackgroundAppearance::Transparent,
         app_id: Some("com.devcommandcenter.app".into()),
         ..Default::default()
     };
     let opened = cx.open_window(options, |window, cx| {
         let quick = cx.new(|cx| QuickComposer::new(window, cx));
-        window.focus(&quick.focus_handle(cx), cx);
+        super::float_window::open_at_pointer(window, WIDTH, HEIGHT, cx);
         cx.subscribe(&quick, |_, event, cx| match event {
             QuickComposerEvent::Close => {
                 close(cx);

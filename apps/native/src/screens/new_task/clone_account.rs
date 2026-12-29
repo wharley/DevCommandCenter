@@ -31,7 +31,7 @@ pub(crate) struct Entering {
 }
 
 /// The title and the rest of what stops the clone.
-fn refusal(who: &WhoClones, machine: &str) -> (String, String) {
+pub(crate) fn refusal(who: &WhoClones, machine: &str) -> (String, String) {
     if !who.reaches {
         return (
             format!("A {machine} não alcança {}.", who.host),

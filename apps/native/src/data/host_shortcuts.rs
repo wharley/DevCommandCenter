@@ -190,6 +190,7 @@ mod tests {
     #[test]
     fn a_key_needs_command_control_or_option() {
         assert!(parse(Some("Super+Shift+KeyC")).unwrap().is_some());
+        assert!(parse(Some(super::journal::DEFAULT_SHORTCUT)).unwrap().is_some());
         assert!(
             parse(Some(crate::data::appshot_key::DEFAULT))
                 .unwrap()

@@ -6,6 +6,7 @@ mod appshot_key;
 mod color_space;
 #[cfg(target_os = "macos")]
 pub mod global_keys;
+pub(crate) mod float_window;
 mod image_http;
 pub mod menu_bar;
 #[cfg(target_os = "macos")]

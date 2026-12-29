@@ -33,7 +33,7 @@ mod onboarding;
 mod palette;
 mod places;
 mod pr_watch;
-mod quick_open;
+pub(crate) mod quick_open;
 mod regions;
 mod review_auto_send;
 mod review_requests;

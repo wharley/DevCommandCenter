@@ -1,38 +1,66 @@
-//! The quick composer (`QuickComposer`): over any app, a prompt becomes a
-//! new task in the project picked, Local or Worktree, on the provider and
-//! model picked. Its launch keeps the desktop's journal step by step; an
-//! interrupted one shows the prompt kept and waits for the person to check
-//! the task before another goes. The composer is the app's own, in quick
-//! mode (its send comes here).
+//! The quick composer (`docs/mockups/quick-composer.html`, local): over any
+//! app, a prompt becomes a new task where the person says, on this computer
+//! or a paired machine, with the choices of "Nova tarefa". Its launch keeps
+//! the desktop's journal step by step; an interrupted one says so, keeps the
+//! prompt and waits for the person before another goes. The composer is the
+//! app's own, in quick mode (its send comes here).
 
+mod chooser;
+mod notices;
+mod place;
 #[cfg(test)]
 mod tests;
 mod view;
 
+use std::cell::Cell;
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Duration;
 
-use gpui::{AppContext, Context, Entity, FocusHandle, Focusable, Subscription, Window};
+use dcc_core::application::linked_task::LinkedFolders;
+use gpui::{AppContext, Context, Entity, FocusHandle, Focusable, Subscription, Task, Window};
 
 use crate::data::conversation::ThreadStart;
 use crate::data::desktop_api::DesktopApi;
+use crate::data::machine_clone::MachinePlace;
+use crate::data::machine_places;
+use crate::data::machines::{Machine, machine_path};
 use crate::data::quick_composer::{
-    DesktopSteps, Envelope, LOCAL, Launch, Request, Selection, Turn, WORKTREE, execute, launch_of,
+    DesktopSteps, Envelope, Launch, Request, Steps, Turn, execute, launch_of,
 };
-use crate::data::tasks::{Project, TaskStatus};
+use crate::data::quick_selection::Selection;
+use crate::data::screen_only::ScreenOnly;
+use crate::data::tasks::Project;
 use crate::i18n::Translate;
 use crate::screens::composer::{Composer, ComposerEvent, ComposerSession, QuickTurn};
 
-pub const WIDTH: f32 = 720.0;
-pub const HEIGHT: f32 = 440.0;
+pub use view::{HEIGHT, WIDTH};
+
+/// The composer's one draft, whatever project it is pointed at: choosing
+/// another place never loses what was written.
+const DRAFT: &str = "quick-composer";
 
 pub enum QuickComposerEvent {
     /// Esc, ✕, or a launch that went: the window goes.
     Close,
-    /// "Abrir no DCC": the main window, on the launch's task.
+    /// "Abrir tarefa": the main window, on the launch's task.
     OpenTask {
         workspace_id: Option<String>,
         session_id: Option<String>,
     },
+}
+
+/// The projects of the machine picked.
+pub enum Remote {
+    Reading,
+    Read(MachinePlace),
+    Failed,
+}
+
+pub(crate) struct Destination {
+    pub project: Project,
+    pub api: DesktopApi,
 }
 
 pub struct QuickComposer {
@@ -40,20 +68,34 @@ pub struct QuickComposer {
     pub db_path: PathBuf,
     pub selection_path: Option<PathBuf>,
     pub selection: Selection,
+    /// This computer's.
     pub projects: Vec<Project>,
+    pub linked: HashMap<String, LinkedFolders>,
+    pub machines: Vec<Machine>,
+    pub screen_only: ScreenOnly,
+    pub remote: Remote,
     pub loading: bool,
     pub error: Option<String>,
     pub launch: Option<Launch>,
-    /// The completed launch still worth showing (its task is open).
-    pub visible_completed: Option<String>,
     /// The interrupted launch the person checked.
     pub reviewed: Option<String>,
     pub busy: bool,
+    /// The remote being asked who clones it.
+    pub asking: Option<String>,
+    /// Why the machine does not clone the project picked.
+    pub refused: Option<String>,
+    pub chooser: Option<chooser::Chooser>,
+    /// The Worktree menu is open.
+    pub mode_open: bool,
     /// `loadSequence`: an older read never lands over a newer one.
     load_sequence: u64,
     pub composer: Entity<Composer>,
     focus: FocusHandle,
+    /// The height the window was last given.
+    fitted: Rc<Cell<f32>>,
     _composer: Subscription,
+    _composer_changes: Subscription,
+    _reach: Task<()>,
 }
 
 impl gpui::EventEmitter<QuickComposerEvent> for QuickComposer {}
@@ -70,12 +112,17 @@ impl QuickComposer {
             let mut composer = Composer::new(window, cx);
             composer.quick = true;
             composer
+                .input
+                .update(cx, |input, _| input.set_plain_chips());
+            composer
         });
         let events = cx.subscribe_in(&composer, window, |quick, _, event, window, cx| {
             if let ComposerEvent::QuickSubmit(turn) = event {
                 quick.submit((**turn).clone(), window, cx);
             }
         });
+        // A menu of its own opened or closed: the window makes room.
+        let changes = cx.observe(&composer, |_, _, cx| cx.notify());
         let selection_path =
             (!cfg!(test)).then(|| crate::prefs::native_file("quick-composer.json"));
         let selection = selection_path
@@ -92,29 +139,67 @@ impl QuickComposer {
             selection_path,
             selection,
             projects: Vec::new(),
+            linked: HashMap::new(),
+            machines: Vec::new(),
+            screen_only: ScreenOnly::default(),
+            remote: Remote::Reading,
             loading: true,
             error: None,
             launch: None,
-            visible_completed: None,
             reviewed: None,
             busy: false,
+            asking: None,
+            refused: None,
+            chooser: None,
+            mode_open: false,
             load_sequence: 0,
             composer,
             focus: cx.focus_handle(),
+            fitted: Default::default(),
             _composer: events,
+            _composer_changes: changes,
+            _reach: Self::follow_reach(window, cx),
         };
+        // A machine's project is kept whole: ready before any list is read.
+        quick.point_composer(cx);
+        quick.focus_text(window, cx);
         quick.refresh(window, cx);
         quick
     }
 
-    pub fn project(&self) -> Option<&Project> {
-        self.projects
-            .iter()
-            .find(|project| project.project_id == self.selection.project_id)
+    /// The machine may go away or come back while the window is open.
+    fn follow_reach(window: &mut Window, cx: &mut Context<Self>) -> Task<()> {
+        if cfg!(test) {
+            return Task::ready(());
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            let mut seen = machine_places::generation();
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                let now = machine_places::generation();
+                if now == seen {
+                    continue;
+                }
+                seen = now;
+                let went = this.update_in(cx, |quick, window, cx| {
+                    let back = matches!(quick.remote, Remote::Failed)
+                        && (quick.selection.machine.as_ref())
+                            .is_some_and(|id| machine_places::of_machine(id).connected);
+                    if back {
+                        quick.read_place(window, cx);
+                    }
+                    cx.notify();
+                });
+                if went.is_err() {
+                    return;
+                }
+            }
+        })
     }
 
-    pub fn mode(&self) -> &'static str {
-        self.selection.mode()
+    /// Nothing about the destination changes while a launch is on its way.
+    pub fn locked(&self) -> bool {
+        self.busy
     }
 
     /// An interrupted launch nobody checked yet blocks another.
@@ -137,27 +222,38 @@ impl QuickComposer {
         }
     }
 
-    /// The composer on the project picked: its field, draft and pick.
-    fn point_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn focus_text(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.composer
+            .update(cx, |composer, cx| composer.focus(window, cx));
+    }
+
+    /// The composer on the place and project picked: whose agents it lists,
+    /// where its files are, and the one draft.
+    fn point_composer(&mut self, cx: &mut Context<Self>) {
+        let machine = self.selection.machine.clone();
         let session = self.project().map(|project| ComposerSession {
             start: Some(ThreadStart {
-                workspace_id: format!("quick-composer:{}", project.project_id),
+                workspace_id: DRAFT.into(),
                 project_id: project.project_id.clone(),
                 additional_workspace_ids: Vec::new(),
                 name: None,
                 auto_named: true,
             }),
-            workspace_path: Some(project.root_path.clone()),
-            project_id: Some(project.project_id.clone()),
+            workspace_path: Some(match &machine {
+                Some(machine) => machine_path(machine, &project.root_path),
+                None => project.root_path.clone(),
+            }),
+            project_id: Some(project.project_id),
             ..ComposerSession::default()
         });
+        let endpoint = machine.and_then(|machine| Some(self.api.as_ref()?.on_machine(&machine)));
         self.composer.update(cx, |composer, cx| {
+            composer.set_endpoint(endpoint, cx);
             composer.set_session(session.unwrap_or_default(), cx);
-            composer.focus(window, cx);
         });
     }
 
-    /// `refresh`: the projects, the providers and the last launch.
+    /// `refresh`: the projects, the machines and the last launch.
     pub fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.load_sequence += 1;
         let sequence = self.load_sequence;
@@ -175,7 +271,10 @@ impl QuickComposer {
                         .as_ref()
                         .and_then(|api| api.quick_composer_raw().ok())
                         .and_then(|status| launch_of(&status));
-                    Ok::<_, String>((data, launch))
+                    // No answer keeps the machines as they were.
+                    let machines = api.as_ref().and_then(|api| api.machines().ok());
+                    let screen_only = api.as_ref().and_then(|api| api.screen_only().ok());
+                    Ok::<_, String>((data, launch, machines, screen_only))
                 })
                 .await;
             let _ = this.update_in(cx, |quick, window, cx| {
@@ -184,19 +283,17 @@ impl QuickComposer {
                 }
                 quick.loading = false;
                 match read {
-                    Ok((data, launch)) => {
+                    Ok((data, launch, machines, screen_only)) => {
                         quick.projects = data.projects;
+                        quick.linked = data.linked_folders;
+                        if let Some(screen_only) = screen_only {
+                            quick.screen_only = screen_only;
+                        }
+                        if let Some(machines) = machines {
+                            quick.machines = machines;
+                            quick.settle_place();
+                        }
                         if !quick.busy {
-                            quick.visible_completed = launch.as_ref().and_then(|launch| {
-                                let open = data.tasks.iter().any(|task| {
-                                    Some(&task.id) == launch.workspace_id.as_ref()
-                                        && !matches!(
-                                            task.status,
-                                            TaskStatus::Completed | TaskStatus::Archived
-                                        )
-                                });
-                                open.then(|| launch.id.clone())
-                            });
                             quick.launch = launch;
                         }
                         // Keep a saved choice even when it is gone; never send
@@ -211,64 +308,85 @@ impl QuickComposer {
                     }
                     Err(error) => quick.error = Some(error),
                 }
-                quick.point_composer(window, cx);
+                quick.read_place(window, cx);
+                quick.point_composer(cx);
+                quick.fetch_base(cx);
+                quick.keep_prompt(cx);
                 cx.notify();
             });
         })
         .detach();
     }
 
-    pub fn set_project(&mut self, project_id: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.selection.project_id = project_id;
-        self.save_selection(cx);
-        self.point_composer(window, cx);
-        cx.notify();
-    }
-
-    pub fn set_mode(&mut self, local: bool, cx: &mut Context<Self>) {
-        let project = self.selection.project_id.clone();
-        self.selection
-            .modes
-            .insert(project, if local { LOCAL } else { WORKTREE }.to_string());
-        self.save_selection(cx);
-        cx.notify();
-    }
-
-    /// `submit`: the launch, step by step, off the UI thread.
-    fn submit(&mut self, turn: QuickTurn, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy || self.unfinished() || self.blocked(cx) {
+    /// An interrupted launch's prompt is in the field, even when its draft
+    /// is not.
+    fn keep_prompt(&mut self, cx: &mut Context<Self>) {
+        if self.busy || !self.unfinished() {
             return;
         }
-        let (Some(api), Some(project)) = (self.api.clone(), self.project().cloned()) else {
+        let Some(launch) = &self.launch else {
             return;
         };
-        let options = &turn.options;
-        let request = Request {
-            project_id: project.project_id.clone(),
-            root_path: project.root_path.clone(),
-            base_branch: project.base_branch.clone(),
-            isolation_mode: self.mode().to_string(),
+        let prompt = launch.request.turn.raw_prompt.clone();
+        self.composer.update(cx, |composer, cx| {
+            if composer.prompt(cx).trim().is_empty() {
+                composer.set_quick_prompt(&prompt, cx);
+            }
+        });
+    }
+
+    fn set_busy(&mut self, busy: bool, cx: &mut Context<Self>) {
+        self.busy = busy;
+        self.composer
+            .update(cx, |composer, cx| composer.set_quick_busy(busy, cx));
+        cx.notify();
+    }
+
+    fn request(&self, project: Project, turn: QuickTurn) -> Request {
+        let options = turn.options;
+        Request {
+            machine: self.selection.machine.clone(),
+            clone_url: self
+                .selection
+                .picked()
+                .and_then(|picked| picked.clone_url.clone()),
+            project_id: project.project_id,
+            name: project.name,
+            root_path: project.root_path,
+            base_branch: project.base_branch,
+            isolation_mode: self.selection.mode().to_string(),
+            include_linked_folders: self.selection.includes_linked(),
             provider_runtime: if cfg!(test) {
                 None
             } else {
                 crate::data::provider_runtime::for_provider(&turn.provider_id)
             },
-            provider_id: turn.provider_id.clone(),
-            model_id: turn.model_id.clone(),
+            provider_id: turn.provider_id,
+            model_id: turn.model_id,
             turn: Turn {
-                raw_prompt: turn.prompt.clone(),
+                raw_prompt: turn.prompt,
                 envelope: Envelope {
-                    effort: options.effort.clone(),
-                    approval_policy: options.approval_policy.clone(),
+                    effort: options.effort,
+                    approval_policy: options.approval_policy,
                     plan_mode: options.plan_mode,
                     fast_mode: options.fast_mode,
-                    tool_instructions: options.tool_instructions.clone(),
+                    tool_instructions: options.tool_instructions,
                 },
             },
+        }
+    }
+
+    /// `submit`: the launch, step by step, off the UI thread.
+    fn submit(&mut self, turn: QuickTurn, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || self.unfinished() || self.blocked(cx) || self.away() {
+            return;
+        }
+        let (Some(api), Some(project)) = (self.api.clone(), self.project()) else {
+            return;
         };
-        self.busy = true;
+        let request = self.request(project, turn);
         self.error = None;
-        cx.notify();
+        self.set_busy(true, cx);
         let steps = DesktopSteps {
             api,
             db_path: self.db_path.clone(),
@@ -293,11 +411,8 @@ impl QuickComposer {
             };
             let (done, ()) = futures::join!(work, follow);
             let _ = this.update_in(cx, |quick, _, cx| {
-                quick.busy = false;
+                quick.set_busy(false, cx);
                 let completed = done.phase == "completed";
-                if completed {
-                    quick.visible_completed = Some(done.id.clone());
-                }
                 quick.launch = Some(done);
                 if completed {
                     quick
@@ -305,13 +420,12 @@ impl QuickComposer {
                         .update(cx, |composer, cx| composer.clear_quick(cx));
                     cx.emit(QuickComposerEvent::Close);
                 }
-                cx.notify();
             });
         })
         .detach();
     }
 
-    /// "Já conferi a tarefa · liberar novo pedido": the launch marked failed.
+    /// "Já conferi": the interrupted launch no longer holds the next one.
     pub fn recover(&mut self, cx: &mut Context<Self>) {
         let Some(launch) = self.launch.clone() else {
             return;
@@ -327,24 +441,20 @@ impl QuickComposer {
         let Some(api) = self.api.clone() else {
             return;
         };
-        let interrupted = cx.t("quickComposer.interrupted").to_string();
         let next = Launch {
             revision: launch.revision + 1,
             phase: "failed".into(),
-            error: Some(interrupted),
+            error: Some(cx.t("quickComposer.interrupted").to_string()),
             ..launch
         };
         cx.spawn(async move |this, cx| {
+            let steps = DesktopSteps {
+                api,
+                db_path: PathBuf::new(),
+            };
             let saved = cx
                 .background_executor()
-                .spawn(async move {
-                    use crate::data::quick_composer::Steps;
-                    DesktopSteps {
-                        api,
-                        db_path: PathBuf::new(),
-                    }
-                    .checkpoint(&next)
-                })
+                .spawn(async move { steps.checkpoint(&next) })
                 .await;
             let _ = this.update(cx, |quick, cx| {
                 match saved {
@@ -370,5 +480,19 @@ impl QuickComposer {
 
     pub fn close(&mut self, cx: &mut Context<Self>) {
         cx.emit(QuickComposerEvent::Close);
+    }
+
+    /// Esc: what is open first, the window last (the draft stays).
+    pub fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let composer = self
+            .composer
+            .update(cx, |composer, cx| composer.escape(window, cx));
+        if composer {
+            self.focus_text(window, cx);
+        } else if self.chooser.is_some() {
+            self.close_chooser(window, cx);
+        } else {
+            self.close(cx);
+        }
     }
 }

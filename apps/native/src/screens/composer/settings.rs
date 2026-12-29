@@ -201,14 +201,19 @@ impl Composer {
     }
 
     pub(crate) fn plan_mode(&self) -> bool {
-        self.settings
-            .plan(self.task(), self.session.session_id.as_deref())
+        // The quick bar has no "Planejar": nothing there would turn it off.
+        !self.quick
+            && self
+                .settings
+                .plan(self.task(), self.session.session_id.as_deref())
     }
 
     /// The input's hint: planning, a resident agent's own conversation
     /// (no code there), or asking for changes.
     pub(crate) fn placeholder_key(&self, plan: bool) -> &'static str {
-        if plan {
+        if self.quick {
+            "quickComposer.placeholder"
+        } else if plan {
             "composer.placeholder.plan"
         } else if crate::data::agent_conversation::is_agent_home(self.session.project_id.as_deref())
         {

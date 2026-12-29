@@ -61,6 +61,8 @@ enum Preview {
 }
 
 pub struct AppshotsDialog {
+    /// Not in the quick composer's transparent window.
+    pub dimmed: bool,
     source: Source,
     stage: Stage,
     page: usize,
@@ -83,6 +85,7 @@ impl AppshotsDialog {
             }
         });
         let mut dialog = Self {
+            dimmed: true,
             source,
             stage: Stage::Loading,
             page: 0,
@@ -553,6 +556,7 @@ impl Render for AppshotsDialog {
         Dialog::new("appshots", move |_, cx| {
             let _ = this.update(cx, |dialog, cx| dialog.close(cx));
         })
+        .dimmed(self.dimmed)
         .max_width(672.0)
         .close_button(!self.busy)
         .child(

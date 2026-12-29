@@ -49,6 +49,10 @@ impl Steps for Fake {
 
 fn request() -> Request {
     Request {
+        machine: None,
+        clone_url: None,
+        name: "app".into(),
+        include_linked_folders: true,
         project_id: "p-1".into(),
         root_path: "/repo".into(),
         base_branch: "main".into(),
@@ -160,9 +164,77 @@ fn the_request_reads_like_the_desktops() {
     assert_eq!(json["request"]["isolationMode"], "protectedWorktree");
     assert_eq!(json["phase"], "pending");
     assert_eq!(json["workspaceId"], Value::Null);
-    let mut selection = Selection::default();
-    assert_eq!(selection.mode(), WORKTREE);
-    selection.project_id = "p".into();
-    selection.modes.insert("p".into(), LOCAL.into());
-    assert_eq!(selection.mode(), LOCAL);
+}
+
+/// The steps' calls, as the fake desktop heard them.
+fn calls(request: Request, answers: Vec<serde_json::Value>) -> Vec<(String, String)> {
+    let answers = answers.iter().map(|body| (200, body.to_string())).collect();
+    let (port, server) = crate::test_support::fake_desktop_answers(answers);
+    let steps = DesktopSteps {
+        api: DesktopApi::new(port, "k"),
+        db_path: "/nonexistent".into(),
+    };
+    let mut launch = Launch::new(request);
+    launch.workspace_id = Some(steps.create_task(&launch).unwrap());
+    launch.session_id = Some(steps.start_session(&launch).unwrap());
+    steps.send(&launch).unwrap();
+    server.join().unwrap()
+}
+
+#[test]
+fn a_task_of_a_machine_is_created_started_and_sent_there() {
+    let request = Request {
+        machine: Some("m-1".into()),
+        include_linked_folders: false,
+        ..request()
+    };
+    let seen = calls(
+        request,
+        vec![
+            json!({ "workspaceId": "w-9", "setupReport": { "status": "skipped", "steps": [], "message": null }, "setupHints": [] }),
+            json!({ "session": { "id": "s-9" } }),
+            json!({ "turn": { "id": "t-9" } }),
+        ],
+    );
+    let lines: Vec<&str> = seen.iter().map(|(line, _)| line.as_str()).collect();
+    assert_eq!(
+        lines,
+        [
+            "POST /api/v1/machines/m-1/tasks",
+            "POST /api/v1/machines/m-1/proxy/api/v1/sessions/start",
+            "POST /api/v1/machines/m-1/proxy/api/v1/sessions/s-9/turns",
+        ]
+    );
+    let created: Value = serde_json::from_str(&seen[0].1).unwrap();
+    assert_eq!(created["workspaceRoot"], "/repo");
+    assert_eq!(created["includeLinkedFolders"], false);
+    let started: Value = serde_json::from_str(&seen[1].1).unwrap();
+    assert_eq!(
+        (&started["workspaceId"], &started["projectId"]),
+        (&json!("w-9"), &json!("p-1"))
+    );
+}
+
+#[test]
+fn a_project_the_machine_lacks_is_cloned_and_its_task_named() {
+    let request = Request {
+        machine: Some("m-1".into()),
+        clone_url: Some("git@github.com:a/app.git".into()),
+        ..request()
+    };
+    let seen = calls(
+        request,
+        vec![
+            json!({ "workspaceId": "w-9", "setupReport": { "status": "skipped", "steps": [], "message": null }, "setupHints": [] }),
+            json!({ "session": { "id": "s-9" } }),
+            json!({}),
+            json!({ "turn": { "id": "t-9" } }),
+        ],
+    );
+    assert_eq!(seen[0].0, "POST /api/v1/machines/m-1/tasks/clone");
+    let cloned: Value = serde_json::from_str(&seen[0].1).unwrap();
+    assert_eq!(cloned["repositoryUrl"], "git@github.com:a/app.git");
+    assert!(seen[2].0.ends_with("/sessions/s-9/task-title"));
+    let named: Value = serde_json::from_str(&seen[2].1).unwrap();
+    assert_eq!(named["title"], "Corrija o login");
 }
