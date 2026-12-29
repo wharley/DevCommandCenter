@@ -54,7 +54,7 @@ fn notes_of(conn: &Connection, agent_id: &str) -> Result<Vec<AgentMemoryNote>> {
     let mut statement = conn
         .prepare(
             "SELECT id, body, source, created_at, updated_at, project_id FROM dcc_agent_memory_notes
-             WHERE agent_id = ?1 ORDER BY created_at, id",
+             WHERE agent_id = ?1 ORDER BY created_at, rowid",
         )
         .map_err(repository_error)?;
     let notes = statement
