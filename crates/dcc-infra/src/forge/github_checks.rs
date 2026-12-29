@@ -83,11 +83,13 @@ pub fn jobs_to_fetch(checks: &[FailedCheck]) -> Vec<u64> {
 /// Each line is `job<TAB>step<TAB>timestamp message`. The failing step runs
 /// from the last `##[group]Run …` before the first `##[error]` up to that
 /// error; what follows is runner cleanup and only adds noise. Inside the step,
-/// the first error lines win (the root cause usually comes first; warnings
-/// pile up at the end), plus the last lines for the tool's summary. With no
+/// the tests the tool itself reports as failed win, and without any the first
+/// error lines (the root cause usually comes first; warnings pile up at the
+/// end), plus the last lines for the tool's summary. With no
 /// recognizable error line, it is the end of the step. Skipped lines show
 /// as `…`.
 pub fn failing_step_excerpt(log: &str) -> String {
+    let log = super::failing_step::without_colours(log);
     let lines: Vec<&str> = log.lines().map(log_message).collect();
     if lines.is_empty() {
         return String::new();
@@ -104,19 +106,26 @@ pub fn failing_step_excerpt(log: &str) -> String {
     let body: Vec<&str> = lines[start..end]
         .iter()
         .copied()
-        .filter(|line| !line.starts_with("##[group]") && !line.starts_with("##[endgroup]"))
+        .filter(|line| {
+            !line.trim().is_empty()
+                && !line.starts_with("##[group]")
+                && !line.starts_with("##[endgroup]")
+        })
         .collect();
 
     let tail_from = body.len().saturating_sub(EXCERPT_TAIL_LINES);
     let mut picked: BTreeSet<usize> = (tail_from..body.len()).collect();
     let mut bytes: usize = picked.iter().map(|&index| body[index].len() + 1).sum();
-    let errors: Vec<usize> = (0..tail_from)
-        .filter(|&index| {
-            ERROR_MARKERS
-                .iter()
-                .any(|marker| body[index].contains(marker))
-        })
-        .collect();
+    let mut errors = super::failing_step::reported(&body[..tail_from]);
+    if errors.is_empty() {
+        errors = (0..tail_from)
+            .filter(|&index| {
+                ERROR_MARKERS
+                    .iter()
+                    .any(|marker| body[index].contains(marker))
+            })
+            .collect();
+    }
     let candidates: Vec<usize> = if errors.is_empty() {
         (0..tail_from).rev().collect()
     } else {
@@ -150,7 +159,7 @@ pub fn failing_step_excerpt(log: &str) -> String {
     excerpt
 }
 
-fn log_message(line: &str) -> &str {
+pub(super) fn log_message(line: &str) -> &str {
     let message = line.splitn(3, '\t').nth(2).unwrap_or(line);
     // Drop the runner's ISO timestamp: `2026-10-06T10:30:40.5656418Z `.
     match message.split_once(' ') {

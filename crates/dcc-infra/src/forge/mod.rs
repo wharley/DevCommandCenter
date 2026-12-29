@@ -8,6 +8,7 @@ pub mod context;
 pub mod detect;
 pub mod github;
 pub mod github_actions_job;
+pub mod failing_step;
 pub mod github_checks;
 mod github_cli;
 pub mod github_head;
