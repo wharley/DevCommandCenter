@@ -146,8 +146,8 @@ impl Filter {
     }
 }
 
-/// `filteredItems`: the filter, then the search over title, repository,
-/// author and branch. `reviewed`: the person reviewed it ("Revisando").
+/// `filteredItems`: the filter, then the search over title, number (with
+/// or without the `#`), repository, author and branch. `reviewed`: the person reviewed it ("Revisando").
 pub fn filtered<'a>(
     items: &'a [Item],
     filter: Filter,
@@ -165,8 +165,9 @@ pub fn filtered<'a>(
         .filter(|item| {
             needle.is_empty()
                 || format!(
-                    "{} {} {} {}",
+                    "{} #{} {} {} {}",
                     item.title,
+                    item.number,
                     item.repository_name,
                     item.author
                         .as_ref()
@@ -370,6 +371,21 @@ mod tests {
             "the branch counts"
         );
         assert_eq!(filtered(&items, Filter::All, "docs", |_| false)[0].id, "2");
+    }
+
+    #[test]
+    fn the_search_finds_a_pull_request_by_its_number() {
+        let numbered = |id: &str, number| Item {
+            number,
+            ..item(id, "Fix login", false, false)
+        };
+        let items = [numbered("1", 1323), numbered("2", 87)];
+        for search in ["1323", "#1323", " 132 "] {
+            let found = filtered(&items, Filter::All, search, |_| false);
+            assert_eq!(found.len(), 1, "{search}");
+            assert_eq!(found[0].id, "1", "{search}");
+        }
+        assert!(filtered(&items, Filter::All, "#23", |_| false).is_empty());
     }
 
     #[test]
