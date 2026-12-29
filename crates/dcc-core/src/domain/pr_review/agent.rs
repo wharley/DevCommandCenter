@@ -14,6 +14,14 @@ use super::suggestion::SUGGESTION_RULES;
 /// What a prompt carries at most, as `bounded(…, 95_000)`.
 const BOUND: usize = 95_000;
 
+/// What a whole review prompt weighs at most, in bytes. The server refuses a
+/// request past 120 000 bytes; the rest is for the reviewer's own method,
+/// instructions and memory, which it adds in front.
+const REVIEW_BOUND: usize = 98_000;
+
+/// What the project's rules may take of a review prompt.
+const RULES_BOUND: usize = 20_000;
+
 /// `fencedJson`: the inside of the first ```json fence, else the whole text.
 fn fenced_json(value: &str) -> &str {
     let fenced = value.find("```").and_then(|start| {
@@ -71,43 +79,74 @@ fn is_noise(path: &str) -> bool {
             .any(|part| part == "dist" || part == "build")
 }
 
-fn chars(text: &str) -> usize {
-    text.chars().map(char::len_utf16).sum()
-}
-
 /// The patches that fit, whole, the code first; the rest named with their
-/// size, so a review never judges a file cut in the middle.
+/// size, so a review never judges a file cut in the middle. Both the patches
+/// and the names stay within `budget` bytes.
 fn changed_files(detail: &Detail, budget: usize) -> String {
-    let mut ordered: Vec<&super::code::File> = detail.files.iter().collect();
-    ordered.sort_by_key(|file| is_noise(&file.path));
-    let mut left = budget;
+    const LEFT_OUT: &str = "\n\nLeft out, too large to send (you did not see them):";
+    // The closing "and N more files" line.
+    const MORE: usize = 40;
+    let mut ordered: Vec<(&super::code::File, String)> = detail
+        .files
+        .iter()
+        .map(|file| {
+            let mut line = format!(
+                "\n- {} (+{} −{})",
+                file.path, file.additions, file.deletions
+            );
+            if file.patch.is_none() {
+                line.push_str(", no patch from the forge");
+            }
+            (file, line)
+        })
+        .collect();
+    ordered.sort_by_key(|(file, _)| is_noise(&file.path));
+    // Every name has its room before any patch does; past a third of the
+    // budget the last names give way to a count.
+    let budget = budget.saturating_sub(LEFT_OUT.len() + MORE);
+    let all_names: usize = ordered.iter().map(|(_, line)| line.len()).sum();
+    let names_room = all_names.min(budget / 3);
+    let every_name_fits = names_room == all_names;
+    let mut left = budget - names_room;
     let mut sent = Vec::new();
     let mut left_out = Vec::new();
-    for file in ordered {
-        let size = format!("{} (+{} −{})", file.path, file.additions, file.deletions);
+    for (file, line) in ordered {
         let Some(patch) = file.patch.as_deref() else {
-            left_out.push(format!("{size}, no patch from the forge"));
+            left_out.push(line);
             continue;
         };
-        let text = format!("### {}\n{patch}", file.path);
-        if chars(&text) <= left {
-            left -= chars(&text);
+        let text = format!("### {}\n{patch}\n\n", file.path);
+        // A file sent whole gives back the room of its name.
+        let room = left + if every_name_fits { line.len() } else { 0 };
+        if text.len() <= room {
+            left = room - text.len();
             sent.push(text);
         } else {
-            left_out.push(size);
+            left_out.push(line);
         }
     }
-    let mut files = sent.join("\n\n");
+    let mut files = sent.concat().trim_end().to_string();
     if !left_out.is_empty() {
-        files.push_str(&format!(
-            "\n\nLeft out, too large to send (you did not see them):\n- {}",
-            left_out.join("\n- ")
-        ));
+        files.push_str(LEFT_OUT);
+        let mut room = names_room;
+        let mut named = 0;
+        for line in &left_out {
+            if line.len() > room {
+                break;
+            }
+            room -= line.len();
+            files.push_str(line);
+            named += 1;
+        }
+        if named < left_out.len() {
+            files.push_str(&format!("\n- and {} more files", left_out.len() - named));
+        }
     }
     files
 }
 
-fn pull_request_context(item: &Item, detail: &Detail) -> String {
+/// The pull request and its patches, within `budget` bytes.
+fn pull_request_context(item: &Item, detail: &Detail, budget: usize) -> String {
     let author = item
         .author
         .as_ref()
@@ -130,11 +169,9 @@ fn pull_request_context(item: &Item, detail: &Detail) -> String {
         ),
     ]
     .join("\n\n");
-    let budget = BOUND.saturating_sub(chars(&head) + 2_000);
-    format!(
-        "{head}\n\nChanged files:\n{}",
-        changed_files(detail, budget)
-    )
+    let head = format!("{head}\n\nChanged files:\n");
+    let files = changed_files(detail, budget.saturating_sub(head.len()));
+    format!("{head}{files}")
 }
 
 /// How the review decides and what its summary holds, short.
@@ -152,7 +189,7 @@ pub fn review_prompt(item: &Item, detail: &Detail, instruction: &str, rules: &st
     let rules = if rules.is_empty() {
         String::new()
     } else {
-        format!("\n\n{}", rules.trim_end())
+        format!("\n\n{}", bounded(rules.trim_end().to_string(), RULES_BOUND))
     };
     // A large pull request also gets its reading guide, in the same answer.
     let (guide_rules, guide_shape) = if super::guide::wanted(detail) {
@@ -163,11 +200,13 @@ pub fn review_prompt(item: &Item, detail: &Detail, instruction: &str, rules: &st
     } else {
         (String::new(), "")
     };
-    format!(
-        "{}\n\nReview this pull request for correctness, regressions, security, data loss, concurrency, and missing tests. Focus only on actionable findings introduced by the diff. {}{follow_up}{rules}\n\n{VERDICT_RULES}{guide_rules}\n\nReturn JSON only with this exact shape:\n{{\"verdict\":\"approve|request_changes|undecided\",\"summary\":\"editable review summary\",\"comments\":[{{\"path\":\"exact changed file path\",\"line\":123,\"side\":\"right\",\"body\":\"concise actionable finding\"}}]{guide_shape}}}\nA comment that covers several lines adds \"startLine\" (its first line; \"line\" is its last).\n\n{SUGGESTION_RULES}\n\nUse only lines visible in the supplied patches. If there are no findings, return an empty comments array. Do not publish or modify anything.",
-        pull_request_context(item, detail),
+    let request = format!(
+        "\n\nReview this pull request for correctness, regressions, security, data loss, concurrency, and missing tests. Focus only on actionable findings introduced by the diff. {}{follow_up}{rules}\n\n{VERDICT_RULES}{guide_rules}\n\nReturn JSON only with this exact shape:\n{{\"verdict\":\"approve|request_changes|undecided\",\"summary\":\"editable review summary\",\"comments\":[{{\"path\":\"exact changed file path\",\"line\":123,\"side\":\"right\",\"body\":\"concise actionable finding\"}}]{guide_shape}}}\nA comment that covers several lines adds \"startLine\" (its first line; \"line\" is its last).\n\n{SUGGESTION_RULES}\n\nUse only lines visible in the supplied patches. If there are no findings, return an empty comments array. Do not publish or modify anything.",
         instruction_text(instruction),
-    )
+    );
+    // The patches take what everything else leaves.
+    let budget = REVIEW_BOUND.saturating_sub(request.len());
+    format!("{}{request}", pull_request_context(item, detail, budget))
 }
 
 /// `buildInlineAgentPrompt`
@@ -425,7 +464,7 @@ mod tests {
             ],
             ..Default::default()
         };
-        let files = changed_files(&detail, 200);
+        let files = changed_files(&detail, 600);
         // The code first, whole; the lockfile after it, as room allows.
         assert!(files.starts_with("### src/a.rs\n"));
         assert!(files.contains("### package-lock.json"));
@@ -560,5 +599,61 @@ mod tests {
         let guide = review.guide.unwrap();
         assert_eq!(guide.stops[0].files, ["src/f0.rs", "src/f1.rs"]);
         assert_eq!(guide.stops[0].points.len(), 1);
+    }
+
+    /// 232 files, a round before and rules once made a request the server
+    /// refuses: names, threads and rules were not counted.
+    #[test]
+    fn a_huge_pull_request_still_fits_the_request() {
+        let file = |n: usize, lines: usize| File {
+            path: format!("src/app/(manager)/manager/permissões/componentes/arquivo-{n}.tsx"),
+            patch: Some(format!(
+                "@@ -0,0 +1,{lines} @@{}",
+                "\n+ação de permissão".repeat(lines)
+            )),
+            ..Default::default()
+        };
+        let mut detail = Detail {
+            files: (0..232).map(|n| file(n, 45)).collect(),
+            body: Some("ç".repeat(20_000)),
+            inline_comments: vec![InlineComment {
+                id: "c1".into(),
+                path: "src/a.rs".into(),
+                line: Some(2),
+                body: "ã".repeat(30_000),
+                author: Some(crate::domain::pr_review::hub::Actor {
+                    login: "wharley".into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let item = Item {
+            forge_login: Some("wharley".into()),
+            ..Default::default()
+        };
+        // Without the long texts, every file is there: sent or named.
+        let plain = Detail {
+            files: detail.files.clone(),
+            ..Default::default()
+        };
+        let prompt = review_prompt(&item, &plain, "", "");
+        assert!(prompt.len() <= REVIEW_BOUND, "{}", prompt.len());
+        assert!(prompt.len() > REVIEW_BOUND - 2_000, "{}", prompt.len());
+        assert!(plain.files.iter().all(|file| prompt.contains(&file.path)));
+        assert!(!prompt.contains("more files"));
+
+        let prompt = review_prompt(&item, &detail, "", &"regra ".repeat(10_000));
+        assert!(prompt.len() <= REVIEW_BOUND, "{}", prompt.len());
+        assert!(prompt.contains("follow-up round"));
+        assert!(prompt.ends_with("Do not publish or modify anything."));
+
+        // Thousands of files: the names give way to a count.
+        detail.files = (0..3_000).map(|n| file(n, 45)).collect();
+        let prompt = review_prompt(&item, &detail, "", "");
+        assert!(prompt.len() <= REVIEW_BOUND, "{}", prompt.len());
+        assert!(prompt.contains("more files"));
+        assert!(prompt.contains("### src/app"));
     }
 }
