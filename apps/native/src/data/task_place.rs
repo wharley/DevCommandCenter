@@ -51,13 +51,21 @@ impl TaskPlace {
     /// The machine that owns a task, by its id, as the task list last
     /// said; none for this Mac's own tasks.
     pub fn machine_of_task(task: &str) -> Option<String> {
-        Some(known().read().ok()?.tasks.get(task)?.machine.clone())
+        let listed = known()
+            .read()
+            .ok()
+            .and_then(|known| Some(known.tasks.get(task)?.machine.clone()));
+        listed.or_else(|| learned().read().ok()?.get(task).cloned())
     }
 
     /// The machine a conversation runs on, as the task list last said;
     /// none for this Mac's own.
     pub fn machine_of_session(session: &str) -> Option<String> {
-        known().read().ok()?.sessions.get(session).cloned()
+        let listed = known()
+            .read()
+            .ok()
+            .and_then(|known| known.sessions.get(session).cloned());
+        listed.or_else(|| learned().read().ok()?.get(session).cloned())
     }
 
     /// This Mac's project of a machine's task (the same remote): what an
@@ -92,8 +100,23 @@ impl TaskPlace {
     /// Which tasks and conversations are whose, as the task list read them
     /// now; each read replaces what it said before.
     pub fn remember_machines(machines: Machines) {
+        if let Ok(mut learned) = learned().write() {
+            learned.retain(|id, _| {
+                !machines.tasks.contains_key(id) && !machines.sessions.contains_key(id)
+            });
+        }
         if let Ok(mut known) = known().write() {
             *known = machines;
+        }
+    }
+
+    /// A task this app just created on a machine, known before the task
+    /// list reads it (which takes over from there).
+    pub fn learn(task: &str, session: Option<&str>, machine: &str) {
+        if let Ok(mut learned) = learned().write() {
+            for id in [Some(task), session].into_iter().flatten() {
+                learned.insert(id.to_string(), machine.to_string());
+            }
         }
     }
 
@@ -166,6 +189,12 @@ fn known() -> &'static RwLock<Machines> {
     KNOWN.get_or_init(Default::default)
 }
 
+/// Tasks and conversations made here, by id, until the task list has them.
+fn learned() -> &'static RwLock<HashMap<String, String>> {
+    static LEARNED: OnceLock<RwLock<HashMap<String, String>>> = OnceLock::new();
+    LEARNED.get_or_init(Default::default)
+}
+
 #[cfg(test)]
 mod tests {
     use super::TaskPlace;
@@ -186,6 +215,20 @@ mod tests {
         assert!(place.is_local());
         assert_eq!(place.local_root(), Some("/Users/me/app"));
         assert_eq!(place.task.as_deref(), Some("t-1"));
+    }
+
+    #[test]
+    fn a_task_just_created_on_a_machine_is_known_at_once() {
+        TaskPlace::learn("t-new", Some("s-new"), "m-new");
+        assert_eq!(
+            TaskPlace::machine_of_task("t-new").as_deref(),
+            Some("m-new")
+        );
+        assert_eq!(
+            TaskPlace::machine_of_session("s-new").as_deref(),
+            Some("m-new")
+        );
+        assert_eq!(TaskPlace::machine_of_task("t-other"), None);
     }
 
     #[test]

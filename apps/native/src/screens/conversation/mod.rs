@@ -14,6 +14,7 @@ mod delegation_card;
 pub(crate) mod details_card;
 pub(crate) mod find;
 mod find_bar;
+pub(crate) mod float;
 mod hand_to;
 pub(crate) mod origin;
 
@@ -98,6 +99,8 @@ pub enum ConversationEvent {
         /// A file chip: that file's diff opens on the stage too.
         path: Option<String>,
     },
+    /// "Ver mudanças" (a floating conversation's result).
+    SeeChanges,
     /// The task's terminal dock, on its worktree.
     OpenTerminal,
     /// The header's Globe: the Browser opens, or closes.
@@ -127,6 +130,8 @@ impl gpui::EventEmitter<ConversationEvent> for ConversationView {}
 
 pub struct ConversationView {
     pub(crate) composer: Entity<Composer>,
+    /// In a floating window: the thread and its composer alone, compact.
+    float: Option<float::Floating>,
     /// The agent's screen while it uses the computer (the shell's).
     pub(crate) computer_preview:
         Option<Entity<crate::screens::computer_use::preview::ComputerPreview>>,
@@ -269,6 +274,7 @@ impl ConversationView {
         });
         Self {
             composer,
+            float: None,
             computer_preview: None,
             focus_composer: false,
             machine: None,
@@ -365,7 +371,9 @@ impl ConversationView {
             return;
         }
         if !same_task {
-            self.read_origin(task_id, cx);
+            if self.float.is_none() {
+                self.read_origin(task_id, cx);
+            }
             self.open.clear();
             self.run_limits.clear();
             self.markdown.borrow_mut().clear();
@@ -544,7 +552,7 @@ impl ConversationView {
                 self.new_activity = true;
             }
         }
-        if strips_changed {
+        if strips_changed || self.float.is_some() {
             let end = next.rows.len() + 1;
             self.list.remeasure_items(end..end + 1);
         }
@@ -579,6 +587,12 @@ impl ConversationView {
             composer.set_history(history);
             composer.set_session(session, cx)
         });
+        if self.float.is_some() {
+            // No header, side panel or team beside it to keep up.
+            self.data = Some(next);
+            cx.notify();
+            return;
+        }
         let shown = next.session_id.clone();
         let (side_parent, side_api) = (shown.clone(), self.requests.endpoint.clone());
         self.side.update(cx, |side, cx| {
@@ -642,7 +656,9 @@ impl ConversationView {
                 cx.background_executor().timer(LIVE_STEP).await;
                 let alive = this.update(cx, |view, cx| {
                     let now = time::now_ms();
-                    let live = crate::data::foreground::is_foreground(cx)
+                    let watched =
+                        view.float.is_some() || crate::data::foreground::is_foreground(cx);
+                    let live = watched
                         && view.data.as_ref().is_some_and(|data| data.running);
                     if !live && now - view.now_ms < 30_000 {
                         return;
@@ -741,7 +757,7 @@ impl ConversationView {
             .entry(SharedString::from(key.to_string()))
             .or_insert_with(|| (paced::Paced::new(target), usize::MAX, Rc::new(Vec::new())));
         // In the back nobody watches it type: all of it, no frame per step.
-        if !crate::data::foreground::is_foreground(cx) {
+        if !crate::data::foreground::is_watched(window, cx) {
             state.reveal_all(target);
         }
         if state.advance(target, Instant::now()) && !self.paced_wake.replace(true) {
@@ -778,6 +794,9 @@ impl ConversationView {
         let Some(data) = self.data.clone() else {
             return div().into_any_element();
         };
+        if self.float.is_some() {
+            return self.float_item(&data, index, window, cx);
+        }
         let rows = &data.rows;
         if index == 0 {
             return div().h(px(24.0)).into_any_element();
@@ -949,7 +968,9 @@ fn launch_state(
 impl Render for ConversationView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.viewport_width = f32::from(self.list.viewport_bounds().size.width);
-        self.settle_details_beside(cx);
+        if self.float.is_none() {
+            self.settle_details_beside(cx);
+        }
         self.selection.begin_frame();
         #[cfg(test)]
         self.renders.set(self.renders.get() + 1);
@@ -962,6 +983,9 @@ impl Render for ConversationView {
         if std::mem::take(&mut self.focus_composer) {
             let handle = gpui::Focusable::focus_handle(self.composer.read(cx).input.read(cx), cx);
             window.focus(&handle, cx);
+        }
+        if self.float.is_some() {
+            return self.float_thread(window, cx);
         }
         let trail = (!self.loading && self.viewport_width >= TRAIL_WIDTH)
             .then(|| self.trail(cx))
@@ -1078,5 +1102,6 @@ impl Render for ConversationView {
             )
             .children(self.close_session_dialog(cx))
             .children(self.rewind_dialog(cx))
+            .into_any_element()
     }
 }

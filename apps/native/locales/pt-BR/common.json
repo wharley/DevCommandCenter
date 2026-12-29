@@ -7015,6 +7015,30 @@
       "shortcutUnavailable": "Não foi possível registrar este atalho. Escolha outra combinação."
     }
   },
+  "floatChat": {
+    "starting": "Começando",
+    "workingFor": "Trabalhando há {{time}}",
+    "needsYou": "Precisa de você",
+    "finishedIn": "Terminou em {{time}}",
+    "finished": "Terminou",
+    "stopped": "Parou",
+    "open": "Abrir no DCC",
+    "close": "Fechar. O agente continua",
+    "stop": "Parar o agente",
+    "allow": "Permitir",
+    "deny": "Recusar",
+    "wants": "Usar {{tool}}",
+    "subagent": "Subagente",
+    "files_one": "1 arquivo",
+    "files_other": "{{count}} arquivos",
+    "seeChanges": "Ver mudanças",
+    "earlier_one": "1 passo anterior",
+    "earlier_other": "{{count}} passos anteriores",
+    "placeholder": {
+      "working": "Acrescente algo enquanto ele trabalha",
+      "next": "Peça o próximo passo"
+    }
+  },
   "quickComposer": {
     "title": "Compositor rápido",
     "open": "Abrir",

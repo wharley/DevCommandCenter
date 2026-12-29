@@ -89,7 +89,7 @@ pub(super) fn model_chip(composer: &Composer, cx: &mut Context<Composer>) -> Opt
                             let id = composer.effort_label_id();
                             let effort = cx.t(&format!("composer.effort.{id}"));
                             // The quick bar sets it apart by its tone alone.
-                            if composer.quick {
+                            if composer.quick || composer.float {
                                 effort.to_string()
                             } else {
                                 format!("· {effort}")
@@ -216,6 +216,10 @@ pub(super) fn render(
     window: &mut Window,
     cx: &mut Context<Composer>,
 ) -> AnyElement {
+    composer.catch_up_settings();
+    if composer.float {
+        return super::float_surface::render(composer, cx);
+    }
     if composer.quick {
         return super::quick_surface::render(composer, cx);
     }

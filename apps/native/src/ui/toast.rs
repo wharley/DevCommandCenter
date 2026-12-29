@@ -395,6 +395,13 @@ impl Render for Toaster {
         let colors = palette(cx.theme().appearance == Appearance::Dark);
         let viewport = window.viewport_size();
         let start = self.toasts.len().saturating_sub(VISIBLE);
+        // Inside a floating conversation's card, over its composer.
+        let floating = crate::data::foreground::floating_task(window, cx).is_some();
+        let (right, bottom) = if floating {
+            (90.0, 180.0)
+        } else {
+            (OFFSET, if self.lifted { OFFSET + FOOT } else { OFFSET })
+        };
         let mut items = Vec::new();
         for toast in &self.toasts[start..] {
             items.push(self.toast(toast, &colors, cx));
@@ -403,8 +410,8 @@ impl Render for Toaster {
             anchored()
                 .position_mode(gpui::AnchoredPositionMode::Window)
                 .position(point(
-                    viewport.width - px(OFFSET),
-                    viewport.height - px(if self.lifted { OFFSET + FOOT } else { OFFSET }),
+                    viewport.width - px(right),
+                    viewport.height - px(bottom),
                 ))
                 .anchor(Anchor::BottomRight)
                 .child(

@@ -2,8 +2,9 @@
 //! is on (`float_window`), over any app without bringing the DCC forward (a
 //! non-activating panel that joins every Space). The desktop keeps the global key
 //! until the switch (screen 12): while this app listens on its stream, the
-//! key (and Settings' "Abrir") open this one. A launch that went, Esc and ✕
-//! close it; the draft stays in the composer.
+//! key (and Settings' "Abrir") open this one. Esc and ✕ close it (the draft
+//! stays in the composer); a launch that went leaves the task's conversation
+//! in its place (`float_chat`).
 
 use std::time::Duration;
 
@@ -92,6 +93,21 @@ pub fn show(cx: &mut App) {
         cx.subscribe(&quick, |_, event, cx| match event {
             QuickComposerEvent::Close => {
                 close(cx);
+            }
+            QuickComposerEvent::Launched(seed) => {
+                let seed = (**seed).clone();
+                let quick = cx.try_global::<OpenQuick>().and_then(|open| open.0);
+                // The window is busy in its own event: read where it is next.
+                cx.defer(move |cx| {
+                    let at = quick.and_then(|quick| {
+                        quick
+                            .update(cx, |_, window, _| super::float_window::anchor(window))
+                            .ok()
+                            .flatten()
+                    });
+                    super::float_chat::open(seed, at, cx);
+                    close(cx);
+                });
             }
             QuickComposerEvent::OpenTask {
                 workspace_id,

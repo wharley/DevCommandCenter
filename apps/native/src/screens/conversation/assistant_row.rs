@@ -144,7 +144,7 @@ pub(super) struct Recovery {
     pub turn_id: Option<String>,
 }
 
-fn recovery_for(data: &Conversation, message: &TimelineMessage) -> Option<Recovery> {
+pub(super) fn recovery_for(data: &Conversation, message: &TimelineMessage) -> Option<Recovery> {
     message
         .status
         .as_ref()
@@ -182,9 +182,11 @@ fn recovery_button(id: String, label: SharedString) -> Button {
         )
 }
 
-fn incomplete_notice(
+pub(super) fn incomplete_notice(
     message: &TimelineMessage,
     recovery: Option<Recovery>,
+    // In a floating window the buttons go under the text.
+    compact: bool,
     cx: &mut Context<ConversationView>,
 ) -> Option<AnyElement> {
     let status = message.status.as_ref()?;
@@ -316,7 +318,7 @@ fn incomplete_notice(
                     .flex()
                     .flex_col()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(px(if compact { 280.0 } else { 0.0 }))
                     .child(
                         div()
                             .text_size(px(12.0))
@@ -508,7 +510,7 @@ pub(super) fn assistant_row(
     }
     column.push(footer(view, data, message, cx));
     let recovery = recovery_for(data, message);
-    if let Some(notice) = incomplete_notice(message, recovery, cx) {
+    if let Some(notice) = incomplete_notice(message, recovery, false, cx) {
         column.push(notice);
     }
     div()

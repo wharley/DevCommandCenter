@@ -72,10 +72,10 @@ impl Composer {
     /// come in as images, in the order picked.
     pub(crate) fn open_appshots(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let source = super::appshots::Source::system();
-        let quick = self.quick;
+        let floating = self.quick || self.float;
         let dialog = cx.new(|cx| {
             let mut dialog = super::appshots::AppshotsDialog::new(source, window, cx);
-            dialog.dimmed = !quick;
+            dialog.dimmed = !floating;
             dialog
         });
         let events = cx.subscribe(&dialog, |composer, _, event, cx| {

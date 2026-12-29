@@ -7015,6 +7015,30 @@
       "shortcutUnavailable": "This shortcut could not be registered. Choose another combination."
     }
   },
+  "floatChat": {
+    "starting": "Starting",
+    "workingFor": "Working for {{time}}",
+    "needsYou": "Needs you",
+    "finishedIn": "Finished in {{time}}",
+    "finished": "Finished",
+    "stopped": "Stopped",
+    "open": "Open in DCC",
+    "close": "Close. The agent keeps going",
+    "stop": "Stop the agent",
+    "allow": "Allow",
+    "deny": "Deny",
+    "wants": "Use {{tool}}",
+    "subagent": "Subagent",
+    "files_one": "1 file",
+    "files_other": "{{count}} files",
+    "seeChanges": "See changes",
+    "earlier_one": "1 earlier step",
+    "earlier_other": "{{count}} earlier steps",
+    "placeholder": {
+      "working": "Add something while it works",
+      "next": "Ask for the next step"
+    }
+  },
   "quickComposer": {
     "title": "Quick composer",
     "open": "Open",

@@ -34,6 +34,7 @@ use crate::data::screen_only::ScreenOnly;
 use crate::data::tasks::Project;
 use crate::i18n::Translate;
 use crate::screens::composer::{Composer, ComposerEvent, ComposerSession, QuickTurn};
+use crate::screens::float_chat::Seed;
 
 pub use view::{HEIGHT, WIDTH};
 
@@ -42,8 +43,10 @@ pub use view::{HEIGHT, WIDTH};
 const DRAFT: &str = "quick-composer";
 
 pub enum QuickComposerEvent {
-    /// Esc, ✕, or a launch that went: the window goes.
+    /// Esc or ✕: the window goes.
     Close,
+    /// The task is on its way: its conversation takes the window's place.
+    Launched(Box<Seed>),
     /// "Abrir tarefa": the main window, on the launch's task.
     OpenTask {
         workspace_id: Option<String>,
@@ -384,6 +387,7 @@ impl QuickComposer {
         let (Some(api), Some(project)) = (self.api.clone(), self.project()) else {
             return;
         };
+        let shown = project.display_name.clone();
         let request = self.request(project, turn);
         self.error = None;
         self.set_busy(true, cx);
@@ -413,12 +417,13 @@ impl QuickComposer {
             let _ = this.update_in(cx, |quick, _, cx| {
                 quick.set_busy(false, cx);
                 let completed = done.phase == "completed";
+                let seed = Seed::of(&done, shown);
                 quick.launch = Some(done);
                 if completed {
                     quick
                         .composer
                         .update(cx, |composer, cx| composer.clear_quick(cx));
-                    cx.emit(QuickComposerEvent::Close);
+                    cx.emit(QuickComposerEvent::Launched(Box::new(seed)));
                 }
             });
         })

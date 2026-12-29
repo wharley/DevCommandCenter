@@ -20,6 +20,7 @@ mod controls;
 mod deps_chip;
 mod drafts;
 mod first_send;
+mod float_surface;
 mod handoff;
 mod images;
 mod issue_strip;
@@ -190,8 +191,12 @@ pub struct Composer {
     pub(crate) quick: bool,
     /// The quick composer's host says why nothing goes now.
     pub(crate) quick_held: bool,
+    /// In a floating conversation (`float_surface`): one narrow bar.
+    pub(crate) float: bool,
+    /// The other composers' choices this one has read (`catch_up_settings`).
+    settings_seen: u64,
     /// Drafts by conversation, also kept on disk.
-    drafts: HashMap<String, String>,
+    drafts: drafts::Drafts,
     /// Per conversation, the turn whose access level the chip took last.
     access_synced: HashMap<String, String>,
     pub(crate) busy: Option<Busy>,
@@ -301,7 +306,9 @@ impl Composer {
             session: ComposerSession::default(),
             quick: false,
             quick_held: false,
-            drafts: drafts::load(),
+            float: false,
+            settings_seen: 0,
+            drafts: drafts::Drafts::open(),
             access_synced: HashMap::new(),
             busy: None,
             endpoint: None,
@@ -362,6 +369,10 @@ impl Composer {
 
     /// Whether the toolbar is wider than `max` (unknown before the first frame).
     pub(crate) fn fits(&self, max: f32) -> bool {
+        // The floating bar has little else: only the approval loses its name.
+        if self.float {
+            return max != narrow::APPROVAL_LABEL;
+        }
         let width = self.width.get();
         width == 0.0 || width > max
     }
@@ -383,7 +394,6 @@ impl Composer {
                 .session
                 .draft_key()
                 .and_then(|id| self.drafts.get(&id))
-                .cloned()
                 .unwrap_or_default();
             let parts = prompt::parts_of(&draft);
             self.input
@@ -404,6 +414,23 @@ impl Composer {
         self.sync_local_branch(cx);
         self.sync_uploads(cx);
         cx.notify();
+    }
+
+    /// The draft another window left for this conversation, when the field
+    /// has nothing of its own.
+    pub fn adopt_draft(&mut self, cx: &mut Context<Self>) {
+        if !self.prompt(cx).trim().is_empty() {
+            return;
+        }
+        let draft = self
+            .session
+            .draft_key()
+            .and_then(|key| self.drafts.get(&key));
+        if let Some(draft) = draft {
+            let parts = prompt::parts_of(&draft);
+            self.input
+                .update(cx, |input, cx| input.set_parts(parts, cx));
+        }
     }
 
     pub fn set_history(
@@ -464,13 +491,8 @@ impl Composer {
             return;
         };
         let text = self.prompt(cx);
-        let changed = if text.trim().is_empty() {
-            self.drafts.remove(&session).is_some()
-        } else {
-            self.drafts.insert(session, text.clone()) != Some(text)
-        };
-        if changed {
-            drafts::save_later(self.drafts.clone(), cx);
+        if self.drafts.set(session, text) {
+            self.drafts.save_later(cx);
         }
         self.sync_uploads(cx);
         cx.notify();
@@ -697,9 +719,8 @@ impl Composer {
                 self.input
                     .update(cx, |input, cx| input.set_parts(parts, cx));
             }
-        } else if let std::collections::hash_map::Entry::Vacant(draft) = self.drafts.entry(key) {
-            draft.insert(sent.text);
-            drafts::save_later(self.drafts.clone(), cx);
+        } else if self.drafts.get(&key).is_none() && self.drafts.set(key, sent.text) {
+            self.drafts.save_later(cx);
         }
     }
 
@@ -711,9 +732,9 @@ impl Composer {
     fn clear_field(&mut self, cx: &mut Context<Self>) {
         self.input.update(cx, |input, cx| input.set_text("", cx));
         if let Some(session) = &self.session.draft_key()
-            && self.drafts.remove(session).is_some()
+            && self.drafts.take(session).is_some()
         {
-            drafts::save_later(self.drafts.clone(), cx);
+            self.drafts.save_later(cx);
         }
     }
 

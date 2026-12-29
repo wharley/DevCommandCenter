@@ -57,6 +57,15 @@ impl MarkdownStyle {
         }
     }
 
+    /// A floating conversation: 13.5px on 20px lines.
+    pub fn compact() -> Self {
+        Self {
+            size: 13.5,
+            paragraph_line: 20.0 / 13.5,
+            ..Self::reply()
+        }
+    }
+
     /// A pull request's description and comments (`text-[12px]`).
     pub fn card() -> Self {
         Self {

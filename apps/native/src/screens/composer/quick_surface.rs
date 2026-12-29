@@ -98,7 +98,11 @@ fn annotate(
 }
 
 /// An image as its thumbnail and name; a click opens it.
-fn attachments(composer: &Composer, cx: &mut Context<Composer>) -> Option<AnyElement> {
+pub(super) fn attachments(
+    composer: &Composer,
+    inset: f32,
+    cx: &mut Context<Composer>,
+) -> Option<AnyElement> {
     let images = images::images(composer, cx);
     if images.is_empty() {
         return None;
@@ -110,7 +114,7 @@ fn attachments(composer: &Composer, cx: &mut Context<Composer>) -> Option<AnyEle
             .flex()
             .flex_wrap()
             .gap(px(8.0))
-            .px(px(20.0))
+            .px(px(inset))
             .py(px(4.0))
             .children(images.into_iter().map(|(offset, stored, path)| {
                 let name = path
@@ -173,7 +177,7 @@ fn attachments(composer: &Composer, cx: &mut Context<Composer>) -> Option<AnyEle
 
 /// "Ativar acesso completo?" in the window itself: a dialog would dim the
 /// app behind it.
-fn full_access(composer: &Composer, cx: &mut Context<Composer>) -> Option<AnyElement> {
+pub(super) fn full_access(composer: &Composer, cx: &mut Context<Composer>) -> Option<AnyElement> {
     if !composer.confirm_full_access {
         return None;
     }
@@ -238,7 +242,7 @@ fn full_access(composer: &Composer, cx: &mut Context<Composer>) -> Option<AnyEle
     )
 }
 
-fn send_button(composer: &Composer, cx: &mut Context<Composer>) -> AnyElement {
+pub(super) fn send_button(composer: &Composer, cx: &mut Context<Composer>) -> AnyElement {
     let colors = cx.theme().colors.clone();
     let going = composer.going_as(Busy::Sending);
     let ready = composer.can_send(cx);
@@ -329,7 +333,7 @@ pub(super) fn render(composer: &mut Composer, cx: &mut Context<Composer>) -> Any
         .children(uploads_view::strip(composer, 0.0, cx).map(inset))
         .children(voice_view::download_strip(composer, cx).map(inset))
         .child(text)
-        .children(attachments(composer, cx))
+        .children(attachments(composer, 20.0, cx))
         .children(
             uploads_view::waiting_note(composer, cx).map(|note| div().px(px(20.0)).child(note)),
         )

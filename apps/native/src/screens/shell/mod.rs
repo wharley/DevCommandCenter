@@ -355,6 +355,10 @@ impl Shell {
         let links = cx.entity().downgrade();
         cx.set_global(crate::markdown::LinkHandler(std::rc::Rc::new(
             move |target, window, cx| {
+                // A page opens in the browser from any window.
+                if !target.starts_with("http") && crate::app::float_chat::leave(window, cx) {
+                    return;
+                }
                 let _ = links.update(cx, |shell, cx| shell.open_link(target, window, cx));
             },
         )));
@@ -362,6 +366,10 @@ impl Shell {
         let terminal_runner = cx.entity().downgrade();
         cx.set_global(crate::markdown::CommandRunner(std::rc::Rc::new(
             move |command, window, cx| {
+                // The dock is on the main window's task, not the floating one's.
+                if crate::app::float_chat::leave(window, cx) {
+                    return;
+                }
                 let _ = terminal_runner.update(cx, |shell, cx| {
                     shell
                         .terminal
@@ -373,6 +381,9 @@ impl Shell {
         let diagrams = stage.downgrade();
         cx.set_global(crate::markdown::mermaid::DiagramOpener(std::rc::Rc::new(
             move |source, window, cx| {
+                if crate::app::float_chat::leave(window, cx) {
+                    return;
+                }
                 let _ = diagrams.update(cx, |stage, cx| stage.open_diagram(source, window, cx));
             },
         )));
@@ -380,6 +391,9 @@ impl Shell {
         let pages = stage.downgrade();
         cx.set_global(crate::markdown::html_preview::HtmlOpener(std::rc::Rc::new(
             move |source, window, cx| {
+                if crate::app::float_chat::leave(window, cx) {
+                    return;
+                }
                 let _ = pages.update(cx, |stage, cx| stage.open_html_block(source, window, cx));
             },
         )));
@@ -688,6 +702,9 @@ impl Shell {
             // A machine task's address opens in the machine's own browser.
             crate::screens::conversation::ConversationEvent::OpenBrowserAt(url) => {
                 self.open_browser(Some(url.clone()), window, cx)
+            }
+            crate::screens::conversation::ConversationEvent::SeeChanges => {
+                self.set_code_column(true, Some(CodeColumnTab::Changes), cx)
             }
             // `openPreferredTerminal`: the worktree, else the project.
             crate::screens::conversation::ConversationEvent::OpenTerminal => {

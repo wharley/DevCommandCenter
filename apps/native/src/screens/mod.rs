@@ -17,6 +17,7 @@ pub mod diff_view;
 pub mod feedback;
 pub mod file_preview;
 pub mod file_view;
+pub mod float_chat;
 pub mod help;
 pub mod issue_hub;
 pub mod menu_bar;

@@ -33,7 +33,7 @@ impl ConversationView {
 
     /// When the running turn started: its assistant row's start, else the
     /// prompt that began it.
-    fn running_since(&self) -> Option<i64> {
+    pub(super) fn running_since(&self) -> Option<i64> {
         let data = self.data.as_ref()?;
         let last = data.rows.last()?;
         last.turn_started_at

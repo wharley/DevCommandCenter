@@ -13,6 +13,7 @@ mod copy_popup;
 pub mod delivery_rail;
 pub mod dialog;
 mod feedback;
+mod floating_shadow;
 pub(crate) mod find_strip;
 pub(crate) mod origin_strip;
 mod icon;
@@ -44,6 +45,7 @@ pub use branch_context::branch_context;
 pub use button::{Button, Size as ButtonSize, Variant as ButtonVariant};
 pub use copy_popup::{SelectionItem, copy_popup, selection_bar, selection_popup};
 pub use dialog::{Dialog, dialog_footer, dialog_footer_split, dialog_header, inner_radius};
+pub use floating_shadow::floating_shadow;
 pub use feedback::{
     Checkbox, LOOP_FRAME, Spinner, ThinkingIndicator, animated, looping, spinner,
     thinking_indicator,

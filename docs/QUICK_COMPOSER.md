@@ -23,10 +23,24 @@ There is one draft: changing the project or the computer keeps the text. Escape
 closes the open panel first and then the window, and the close button and the
 global shortcut hide the window; none of them discards the draft.
 
-Sending creates a new task, starts its session on the chosen computer, and hides
-the window after the first turn is accepted. Attachments going to a machine
-are uploaded before the launch starts. If the machine does not answer, the window
-says so and keeps the text.
+Sending creates a new task and starts its session on the chosen computer.
+Attachments going to a machine are uploaded before the launch starts. If the
+machine does not answer, the window says so and keeps the text.
+
+## The floating conversation
+
+Once the first turn is accepted, the task's conversation takes the window's
+place, still over the other apps. It shows how the turn is going, each step on a
+line, and the agent's words; a permission is answered right in the thread
+(Command + Return allows it while nothing is being written) and a finished turn
+says what it changed. Its composer sends the next message, queues one while the
+agent works, or stops it. **Open in DCC** and **See changes** move the task to the
+main window with what was being written; a link to a file, or a command to run,
+does the same. Closing the window or pressing Escape never stops the agent.
+
+Each task has one floating window, and several can be open at once.
+
+## While DCC is closed
 
 DCC must remain running. On macOS, closing the main window hides it while the
 [menu bar companion](MENU_BAR.md) remains available. **Quit DCC** / Command + Q
@@ -56,12 +70,17 @@ The window is a transparent GPUI popup (a non-activating `NSPanel` that joins
 Spaces) with the card and its shadow inside; it grows downward while a menu is
 open and keeps its top edge. It reuses DCC's own composer, task services, and
 model picker. A launch on a machine goes through that machine's paired connection;
-the launch journal stays on this Mac.
+the launch journal stays on this Mac. The floating conversation is another such
+window around the app's own conversation view, drawn compact
+(`screens/conversation/float`); every composer shares one set of drafts and
+choices.
 
 ## Validation
 
 - `cargo test --lib quick_` in `apps/native` covers local and machine launches,
   cloning, interrupted launches, choosing by keyboard, and keeping the text.
+- `cargo test --lib float` covers the floating conversation: its state, answering
+  a permission, and handing over to the main window.
 - `cargo test -p dcc-server --lib quick_composer_journal` covers journal
   persistence, revision and phase checks, and the default shortcut.
 - Release validation should also check the physical shortcut from another app,

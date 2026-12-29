@@ -5,6 +5,25 @@
 
 use gpui::{App, Window};
 
+/// See-through room under the card (its shadow): it may leave the screen.
+#[cfg(target_os = "macos")]
+const UNDER: f64 = 60.0;
+/// How far a window steps from another already there.
+#[cfg(target_os = "macos")]
+const STEP: f64 = 28.0;
+
+/// Where a floating window is: its top edge and its middle, and the part of
+/// its screen the menu bar and the Dock leave.
+#[derive(Clone, Copy, Debug)]
+pub struct Anchor {
+    #[cfg(target_os = "macos")]
+    middle: f64,
+    #[cfg(target_os = "macos")]
+    top: f64,
+    #[cfg(target_os = "macos")]
+    screen: objc2_foundation::NSRect,
+}
+
 /// How far down the screen the card's top is.
 #[cfg(target_os = "macos")]
 const DOWN: f64 = 0.2;
@@ -74,6 +93,37 @@ mod mac {
         set(panel, x, top, width, height);
     }
 
+    pub fn anchor(panel: &AnyObject) -> Option<super::Anchor> {
+        // SAFETY: plain NSWindow and NSScreen reads on the main thread.
+        unsafe {
+            let frame: NSRect = msg_send![panel, frame];
+            let screen: *mut AnyObject = msg_send![panel, screen];
+            if screen.is_null() {
+                return None;
+            }
+            Some(super::Anchor {
+                middle: frame.origin.x + frame.size.width / 2.0,
+                top: frame.origin.y + frame.size.height,
+                screen: msg_send![screen, visibleFrame],
+            })
+        }
+    }
+
+    /// Under the same top edge, around the same middle, `step` windows
+    /// aside, and whole on the screen.
+    pub fn place_at(panel: &AnyObject, at: super::Anchor, width: f64, height: f64, step: usize) {
+        let aside = step as f64 * super::STEP;
+        let (left, right) = (
+            at.screen.origin.x,
+            at.screen.origin.x + at.screen.size.width,
+        );
+        let x = (at.middle - width / 2.0 + aside)
+            .min(right - width)
+            .max(left);
+        let lowest = at.screen.origin.y + height - super::UNDER;
+        set(panel, x, (at.top - aside).max(lowest), width, height);
+    }
+
     pub fn fit(panel: &AnyObject, width: f64, height: f64) {
         // SAFETY: a plain NSWindow read on the main thread.
         let frame: NSRect = unsafe { msg_send![panel, frame] };
@@ -106,6 +156,39 @@ pub fn open_at_pointer(window: &Window, width: f32, height: f32, cx: &App) {
     }
     #[cfg(not(target_os = "macos"))]
     let _ = (window, width, height, cx);
+}
+
+/// Where this window is, for another to take its place.
+pub fn anchor(window: &Window) -> Option<Anchor> {
+    #[cfg(target_os = "macos")]
+    return mac::panel(window).and_then(|panel| mac::anchor(&panel));
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = window;
+        None
+    }
+}
+
+/// Just opened in another's place, `step` windows aside; with none, as
+/// [`open_at_pointer`].
+pub fn open_at(
+    window: &Window,
+    at: Option<Anchor>,
+    width: f32,
+    height: f32,
+    step: usize,
+    cx: &App,
+) {
+    #[cfg(target_os = "macos")]
+    if let (Some(at), Some(panel)) = (at, mac::panel(window)) {
+        mac::prepare(&panel);
+        later(cx, move || {
+            mac::place_at(&panel, at, width.into(), height.into(), step)
+        });
+        return;
+    }
+    let _ = (at, step);
+    open_at_pointer(window, width, height, cx);
 }
 
 /// As tall (and wide) as its content is now.

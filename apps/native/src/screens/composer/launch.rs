@@ -6,7 +6,7 @@
 use gpui::{Context, SharedString};
 
 use super::uploads::After;
-use super::{Busy, Composer, ComposerEvent, Sent, drafts, report};
+use super::{Busy, Composer, ComposerEvent, Sent, report};
 use crate::data::desktop_api::ApiError;
 use crate::i18n::Translate;
 use crate::ui::Toaster;
@@ -99,9 +99,9 @@ impl Composer {
 
     /// The draft of a conversation that is not the one on screen.
     fn take_draft(&mut self, key: Option<String>, cx: &mut Context<Self>) -> Sent {
-        let text = key.as_ref().and_then(|key| self.drafts.remove(key));
+        let text = key.as_ref().and_then(|key| self.drafts.take(key));
         if text.is_some() {
-            drafts::save_later(self.drafts.clone(), cx);
+            self.drafts.save_later(cx);
         }
         Sent {
             key,

@@ -3,7 +3,7 @@
 //! composer's choices (`data::composer_settings`), resolved like the
 //! desktop's composer does.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use dcc_core::domain::provider::{
@@ -27,7 +27,24 @@ pub(crate) fn load_settings() -> ComposerSettings {
     ComposerSettings::load(&prefs::native_file(SETTINGS_FILE))
 }
 
+/// The choices as the last composer that changed one saved them, counted:
+/// the main window's, the quick one and a floating conversation's share them.
+fn latest() -> MutexGuard<'static, (u64, ComposerSettings)> {
+    static LATEST: LazyLock<Mutex<(u64, ComposerSettings)>> = LazyLock::new(Default::default);
+    LATEST.lock().unwrap_or_else(|broken| broken.into_inner())
+}
+
 impl Composer {
+    /// Takes what another composer saved since, so saving here never puts
+    /// an older choice back.
+    pub(super) fn catch_up_settings(&mut self) {
+        let latest = latest();
+        if latest.0 > self.settings_seen {
+            self.settings = latest.1.clone();
+            self.settings_seen = latest.0;
+        }
+    }
+
     pub(super) fn task(&self) -> &str {
         self.session.task_id.as_deref().unwrap_or_default()
     }
@@ -215,6 +232,12 @@ impl Composer {
             "quickComposer.placeholder"
         } else if plan {
             "composer.placeholder.plan"
+        } else if self.float {
+            if self.session.running {
+                "floatChat.placeholder.working"
+            } else {
+                "floatChat.placeholder.next"
+            }
         } else if crate::data::agent_conversation::is_agent_home(self.session.project_id.as_deref())
         {
             "composer.placeholder.agent"
@@ -262,10 +285,15 @@ impl Composer {
         self.refresh_catalog(cx);
     }
 
-    pub(super) fn save_settings(&self) {
+    pub(super) fn save_settings(&mut self) {
         if cfg!(test) {
             return;
         }
+        let mut latest = latest();
+        latest.0 += 1;
+        latest.1 = self.settings.clone();
+        self.settings_seen = latest.0;
+        drop(latest);
         if let Err(error) = self.settings.save(&prefs::native_file(SETTINGS_FILE)) {
             eprintln!("[dcc-native] could not save the composer settings: {error}");
         }

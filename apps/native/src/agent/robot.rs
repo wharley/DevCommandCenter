@@ -206,6 +206,7 @@ pub struct AgentMascot {
     key: RobotKey,
     state: RobotState,
     moving: bool,
+    bare: bool,
 }
 
 impl AgentMascot {
@@ -214,7 +215,14 @@ impl AgentMascot {
             key: robot_key(provider, model),
             state,
             moving: false,
+            bare: false,
         }
+    }
+
+    /// The floating conversation's: a 30px tile with no line around it.
+    pub fn bare(mut self) -> Self {
+        self.bare = true;
+        self
     }
 
     /// The second frame of the beat (the owner flips it every 450ms).
@@ -233,16 +241,22 @@ impl RenderOnce for AgentMascot {
             .flex_shrink_0()
             .items_center()
             .justify_center()
-            .size(px(24.0))
-            .rounded(cx.theme().radius.md)
-            .border_1()
-            .border_color(border)
+            .map(|tile| {
+                if self.bare {
+                    tile.size(px(30.0)).rounded(px(7.0))
+                } else {
+                    tile.size(px(24.0))
+                        .rounded(cx.theme().radius.md)
+                        .border_1()
+                        .border_color(border)
+                }
+            })
             .bg(background)
             .child(sprite(
                 robot_frame(self.key, self.state, self.moving),
                 color,
                 appearance,
-                20.0,
+                if self.bare { 21.0 } else { 20.0 },
             ))
     }
 }

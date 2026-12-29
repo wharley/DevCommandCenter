@@ -3,8 +3,8 @@
 //! bar and the three keys worth knowing. It is as tall as what it holds.
 
 use gpui::{
-    AnyElement, BoxShadow, Context, FontWeight, IntoElement, KeyDownEvent, MouseButton, Render,
-    SharedString, Window, canvas, div, point, prelude::*, px,
+    AnyElement, Context, FontWeight, IntoElement, KeyDownEvent, MouseButton, Render, SharedString,
+    Window, canvas, div, prelude::*, px,
 };
 
 use super::QuickComposer;
@@ -13,7 +13,7 @@ use crate::data::quick_composer::LOCAL;
 use crate::i18n::Translate;
 use crate::project::ProjectGlyph;
 use crate::screens::shell::quick_open::OpenQuickOpen;
-use crate::theme::{ActiveTheme, Appearance};
+use crate::theme::ActiveTheme;
 use crate::ui::{Button, ButtonSize, ButtonVariant, Icon, Menu, MenuEntry, MenuItem};
 
 const CARD: f32 = 660.0;
@@ -27,30 +27,6 @@ const MENU: f32 = 480.0;
 pub const WIDTH: f32 = CARD + 2.0 * SIDE;
 /// Before the content is measured.
 pub const HEIGHT: f32 = TOP + 184.0 + BOTTOM;
-
-/// `box-shadow: 0 0 0 .5px, 0 18px 50px` of the mockup.
-fn shadow(appearance: Appearance) -> Vec<BoxShadow> {
-    let (ring, drop) = match appearance {
-        Appearance::Light => (gpui::black().opacity(0.16), 0.24),
-        Appearance::Dark => (gpui::white().opacity(0.16), 0.6),
-    };
-    vec![
-        BoxShadow {
-            color: gpui::black().opacity(drop),
-            offset: point(px(0.0), px(18.0)),
-            blur_radius: px(50.0),
-            spread_radius: px(0.0),
-            inset: false,
-        },
-        BoxShadow {
-            color: ring,
-            offset: point(px(0.0), px(0.0)),
-            blur_radius: px(0.0),
-            spread_radius: px(0.5),
-            inset: false,
-        },
-    ]
-}
 
 /// A key as the mockup draws it, in the system's own font: Geist has no ⏎.
 fn key_cap(key: &'static str, cx: &gpui::App) -> AnyElement {
@@ -342,7 +318,7 @@ impl Render for QuickComposer {
             .rounded(px(18.0))
             .bg(colors.background)
             .text_color(colors.foreground)
-            .shadow(shadow(appearance))
+            .shadow(crate::ui::floating_shadow(appearance))
             .child(self.measure(cx))
             .child(self.destination_line(cx))
             .children(notice)

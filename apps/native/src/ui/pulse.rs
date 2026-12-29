@@ -121,7 +121,7 @@ impl Global for Clock {}
 /// is drawn. False, leasing nothing, under reduced motion or with DCC in the
 /// back: draw the loop's resting frame then.
 pub fn request(rate: Rate, window: &Window, cx: &mut App) -> bool {
-    if cx.reduce_motion() || !crate::data::foreground::is_foreground(cx) {
+    if cx.reduce_motion() || !crate::data::foreground::is_watched(window, cx) {
         return false;
     }
     let view = window.current_view();

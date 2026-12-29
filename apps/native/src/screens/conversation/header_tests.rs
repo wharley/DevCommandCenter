@@ -91,6 +91,7 @@ pub(super) fn open<'a>(
                 ConversationEvent::OpenAgentRoom { .. } => "agent-room",
                 ConversationEvent::OpenIssue(_) => "issue",
                 ConversationEvent::ShowProblems { .. } => "problems",
+                ConversationEvent::SeeChanges => "changes",
             });
         })
         .detach();

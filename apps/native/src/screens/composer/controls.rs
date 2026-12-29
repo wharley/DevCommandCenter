@@ -65,13 +65,15 @@ pub(super) fn approval_menu(composer: &Composer, cx: &mut Context<Composer>) -> 
                 .text_color(colors.muted_foreground.opacity(0.55))
                 .when(disabled, |label| label.opacity(0.45))
                 .child(Icon::new("shield").size(13.0).stroke(1.8))
-                .child(
-                    div()
-                        .text_size(px(12.0))
-                        .line_height(px(16.0))
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(cx.t("composer.approval.managed")),
-                ),
+                .when(composer.fits(super::narrow::APPROVAL_LABEL), |label| {
+                    label.child(
+                        div()
+                            .text_size(px(12.0))
+                            .line_height(px(16.0))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(cx.t("composer.approval.managed")),
+                    )
+                }),
             cx.t_with(
                 "composer.approval.managedHint",
                 &Args::default().with("provider", provider),

@@ -17,7 +17,7 @@ use crate::theme::{ActiveTheme, Theme};
 use crate::ui::Icon;
 
 /// `fileMentionMarkdown`: a mention reads as `@name`, linked to its path.
-fn mention_markdown(path: &str) -> String {
+pub(super) fn mention_markdown(path: &str) -> String {
     let name: String = basename(path)
         .chars()
         .flat_map(|c| match c {

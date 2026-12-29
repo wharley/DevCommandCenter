@@ -9,7 +9,7 @@ use super::{Composer, ComposerEvent, slash};
 impl Composer {
     /// `/btw` needs a conversation to ask about.
     pub(crate) fn side_questions_offered(&self) -> bool {
-        !self.quick && self.session.session_id.is_some()
+        !self.quick && !self.float && self.session.session_id.is_some()
     }
 
     /// Sends `/btw …` to the side panel; false when the field holds no
