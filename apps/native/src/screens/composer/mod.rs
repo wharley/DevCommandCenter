@@ -44,6 +44,8 @@ mod side_question;
 mod slash;
 pub(crate) use settings::load_settings;
 #[cfg(test)]
+mod draft_windows_tests;
+#[cfg(test)]
 mod list_tests;
 #[cfg(test)]
 mod slash_tests;
@@ -258,6 +260,10 @@ pub struct Composer {
     /// The field's files on their way to the task's machine.
     pub(crate) uploads: uploads::Uploads,
     _input_events: Subscription,
+    _drafts: Subscription,
+    /// What the field shows of a draft written in another window: showing it
+    /// is no writing, so it never goes back over the words being typed.
+    followed: Option<String>,
     _input_changes: Subscription,
 }
 
@@ -346,6 +352,8 @@ impl Composer {
             voice: Default::default(),
             uploads: Default::default(),
             _input_events: input_events,
+            _drafts: cx.observe_global::<drafts::Changed>(Self::follow_draft),
+            followed: None,
             _input_changes: input_changes,
         }
     }
@@ -414,6 +422,22 @@ impl Composer {
         self.sync_local_branch(cx);
         self.sync_uploads(cx);
         cx.notify();
+    }
+
+    /// The same conversation was written on in another window, or sent.
+    fn follow_draft(&mut self, cx: &mut Context<Self>) {
+        let Some(key) = self.session.draft_key() else {
+            return;
+        };
+        let draft = self.drafts.get(&key).unwrap_or_default();
+        let shown = self.prompt(cx);
+        if draft == shown || (draft.is_empty() && shown.trim().is_empty()) {
+            return;
+        }
+        let parts = prompt::parts_of(&draft);
+        self.input
+            .update(cx, |input, cx| input.set_parts(parts, cx));
+        self.followed = Some(self.prompt(cx));
     }
 
     /// The draft another window left for this conversation, when the field
@@ -491,7 +515,8 @@ impl Composer {
             return;
         };
         let text = self.prompt(cx);
-        if self.drafts.set(session, text) {
+        let followed = self.followed.take().is_some_and(|shown| shown == text);
+        if !followed && self.drafts.set(session, text) {
             self.drafts.save_later(cx);
         }
         self.sync_uploads(cx);

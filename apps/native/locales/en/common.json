@@ -1282,6 +1282,8 @@
       "newTask": "New task in this project"
     },
     "workspaceActions": "Task actions",
+    "floatTask": "Open in floating window",
+    "completeTask": "Complete",
     "pinWorkspace": "Pin task",
     "unpinWorkspace": "Unpin task",
     "pinnedWorkspace": "Pinned task",

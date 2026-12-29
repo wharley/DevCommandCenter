@@ -40,6 +40,11 @@ does the same. Closing the window or pressing Escape never stops the agent.
 
 Each task has one floating window, and several can be open at once.
 
+A task already in the list floats too: right-click it, or open its ⋯ menu, and
+choose **Open in floating window**. The main window stays where it is; when both
+show the same conversation, what is being written appears in both. Completing the
+task or putting it on hold closes its window.
+
 ## While DCC is closed
 
 DCC must remain running. On macOS, closing the main window hides it while the

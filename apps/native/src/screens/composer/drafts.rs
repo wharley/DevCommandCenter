@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
-use gpui::App;
+use gpui::{App, Global};
 
 use crate::prefs;
 
@@ -17,6 +17,12 @@ const FILE: &str = "composer-drafts.json";
 const SAVE_DELAY: Duration = Duration::from_millis(400);
 
 static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// Set as a draft changes: a conversation open in two windows shows the
+/// same unsent words in both.
+pub struct Changed;
+
+impl Global for Changed {}
 
 #[derive(Clone, Default)]
 pub struct Drafts(Arc<Mutex<HashMap<String, String>>>);
@@ -53,8 +59,10 @@ impl Drafts {
         self.lock().remove(key)
     }
 
-    /// Saves once typing pauses; a newer save replaces a pending one.
+    /// Tells the other composers and saves once typing pauses; a newer save
+    /// replaces a pending one.
     pub fn save_later(&self, cx: &mut App) {
+        cx.set_global(Changed);
         let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
         let executor = cx.background_executor().clone();
         let drafts = self.clone();

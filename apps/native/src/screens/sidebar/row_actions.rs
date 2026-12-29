@@ -1,5 +1,5 @@
 //! The buttons a row shows on hover (`group/actions` in
-//! `workspace-rail-row.tsx`): the ⋯ menu (pin, snooze, pass to an agent,
+//! `workspace-rail-row.tsx`): the ⋯ menu (pin, float, snooze, pass to an agent,
 //! rename), then complete and put on hold, or restore for tasks out of the
 //! list.
 
@@ -57,25 +57,11 @@ fn menu_entries(
     let entity = cx.entity().downgrade();
     let id = task.id.clone();
     let selectable = task.status.is_selectable();
-    let pinned = task.pinned_at.is_some();
     let snoozed = is_snoozed(task, sidebar.state.now_ms);
     let mut entries = Vec::new();
     if selectable {
-        let (pin_entity, pin_id) = (entity.clone(), id.clone());
-        let (icon, label) = if pinned {
-            ("pin-off", "sidebar.unpinWorkspace")
-        } else {
-            ("pin", "sidebar.pinWorkspace")
-        };
-        entries.push(
-            MenuItem::new(cx.t(label), move |window, cx| {
-                let _ = pin_entity.update(cx, |sidebar, cx| {
-                    sidebar.set_pinned(&pin_id, !pinned, window, cx)
-                });
-            })
-            .icon(Icon::new(icon).stroke(1.9))
-            .into(),
-        );
+        entries.push(super::task_menu::pin(&entity, task, cx));
+        entries.push(super::task_menu::float(&entity, task, cx));
         if snoozed {
             let (entity, id) = (entity.clone(), id.clone());
             entries.push(

@@ -1,27 +1,38 @@
 //! `SidebarProjectMenu`: the rail has no project headers, so a right click
-//! on a task row opens what a project's menu offers.
+//! on a task row opens what the task offers (`task_menu`) and, under it, what
+//! a project's menu does.
 
 use gpui::{AnyElement, Context, SharedString, prelude::*};
 
-use super::{Sidebar, SidebarEvent};
-use crate::data::tasks::Project;
+use super::{Sidebar, SidebarEvent, task_menu};
+use crate::data::tasks::{Project, TaskSummary};
 use crate::i18n::Translate;
 use crate::ui::{Icon, ItemStyle, Menu, MenuEntry, MenuItem};
 
 pub fn wrap(
-    task_id: &str,
+    task: &TaskSummary,
+    busy: bool,
     project: Option<&Project>,
     row: AnyElement,
     cx: &mut Context<Sidebar>,
 ) -> AnyElement {
-    let Some(project) = project.cloned() else {
+    let project = project.cloned();
+    if project.is_none() && !task.status.is_selectable() {
         return row;
-    };
+    }
+    let task = task.clone();
     let entity = cx.entity().downgrade();
     Menu::context(
-        SharedString::from(format!("project-menu-{task_id}")),
+        SharedString::from(format!("project-menu-{}", task.id)),
         row,
         move |_, cx| {
+            let mut entries = task_menu::entries(&entity, &task, busy, cx);
+            let Some(project) = project.clone() else {
+                return entries;
+            };
+            if !entries.is_empty() {
+                entries.push(MenuEntry::Separator);
+            }
             let event = |project: &Project, branch: bool| {
                 let (project_id, root_path, base_branch, label) = (
                     project.project_id.clone(),
@@ -53,7 +64,7 @@ pub fn wrap(
                 entity.clone(),
             );
             let (edit_id, remove) = (project.id.clone(), project.clone());
-            vec![
+            entries.extend([
                 MenuEntry::Label(SharedString::from(project.display_name.clone())),
                 MenuItem::new(cx.t("sidebar.projectMenu.newTask"), move |_, cx| {
                     let event = new_task.clone();
@@ -83,7 +94,8 @@ pub fn wrap(
                 .icon(Icon::new("trash-2"))
                 .destructive()
                 .into(),
-            ]
+            ]);
+            entries
         },
     )
     .min_width(192.0)

@@ -1282,6 +1282,8 @@
       "newTask": "Nova tarefa neste projeto"
     },
     "workspaceActions": "Ações da tarefa",
+    "floatTask": "Abrir em janela flutuante",
+    "completeTask": "Concluir",
     "pinWorkspace": "Fixar tarefa",
     "unpinWorkspace": "Desafixar tarefa",
     "pinnedWorkspace": "Tarefa fixada",

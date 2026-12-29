@@ -386,6 +386,18 @@ impl SidebarState {
     /// it sits in, like the desktop's auto-expand.
     pub fn select(&mut self, task_id: &str) {
         self.selected_task_id = Some(task_id.to_string());
+        self.saw(task_id);
+        let split = rail::split(&self.data.tasks, self.now_ms);
+        if split.waiting.iter().any(|task| task.id == task_id) {
+            self.waiting_open = true;
+        }
+        if split.completed.iter().any(|task| task.id == task_id) {
+            self.completed_open = true;
+        }
+    }
+
+    /// The task's latest result is on screen, here or in its floating window.
+    pub fn saw(&mut self, task_id: &str) {
         if let Some(activity) = self.data.activities.get(task_id)
             && matches!(
                 activity.activity.state,
@@ -395,13 +407,6 @@ impl SidebarState {
             && let Some(completed_at) = activity.activity.completed_at.clone()
         {
             self.seen.mark_seen(task_id, &completed_at);
-        }
-        let split = rail::split(&self.data.tasks, self.now_ms);
-        if split.waiting.iter().any(|task| task.id == task_id) {
-            self.waiting_open = true;
-        }
-        if split.completed.iter().any(|task| task.id == task_id) {
-            self.completed_open = true;
         }
     }
 

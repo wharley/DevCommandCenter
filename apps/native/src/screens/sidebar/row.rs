@@ -329,7 +329,7 @@ pub fn render(
         .pr(px(4.0))
         .child(card)
         .into_any_element();
-    super::project_menu::wrap(task_id, project.as_ref(), element, cx)
+    super::project_menu::wrap(task, pending, project.as_ref(), element, cx)
 }
 
 /// The hover card (`WorkspaceIdentityCard`), built when it opens.

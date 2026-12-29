@@ -45,6 +45,13 @@ pub fn floating_task(window: &Window, cx: &App) -> Option<String> {
         .cloned()
 }
 
+/// Every task floating now.
+pub fn floating_tasks(cx: &App) -> Vec<String> {
+    cx.try_global::<Floating>()
+        .map(|floating| floating.0.values().cloned().collect())
+        .unwrap_or_default()
+}
+
 /// Whether someone may be looking at `window` move: the DCC is in front, or
 /// the window floats over the app that is.
 pub fn is_watched(window: &Window, cx: &App) -> bool {
