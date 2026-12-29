@@ -18,6 +18,7 @@ mod agent_watches;
 mod agent_replies;
 mod agent_tools_refresh;
 mod claude_turn_usage;
+mod pr_review_records;
 mod pr_review_requests;
 mod side_questions;
 pub use agent_changes::ProposedChange;

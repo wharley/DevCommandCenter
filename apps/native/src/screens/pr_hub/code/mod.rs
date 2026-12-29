@@ -79,6 +79,8 @@ pub(crate) struct CodeReview {
     pub agent_error: Option<String>,
     /// How many drafts the finished review left, until "Ok".
     pub agent_result: Option<usize>,
+    /// That review is the last one, given again: nothing changed since.
+    pub agent_reused: bool,
     /// The reviewer's verdict on the review it wrote, shown by the event.
     pub verdict: Option<crate::data::pr_review_verdict::Verdict>,
     /// The finished review already applied on this visit.
@@ -183,6 +185,7 @@ impl CodeReview {
             agent_pending: None,
             agent_error: None,
             agent_result: None,
+            agent_reused: false,
             verdict: None,
             applied: None,
             preview: false,

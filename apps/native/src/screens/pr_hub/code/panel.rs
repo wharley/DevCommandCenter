@@ -212,7 +212,12 @@ impl PrHub {
         }
         let drafts = self.review.agent_result?;
         let emerald = tw::EMERALD_500.hsla();
-        let text = if drafts > 0 {
+        let text = if self.review.agent_reused {
+            cx.t_with(
+                "pullRequests.code.agentNothingChanged",
+                &Args::default().with("agent", name.clone()),
+            )
+        } else if drafts > 0 {
             cx.t_with(
                 "pullRequests.code.agentDrafted",
                 &Args::count(drafts as i64).with("agent", name.clone()),

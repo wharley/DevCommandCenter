@@ -30,11 +30,47 @@ const ABANDONED: Duration = Duration::from_secs(24 * 60 * 60);
 #[derive(Debug)]
 pub struct ReviewFolder {
     path: PathBuf,
+    head: String,
+    change: String,
+    patches: Vec<(String, String)>,
 }
 
 impl ReviewFolder {
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// The commit under review.
+    pub fn head(&self) -> &str {
+        &self.head
+    }
+
+    /// The same for as long as the pull request changes the same lines,
+    /// wherever a merge of the base moved them.
+    pub fn change(&self) -> &str {
+        &self.change
+    }
+
+    /// Every changed file with something to read, and its patch.
+    pub fn patches(&self) -> &[(String, String)] {
+        &self.patches
+    }
+
+    /// What changed from `commit` to the one under review, the base's
+    /// changes that came in between too; `None` when that commit is gone.
+    pub fn since(&self, commit: &str) -> Option<Vec<(String, String)>> {
+        if commit.len() < 40 || !commit.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return None;
+        }
+        let code = self.path.join(CODE_DIR).to_string_lossy().to_string();
+        let text = diff(&code, commit, &self.head).ok()?;
+        // A file only renamed or binary counts too, by its header.
+        Some(
+            split_patches(&text)
+                .into_iter()
+                .filter_map(|patch| Some((changed_path(patch)?, patch.to_string())))
+                .collect(),
+        )
     }
 }
 
@@ -75,14 +111,17 @@ fn prepare_in(
     validate_branch_for_fetch(root, &pull.base_branch)?;
     drop_abandoned(folders);
     let id = uuid::Uuid::new_v4().simple().to_string();
-    let folder = ReviewFolder {
+    let mut folder = ReviewFolder {
         path: folders.join(&id),
+        head: String::new(),
+        change: String::new(),
+        patches: Vec::new(),
     };
     std::fs::create_dir_all(&folder.path).map_err(|error| error.to_string())?;
 
     let head_ref = format!("refs/dcc/pr-review/{id}/head");
     let base_ref = format!("refs/dcc/pr-review/{id}/base");
-    let made = (|| {
+    let made: Result<(), String> = (|| {
         let remote = resolve_default_remote_name(root)?;
         let head_spec = format!("+{}:{head_ref}", pull.head_ref());
         let base_spec = format!("+refs/heads/{}:{base_ref}", pull.base_branch);
@@ -121,7 +160,9 @@ fn prepare_in(
             })
             .unwrap_or(newest);
         write_code(root, &folder.path, &head)?;
-        write_patches(&folder.path, &base, &head)
+        (folder.change, folder.patches) = write_patches(&folder.path, &base, &head)?;
+        folder.head = head;
+        Ok(())
     })();
     for name in [&head_ref, &base_ref] {
         let _ = git(root, &["update-ref", "-d", name]);
@@ -165,12 +206,35 @@ fn write_code(root: &str, folder: &Path, head: &str) -> Result<(), String> {
 }
 
 /// One file per changed path, as the forge shows the pull request: from
-/// where it left the base.
-fn write_patches(folder: &Path, base: &str, head: &str) -> Result<(), String> {
+/// where it left the base. Comes back with the change's own mark.
+fn write_patches(
+    folder: &Path,
+    base: &str,
+    head: &str,
+) -> Result<(String, Vec<(String, String)>), String> {
     let code = folder.join(CODE_DIR).to_string_lossy().to_string();
     let from = git(&code, &["merge-base", base, head])?;
-    let diff = git(
-        &code,
+    let diff = diff(&code, &from, head)?;
+    let patches = folder.join(PATCHES_DIR);
+    std::fs::create_dir_all(&patches).map_err(|error| error.to_string())?;
+    let mut written = Vec::new();
+    for patch in split_patches(&diff) {
+        let Some(path) = patch_path(patch) else {
+            continue;
+        };
+        let file = patches.join(format!("{path}.patch"));
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
+        std::fs::write(file, patch).map_err(|error| error.to_string())?;
+        written.push((path.to_string(), patch.to_string()));
+    }
+    Ok((change_mark(&diff), written))
+}
+
+fn diff(code: &str, from: &str, to: &str) -> Result<String, String> {
+    git(
+        code,
         &[
             "-c",
             "core.quotePath=false",
@@ -181,23 +245,28 @@ fn write_patches(folder: &Path, base: &str, head: &str) -> Result<(), String> {
             "--find-renames",
             "--src-prefix=a/",
             "--dst-prefix=b/",
-            &from,
-            head,
+            from,
+            to,
         ],
-    )?;
-    let patches = folder.join(PATCHES_DIR);
-    std::fs::create_dir_all(&patches).map_err(|error| error.to_string())?;
-    for patch in split_patches(&diff) {
-        let Some(path) = patch_path(patch) else {
-            continue;
-        };
-        let file = patches.join(format!("{path}.patch"));
-        if let Some(parent) = file.parent() {
-            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    )
+}
+
+/// A diff without what a merge of the base moves: where each hunk is and
+/// the blobs' names. A binary's names are all there is of it, so they stay.
+fn change_mark(diff: &str) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for patch in split_patches(diff) {
+        let binary = patch.contains("\nBinary files ");
+        for line in patch.lines() {
+            if line.starts_with("@@") {
+                "@@".hash(&mut hasher);
+            } else if binary || !(line.starts_with("index ") || line.starts_with("similarity ")) {
+                line.hash(&mut hasher);
+            }
         }
-        std::fs::write(file, patch).map_err(|error| error.to_string())?;
     }
-    Ok(())
+    format!("{:016x}", hasher.finish())
 }
 
 /// Each file's part of a diff. A content line starts with ` `, `+`, `-` or
@@ -233,6 +302,23 @@ fn patch_path(patch: &str) -> Option<&str> {
         }
     }
     old
+}
+
+/// The path any changed file is about, one without content too.
+fn changed_path(patch: &str) -> Option<String> {
+    if let Some(path) = patch_path(patch) {
+        return Some(path.to_string());
+    }
+    let header = patch.lines().take_while(|line| !line.starts_with("@@"));
+    for line in header {
+        if let Some(path) = line.strip_prefix("rename to ") {
+            return Some(path.to_string());
+        }
+    }
+    // `diff --git a/x b/x`: both halves are the same name.
+    let names = patch.lines().next()?.strip_prefix("diff --git a/")?;
+    let half = names.len().checked_sub(3)? / 2;
+    names.get(..half).map(str::to_string)
 }
 
 fn drop_abandoned(folders: &Path) {
@@ -272,10 +358,10 @@ fn checked(output: std::process::Output, what: &str) -> Result<String, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
-    fn run(dir: &Path, args: &[&str]) -> String {
+    pub(in super::super) fn run(dir: &Path, args: &[&str]) -> String {
         let output = std::process::Command::new("git")
             .args(["-c", "user.name=t", "-c", "user.email=t@t"])
             .args(["-c", "commit.gpgsign=false"])
@@ -291,7 +377,7 @@ mod tests {
         String::from_utf8_lossy(&output.stdout).trim().to_string()
     }
 
-    fn write(dir: &Path, path: &str, text: &str) {
+    pub(in super::super) fn write(dir: &Path, path: &str, text: &str) {
         let file = dir.join(path);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, text).unwrap();
@@ -299,7 +385,7 @@ mod tests {
 
     /// A forge with a pull request, and the person's clone, on `main` with
     /// an edit of their own.
-    fn forge(dir: &Path) -> (PathBuf, String) {
+    pub(in super::super) fn forge(dir: &Path) -> (PathBuf, String) {
         let origin = dir.join("origin");
         std::fs::create_dir_all(&origin).unwrap();
         run(&origin, &["init", "-q", "-b", "main"]);
@@ -328,7 +414,7 @@ mod tests {
         (mine, head)
     }
 
-    fn pull(head_sha: Option<String>) -> PullRequestToRead {
+    pub(in super::super) fn pull(head_sha: Option<String>) -> PullRequestToRead {
         PullRequestToRead {
             provider: "github".into(),
             number: 7,
@@ -338,7 +424,11 @@ mod tests {
         }
     }
 
-    fn prepared(dir: &Path, root: &Path, pull: &PullRequestToRead) -> Result<ReviewFolder, String> {
+    pub(in super::super) fn prepared(
+        dir: &Path,
+        root: &Path,
+        pull: &PullRequestToRead,
+    ) -> Result<ReviewFolder, String> {
         let root = root.to_string_lossy().to_string();
         prepare_in(&dir.join("reviews"), &root, pull, |args| {
             dcc_infra::git::run_git_output(&root, args)
@@ -377,6 +467,45 @@ mod tests {
         let path = folder.path().to_path_buf();
         drop(folder);
         assert!(!path.exists());
+    }
+
+    /// A merge of the base leaves the change as it was, and what it brought
+    /// is told apart; a new commit of the author does not.
+    #[test]
+    fn a_merge_of_the_base_is_not_a_new_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mine, first) = forge(dir.path());
+        let origin = dir.path().join("origin");
+        let push = |message: &str| {
+            let head = run(&origin, &["rev-parse", "HEAD"]);
+            run(&origin, &["update-ref", "refs/pull/7/head", &head]);
+            assert!(!message.is_empty());
+            head
+        };
+        let before = prepared(dir.path(), &mine, &pull(None)).unwrap();
+        assert_eq!(before.head(), first);
+        run(&origin, &["checkout", "-q", "feature"]);
+        run(&origin, &["merge", "-q", "--no-edit", "main"]);
+        push("merge");
+        let merged = prepared(dir.path(), &mine, &pull(None)).unwrap();
+        assert_eq!(merged.change(), before.change());
+        let paths = |moved: Vec<(String, String)>| -> Vec<String> {
+            moved.into_iter().map(|(path, _)| path).collect()
+        };
+        assert_eq!(paths(merged.since(&first).unwrap()), ["src/other.rs"]);
+        assert!(merged.since(&"0".repeat(40)).is_none());
+        assert!(merged.since("HEAD").is_none());
+
+        write(&origin, "src/pay.rs", "fn pay() { done() }\n");
+        run(&origin, &["commit", "-q", "-am", "four"]);
+        push("fix");
+        let fixed = prepared(dir.path(), &mine, &pull(None)).unwrap();
+        assert_ne!(fixed.change(), before.change());
+        assert_eq!(paths(fixed.since(merged.head()).unwrap()), ["src/pay.rs"]);
+        assert_eq!(
+            changed_path("diff --git a/x y.png b/x y.png\nBinary files differ").as_deref(),
+            Some("x y.png")
+        );
     }
 
     /// The clone the project is at may be a task's worktree, and the commit

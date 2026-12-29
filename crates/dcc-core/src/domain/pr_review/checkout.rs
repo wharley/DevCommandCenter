@@ -33,6 +33,16 @@ pub struct PullRequestToRead {
     pub forge_login: Option<String>,
     /// What the agent is asked when it has the folder.
     pub prompt: String,
+    /// What was said on the pull request (`history`), for the folder.
+    #[serde(default)]
+    pub history: String,
+    /// Changes when someone else says something, or the rules do: an
+    /// earlier answer is not given again then.
+    #[serde(default)]
+    pub talk: String,
+    /// The person asked for something in particular: always a new reading.
+    #[serde(default)]
+    pub asked: bool,
 }
 
 impl PullRequestToRead {
@@ -55,6 +65,9 @@ impl PullRequestToRead {
                 .and_then(|merge| merge.head_sha.clone()),
             forge_login: item.forge_login.clone(),
             prompt: checkout_prompt(item, detail, instruction, rules),
+            history: super::history::said(detail),
+            talk: super::history::talk(detail, item.forge_login.as_deref(), rules),
+            asked: !instruction.trim().is_empty(),
         })
     }
 

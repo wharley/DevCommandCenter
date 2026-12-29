@@ -176,7 +176,7 @@ pub async fn pull_request_hub_reviewed_with_state(
         .ok()
         .and_then(|repo| repo.get_forge_login_preference("github", HOST).ok())
         .flatten();
-    tokio::task::spawn_blocking(move || {
+    let output = tokio::task::spawn_blocking(move || {
         let mut output = PullRequestHubReviewedOutput::default();
         let viewer = match dcc_infra::forge::github::reviewed_pull_requests_json(HOST, None) {
             Ok(answer) => {
@@ -253,7 +253,11 @@ pub async fn pull_request_hub_reviewed_with_state(
         output
     })
     .await
-    .map_err(|error| error.to_string())
+    .map_err(|error| error.to_string())?;
+    for pr in output.own.iter().filter(|pr| pr.merged_at.is_some()) {
+        state.forget_pr_review_of(&format!("{HOST}/{}", pr.repository), pr.number);
+    }
+    Ok(output)
 }
 
 /// Each failing or reviewed pull request's task, from DCC's database and,

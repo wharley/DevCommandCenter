@@ -19,7 +19,7 @@ pub use dcc_core::domain::pr_review::code::*;
 const REVIEW_WAIT: std::time::Duration = std::time::Duration::from_secs(330);
 
 /// The same for a whole review, which reads the pull request in a folder of
-/// its own: fetching it, fifteen minutes, and the shorter run it falls back to.
+/// its own: fetching it, fifteen minutes, and the shorter run that may come after.
 const WHOLE_REVIEW_WAIT: std::time::Duration = std::time::Duration::from_secs(1_500);
 
 /// `RunPullRequestReviewAgentInput`

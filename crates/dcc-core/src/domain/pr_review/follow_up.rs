@@ -38,8 +38,16 @@ pub fn earlier_threads<'a>(detail: &'a Detail, login: &str) -> Vec<Vec<&'a Inlin
         .collect()
 }
 
-/// The prompt's follow-up block, when `login` reviewed before.
-pub fn section(detail: &Detail, login: &str) -> Option<String> {
+const PATCHES_ROUND: &str = "This is a follow-up round: the author changed the pull request since that review. Those threads are a settled conversation: do not list them one by one, and never repeat, rephrase or extend them. In the summary, only: a blocking problem from them that the current diff still has, in one line under the blocking ones; and a reply that says something is fixed when the current diff does not hold it, in one line. A minor thread left as it was is the person's decision: leave it out entirely. Add a new comment only for a blocking problem (a bug, regression, security issue or data loss) in the current diff; never style, naming, refactors or nice-to-have suggestions. When nothing blocks, the verdict is approve, the comments array is empty and the summary can be the verdict line alone.";
+
+/// The same for a reviewer with the pull request's folder. Its earlier
+/// threads keep it from repeating itself, never from finding what they
+/// missed.
+const FOLDER_ROUND: &str = "Those threads are a settled conversation: do not list them one by one, and do not repeat one that is still open. In the summary, only: a blocking problem from them that the code still has, in one line under the blocking ones; and a reply that says something is fixed when the code does not hold it, in one line. A minor thread left as it was is the person's decision: leave it out. The rest of the pull request is still yours to judge in full: a blocking problem those threads did not name, including another way into one they did, is a new finding, reported with its own comment. New minor points stay out of the comments: no style, naming, refactors or nice-to-have suggestions.";
+
+/// The prompt's follow-up block, when `login` reviewed before; `folder`
+/// when the reviewer has the pull request's folder.
+pub fn section(detail: &Detail, login: &str, folder: bool) -> Option<String> {
     let threads = earlier_threads(detail, login);
     if threads.is_empty() {
         return None;
@@ -104,9 +112,8 @@ pub fn section(detail: &Detail, login: &str) -> Option<String> {
     if text.chars().count() > BOUND {
         text = text.chars().take(BOUND).collect::<String>() + "\n…[truncated]";
     }
-    Some(format!(
-        "{text}\n\nThis is a follow-up round: the author changed the pull request since that review. Those threads are a settled conversation: do not list them one by one, and never repeat, rephrase or extend them. In the summary, only: a blocking problem from them that the current diff still has, in one line under the blocking ones; and a reply that says something is fixed when the current diff does not hold it, in one line. A minor thread left as it was is the person's decision: leave it out entirely. Add a new comment only for a blocking problem (a bug, regression, security issue or data loss) in the current diff; never style, naming, refactors or nice-to-have suggestions. When nothing blocks, the verdict is approve, the comments array is empty and the summary can be the verdict line alone."
-    ))
+    let rules = if folder { FOLDER_ROUND } else { PATCHES_ROUND };
+    Some(format!("{text}\n\n{rules}"))
 }
 
 /// Drops comments on a line an earlier thread already holds.
@@ -167,12 +174,12 @@ mod tests {
             .map(|thread| thread.iter().map(|c| c.id.as_str()).collect())
             .collect();
         assert_eq!(ids, [vec!["c1", "c2"], vec!["c4"]]);
-        let text = section(&detail, "ana").unwrap();
+        let text = section(&detail, "ana", false).unwrap();
         assert!(text.contains("### src/a.rs:3 (open)\n@Ana: body c1\n@dev: body c2"));
         assert!(text.contains("### src/a.rs:8 (resolved)"));
         assert!(!text.contains("body c3"));
         assert!(text.contains("Add a new comment only for a blocking problem"));
-        assert_eq!(section(&detail, "someone"), None);
+        assert_eq!(section(&detail, "someone", false), None);
     }
 
     /// The author answered every thread at once on the pull request: the
@@ -217,7 +224,7 @@ mod tests {
                 created_at: Some("2026-11-01T19:57:50Z".into()),
             },
         ];
-        let text = section(&detail, "ana").unwrap();
+        let text = section(&detail, "ana", false).unwrap();
         assert!(text.contains("### src/a.rs:3 (open, its code changed since)"));
         assert!(text
             .contains("Replies on the pull request since that review:\n\n@dev: Os cinco procedem"));

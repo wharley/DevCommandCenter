@@ -2072,6 +2072,18 @@ pub async fn pull_request_hub_detail_with_state(
     state: &WorkspaceCommandState,
     input: PullRequestHubDetailInput,
 ) -> Result<PullRequestHubDetailOutput, String> {
+    let (root, number) = (input.repository_root.trim().to_string(), input.number);
+    let detail = read_hub_detail(state, input).await?;
+    if matches!(detail.state.as_deref(), Some("merged" | "closed")) {
+        state.forget_pr_review(&root, number);
+    }
+    Ok(detail)
+}
+
+async fn read_hub_detail(
+    state: &WorkspaceCommandState,
+    input: PullRequestHubDetailInput,
+) -> Result<PullRequestHubDetailOutput, String> {
     let root = input.repository_root.trim();
     let include_code = input.include_code.unwrap_or(false);
     let context = forge_context::resolve_workspace_forge_context(
@@ -2379,6 +2391,9 @@ pub async fn pull_request_hub_merge_with_state(
     } else {
         PullRequestHubMergeStatus::Submitted
     };
+    if status == PullRequestHubMergeStatus::Merged {
+        state.forget_pr_review(root, input.number);
+    }
     // Only once GitHub says it is merged, and only its own repository's branch.
     let branch_deleted = input.delete_branch
         && status == PullRequestHubMergeStatus::Merged

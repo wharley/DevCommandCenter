@@ -232,7 +232,7 @@ fn whole_review(
     let follow_up = item
         .forge_login
         .as_deref()
-        .and_then(|login| super::follow_up::section(detail, login))
+        .and_then(|login| super::follow_up::section(detail, login, sight == Sight::Checkout))
         .map(|section| format!("\n\n{section}"))
         .unwrap_or_default();
     let rules = if rules.is_empty() {
@@ -372,6 +372,8 @@ pub struct AgentReview {
     pub verdict: Option<super::verdict::Verdict>,
     /// The reading guide of a large pull request.
     pub guide: Option<super::guide::ReviewGuide>,
+    /// An earlier round's answer: nothing it rests on changed since.
+    pub reused: bool,
 }
 
 /// `parseAgentReview`: only comments on lines the patches show stay.
@@ -461,6 +463,7 @@ pub fn parse_review(response: &str, detail: &Detail) -> Result<AgentReview, Stri
             .and_then(super::verdict::Verdict::parse),
         summary,
         comments,
+        reused: parsed.get("reused").and_then(Value::as_bool) == Some(true),
     })
 }
 

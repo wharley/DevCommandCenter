@@ -160,6 +160,7 @@ impl PrHub {
                     drop_repeats(&mut review, &detail, &login);
                 }
                 self.review.agent_result = Some(review.comments.len());
+                self.review.agent_reused = review.reused;
                 // The verdict picks the event, when the forge allows it here;
                 // the person still sends it.
                 self.review.verdict = review.verdict;

@@ -110,6 +110,10 @@ pub fn prepare(
         Ok(review) => review,
         Err(error) => return Some(Err(NotSent::Unreadable(error))),
     };
+    // An earlier round's answer, given again: it went then.
+    if review.reused {
+        return Some(Err(NotSent::Nothing));
+    }
     if let Some(login) = login {
         drop_repeats(&mut review, detail, login);
     }
@@ -285,5 +289,11 @@ mod tests {
             prepare("not a review", &item, &detail, None, ReviewSend::Comment),
             Some(Err(NotSent::Unreadable(_)))
         ));
+        // The last answer, given again because nothing changed.
+        let again = r#"{"verdict":"approve","summary":"ok","comments":[],"reused":true}"#;
+        assert_eq!(
+            prepare(again, &item, &detail, None, ReviewSend::Decide),
+            Some(Err(NotSent::Nothing))
+        );
     }
 }
