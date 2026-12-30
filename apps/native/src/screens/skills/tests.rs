@@ -416,6 +416,75 @@ fn a_test_account_is_kept_and_only_its_dots_are_shown(cx: &mut TestAppContext) {
     assert_eq!(bodies[4]["name"], "Lojista");
 }
 
+/// A published environment: its source, what stays on this computer, and
+/// that a live one keeps nothing.
+#[gpui::test]
+fn a_published_environment_keeps_its_header_and_leave_out_of_the_file(cx: &mut TestAppContext) {
+    use super::environment::Source;
+    let dir = checkout();
+    let root = dir.path().to_string_lossy().into_owned();
+    let folder = dir.path().join(".devcommandcenter");
+    std::fs::create_dir_all(&folder).unwrap();
+    let written = "## Environment: Homologação\n\n- github-deploy: Preview\n- type: test\n";
+    std::fs::write(folder.join("testing.md"), written).unwrap();
+    let (skills, cx) = open(Some(root.clone()), cx);
+    click(cx, "skills-section-4");
+    const LIST: &str = "/api/v1/testing/environments";
+    let kept = r#"{"environments":[{"name":"Homologação","header":"x-pass","unasked":true}]}"#;
+    let ok = r#"{"ok":true}"#;
+    let (port, server) = fake_desktop_routes(vec![
+        ("/api/v1/testing/environments/save", 200, ok.into()),
+        (LIST, 200, kept.into()),
+        ("/api/v1/testing/environments/save", 200, ok.into()),
+        (LIST, 200, kept.into()),
+        ("/api/v1/testing/environments/delete", 200, ok.into()),
+    ]);
+    cx.update(|_, cx| skills.update(cx, |skills, _| skills.set_api(DesktopApi::new(port, "k"))));
+    let header = |cx: &mut VisualTestContext, text: &str| {
+        skills.update(cx, |skills, cx| {
+            let form = skills.testing_form.as_ref().unwrap();
+            let input = form.published.as_ref().unwrap().header.clone();
+            input.update(cx, |input, cx| input.set_text(text, cx));
+        });
+    };
+    click(cx, "testing-edit");
+    skills.read_with(cx, |skills, _| {
+        assert_eq!(skills.testing_form.as_ref().unwrap().source, Source::Deploy);
+    });
+    header(cx, "sem valor");
+    click(cx, "testing-unasked");
+    click(cx, "testing-save");
+    assert!(cx.update(|_, cx| skills.read(cx).testing_form.is_some()), "no header");
+    header(cx, "x-pass: segredo");
+    click(cx, "testing-save");
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| skills.read(cx).testing_form.is_none()));
+    // A live site keeps none of it.
+    click(cx, "testing-edit");
+    click(cx, "testing-is-test");
+    assert!(cx.debug_bounds("testing-unasked").is_none());
+    click(cx, "testing-save");
+    cx.run_until_parked();
+    skills.update(cx, |skills, cx| {
+        skills.delete_testing(super::testing::Kind::Environment, "Homologação", cx)
+    });
+    cx.run_until_parked();
+    let bodies: Vec<serde_json::Value> = server
+        .join()
+        .unwrap()
+        .iter()
+        .map(|(_, body)| serde_json::from_str(body).unwrap())
+        .collect();
+    assert_eq!(bodies[0]["environment"]["address"]["environment"], "Preview");
+    assert_eq!(bodies[0]["kept"]["header"], "x-pass: segredo");
+    assert_eq!(bodies[0]["kept"]["unasked"], true);
+    assert_eq!(bodies[1]["environments"][0]["name"], "Homologação");
+    assert_eq!(bodies[2]["environment"]["production"], true);
+    assert_eq!(bodies[2]["kept"]["unasked"], false);
+    assert_eq!(bodies[2]["kept"]["forgetHeader"], true);
+    assert_eq!(bodies[4]["name"], "Homologação");
+}
+
 /// Two projects, one with two tasks and one with none.
 #[gpui::test]
 fn the_page_follows_the_open_task_and_a_draft_holds_it(cx: &mut TestAppContext) {

@@ -8,6 +8,7 @@ use dcc_core::domain::project_testing::{
 };
 use gpui::{AppContext, Context, Entity, SharedString, Subscription, Window};
 
+use super::environment::{EnvironmentFields, Source};
 use super::{Section, Skills, SkillsEvent};
 use crate::data::desktop_api::{ApiError, DesktopApi};
 use crate::data::project_rules::joined;
@@ -34,7 +35,7 @@ pub(super) struct TestingForm {
     /// An environment's port, or its site.
     pub address: Entity<TextInput>,
     pub start: Entity<TextInput>,
-    pub local: bool,
+    pub source: Source,
     pub production: bool,
     /// A flow's environment; empty: any.
     pub environment: String,
@@ -43,6 +44,8 @@ pub(super) struct TestingForm {
     pub list: Entity<TextArea>,
     /// An account's own fields (`account.rs`); its addresses are the list.
     pub account: Option<super::account::AccountFields>,
+    /// What a published environment has beside the file (`environment.rs`).
+    pub published: Option<EnvironmentFields>,
     _events: Vec<Subscription>,
 }
 
@@ -106,10 +109,14 @@ impl Skills {
         };
         let account =
             (kind == Kind::Account).then(|| self.account_fields(name, window, cx));
-        let (local, address, start) = match &environment.address {
-            TestAddress::Local { command, port } => (true, port.to_string(), command.clone()),
-            TestAddress::Url { url } => (false, url.clone(), String::new()),
-            _ => (false, String::new(), String::new()),
+        let published =
+            (kind == Kind::Environment).then(|| self.environment_form(name, window, cx));
+        let source = Source::of(&environment.address);
+        let (address, start) = match &environment.address {
+            TestAddress::Local { command, port } => (port.to_string(), command.clone()),
+            TestAddress::Url { url } => (url.clone(), String::new()),
+            TestAddress::Deploy { environment } => (environment.clone(), String::new()),
+            TestAddress::Command { command } => (command.clone(), String::new()),
         };
         let key = match kind {
             Kind::Environment => "skills.testing.environmentPlaceholder",
@@ -130,14 +137,7 @@ impl Skills {
         let name_field = input(name.to_string(), t(key, cx), window, cx);
         let address = input(
             address,
-            t(
-                if local {
-                    "skills.testing.portPlaceholder"
-                } else {
-                    "skills.testing.urlPlaceholder"
-                },
-                cx,
-            ),
+            t(source.placeholder(), cx),
             window,
             cx,
         );
@@ -193,12 +193,13 @@ impl Skills {
             name: name_field,
             address,
             start,
-            local,
+            source,
             production: environment.production,
             environment: flow.environment,
             when_changed,
             list: area,
             account,
+            published,
             _events: events,
         });
         cx.notify();
@@ -220,27 +221,6 @@ impl Skills {
             change(form);
             cx.notify();
         }
-    }
-
-    /// "Neste computador" or "Endereço fixo": the field asks for the other.
-    pub(super) fn set_local(&mut self, local: bool, cx: &mut Context<Self>) {
-        let hint = Translate::t(
-            &**cx,
-            if local {
-                "skills.testing.portPlaceholder"
-            } else {
-                "skills.testing.urlPlaceholder"
-            },
-        );
-        let Some(form) = self.testing_form.as_mut().filter(|form| form.local != local) else {
-            return;
-        };
-        form.local = local;
-        form.address.update(cx, |input, cx| {
-            input.set_placeholder(hint, cx);
-            input.set_text(if local { "3000" } else { "" }, cx);
-        });
-        cx.notify();
     }
 
     pub(super) fn testing_change(
@@ -325,32 +305,13 @@ impl Skills {
                 },
             },
             Kind::Environment => {
-                let address = text(&form.address);
-                let address = if form.local {
-                    TestAddress::Local {
-                        command: text(&form.start),
-                        port: address
-                            .parse()
-                            .ok()
-                            .filter(|port| *port > 0)
-                            .ok_or("skills.testing.portInvalid")?,
-                    }
-                } else {
-                    let url = if address.contains("://") {
-                        address
-                    } else {
-                        format!("https://{address}")
-                    };
-                    dcc_core::domain::browser::validate_browser_url(&url)
-                        .map_err(|_| "skills.testing.urlInvalid")?;
-                    TestAddress::Url { url }
-                };
+                let address = self.written_address(form, cx)?;
                 TestingChange::SaveEnvironment {
                     previous,
                     environment: TestEnvironment {
                         name,
                         address,
-                        production: form.production && !form.local,
+                        production: form.production && form.source != Source::Local,
                     },
                 }
             }
@@ -383,6 +344,20 @@ impl Skills {
             ),
         };
         let done = self.said("skills.testing.saved", name, cx);
+        if let TestingChange::SaveEnvironment { previous, environment } = &change {
+            match self.written_environment(form, cx) {
+                Ok(Some(kept)) => {
+                    let (previous, environment) = (previous.clone(), environment.clone());
+                    self.save_published(previous, environment, kept, done, cx);
+                    return;
+                }
+                Ok(None) => {}
+                Err(problem) => {
+                    Toaster::error(Translate::t(&**cx, problem), cx);
+                    return;
+                }
+            }
+        }
         self.testing_change(change, Some(key), done, cx);
     }
 
@@ -391,11 +366,10 @@ impl Skills {
     }
 
     pub(super) fn delete_testing(&mut self, kind: Kind, name: &str, cx: &mut Context<Self>) {
-        let name = name.to_string();
-        if kind == Kind::Account {
-            self.delete_account(name, cx);
+        if self.deletes_apart(kind, name, cx) {
             return;
         }
+        let name = name.to_string();
         let done = self.said("skills.testing.deleted", name.clone(), cx);
         let change = match kind {
             Kind::Environment => TestingChange::DeleteEnvironment { name },

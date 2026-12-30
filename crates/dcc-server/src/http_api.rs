@@ -82,6 +82,7 @@ mod computer_bridge;
 mod conversation_rewind;
 mod side_questions;
 mod test_accounts;
+mod test_environments;
 mod test_runs;
 mod decision_provider;
 mod delegation_review;
@@ -1146,6 +1147,9 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .route("/api/v1/testing/accounts", post(test_accounts::list))
         .route("/api/v1/testing/accounts/save", post(test_accounts::save))
         .route("/api/v1/testing/accounts/delete", post(test_accounts::delete))
+        .route("/api/v1/testing/environments", post(test_environments::list))
+        .route("/api/v1/testing/environments/save", post(test_environments::save))
+        .route("/api/v1/testing/environments/delete", post(test_environments::delete))
         .route(
             "/api/v1/tests/sign-in/take-over",
             post(test_accounts::take_over),
@@ -2367,6 +2371,9 @@ async fn root_handler(State(config): State<Arc<RwLock<HttpConfig>>>) -> Json<Val
             "POST /api/v1/testing/accounts",
             "POST /api/v1/testing/accounts/save",
             "POST /api/v1/testing/accounts/delete",
+            "POST /api/v1/testing/environments",
+            "POST /api/v1/testing/environments/save",
+            "POST /api/v1/testing/environments/delete",
             "POST /api/v1/tests/sign-in/take-over",
             "POST /api/v1/tests/:id/answer",
             "GET /api/v1/tests/:id/shots/:number",

@@ -5,12 +5,12 @@ use super::*;
 use axum::Extension;
 use crate::http_auth::PairedDeviceIdentity;
 use crate::test_account_store::store;
-use dcc_core::domain::project_testing::TestingChange;
+use dcc_core::domain::project_testing::{TestAddress, TestingChange};
 use dcc_infra::test_accounts::{self, AccountEdit};
 
-type Phone = Option<Extension<PairedDeviceIdentity>>;
+pub(super) type Phone = Option<Extension<PairedDeviceIdentity>>;
 
-fn only_here(phone: &Phone) -> Result<(), HttpApiError> {
+pub(super) fn only_here(phone: &Phone) -> Result<(), HttpApiError> {
     match phone {
         Some(_) => Err(HttpApiError::bad_request(
             "test accounts are written only on the computer that keeps them",
@@ -19,7 +19,7 @@ fn only_here(phone: &Phone) -> Result<(), HttpApiError> {
     }
 }
 
-async fn project_of(backend: &HttpBackend, workspace_id: &str) -> Result<String, HttpApiError> {
+pub(super) async fn project_of(backend: &HttpBackend, workspace_id: &str) -> Result<String, HttpApiError> {
     let repo = dcc_infra::db::SqliteWorkspaceRepo::open(backend.sessions.database_file())
         .map_err(|error| HttpApiError::bad_request(error.to_string()))?;
     let id = dcc_core::domain::workspace::WorkspaceId(workspace_id.to_string());
@@ -78,6 +78,13 @@ pub(super) async fn save(
         })
         .await
         .map_err(|error| HttpApiError::bad_request(error.to_string()))?;
+        // With no address of its own it signs in on the commit's deploys.
+        let deploys = testing.environments.iter().any(|one| {
+            !one.production && matches!(one.address, TestAddress::Deploy { .. })
+        });
+        if !deploys && input.account.sites.iter().all(|site| site.trim().is_empty()) {
+            return Err(HttpApiError::bad_request("say where it may sign in"));
+        }
         let mut after = testing.clone();
         after
             .apply(TestingChange::SaveAccount {

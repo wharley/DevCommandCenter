@@ -152,7 +152,10 @@ async fn enter(
         &account,
         &name,
         &format!("{}:{name}", place.project_id),
-        |origin| account.enters(origin, running.as_deref()),
+        |origin| {
+            account.enters(origin, running.as_deref())
+                || live.deploy_origins.iter().any(|own| own == origin)
+        },
         || match test_runs().get(&id) {
             Some(live) if live.taken_over => Some(SignInEnd::TakenOver),
             Some(live) if live.run.phase == TestRunPhase::Running => None,

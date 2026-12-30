@@ -200,6 +200,40 @@ fn the_sign_in_dcc_does_is_a_line_of_the_test(cx: &mut TestAppContext) {
     }
 }
 
+#[gpui::test]
+fn the_deploy_is_a_line_of_the_test_or_what_stopped_it(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
+        crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
+        crate::ui::text_input::bind_keys(cx);
+    });
+    let (view, cx) = cx.add_window_view(ConversationView::new);
+    for (state, shows) in [("none", false), ("waiting", true), ("ready", true)] {
+        let mut running = run("running");
+        running["deploy"] = json!({ "state": state, "waited": 48 });
+        show(&view, running, true, cx);
+        assert_eq!(cx.debug_bounds("test-run-deploy").is_some(), shows, "{state}");
+    }
+    show(&view, failed_deploy(), false, cx);
+    click(cx, "test-run-deploy-open");
+    assert_eq!(cx.opened_url().as_deref(), Some("https://vercel.com/loja/build/1"));
+    assert!(cx.debug_bounds("test-run-again").is_some());
+    let mut alone = run("asking");
+    alone["unasked"] = json!(true);
+    show(&view, alone, true, cx);
+    assert!(cx.debug_bounds("test-run-unasked").is_some());
+}
+
+fn failed_deploy() -> Value {
+    let mut failed = run("blocked");
+    failed["url"] = json!("");
+    failed["deploy"] = json!({
+        "state": "failed", "waited": 95, "note": "A Vercel parou na etapa de build.",
+        "link": "https://vercel.com/loja/build/1",
+    });
+    failed
+}
+
 #[test]
 #[ignore = "renders with the GPU"]
 fn test_card_picture() {
@@ -235,8 +269,20 @@ fn test_card_picture() {
     local["environment"] = json!("Local");
     local["url"] = json!("http://localhost:41000");
     local["command"] = json!("PORT=41000 yarn workspace @loja/checkout-integracao dev --host 127.0.0.1 --strictPort --mode homologacao");
+    let mut preview = run("asking");
+    preview["url"] = json!("");
+    preview["unasked"] = json!(true);
+    preview["signIn"] = json!("ready");
+    let mut waiting = run("running");
+    waiting["deploy"] = json!({ "state": "waiting" });
+    let mut ready = run("running");
+    ready["deploy"] = json!({ "state": "ready", "waited": 48 });
     let states = [
         ("asking", run("asking"), true),
+        ("asking-preview", preview, true),
+        ("deploy-waiting", waiting, true),
+        ("deploy-ready", ready, true),
+        ("deploy-failed", failed_deploy(), false),
         ("asking-local", local, true),
         ("running", run("running"), true),
         ("asking-alone", alone, true),

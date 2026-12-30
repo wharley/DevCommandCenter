@@ -121,5 +121,6 @@ pub mod reply_tools;
 pub mod terminals;
 pub mod test_account_store;
 pub mod test_app;
+pub mod test_deploy;
 pub mod test_runs;
 pub mod test_secrets;

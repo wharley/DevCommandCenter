@@ -441,6 +441,14 @@ pub fn deployment_status_argv(host: &str, repo: &RepoSlug, id: u64) -> Vec<Strin
     )
 }
 
+/// One deployment's statuses, the newest first.
+pub fn deployment_statuses_argv(host: &str, repo: &RepoSlug, id: u64) -> Vec<String> {
+    api_argv(
+        host,
+        format!("repos/{}/deployments/{id}/statuses?per_page=10", repo.full()),
+    )
+}
+
 pub fn commit_status_argv(host: &str, repo: &RepoSlug, sha: &str) -> Vec<String> {
     api_argv(host, format!("repos/{}/commits/{sha}/status", repo.full()))
 }

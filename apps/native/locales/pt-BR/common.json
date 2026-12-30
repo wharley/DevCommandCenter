@@ -6128,7 +6128,6 @@
       "productionText": "Dados reais: o agente só olha, e o DCC pergunta toda vez.",
       "address": "Endereço",
       "start": "Como ligar",
-      "notOpenedYet": "O DCC ainda não abre este endereço sozinho. Por enquanto, o agente testa no local ou em um endereço fixo.",
       "draft": "Rascunho do agente",
       "draftLine": "Revise antes de salvar",
       "draftText": "Nada disso vale ainda. Confira e salve, ou descarte.",
@@ -6190,7 +6189,27 @@
       "passwordRequired": "Escreva a senha",
       "totpInvalid": "Essa chave do autenticador não é válida. Use a que aparece junto do QR code.",
       "sitesRequired": "Diga onde esta conta pode entrar",
-      "sitesInvalid": "Use endereços exatos, como localhost:3000 ou https://homologacao.sualoja.com"
+      "sitesInvalid": "Use endereços exatos, como localhost:3000 ou https://homologacao.sualoja.com",
+      "deployPlaceholder": "Preview",
+      "deployName": "Ambiente no GitHub",
+      "deployHint": "O DCC espera o GitHub avisar que o deploy deste commit ficou pronto. Funciona com qualquer serviço que registre o deploy lá, como a Vercel.",
+      "deployRequired": "Escreva o nome do ambiente no GitHub",
+      "commandPlaceholder": "yarn preview:url",
+      "commandName": "Comando que imprime o endereço",
+      "commandHint": "O DCC roda na pasta da tarefa e abre o último endereço que ele imprimir. Você vê o comando antes de aceitar.",
+      "commandRequired": "Escreva o comando",
+      "header": "Cabeçalho de acesso (opcional)",
+      "headerShort": "Cabeçalho de acesso",
+      "headerPlaceholder": "x-vercel-protection-bypass: segredo",
+      "headerHint": "Para deploy protegido por senha. Fica neste computador, junto da conta, e o agente não vê.",
+      "keepsHeader": "{{name}} guardado. Escreva só para trocar.",
+      "headerForget": "Apagar o cabeçalho guardado",
+      "headerInvalid": "Escreva o cabeçalho como nome: valor",
+      "unasked": "Enviar e pagar sem perguntar",
+      "unaskedHint": "Vale só aqui, neste computador. Apagar ainda pergunta, e em produção o DCC sempre pergunta.",
+      "unaskedOn": "Ligado neste computador",
+      "sitesDeployHint": "Endereços exatos, um por linha. Os deploys deste repositório também entram.",
+      "sitesDeploys": "deploys deste repositório"
     }
   },
   "diffAnnotate": {
@@ -8332,6 +8351,18 @@
     "signingIn": "O DCC está preenchendo o login",
     "signedIn": "Entrou",
     "notSignedIn": "O DCC não conseguiu entrar sozinho",
-    "takenOver": "Você assumiu a entrada"
+    "takenOver": "Você assumiu a entrada",
+    "deployWaiting": "Esperando o deploy deste commit",
+    "deployReady": "O deploy deste commit ficou pronto",
+    "deployFailed": "O deploy deste commit falhou",
+    "deployMissing": "O deploy deste commit não apareceu",
+    "deployWaited": "Esperou {{time}}",
+    "deployOpen": "Ver o deploy",
+    "tryAgain": "Tentar de novo",
+    "ofCommit": "deploy do commit {{commit}}",
+    "willAskUnasked": "CAPTCHA, código por mensagem e antes de apagar",
+    "willAskOnceUnasked": "Login, código e antes de apagar",
+    "unasked": "Enviar e pagar sem perguntar",
+    "unaskedShort": "Liberado"
   }
 }

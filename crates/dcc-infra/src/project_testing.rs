@@ -68,6 +68,38 @@ pub fn checkout_commit(checkout: &str) -> String {
         .unwrap_or_default()
 }
 
+/// What a deploy of this checkout is looked for by.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CheckoutHead {
+    /// The whole commit; empty without one.
+    pub sha: String,
+    /// A remote branch this computer knows holds it.
+    pub pushed: bool,
+    /// Tracked files changed since.
+    pub changed: usize,
+}
+
+pub fn checkout_head(checkout: &str) -> CheckoutHead {
+    let read = |args: &[&str]| {
+        crate::git_command::run_git_output(checkout, args)
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+            .unwrap_or_default()
+    };
+    let sha = read(&["rev-parse", "HEAD"]);
+    if sha.is_empty() {
+        return CheckoutHead::default();
+    }
+    let holds = read(&["for-each-ref", "--count=1", "--contains", &sha, "refs/remotes"]);
+    let changed = read(&["status", "--porcelain", "--untracked-files=no"]);
+    CheckoutHead {
+        pushed: !holds.is_empty(),
+        changed: changed.lines().count(),
+        sha,
+    }
+}
+
 fn remove(checkout: &str, file: &str) -> Result<(), String> {
     match fs::remove_file(path(checkout, file)) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
@@ -174,5 +206,28 @@ mod tests {
         change_testing(task, flow("Comprar")).unwrap();
         assert_eq!(testing_source(task, project), task);
         assert_eq!(testing_source(task, ""), task);
+    }
+
+    #[test]
+    fn a_commit_counts_as_pushed_only_when_a_remote_branch_holds_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().to_string_lossy().to_string();
+        let git = |args: &[&str]| {
+            let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@t.test"];
+            all.extend(args);
+            assert!(crate::git_command::run_git_output(&folder, &all).unwrap().status.success());
+        };
+        git(&["init", "-q"]);
+        assert_eq!(checkout_head(&folder), CheckoutHead::default(), "no commit yet");
+        std::fs::write(dir.path().join("a"), "1").unwrap();
+        git(&["add", "a"]);
+        git(&["commit", "-qm", "one"]);
+        let head = checkout_head(&folder);
+        assert_eq!((head.sha.len(), head.pushed, head.changed), (40, false, 0));
+        git(&["update-ref", "refs/remotes/origin/work", "HEAD"]);
+        std::fs::write(dir.path().join("a"), "2").unwrap();
+        std::fs::write(dir.path().join("new"), "x").unwrap();
+        let head = checkout_head(&folder);
+        assert_eq!((head.pushed, head.changed), (true, 1));
     }
 }

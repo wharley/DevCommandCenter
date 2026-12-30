@@ -72,7 +72,10 @@ fn a_test_runs_where_the_project_says() {
     }
     let wrong = target(&testing, Some("QA"), None).unwrap_err();
     assert!(wrong.contains("Homologação"), "{wrong}");
-    assert!(target(&testing, Some("Preview"), None).is_err());
+    // Its address is DCC's to find, never the agent's to say.
+    let preview = target(&testing, Some("Preview"), None).unwrap();
+    assert_eq!((preview.url.as_str(), preview.production, preview.unknown), ("", false, false));
+    assert!(target(&testing, Some("Preview"), Some("https://evil.test")).is_err());
 }
 
 #[test]
@@ -101,11 +104,11 @@ fn flows_take_the_projects_steps_and_come_once() {
         production: true,
         ..Default::default()
     };
-    let told = plan(&testing, &run, Ok(()));
+    let told = plan(&testing, &run, Ok(()), "");
     for part in ["1. Abra o carrinho", "no written steps", "Usar cartão real", "look only"] {
         assert!(told.contains(part), "{part}\n{told}");
     }
-    assert!(plan(&testing, &run, Err("fora".into())).contains("did not open: fora"));
+    assert!(plan(&testing, &run, Err("fora".into()), "").contains("did not open: fora"));
 }
 
 #[test]

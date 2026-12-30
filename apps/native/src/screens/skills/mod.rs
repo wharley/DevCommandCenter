@@ -7,6 +7,7 @@
 
 mod account;
 mod detail;
+mod environment;
 mod form;
 mod list;
 #[cfg(all(test, target_os = "macos"))]
@@ -96,6 +97,9 @@ pub struct Skills {
     /// What this computer keeps of the file's test accounts.
     accounts: Vec<dcc_infra::test_accounts::AccountSummary>,
     _accounts: Option<Task<()>>,
+    /// What the person decided here of the file's published environments.
+    environments: Vec<dcc_infra::test_environments::EnvironmentSummary>,
+    _environments: Option<Task<()>>,
     detections: Vec<SkillContextDetection>,
     loading: bool,
     form: Option<Form>,
@@ -155,6 +159,8 @@ impl Skills {
             testing_form: None,
             accounts: Vec::new(),
             _accounts: None,
+            environments: Vec::new(),
+            _environments: None,
             detections: Vec::new(),
             loading: false,
             form: None,
@@ -215,6 +221,7 @@ impl Skills {
                         skills.rules = read.rules;
                         skills.testing = read.testing;
                         skills.read_accounts(cx);
+                        skills.read_environments(cx);
                     }
                     Err(error) => Toaster::error(error, cx),
                 }

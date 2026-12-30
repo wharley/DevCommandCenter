@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use dcc_core::domain::test_run::{
-    MAX_RETRIES, TestFlowStatus, TestRun, TestRunFlow, TestRunPhase, TestSignIn,
+    MAX_RETRIES, TestDeployState, TestFlowStatus, TestRun, TestRunFlow, TestRunPhase, TestSignIn,
 };
 use gpui::{
     AnyElement, Context, FontWeight, Hsla, ObjectFit, SharedString, div, img, prelude::*, px,
@@ -271,6 +271,52 @@ fn sign_in_row(run: &TestRun, cx: &gpui::App) -> Option<AnyElement> {
     Some(line.into_any_element())
 }
 
+/// The commit's deploy: waited for, or ready and after how long.
+fn deploy_row(run: &TestRun, cx: &gpui::App) -> Option<AnyElement> {
+    let (status, key) = match run.deploy.state {
+        TestDeployState::Waiting => (TestFlowStatus::Pending, "testRun.deployWaiting"),
+        TestDeployState::Ready => (TestFlowStatus::Passed, "testRun.deployReady"),
+        _ => return None,
+    };
+    let waited = run.deploy.waited;
+    let note = if run.deploy.state == TestDeployState::Ready && waited > 1 {
+        let time = if waited < 60 {
+            format!("{waited} s")
+        } else {
+            format!("{} min {} s", waited / 60, waited % 60)
+        };
+        cx.t_with("testRun.deployWaited", &Args::default().with("time", time))
+            .to_string()
+    } else {
+        String::new()
+    };
+    let row = TestRunFlow {
+        name: cx.t(key).to_string(),
+        note,
+        status,
+        ..Default::default()
+    };
+    let line = div()
+        .debug_selector(|| "test-run-deploy".into())
+        .child(flow_row(&row, cx));
+    Some(line.into_any_element())
+}
+
+/// The deploy stopped the test: which way, and what its service says.
+fn deploy_problem(run: &TestRun, cx: &gpui::App) -> Option<SharedString> {
+    let key = match run.deploy.state {
+        TestDeployState::Failed => "testRun.deployFailed",
+        TestDeployState::Missing => "testRun.deployMissing",
+        _ => return None,
+    };
+    let note = run.deploy.note.as_str();
+    Some(if note.is_empty() || run.deploy.state == TestDeployState::Missing {
+        cx.t(key)
+    } else {
+        format!("{} · {note}", cx.t(key)).into()
+    })
+}
+
 /// `.crd .f`.
 fn footer(items: Vec<AnyElement>, cx: &gpui::App) -> AnyElement {
     div()
@@ -390,6 +436,7 @@ pub(super) fn test_run_card(
                 Some(stop),
                 cx,
             ));
+            parts.extend(deploy_row(run, cx));
             parts.extend(sign_in_row(run, cx));
             parts.extend(run.flows.iter().map(|flow| flow_row(flow, cx)));
         }
@@ -513,7 +560,15 @@ fn asking(
         None,
         cx,
     ));
-    let mut facts = vec![fact(cx.t("testRun.where"), SharedString::from(place(run)), cx)];
+    // A published address is only known after the OK.
+    let at = if run.url.is_empty() && run.command.is_empty() && !run.commit.is_empty() {
+        let commit: String = run.commit.chars().take(7).collect();
+        let deploy = cx.t_with("testRun.ofCommit", &Args::default().with("commit", commit));
+        format!("{} · {deploy}", run.environment)
+    } else {
+        place(run)
+    };
+    let mut facts = vec![fact(cx.t("testRun.where"), SharedString::from(at), cx)];
     if !run.command.is_empty() {
         facts.push(fact(
             cx.t("testRun.runs"),
@@ -544,11 +599,23 @@ fn asking(
     if !run.flows.is_empty() {
         facts.push(fact(cx.t("testRun.willTest"), SharedString::from(names(run)), cx));
     }
+    if run.unasked {
+        facts.push(fact(
+            cx.t("testRun.unaskedShort"),
+            div()
+                .debug_selector(|| "test-run-unasked".into())
+                .child(cx.t("testRun.unasked"))
+                .into_any_element(),
+            cx,
+        ));
+    }
     facts.push(fact(
         cx.t("testRun.willAsk"),
-        cx.t(match run.sign_in {
-            TestSignIn::Person => "testRun.willAskText",
-            _ => "testRun.willAskAlone",
+        cx.t(match (run.sign_in, run.unasked) {
+            (TestSignIn::Person, false) => "testRun.willAskText",
+            (TestSignIn::Person, true) => "testRun.willAskOnceUnasked",
+            (_, false) => "testRun.willAskAlone",
+            (_, true) => "testRun.willAskUnasked",
         }),
         cx,
     ));
@@ -609,10 +676,11 @@ fn ended(
     parts.push(header(
         sign(status, 17.0, cx).into_any_element(),
         cx.t(title),
-        origin(run, cx),
+        deploy_problem(run, cx).unwrap_or_else(|| origin(run, cx)),
         None,
         cx,
     ));
+    let no_deploy = deploy_problem(run, cx).is_some();
     // Gone after a while, or on the machine that tested: no empty frames.
     let kept: Vec<String> = shots(run)
         .into_iter()
@@ -625,7 +693,10 @@ fn ended(
         let shown = if all { kept.len() } else { FIRST_SHOTS };
         parts.push(pictures(&kept[..shown.min(kept.len())], cx));
     }
-    parts.extend(run.flows.iter().map(|flow| flow_row(flow, cx)));
+    // Nothing of them was tried when there was no deploy to open.
+    if !no_deploy {
+        parts.extend(run.flows.iter().map(|flow| flow_row(flow, cx)));
+    }
     let mut about = Vec::new();
     if !run.not_tested.is_empty() {
         about.push(cx.t_with(
@@ -633,7 +704,7 @@ fn ended(
             &Args::default().with("items", run.not_tested.join("; ")),
         ));
     }
-    if !run.browser.is_empty() {
+    if !run.browser.is_empty() && !no_deploy {
         about.push(cx.t_with(
             "testRun.browser",
             &Args::default().with("name", run.browser.clone()),
@@ -673,6 +744,17 @@ fn ended(
                 .into_any_element(),
         );
     }
+    if !run.deploy.link.is_empty() && no_deploy {
+        let link = run.deploy.link.clone();
+        items.push(
+            Button::new("test-run-deploy-open")
+                .variant(ButtonVariant::Outline)
+                .size(ButtonSize::Sm)
+                .on_click(move |_, _, cx| cx.open_url(&link))
+                .child(cx.t("testRun.deployOpen"))
+                .into_any_element(),
+        );
+    }
     let running = view.data.as_ref().is_some_and(|data| data.running);
     let latest = view.data.as_ref().is_some_and(|data| {
         data.rows
@@ -688,7 +770,11 @@ fn ended(
                 .variant(ButtonVariant::Outline)
                 .size(ButtonSize::Sm)
                 .on_click(cx.listener(move |view, _, _, cx| view.test_again(&again, cx)))
-                .child(cx.t("testRun.again"))
+                .child(cx.t(if no_deploy {
+                    "testRun.tryAgain"
+                } else {
+                    "testRun.again"
+                }))
                 .into_any_element(),
         );
     } else if latest && run.phase == TestRunPhase::Failed && run.attempt <= MAX_RETRIES {

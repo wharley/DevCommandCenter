@@ -12,7 +12,7 @@ use super::detail::{column, hint, labelled, path, title};
 use super::list::Row;
 use super::testing::{DRAFT, Kind, NEVER, account_key, environment_key, flow_key};
 use crate::data::project_rules::joined;
-use crate::data::project_testing::{address_label, opens};
+use crate::data::project_testing::address_label;
 use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
 use crate::ui::{Button, ButtonSize, ButtonVariant, Icon};
@@ -419,7 +419,11 @@ impl Skills {
                 cx,
             ),
             labelled(
-                cx.t("skills.testing.address"),
+                cx.t(match &environment.address {
+                    TestAddress::Deploy { .. } => "skills.testing.deployName",
+                    TestAddress::Command { .. } => "skills.testing.commandName",
+                    _ => "skills.testing.address",
+                }),
                 address_label(&environment.address),
                 cx,
             ),
@@ -429,22 +433,30 @@ impl Skills {
         {
             parts.push(labelled(cx.t("skills.testing.start"), command.clone(), cx));
         }
-        let editable = opens(&environment.address);
-        if !editable {
-            parts.push(hint(cx.t("skills.testing.notOpenedYet"), cx));
+        match &environment.address {
+            TestAddress::Deploy { .. } => {
+                parts.push(hint(cx.t("skills.testing.deployHint"), cx))
+            }
+            TestAddress::Command { .. } => {
+                parts.push(hint(cx.t("skills.testing.commandHint"), cx))
+            }
+            _ => {}
+        }
+        if let Some(header) = self.header_line(&environment.name) {
+            parts.push(labelled(cx.t("skills.testing.headerShort"), header, cx));
+        }
+        if let Some(unasked) = self.unasked_line(&environment.name, cx) {
+            parts.push(told(cx.t("skills.testing.unasked"), unasked, cx));
         }
         parts.push(path(TESTING_FILE.into(), cx));
         let (name, gone) = (environment.name.clone(), environment.name);
-        // One written by hand that the form cannot show is edited there.
-        let foot = editable.then(|| {
-            self.actions(
-                ["testing-edit", "testing-delete"],
-                move |skills, window, cx| skills.open_testing(Kind::Environment, &name, window, cx),
-                move |skills, cx| skills.delete_testing(Kind::Environment, &gone, cx),
-                cx,
-            )
-        });
-        self.side("testing-environment", column(parts), foot, cx)
+        let foot = self.actions(
+            ["testing-edit", "testing-delete"],
+            move |skills, window, cx| skills.open_testing(Kind::Environment, &name, window, cx),
+            move |skills, cx| skills.delete_testing(Kind::Environment, &gone, cx),
+            cx,
+        );
+        self.side("testing-environment", column(parts), Some(foot), cx)
     }
 
     fn never_detail(&self, never: Vec<String>, cx: &mut Context<Self>) -> AnyElement {

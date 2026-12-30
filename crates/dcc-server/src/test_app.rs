@@ -146,6 +146,16 @@ impl TestApp {
         !matches!(child.try_wait(), Ok(None))
     }
 
+    /// How it ended (well or not); none while it runs.
+    pub fn finished(&self) -> Option<bool> {
+        let mut child = self.child.lock().unwrap_or_else(|lock| lock.into_inner());
+        match child.try_wait() {
+            Ok(None) => None,
+            Ok(Some(status)) => Some(status.success()),
+            Err(_) => Some(false),
+        }
+    }
+
     /// Waits until `url` answers. `wanted` false: the test was stopped.
     pub async fn ready(
         &self,

@@ -97,6 +97,15 @@ pub fn is_risky_click(role: &str, label: &str) -> bool {
         .any(|phrase| format!(" {joined} ").contains(&format!(" {phrase} ")))
 }
 
+/// What only deletes: it asks even where sending and paying do not.
+const DELETING_WORDS: &[&str] = &["apagar", "excluir", "deletar", "remover", "delete", "remove"];
+
+pub fn is_deletion(label: &str) -> bool {
+    fold(label)
+        .split(|character: char| !character.is_alphanumeric())
+        .any(|word| DELETING_WORDS.contains(&word))
+}
+
 /// Lowercase without the Portuguese accents.
 fn fold(text: &str) -> String {
     text.to_lowercase()
@@ -339,6 +348,12 @@ mod tests {
         ] {
             assert!(!is_risky_click(role, label), "{label}");
         }
+    }
+
+    #[test]
+    fn deleting_is_told_from_sending_and_paying() {
+        assert!(is_deletion("Excluir produto") && is_deletion("Delete account"));
+        assert!(!is_deletion("Pagar agora") && !is_deletion("Enviar") && !is_deletion("Finalizar pedido"));
     }
 
     #[tokio::test]

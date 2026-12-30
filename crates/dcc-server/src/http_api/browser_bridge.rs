@@ -49,6 +49,10 @@ pub enum BridgeOpKind {
     SigningIn {
         name: Option<String>,
     },
+    /// A deploy's own cookies into the page's profile, before it opens.
+    Cookies {
+        cookies: Vec<dcc_infra::test_pass::PassCookie>,
+    },
     /// The viewport as PNG, base64 in the answer.
     Snapshot,
 }

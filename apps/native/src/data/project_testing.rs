@@ -40,11 +40,6 @@ pub fn address_label(address: &TestAddress) -> String {
     }
 }
 
-/// Whether DCC opens it by itself today.
-pub fn opens(address: &TestAddress) -> bool {
-    matches!(address, TestAddress::Local { .. } | TestAddress::Url { .. })
-}
-
 /// "Montar com o agente": the draft goes to its own file, which the person
 /// reviews on the page before it is worth anything.
 pub fn draft_prompt(language: &str) -> String {
@@ -79,7 +74,7 @@ Use exactly this shape, with its headings and keys in English:
 - What must not be done while testing
 ```
 
-An address on the web takes `- url: https://…` instead of start and port, and a live site `- type: production`. At most 5 flows, the ones that hurt most when they break, with 3 to 7 steps each. When it is ready, tell me it is in Skills › Tests, waiting for my review."#
+An address on the web takes one line instead of start and port: `- github-deploy: Preview` when a service deploys each commit and reports it to GitHub (the value is the environment's name there), `- url: https://…` for a fixed one, or `- url-command: …` for a project command that prints it. A live site is `- type: production`. At most 5 flows, the ones that hurt most when they break, with 3 to 7 steps each. When it is ready, tell me it is in Skills › Tests, waiting for my review."#
     )
 }
 
@@ -130,9 +125,7 @@ mod tests {
     fn an_address_reads_without_its_scheme() {
         let url = |url: &str| TestAddress::Url { url: url.into() };
         assert_eq!(address_label(&url("https://loja.test/")), "loja.test");
-        assert!(opens(&url("https://loja.test")));
-        assert!(!opens(&TestAddress::Command {
-            command: "x".into()
-        }));
+        let deploy = TestAddress::Deploy { environment: "Preview".into() };
+        assert_eq!(address_label(&deploy), "Preview");
     }
 }

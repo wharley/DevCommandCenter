@@ -6128,7 +6128,6 @@
       "productionText": "Real data: the agent only looks, and DCC asks every time.",
       "address": "Address",
       "start": "How to start it",
-      "notOpenedYet": "DCC does not open this address by itself yet. For now, the agent tests locally or at a fixed address.",
       "draft": "Agent's draft",
       "draftLine": "Review it before saving",
       "draftText": "None of this counts yet. Check it and save, or discard it.",
@@ -6190,7 +6189,27 @@
       "passwordRequired": "Write the password",
       "totpInvalid": "That authenticator key is not valid. Use the one shown beside the QR code.",
       "sitesRequired": "Say where this account may sign in",
-      "sitesInvalid": "Use exact addresses, like localhost:3000 or https://staging.yourstore.com"
+      "sitesInvalid": "Use exact addresses, like localhost:3000 or https://staging.yourstore.com",
+      "deployPlaceholder": "Preview",
+      "deployName": "Environment on GitHub",
+      "deployHint": "DCC waits for GitHub to say this commit's deploy is ready. It works with any service that reports its deploys there, such as Vercel.",
+      "deployRequired": "Write the environment's name on GitHub",
+      "commandPlaceholder": "yarn preview:url",
+      "commandName": "Command that prints the address",
+      "commandHint": "DCC runs it in the task's folder and opens the last address it prints. You see the command before agreeing.",
+      "commandRequired": "Write the command",
+      "header": "Access header (optional)",
+      "headerShort": "Access header",
+      "headerPlaceholder": "x-vercel-protection-bypass: secret",
+      "headerHint": "For a password-protected deploy. It stays on this computer, beside the account, and the agent does not see it.",
+      "keepsHeader": "{{name}} is kept. Write only to change it.",
+      "headerForget": "Delete the kept header",
+      "headerInvalid": "Write the header as name: value",
+      "unasked": "Send and pay without asking",
+      "unaskedHint": "Only here, on this computer. Deleting still asks, and in production DCC always asks.",
+      "unaskedOn": "On, on this computer",
+      "sitesDeployHint": "Exact addresses, one per line. This repository's deploys count too.",
+      "sitesDeploys": "this repository's deploys"
     }
   },
   "diffAnnotate": {
@@ -8332,6 +8351,18 @@
     "signingIn": "DCC is filling the sign-in form",
     "signedIn": "Signed in",
     "notSignedIn": "DCC could not sign in by itself",
-    "takenOver": "You took over the sign-in"
+    "takenOver": "You took over the sign-in",
+    "deployWaiting": "Waiting for this commit's deploy",
+    "deployReady": "This commit's deploy is ready",
+    "deployFailed": "This commit's deploy failed",
+    "deployMissing": "This commit's deploy did not show up",
+    "deployWaited": "Waited {{time}}",
+    "deployOpen": "See the deploy",
+    "tryAgain": "Try again",
+    "ofCommit": "deploy of commit {{commit}}",
+    "willAskUnasked": "CAPTCHA, a code by message and before deleting",
+    "willAskOnceUnasked": "Sign-in, a code and before deleting",
+    "unasked": "Send and pay without asking",
+    "unaskedShort": "Allowed"
   }
 }

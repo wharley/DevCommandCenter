@@ -12,13 +12,14 @@ use dcc_core::domain::browser::validate_browser_url;
 use dcc_core::domain::project_testing::{ProjectTesting, TestAddress, TestEnvironment};
 use dcc_core::domain::session::SessionId;
 use dcc_core::domain::test_run::{
-    FlowReport, TestRun, TestRunFlow, TestRunPhase, TestSignIn, MAX_NOTE_CHARS, MAX_RETRIES, MAX_RUN_FLOWS,
+    FlowReport, TestDeployState, TestRun, TestRunFlow, TestRunPhase, TestSignIn, MAX_NOTE_CHARS, MAX_RETRIES, MAX_RUN_FLOWS,
 };
 use dcc_core::ports::{SessionRepo, WorkspaceRepo};
 use dcc_tauri::state::SessionCommandState;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use super::test_run_published::{self as published, Step};
 use super::{BrowserMcpBridge, TokenBinding, ToolDispatch};
 use crate::browser_agent_requests::{BrowserAgentOpenStatus, BrowserAgentRequestScope};
 use crate::browser_commands::{revoke_browser_approved_lease, BrowserAuditGrantState};
@@ -139,7 +140,7 @@ pub(super) fn definitions() -> [Value; 3] {
     [
         json!({
             "name": START,
-            "description": "Start testing, as a person would, what you changed: DCC shows the person a card (it may wait for their OK), opens the page in this project's own test profile of the DCC Browser and answers with the test's id, the steps written for each flow and what must never be done. Use it after a change a person would notice, when the project's own checks pass. flows: only what your change touches, by the names in .devcommandcenter/testing.md when it has them, else a short name in the person's language for what you will try. Local: pass url (http://localhost:PORT, a port free in this task, such as $DCC_PORT) and command, what has your app up on that port; DCC runs it in this task's folder, outside your sandbox, and takes it down when the test ends, so do not start the app yourself. Leave command out only when the app is already up. Then act with the dcc_browser_* tools, take a dcc_browser_screenshot where the result of each flow shows, and always end with dcc_test_report.",
+            "description": "Start testing, as a person would, what you changed: DCC shows the person a card (it may wait for their OK), opens the page in this project's own test profile of the DCC Browser and answers with the test's id, the steps written for each flow and what must never be done. Use it after a change a person would notice, when the project's own checks pass. flows: only what your change touches, by the names in .devcommandcenter/testing.md when it has them, else a short name in the person's language for what you will try. Local: pass url (http://localhost:PORT, a port free in this task, such as $DCC_PORT) and command, what has your app up on that port; DCC runs it in this task's folder, outside your sandbox, and takes it down when the test ends, so do not start the app yourself. Leave command out only when the app is already up. Published: pass only environment, no url: DCC finds the deploy of this task's commit (or runs the project's command for its address) and waits for it; when it says the deploy is still on its way, call this again with the same arguments. Then act with the dcc_browser_* tools, take a dcc_browser_screenshot where the result of each flow shows, and always end with dcc_test_report.",
             "inputSchema": {"type":"object","additionalProperties":false,"properties":{
                 "flows":{"type":"array","minItems":1,"maxItems":MAX_RUN_FLOWS,"items":{"type":"string","minLength":1,"maxLength":MAX_NAME_CHARS}},
                 "reason":{"type":"string","minLength":1,"maxLength":MAX_REASON_CHARS,"description":"One sentence for the person, in their language: what you want to see working."},
@@ -283,10 +284,13 @@ fn target(
                 "“{}” runs on this computer: pass its http://localhost address",
                 known.name
             )),
-            (TestAddress::Deploy { .. } | TestAddress::Command { .. }, _) => Err(format!(
-                "DCC does not open “{}” by itself yet: test it locally, or say it was not tested there",
+            (TestAddress::Deploy { .. } | TestAddress::Command { .. }, Some(_)) => Err(format!(
+                "DCC finds the address of “{}” by itself: leave url out",
                 known.name
             )),
+            (TestAddress::Deploy { .. } | TestAddress::Command { .. }, None) => {
+                Ok(named(String::new()))
+            }
             (TestAddress::Url { url: own }, Some(url)) if !same_site(own, url) => Err(format!(
                 "that address is not of “{}” ({own})",
                 known.name
@@ -327,8 +331,8 @@ fn app_command(
     if let Some(command) = asked {
         if !is_local(&target.url) {
             return Err(format!(
-                "command is for an app on this computer, and {} is not",
-                target.url
+                "command is for an app on this computer, and “{}” is not",
+                target.environment
             ));
         }
         return Ok(Some(command.trim().to_string()));
@@ -405,11 +409,17 @@ fn attempt(before: &[TestRun]) -> Result<u32, String> {
     Ok(failed + 1)
 }
 
-fn plan(testing: &ProjectTesting, run: &TestRun, opened: Result<(), String>) -> String {
+fn plan(
+    testing: &ProjectTesting,
+    run: &TestRun,
+    opened: Result<(), String>,
+    about: &str,
+) -> String {
     let mut out = format!(
         "Test {} is on, in “{}” ({}).\n",
         run.id, run.environment, run.url
     );
+    out.push_str(about);
     match opened {
         Ok(()) => out.push_str("The page is open in the project's test profile and you control it: read dcc_browser_context.\n"),
         Err(error) if !run.command.is_empty() => out.push_str(&format!("The page is not open: {error}\nFix what stops it and call {START} again; if you cannot, report the flows as not_tested and say why.\n")),
@@ -581,6 +591,21 @@ async fn still_answers(url: &str, looks: u32) -> bool {
     true
 }
 
+/// The task's own variables, for a command of its project.
+pub(super) async fn run_env(sessions: &SessionCommandState, place: &Place) -> Vec<(String, String)> {
+    match dcc_infra::db::SqliteWorkspaceRepo::open(sessions.database_file()) {
+        Ok(repo) => {
+            dcc_infra::workspace_env::workspace_run_env_at(
+                &repo,
+                &place.workspace_id,
+                &place.checkout,
+            )
+            .await
+        }
+        Err(_) => Vec::new(),
+    }
+}
+
 /// Runs `command` for the test `id` until `url` answers.
 async fn have_app_up(
     sessions: &SessionCommandState,
@@ -594,17 +619,7 @@ async fn have_app_up(
             "something else already answers on {url}, so your command was not run: use another port, or leave command out when that is your app"
         ));
     }
-    let env = match dcc_infra::db::SqliteWorkspaceRepo::open(sessions.database_file()) {
-        Ok(repo) => {
-            dcc_infra::workspace_env::workspace_run_env_at(
-                &repo,
-                &place.workspace_id,
-                &place.checkout,
-            )
-            .await
-        }
-        Err(_) => Vec::new(),
-    };
+    let env = run_env(sessions, place).await;
     let app = Arc::new(TestApp::start(command, &place.checkout, &env)?);
     let running = || test_runs().is_live(id);
     app.ready(url, READY_WAIT, running).await?;
@@ -643,15 +658,18 @@ async fn start(
     args: StartArgs,
 ) -> Result<String, String> {
     let sessions = &bridge.sessions;
+    // Left over: opening the page, and seeing where it goes.
+    let ends = tokio::time::Instant::now() + RPC_TIMEOUT - Duration::from_secs(120);
     let place = place(sessions, &binding.session_id).await?;
     let (checkout, root) = (place.checkout.clone(), place.project_root.clone());
     let shots = shots_folder(sessions.database_file());
-    let (testing, commit) = tokio::task::spawn_blocking(move || {
+    let (testing, commit, head) = tokio::task::spawn_blocking(move || {
         forget_old_shots(&shots, std::time::SystemTime::now());
         let source = dcc_infra::project_testing::testing_source(&checkout, &root);
         let testing = dcc_infra::project_testing::load_testing(source);
         let commit = dcc_infra::project_testing::checkout_commit(&checkout);
-        (testing, commit)
+        let head = dcc_infra::project_testing::checkout_head(&checkout);
+        (testing, commit, head)
     })
     .await
     .map_err(|error| error.to_string())?;
@@ -661,25 +679,51 @@ async fn start(
         .await
         .map_err(|error| error.to_string())?
         .ok_or_else(|| "a test belongs to a turn, and none is running".to_string())?;
+    // The one that waits for its deploy goes on; the person already agreed.
+    let waiting = test_runs().in_session(&binding.session_id).filter(|live| {
+        live.run.deploy.state == TestDeployState::Waiting
+            && live.turn_id == turn.turn_id
+            && live.run.environment == target.environment
+            && live.run.commit == commit
+    });
     let attempt = attempt(&turn.runs)?;
+    let environment = testing
+        .environment(&target.environment)
+        .filter(|_| !target.unknown)
+        .cloned();
+    let looked_for = published::is_looked_for(environment.as_ref());
+    if waiting.is_none() {
+        published::check(sessions, &place, environment.as_ref(), &head).await?;
+    }
+    let kept = published::kept(&place.project_id, environment.as_ref()).await;
     // An address the agent gave may be of an app the person has up.
     let up = args.command.is_none()
         && args.url.is_some()
         && is_local(&target.url)
         && still_answers(&target.url, 4).await;
-    let command = app_command(&testing, &target, args.command.as_deref(), up)?;
+    let command = match app_command(&testing, &target, args.command.as_deref(), up)? {
+        None => published::command(environment.as_ref()),
+        app => app,
+    };
+    if command.as_deref().is_some_and(|command| !plain_command(command)) {
+        return Err("the environment's command cannot be shown whole on the card: the person shortens it in DCC › Skills › Tests".to_string());
+    }
     if turn.read_only && command.is_some() {
         return Err("this turn is read-only, so DCC runs no command in it: test an app that is already up, or say it was not tested".to_string());
     }
     let unseen = command
         .as_deref()
         .is_some_and(|command| !test_runs().allowed_command(&binding.session_id, command, &target.url));
-    let asks = target.production
-        || target.unknown
-        || (unseen && !turn.full_access)
-        || !(turn.full_access || test_runs().allowed(&binding.session_id));
+    let asks = waiting.is_none()
+        && (target.production
+            || target.unknown
+            || (unseen && !turn.full_access)
+            || !(turn.full_access || test_runs().allowed(&binding.session_id)));
     let (account, sign_in) = accounts(&testing, &place.project_id).await;
-    let id = format!("test-{}", uuid::Uuid::new_v4().simple());
+    let id = match &waiting {
+        Some(live) => live.run.id.clone(),
+        None => format!("test-{}", uuid::Uuid::new_v4().simple()),
+    };
     let live = LiveRun {
         session_id: binding.session_id.clone(),
         turn_id: turn.turn_id,
@@ -695,6 +739,7 @@ async fn start(
             url: target.url.clone(),
             command: command.clone().unwrap_or_default(),
             production: target.production,
+            unasked: kept.unasked(),
             account,
             sign_in,
             flows: flows(&testing, &args.flows),
@@ -719,14 +764,19 @@ async fn start(
         app: None,
         refused: Vec::new(),
         taken_over: false,
+        deploy_origins: Vec::new(),
+        origins: Vec::new(),
+        waiting_since: None,
     };
-    if let Some(before) = test_runs().begin(live.clone()) {
-        close(sessions, before, TestRunPhase::Stopped).await;
-    }
-    end_with_turn(sessions, &live);
-    if let Err(error) = record(sessions, &live).await {
-        test_runs().end(&id);
-        return Err(error);
+    if waiting.is_none() {
+        if let Some(before) = test_runs().begin(live.clone()) {
+            close(sessions, before, TestRunPhase::Stopped).await;
+        }
+        end_with_turn(sessions, &live);
+        if let Err(error) = record(sessions, &live).await {
+            test_runs().end(&id);
+            return Err(error);
+        }
     }
     if asks {
         match ask(sessions, &id).await {
@@ -751,14 +801,31 @@ async fn start(
             .ok_or_else(|| STOPPED.to_string())?;
         record(sessions, &live).await?;
     }
-    if let Some(command) = &command {
-        let up = have_app_up(sessions, &place, &id, command, &target.url).await;
+    let about = environment
+        .as_ref()
+        .map(|environment| published::about(environment, &head, kept.unasked()))
+        .unwrap_or_default();
+    let url = match environment.as_ref().filter(|_| looked_for) {
+        None => target.url,
+        Some(environment) => {
+            match published::address(sessions, &place, &id, environment, &head, ends).await? {
+                Step::At(url) => url,
+                Step::Later(told) => return Ok(told),
+                Step::Broken(error) => {
+                    let live = test_runs().change(&id, |_| {}).ok_or_else(|| STOPPED.to_string())?;
+                    return Ok(plan(&testing, &live.run, Err(error), &about));
+                }
+            }
+        }
+    };
+    if let Some(command) = command.as_ref().filter(|_| !looked_for) {
+        let up = have_app_up(sessions, &place, &id, command, &url).await;
         if test_runs().of(&id, &binding.session_id).is_none() {
             return Err(STOPPED.to_string());
         }
         if let Err(error) = up {
             let live = test_runs().change(&id, |_| {}).ok_or_else(|| STOPPED.to_string())?;
-            return Ok(plan(&testing, &live.run, Err(error)));
+            return Ok(plan(&testing, &live.run, Err(error), &about));
         }
     }
     let result = bridge
@@ -770,7 +837,7 @@ async fn start(
                 provider_id: binding.provider_id.clone(),
                 lease_id: binding.lease_id.clone(),
             },
-            target.url,
+            url.clone(),
             args.reason,
             true,
             Some(place.project_id),
@@ -785,7 +852,20 @@ async fn start(
     let live = test_runs()
         .change(&id, |live| live.opened = opened.is_ok())
         .ok_or_else(|| STOPPED.to_string())?;
-    Ok(plan(&testing, &live.run, opened))
+    let mut about = about;
+    if let Some(environment) = environment
+        .as_ref()
+        .filter(|environment| {
+            opened.is_ok()
+                && !environment.production
+                && !matches!(environment.address, TestAddress::Local { .. })
+        })
+    {
+        about.push_str(
+            &published::arrive(bridge, binding, &id, &testing, environment, &kept, &url).await,
+        );
+    }
+    Ok(plan(&testing, &live.run, opened, &about))
 }
 
 async fn needs_person(

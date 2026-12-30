@@ -1,5 +1,6 @@
-//! What is written in Testes: a flow (steps, where, when), an environment
-//! (this computer or a fixed address) or the limits.
+//! What is written in Testes: a flow (steps, where, when) or the
+//! limits; an environment and an account have their own fields
+//! (`environment.rs`, `account.rs`).
 
 use gpui::{AnyElement, Context, FontWeight, SharedString, Window, div, prelude::*, px};
 
@@ -8,9 +9,9 @@ use super::testing::{Kind, TestingForm};
 use crate::i18n::Translate;
 use crate::theme::ActiveTheme;
 
-use crate::ui::{Button, ButtonVariant, Switch, ToggleGroup, spinner};
+use crate::ui::{Button, ButtonVariant, spinner};
 
-fn label(text: SharedString) -> gpui::Div {
+pub(super) fn label(text: SharedString) -> gpui::Div {
     div()
         .mb(px(8.0))
         .text_size(px(11.0))
@@ -199,101 +200,6 @@ impl Skills {
             .gap(px(18.0))
             .children(parts)
             .into_any_element()
-    }
-
-    fn environment_fields(
-        &self,
-        form: &TestingForm,
-        parts: &mut Vec<AnyElement>,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) {
-        let this = cx.entity().downgrade();
-        let kinds = vec![
-            cx.t("skills.testing.thisComputer"),
-            cx.t("skills.testing.fixedAddress"),
-        ];
-        parts.push(
-            div()
-                .child(label(cx.t("skills.testing.addressFrom")))
-                .child(
-                    ToggleGroup::new("testing-kind", kinds, Some(usize::from(!form.local)))
-                        .on_select(move |index, _, cx| {
-                            let _ =
-                                this.update(cx, |skills, cx| skills.set_local(index == 0, cx));
-                        }),
-                )
-                .into_any_element(),
-        );
-        if form.local {
-            parts.push(
-                div()
-                    .child(
-                        div()
-                            .flex()
-                            .gap(px(14.0))
-                            .child(self.rule_field(
-                                cx.t("skills.testing.port"),
-                                &form.address,
-                                true,
-                                window,
-                                cx,
-                            ))
-                            .child(self.rule_field(
-                                cx.t("skills.testing.startOptional"),
-                                &form.start,
-                                true,
-                                window,
-                                cx,
-                            )),
-                    )
-                    .child(self.testing_note("skills.testing.localHint", cx))
-                    .into_any_element(),
-            );
-            return;
-        }
-        parts.push(self.rule_field(
-            cx.t("skills.testing.address"),
-            &form.address,
-            true,
-            window,
-            cx,
-        ));
-        let this = cx.entity().downgrade();
-        let colors = cx.theme().colors.clone();
-        parts.push(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(14.0))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(
-                            div()
-                                .text_size(px(12.5))
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(cx.t("skills.testing.isTest")),
-                        )
-                        .child(
-                            div()
-                                .mt(px(2.0))
-                                .text_size(px(11.5))
-                                .line_height(px(17.0))
-                                .text_color(colors.muted_foreground)
-                                .child(cx.t("skills.testing.isTestHint")),
-                        ),
-                )
-                .child(
-                    Switch::new("testing-is-test", !form.production).on_toggle(move |on, _, cx| {
-                        let _ = this.update(cx, |skills, cx| {
-                            skills.change_form(|form| form.production = !on, cx)
-                        });
-                    }),
-                )
-                .into_any_element(),
-        );
     }
 
     pub(super) fn testing_footer(&self, cx: &mut Context<Self>) -> AnyElement {

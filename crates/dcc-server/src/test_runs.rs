@@ -51,6 +51,13 @@ pub struct LiveRun {
     pub taken_over: bool,
     /// Accounts the page did not take in this test.
     pub refused: Vec<String>,
+    /// The deploy this test found, and where it sent the page: a test
+    /// account of the project signs in there too.
+    pub deploy_origins: Vec<String>,
+    /// Where it is tested, for what holds only there (`unasked`).
+    pub origins: Vec<String>,
+    /// When it began to wait for the deploy.
+    pub waiting_since: Option<tokio::time::Instant>,
 }
 
 #[derive(Default)]
@@ -177,6 +184,20 @@ impl TestRuns {
 
     pub fn get(&self, id: &str) -> Option<LiveRun> {
         self.with(|inner| inner.live.get(id).cloned())
+    }
+
+    /// Whether the person let this test send and pay on this page's site
+    /// without asking: only while it runs, and never on a live one.
+    pub fn unasked(&self, session_id: &str, url: &str) -> bool {
+        let Ok(origin) = url::Url::parse(url).map(|url| url.origin().ascii_serialization()) else {
+            return false;
+        };
+        self.in_session(session_id).is_some_and(|live| {
+            live.run.unasked
+                && !live.run.production
+                && live.run.phase == TestRunPhase::Running
+                && live.origins.contains(&origin)
+        })
     }
 
     pub fn is_live(&self, id: &str) -> bool {
@@ -320,7 +341,34 @@ mod tests {
             app: None,
             refused: Vec::new(),
             taken_over: false,
+            deploy_origins: Vec::new(),
+            origins: Vec::new(),
+            waiting_since: None,
         }
+    }
+
+    #[test]
+    fn only_a_running_test_sends_unasked_and_only_on_its_own_site() {
+        let runs = TestRuns::default();
+        let mut one = live(ONE, "s-1", TestRunPhase::Running);
+        one.run.unasked = true;
+        one.origins = vec!["https://loja-a1.test".into()];
+        runs.begin(one);
+        let here = "https://loja-a1.test/checkout?x=1";
+        assert!(runs.unasked("s-1", here));
+        assert!(!runs.unasked("s-2", here));
+        for other in ["https://loja.test/", "http://loja-a1.test/", "https://loja-a1.test:8443/", ""] {
+            assert!(!runs.unasked("s-1", other), "{other}");
+        }
+        runs.change(ONE, |live| live.run.production = true);
+        assert!(!runs.unasked("s-1", here));
+        runs.change(ONE, |live| {
+            live.run.production = false;
+            live.run.phase = TestRunPhase::NeedsPerson;
+        });
+        assert!(!runs.unasked("s-1", here));
+        runs.end(ONE);
+        assert!(!runs.unasked("s-1", here));
     }
 
     const ONE: &str = "test-0123456789abcdef0123456789abcdef";

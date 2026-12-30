@@ -196,7 +196,7 @@ impl Skills {
         {
             return Err("skills.testing.totpInvalid");
         }
-        if account.sites.is_empty() {
+        if account.sites.is_empty() && self.tests_deploys().is_none() {
             return Err("skills.testing.sitesRequired");
         }
         if account.sites.iter().any(|site| site_origin(site).is_err()) {
@@ -340,7 +340,11 @@ impl Skills {
         parts.push(self.testing_list_field(
             form,
             "skills.testing.sites",
-            "skills.testing.sitesHint",
+            if self.tests_deploys().is_some() {
+                "skills.testing.sitesDeployHint"
+            } else {
+                "skills.testing.sitesHint"
+            },
             window,
             cx,
         ));
@@ -373,7 +377,11 @@ impl Skills {
                     cx.t("skills.testing.totpNone").to_string()
                 };
                 parts.push(labelled(cx.t("skills.testing.totpShort"), totp, cx));
-                let sites: Vec<String> = account.sites.iter().map(|site| site_label(site)).collect();
+                let mut sites: Vec<String> =
+                    account.sites.iter().map(|site| site_label(site)).collect();
+                if self.tests_deploys().is_some() {
+                    sites.push(cx.t("skills.testing.sitesDeploys").to_string());
+                }
                 parts.push(labelled(cx.t("skills.testing.sites"), sites.join(", "), cx));
                 parts.push(hint(cx.t(kept_key()), cx));
             }
@@ -453,6 +461,10 @@ impl Skills {
                     .then(|| format!("“{}” ({})", environment.name, site_label(&origin)))
             });
         environment
+            .or_else(|| {
+                let deploy = self.tests_deploys().filter(|_| sites.is_empty())?;
+                Some(format!("“{}”", deploy.name))
+            })
             .or_else(|| sites.first().map(|site| site_label(site)))
             .unwrap_or_default()
     }

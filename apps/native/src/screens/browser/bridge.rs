@@ -258,6 +258,34 @@ impl BrowserSurface {
                 cx.notify();
                 self.answer(op.op_id, Ok("true".to_string()));
             }
+            BridgeOpKind::Cookies { cookies } => {
+                let cookies = cookies
+                    .into_iter()
+                    .map(|one| dcc_infra::browser_sessions::PreparedSessionCookie {
+                        name: one.name,
+                        value: one.value,
+                        domain: one.host,
+                        path: one.path,
+                        secure: one.secure,
+                        http_only: one.http_only,
+                        same_site: one.same_site,
+                        expires_unix_seconds: one.expires,
+                    })
+                    .collect();
+                let (reply, kept) = futures::channel::oneshot::channel();
+                page.set_cookies(cookies, reply);
+                let outbox = self.bridge.as_ref().map(|bridge| bridge.outbox.clone());
+                cx.spawn(async move |_, _| {
+                    let result = match kept.await {
+                        Ok((_, 0)) => Ok("true".to_string()),
+                        _ => Err("the Browser did not keep the cookies".to_string()),
+                    };
+                    if let Some(outbox) = outbox {
+                        let _ = outbox.send(Outgoing::Reply(op.op_id, result));
+                    }
+                })
+                .detach();
+            }
             BridgeOpKind::Snapshot => {
                 let (reply, image) = futures::channel::oneshot::channel();
                 page.snapshot(reply);

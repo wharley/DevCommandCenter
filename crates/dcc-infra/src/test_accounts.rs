@@ -143,9 +143,6 @@ impl TestAccount {
                 next.sites.push(origin);
             }
         }
-        if next.sites.is_empty() {
-            return Err("say where it may sign in".into());
-        }
         if next.sites.len() > MAX_SITES {
             return Err("too many addresses".into());
         }
@@ -155,13 +152,17 @@ impl TestAccount {
 
 /// One store entry per account; names are the person's, so they go hashed.
 fn reference(project_id: &str, name: &str) -> McpSecretReferenceId {
+    named_reference("test-account", project_id, name)
+}
+
+pub(crate) fn named_reference(kind: &str, project_id: &str, name: &str) -> McpSecretReferenceId {
     let name = name.trim().to_lowercase();
     let hash: String = Sha256::digest(name.as_bytes())
         .iter()
         .take(16)
         .map(|byte| format!("{byte:02x}"))
         .collect();
-    McpSecretReferenceId(format!("test-account:{project_id}:{hash}"))
+    McpSecretReferenceId(format!("{kind}:{project_id}:{hash}"))
 }
 
 pub async fn load(
@@ -281,7 +282,6 @@ mod tests {
         let store = InMemoryCredentialStore::default();
         for bad in [
             edit("", &["localhost:3000"]),
-            edit("x", &[]),
             edit("x", &["https://*.vercel.app"]),
             edit("x", &["http://loja.com"]),
             edit("x\ny", &["localhost:3000"]),

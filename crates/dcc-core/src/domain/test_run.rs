@@ -73,6 +73,32 @@ pub enum TestFlowStatus {
     Blocked,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum TestDeployState {
+    /// The test is not on a commit's deploy.
+    #[default]
+    None,
+    Waiting,
+    Ready,
+    Failed,
+    /// GitHub knows no deploy of this commit there.
+    Missing,
+}
+
+/// The commit's deploy a test opens.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TestDeploy {
+    pub state: TestDeployState,
+    /// Seconds DCC waited for it.
+    pub waited: u32,
+    /// What the service says of a failed one.
+    pub note: String,
+    /// Where its log is.
+    pub link: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", default)]
 pub struct TestRunFlow {
@@ -94,6 +120,9 @@ pub struct TestRun {
     /// agent's sandbox: the person sees it before agreeing.
     pub command: String,
     pub production: bool,
+    /// The person let it send and pay here without asking each time.
+    pub unasked: bool,
+    pub deploy: TestDeploy,
     /// The test account's name, when the project has one.
     pub account: String,
     pub sign_in: TestSignIn,

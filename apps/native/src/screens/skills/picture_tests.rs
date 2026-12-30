@@ -65,6 +65,11 @@ fn write_testing(root: &str, file: &str) {
 - url: https://homologacao.checkout-integracao-trevofy-v2.loja-exemplo.com/carrinho
 - type: test
 
+## Environment: Preview do repositório
+
+- github-deploy: Preview – checkout-integracao-trevofy-v2
+- type: test
+
 ## Environment: Produção
 
 - url: https://loja-exemplo.com
@@ -134,6 +139,9 @@ fn skills_picture() {
             (770.0, "testing-account-form"),
             (770.0, "testing-flow-form"),
             (1130.0, "testing-site-form"),
+            (1130.0, "testing-deploy"),
+            (1130.0, "testing-deploy-form"),
+            (770.0, "testing-deploy-form"),
         ] {
             let project = "integracao-trevofy-checkout-v2-homologacao";
             let task = SkillTask {
@@ -161,7 +169,7 @@ fn skills_picture() {
                 _ => {}
             }
             let window = cx
-                .open_window(size(px(width), px(if what == "testing-account-form" { 940.0 } else { 700.0 })), |window, cx| {
+                .open_window(size(px(width), px(if matches!(what, "testing-account-form" | "testing-deploy-form") { 940.0 } else { 700.0 })), |window, cx| {
                     let skills = cx.new(|cx| Skills::new(window, cx));
                     skills.update(cx, |skills, cx| {
                         skills.set_places(places, cx);
@@ -197,6 +205,21 @@ fn skills_picture() {
                             cx.notify();
                         } else {
                             skills.open_testing(Kind::Account, "Lojista de teste", window, cx)
+                        }
+                    }
+                    "testing-deploy" | "testing-deploy-form" => {
+                        const NAME: &str = "Preview do repositório";
+                        skills.environments =
+                            vec![dcc_infra::test_environments::EnvironmentSummary {
+                                name: NAME.into(),
+                                header: "x-vercel-protection-bypass".into(),
+                                unasked: true,
+                            }];
+                        if what == "testing-deploy" {
+                            skills.picked = Some(super::testing::environment_key(NAME));
+                            cx.notify();
+                        } else {
+                            skills.open_testing(Kind::Environment, NAME, window, cx)
                         }
                     }
                     "form" => skills.open_edit(skills.skills[0].clone(), window, cx),

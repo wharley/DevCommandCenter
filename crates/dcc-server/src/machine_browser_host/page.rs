@@ -75,6 +75,28 @@ pub async fn navigate(cdp: &PipeCdp, session: &str, url: &str) -> Result<(), Chr
         .map(|_| ())
 }
 
+/// A deploy's cookie as Chrome takes it: with no domain, its host's only.
+fn cookie(one: &dcc_infra::test_pass::PassCookie) -> Value {
+    let mut cookie = json!({
+        "name": one.name,
+        "value": one.value,
+        "url": format!("https://{}{}", one.host, one.path),
+        "path": one.path,
+        "secure": one.secure,
+        "httpOnly": one.http_only,
+    });
+    if let Some(policy) = usize::try_from(one.same_site)
+        .ok()
+        .and_then(|at| ["None", "Lax", "Strict"].get(at))
+    {
+        cookie["sameSite"] = json!(policy);
+    }
+    if let Some(expires) = one.expires {
+        cookie["expires"] = json!(expires);
+    }
+    cookie
+}
+
 /// An operation on the page. `None` for the ones nothing waits for
 /// (navigate, reload, a detached script); else the bridge's answer: a
 /// script's result as JSON, "true" for an input, the PNG in base64.
@@ -145,6 +167,12 @@ pub async fn run(
         ),
         // Its strip is drawn where the person watches, not on the page.
         BridgeOpKind::SigningIn { .. } => Some(Ok("true".to_string())),
+        BridgeOpKind::Cookies { cookies } => Some(
+            call("Network.setCookies", json!({ "cookies": cookies.iter().map(cookie).collect::<Vec<_>>() }))
+                .await
+                .map(|_| "true".to_string())
+                .map_err(|_| "this Browser did not keep the cookies".to_string()),
+        ),
         BridgeOpKind::Snapshot => Some(
             async {
                 let metrics = call("Page.getLayoutMetrics", json!({})).await?;

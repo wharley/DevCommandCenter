@@ -4,7 +4,7 @@
 //! asks the same: Enter or Space on such a button, or Enter in a field of
 //! a form whose submit button is one.
 
-use crate::browser_click_approvals::{browser_click_approvals, is_risky_click, ClickDecision};
+use crate::browser_click_approvals::{browser_click_approvals, is_deletion, is_risky_click, ClickDecision};
 use crate::browser_commands::{
     browser_click_target, browser_enter_submitter, BrowserActionAnchor, BrowserPage,
 };
@@ -94,6 +94,10 @@ async fn ask_person(
     let Some(session_id) = anchor.session_id.as_deref() else {
         return Err(needs_person());
     };
+    // The person already said so of this test environment.
+    if !is_deletion(&label) && crate::test_runs::test_runs().unasked(session_id, &anchor.url) {
+        return Ok(None);
+    }
     let listening = crate::http_api::native_browser_opens().connected();
     match browser_click_approvals()
         .ask(

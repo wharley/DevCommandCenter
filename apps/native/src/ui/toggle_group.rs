@@ -92,6 +92,11 @@ impl RenderOnce for ToggleGroup {
                 })
                 .child(label)
         });
-        div().flex().items_center().gap(px(4.0)).children(items)
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(4.0))
+            .children(items)
     }
 }
