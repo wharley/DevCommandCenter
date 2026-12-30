@@ -6185,7 +6185,7 @@
       "accountMachine": "For now, only this computer's tasks sign in by themselves. Here, you sign in on the test page.",
       "keepAccount": "Keep the password",
       "signInNow": "Test sign-in",
-      "signInPrompt": "Test only the sign-in now with the test account “{{name}}”: sign out if already in, sign in and tell me whether it worked.",
+      "signInPrompt": "Test only the sign-in now with the test account “{{name}}”, at {{place}}: sign out if already in, sign in and tell me whether it worked.",
       "loginRequired": "Write the email or username",
       "passwordRequired": "Write the password",
       "totpInvalid": "That authenticator key is not valid. Use the one shown beside the QR code.",
@@ -8331,6 +8331,7 @@
     "signIn": "Sign in as {{name}}",
     "signingIn": "DCC is filling the sign-in form",
     "signedIn": "Signed in",
-    "notSignedIn": "DCC could not sign in by itself"
+    "notSignedIn": "DCC could not sign in by itself",
+    "takenOver": "You took over the sign-in"
   }
 }

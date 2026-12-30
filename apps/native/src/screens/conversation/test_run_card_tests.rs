@@ -191,6 +191,7 @@ fn the_sign_in_dcc_does_is_a_line_of_the_test(cx: &mut TestAppContext) {
         ("filling", true),
         ("entered", true),
         ("stopped", true),
+        ("taken_over", true),
     ] {
         let mut running = run("running");
         running["signIn"] = json!(state);
@@ -226,6 +227,8 @@ fn test_card_picture() {
     }
     let mut entering = run("running");
     entering["signIn"] = json!("filling");
+    let mut taken = run("running");
+    taken["signIn"] = json!("taken_over");
     let mut alone = run("asking");
     alone["signIn"] = json!("ready");
     let mut local = run("asking");
@@ -238,6 +241,7 @@ fn test_card_picture() {
         ("running", run("running"), true),
         ("asking-alone", alone, true),
         ("entering", entering, true),
+        ("taken-over", taken, true),
         ("needs", needs, true),
         ("passed", passed, false),
         ("fixing", ended("failed", "failed", "O total veio sem o cupom"), true),

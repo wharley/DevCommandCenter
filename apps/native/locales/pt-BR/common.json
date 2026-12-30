@@ -6185,7 +6185,7 @@
       "accountMachine": "Por enquanto, só tarefas deste computador entram sozinhas. Aqui, você entra na página de teste.",
       "keepAccount": "Guardar a senha",
       "signInNow": "Testar entrada",
-      "signInPrompt": "Teste agora só a entrada com a conta de teste “{{name}}”: saia da conta se já estiver dentro, entre e me diga se deu certo.",
+      "signInPrompt": "Teste agora só a entrada com a conta de teste “{{name}}”, em {{place}}: saia da conta se já estiver dentro, entre e me diga se deu certo.",
       "loginRequired": "Escreva o e-mail ou usuário",
       "passwordRequired": "Escreva a senha",
       "totpInvalid": "Essa chave do autenticador não é válida. Use a que aparece junto do QR code.",
@@ -8331,6 +8331,7 @@
     "signIn": "Entrar com {{name}}",
     "signingIn": "O DCC está preenchendo o login",
     "signedIn": "Entrou",
-    "notSignedIn": "O DCC não conseguiu entrar sozinho"
+    "notSignedIn": "O DCC não conseguiu entrar sozinho",
+    "takenOver": "Você assumiu a entrada"
   }
 }

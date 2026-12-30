@@ -58,6 +58,8 @@ pub enum TestSignIn {
     Entered,
     /// The page did not take it, or wants what only the person can do.
     Stopped,
+    /// The person took the page while DCC was filling it ("Assumir").
+    TakenOver,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]

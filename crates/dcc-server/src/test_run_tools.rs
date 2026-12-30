@@ -316,12 +316,13 @@ fn target(
 }
 
 /// What DCC runs to have the app up: the agent's command, or the project's
-/// own when the test is at the address its file gives.
+/// own when the test is at the address its file gives and nothing is `up`
+/// there.
 fn app_command(
     testing: &ProjectTesting,
     target: &Target,
     asked: Option<&str>,
-    url_given: bool,
+    up: bool,
 ) -> Result<Option<String>, String> {
     if let Some(command) = asked {
         if !is_local(&target.url) {
@@ -332,11 +333,16 @@ fn app_command(
         }
         return Ok(Some(command.trim().to_string()));
     }
-    if url_given {
+    if up {
         return Ok(None);
     }
     Ok(testing
         .environment(&target.environment)
+        .filter(|environment| {
+            environment
+                .url()
+                .is_some_and(|own| same_site(&own, &target.url))
+        })
         .and_then(|environment| match &environment.address {
             TestAddress::Local { command, .. } => Some(command.trim().to_string()),
             _ => None,
@@ -557,6 +563,24 @@ async fn ask(sessions: &SessionCommandState, id: &str) -> Option<TestAnswer> {
     }
 }
 
+/// Whether something is up on `url`. The app of a try before this one may
+/// still be closing, so it is looked at up to `looks` times.
+async fn still_answers(url: &str, looks: u32) -> bool {
+    for look in 0..looks {
+        if look > 0 {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        let url = url.to_string();
+        if !tokio::task::spawn_blocking(move || crate::test_app::answers(&url))
+            .await
+            .unwrap_or(false)
+        {
+            return false;
+        }
+    }
+    true
+}
+
 /// Runs `command` for the test `id` until `url` answers.
 async fn have_app_up(
     sessions: &SessionCommandState,
@@ -565,19 +589,7 @@ async fn have_app_up(
     command: &str,
     url: &str,
 ) -> Result<(), String> {
-    // The app of a try before this one may still be closing.
-    let mut taken = true;
-    for _ in 0..20 {
-        let looked = url.to_string();
-        taken = tokio::task::spawn_blocking(move || crate::test_app::answers(&looked))
-            .await
-            .unwrap_or(false);
-        if !taken {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(250)).await;
-    }
-    if taken {
+    if still_answers(url, 20).await {
         return Err(format!(
             "something else already answers on {url}, so your command was not run: use another port, or leave command out when that is your app"
         ));
@@ -650,12 +662,12 @@ async fn start(
         .map_err(|error| error.to_string())?
         .ok_or_else(|| "a test belongs to a turn, and none is running".to_string())?;
     let attempt = attempt(&turn.runs)?;
-    let command = app_command(
-        &testing,
-        &target,
-        args.command.as_deref(),
-        args.url.is_some(),
-    )?;
+    // An address the agent gave may be of an app the person has up.
+    let up = args.command.is_none()
+        && args.url.is_some()
+        && is_local(&target.url)
+        && still_answers(&target.url, 4).await;
+    let command = app_command(&testing, &target, args.command.as_deref(), up)?;
     if turn.read_only && command.is_some() {
         return Err("this turn is read-only, so DCC runs no command in it: test an app that is already up, or say it was not tested".to_string());
     }

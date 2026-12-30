@@ -252,6 +252,7 @@ fn sign_in_row(run: &TestRun, cx: &gpui::App) -> Option<AnyElement> {
             cx.t("testRun.signedIn"),
         ),
         TestSignIn::Stopped => (TestFlowStatus::Blocked, cx.t("testRun.notSignedIn")),
+        TestSignIn::TakenOver => (TestFlowStatus::default(), cx.t("testRun.takenOver")),
     };
     let row = TestRunFlow {
         name: cx

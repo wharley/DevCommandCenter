@@ -152,14 +152,18 @@ fn a_command_is_shown_whole_and_only_for_this_computer() {
     assert!(!start(&"x".repeat(MAX_COMMAND_CHARS + 1)));
 
     let testing = testing();
-    let command = |environment, url: Option<&str>, asked| {
+    let command = |environment, url: Option<&str>, asked, up| {
         let target = target(&testing, environment, url).unwrap();
-        app_command(&testing, &target, asked, url.is_some())
+        app_command(&testing, &target, asked, up)
     };
     let own = Some("http://localhost:4100/");
-    assert_eq!(command(None, own, Some("yarn dev")), Ok(Some("yarn dev".into())));
-    assert_eq!(command(None, own, None), Ok(None), "the app is already up");
-    assert_eq!(command(None, None, None), Ok(Some("yarn dev".into())), "the project's");
-    assert_eq!(command(Some("Homologação"), None, None), Ok(None));
-    assert!(command(Some("Homologação"), None, Some("yarn dev")).is_err());
+    assert_eq!(command(None, own, Some("yarn dev"), false), Ok(Some("yarn dev".into())));
+    assert_eq!(command(None, own, None, false), Ok(None), "not the file's address");
+    assert_eq!(command(None, None, None, false), Ok(Some("yarn dev".into())), "the project's");
+    let filed = testing.environments[0].url().unwrap() + "/entrar";
+    let filed = Some(filed.as_str());
+    assert_eq!(command(None, filed, None, false), Ok(Some("yarn dev".into())), "said again");
+    assert_eq!(command(None, filed, None, true), Ok(None), "the app is already up");
+    assert_eq!(command(Some("Homologação"), None, None, false), Ok(None));
+    assert!(command(Some("Homologação"), None, Some("yarn dev"), false).is_err());
 }

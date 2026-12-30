@@ -435,13 +435,34 @@ impl Skills {
         self.side("testing-account", column(parts), Some(foot), cx)
     }
 
+    /// Where to try the account: the project's environment it signs in to,
+    /// else its first address. Said outright, for a task that was testing
+    /// somewhere else.
+    fn sign_in_place(&self, name: &str) -> String {
+        let sites = self.account(name).map_or(&[][..], |account| &account.sites);
+        let environment = self
+            .testing
+            .testing
+            .environments
+            .iter()
+            .filter(|environment| !environment.production)
+            .find_map(|environment| {
+                let origin = site_origin(&environment.url()?).ok()?;
+                sites
+                    .contains(&origin)
+                    .then(|| format!("“{}” ({})", environment.name, site_label(&origin)))
+            });
+        environment
+            .or_else(|| sites.first().map(|site| site_label(site)))
+            .unwrap_or_default()
+    }
+
     /// "Testar entrada".
     fn ask_for_sign_in(&mut self, name: &str, cx: &mut Context<Self>) {
-        let text = Translate::t_with(
-            &**cx,
-            "skills.testing.signInPrompt",
-            &Args::default().with("name", name.to_string()),
-        );
+        let args = Args::default()
+            .with("name", name.to_string())
+            .with("place", self.sign_in_place(name));
+        let text = Translate::t_with(&**cx, "skills.testing.signInPrompt", &args);
         self.ask_agent(text.to_string(), cx);
     }
 }

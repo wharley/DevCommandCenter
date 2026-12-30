@@ -160,19 +160,25 @@ async fn enter(
         },
     )
     .await;
-    let after = match &end {
-        Ok(SignInEnd::Entered) => TestSignIn::Entered,
-        Ok(SignInEnd::Refused(_) | SignInEnd::Captcha | SignInEnd::CodeForPerson | SignInEnd::TakenOver) => {
-            TestSignIn::Stopped
-        }
-        _ => TestSignIn::Ready,
-    };
+    let after = shown(&end);
     if matches!(end, Ok(SignInEnd::Refused(_))) {
         test_runs().change(&id, |live| live.refused.push(name.clone()));
     }
     let live = mark(after).ok_or(STOPPED)?;
     record(sessions, &live).await?;
     Ok(told(&end?, &name, started.elapsed()))
+}
+
+/// What the test's card says of it.
+fn shown(end: &Result<SignInEnd, String>) -> TestSignIn {
+    match end {
+        Ok(SignInEnd::Entered) => TestSignIn::Entered,
+        Ok(SignInEnd::TakenOver) => TestSignIn::TakenOver,
+        Ok(SignInEnd::Refused(_) | SignInEnd::Captcha | SignInEnd::CodeForPerson) => {
+            TestSignIn::Stopped
+        }
+        _ => TestSignIn::Ready,
+    }
 }
 
 fn told(end: &SignInEnd, name: &str, took: Duration) -> String {
@@ -234,6 +240,13 @@ mod tests {
         let unknown = account("p-tool", &names, Some("Admin")).await.unwrap_err();
         assert!(unknown.contains("Comprador, Lojista"), "{unknown}");
         assert!(account("p-other", &names, None).await.is_err());
+    }
+
+    #[test]
+    fn a_person_who_took_over_is_not_a_failure_of_dcc() {
+        assert_eq!(shown(&Ok(SignInEnd::TakenOver)), TestSignIn::TakenOver);
+        assert_eq!(shown(&Ok(SignInEnd::Captcha)), TestSignIn::Stopped);
+        assert_eq!(shown(&Err("gone".into())), TestSignIn::Ready);
     }
 
     #[test]

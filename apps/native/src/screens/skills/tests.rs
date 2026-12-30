@@ -380,7 +380,18 @@ fn a_test_account_is_kept_and_only_its_dots_are_shown(cx: &mut TestAppContext) {
     click(cx, "testing-save");
     cx.run_until_parked();
     assert!(cx.update(|_, cx| skills.read(cx).testing_form.is_none()));
-    assert!(cx.debug_bounds("testing-sign-in").is_some(), "kept: it can be tried");
+    // It is tried where the project says, whatever the task tested before.
+    let asked: std::rc::Rc<std::cell::RefCell<String>> = Default::default();
+    let heard = asked.clone();
+    let _events = cx.update(|_, cx| {
+        cx.subscribe(&skills, move |_, event: &super::SkillsEvent, _| {
+            if let super::SkillsEvent::AskAgent { text, .. } = event {
+                *heard.borrow_mut() = text.clone();
+            }
+        })
+    });
+    click(cx, "testing-sign-in");
+    assert!(asked.borrow().contains("“Local” (localhost:3000)"), "{}", asked.borrow());
 
     // Edited with the secrets left alone.
     click(cx, "testing-edit");
