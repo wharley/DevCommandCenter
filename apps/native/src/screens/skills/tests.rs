@@ -272,7 +272,14 @@ fn the_tests_tab_writes_a_test_and_asks_the_agent(cx: &mut TestAppContext) {
         ("/api/v1/testing/change", 200, ok),
     ]);
     cx.update(|_, cx| skills.update(cx, |skills, _| skills.set_api(DesktopApi::new(port, "k"))));
-    click(cx, "testing-write");
+    // The environment and the account may come before the first test.
+    for kind in ["testing-new-environment", "testing-new-account"] {
+        click(cx, kind);
+        assert!(cx.update(|_, cx| skills.read(cx).testing_form.is_some()));
+        click(cx, "testing-cancel");
+        assert!(cx.debug_bounds("testing-empty").is_some());
+    }
+    click(cx, "testing-new-flow");
     cx.simulate_input("Comprar com cartão");
     // Without a step it is not a test: nothing is sent.
     click(cx, "testing-save");

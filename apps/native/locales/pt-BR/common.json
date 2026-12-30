@@ -6116,7 +6116,6 @@
       "emptyText": "O agente lê o projeto e sugere onde abrir, o que testar e o que evitar. Você revisa antes de salvar.",
       "emptyNote": "Sem roteiro, o agente testa o que der no local e diz o que ficou de fora.",
       "buildWithAgent": "Montar com o agente",
-      "write": "Escrever",
       "flowText": "Os passos que uma pessoa faria. O agente segue e mostra o resultado.",
       "whereOne": "Onde",
       "when": "Testar quando mudar",

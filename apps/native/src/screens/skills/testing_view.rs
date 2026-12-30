@@ -203,6 +203,12 @@ impl Skills {
     }
 
     pub(super) fn testing_tools(&self, cx: &mut Context<Self>) -> AnyElement {
+        self.testing_adds(ButtonVariant::Default, cx)
+            .into_any_element()
+    }
+
+    /// The buttons that write each kind of item.
+    fn testing_adds(&self, flow: ButtonVariant, cx: &mut Context<Self>) -> gpui::Div {
         let blocked = self.blocked();
         let add = |id: &'static str, key: &str, kind: Kind, variant, cx: &mut Context<Self>| {
             Button::new(id)
@@ -223,7 +229,7 @@ impl Skills {
                 "testing-new-flow",
                 "skills.testing.newFlow",
                 Kind::Flow,
-                ButtonVariant::Default,
+                flow,
                 cx,
             ))
             .child(add(
@@ -242,7 +248,6 @@ impl Skills {
                     cx,
                 )
             }))
-            .into_any_element()
     }
 
     pub(super) fn testing_empty(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -279,31 +284,19 @@ impl Skills {
                     .child(cx.t("skills.testing.emptyText")),
             )
             .child(
-                div()
-                    .mt(px(18.0))
-                    .flex()
-                    .flex_wrap()
-                    .justify_center()
-                    .gap(px(8.0))
-                    .child(
-                        Button::new("testing-draft")
-                            .size(ButtonSize::Sm)
-                            .disabled(blocked)
-                            .on_click(cx.listener(|skills, _, _, cx| skills.ask_for_draft(cx)))
-                            .child(Icon::new("wand-sparkles").size(14.0))
-                            .child(cx.t("skills.testing.buildWithAgent")),
-                    )
-                    .child(
-                        Button::new("testing-write")
-                            .variant(ButtonVariant::Outline)
-                            .size(ButtonSize::Sm)
-                            .disabled(blocked)
-                            .on_click(cx.listener(|skills, _, window, cx| {
-                                skills.open_new_test(Kind::Flow, window, cx)
-                            }))
-                            .child(Icon::new("pencil").size(13.0))
-                            .child(cx.t("skills.testing.write")),
-                    ),
+                div().mt(px(18.0)).child(
+                    Button::new("testing-draft")
+                        .size(ButtonSize::Sm)
+                        .disabled(blocked)
+                        .on_click(cx.listener(|skills, _, _, cx| skills.ask_for_draft(cx)))
+                        .child(Icon::new("wand-sparkles").size(14.0))
+                        .child(cx.t("skills.testing.buildWithAgent")),
+                ),
+            )
+            .child(
+                self.testing_adds(ButtonVariant::Outline, cx)
+                    .mt(px(10.0))
+                    .justify_center(),
             )
             .child(
                 div()

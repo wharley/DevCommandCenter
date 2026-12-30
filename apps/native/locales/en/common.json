@@ -6116,7 +6116,6 @@
       "emptyText": "The agent reads the project and suggests where to open it, what to test and what to avoid. You review it before saving.",
       "emptyNote": "Without this, the agent tests what it can locally and says what was left out.",
       "buildWithAgent": "Draft with the agent",
-      "write": "Write it",
       "flowText": "The steps a person would take. The agent follows them and shows the result.",
       "whereOne": "Where",
       "when": "Test when this changes",
