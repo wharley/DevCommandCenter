@@ -55,6 +55,8 @@ pub mod project_decisions;
 pub mod project_folders;
 pub mod project_rules;
 pub mod project_testing;
+pub mod test_accounts;
+pub mod totp;
 pub mod prompt_attachments;
 pub mod runtime_owner;
 pub mod skills;

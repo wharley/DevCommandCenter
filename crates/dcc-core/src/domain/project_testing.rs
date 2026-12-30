@@ -106,6 +106,14 @@ pub enum TestingChange {
     SaveNever {
         never: Vec<String>,
     },
+    /// Only the name: the rest of an account never goes in this file.
+    SaveAccount {
+        previous: String,
+        name: String,
+    },
+    DeleteAccount {
+        name: String,
+    },
     /// The agent's draft becomes the file.
     AcceptDraft,
     DiscardDraft,
@@ -170,6 +178,12 @@ impl ProjectTesting {
                 self.flows.retain(|item| !same(&item.name, &name));
             }
             TestingChange::SaveNever { never } => self.never = lines(&never),
+            TestingChange::SaveAccount { previous, name } => {
+                put(&mut self.accounts, &previous, item_name(&name)?, |item| item)?;
+            }
+            TestingChange::DeleteAccount { name } => {
+                self.accounts.retain(|item| !same(item, &name));
+            }
             TestingChange::AcceptDraft | TestingChange::DiscardDraft => {}
         }
         Ok(())

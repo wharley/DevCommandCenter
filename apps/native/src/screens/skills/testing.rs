@@ -9,6 +9,7 @@ use dcc_core::domain::project_testing::{
 use gpui::{AppContext, Context, Entity, SharedString, Subscription, Window};
 
 use super::{Section, Skills, SkillsEvent};
+use crate::data::desktop_api::{ApiError, DesktopApi};
 use crate::data::project_rules::joined;
 use crate::data::project_testing::{draft_prompt, lines};
 use crate::data::task_place::TaskPlace;
@@ -22,6 +23,7 @@ pub(super) enum Kind {
     Environment,
     Flow,
     Never,
+    Account,
 }
 
 /// What is being written; `previous` is its name before, empty for a new one.
@@ -39,6 +41,8 @@ pub(super) struct TestingForm {
     pub when_changed: Entity<TextInput>,
     /// A flow's steps or the limits, one per line.
     pub list: Entity<TextArea>,
+    /// An account's own fields (`account.rs`); its addresses are the list.
+    pub account: Option<super::account::AccountFields>,
     _events: Vec<Subscription>,
 }
 
@@ -98,7 +102,10 @@ impl Skills {
             Kind::Flow => flow.steps.join("\n"),
             Kind::Never => testing.never.join("\n"),
             Kind::Environment => String::new(),
+            Kind::Account => self.account_sites(name),
         };
+        let account =
+            (kind == Kind::Account).then(|| self.account_fields(name, window, cx));
         let (local, address, start) = match &environment.address {
             TestAddress::Local { command, port } => (true, port.to_string(), command.clone()),
             TestAddress::Url { url } => (false, url.clone(), String::new()),
@@ -107,6 +114,7 @@ impl Skills {
         let key = match kind {
             Kind::Environment => "skills.testing.environmentPlaceholder",
             Kind::Flow | Kind::Never => "skills.testing.flowPlaceholder",
+            Kind::Account => "skills.testing.accountPlaceholder",
         };
         let t = |key: &str, cx: &Context<Self>| Translate::t(&**cx, key);
         let input = |text: String,
@@ -141,17 +149,17 @@ impl Skills {
             cx,
         );
         let hint = t(
-            if kind == Kind::Never {
-                "skills.testing.neverPlaceholder"
-            } else {
-                "skills.testing.stepsPlaceholder"
+            match kind {
+                Kind::Never => "skills.testing.neverPlaceholder",
+                Kind::Account => "skills.testing.sitesPlaceholder",
+                _ => "skills.testing.stepsPlaceholder",
             },
             cx,
         );
         let area = cx.new(|cx| {
             let mut area = TextArea::new(window, cx)
                 .with_placeholder(hint)
-                .with_min_height(142.0);
+                .with_min_height(if kind == Kind::Account { 62.0 } else { 142.0 });
             area.set_text(&list, cx);
             area
         });
@@ -190,6 +198,7 @@ impl Skills {
             environment: flow.environment,
             when_changed,
             list: area,
+            account,
             _events: events,
         });
         cx.notify();
@@ -234,9 +243,24 @@ impl Skills {
         cx.notify();
     }
 
-    fn testing_change(
+    pub(super) fn testing_change(
         &mut self,
         change: TestingChange,
+        picked: Option<String>,
+        done: SharedString,
+        cx: &mut Context<Self>,
+    ) {
+        self.testing_write(
+            move |api, root, task| api.testing_change(root, task, &change),
+            picked,
+            done,
+            cx,
+        );
+    }
+
+    pub(super) fn testing_write(
+        &mut self,
+        write: impl FnOnce(&DesktopApi, &str, &str) -> Result<(), ApiError> + Send + 'static,
         picked: Option<String>,
         done: SharedString,
         cx: &mut Context<Self>,
@@ -253,7 +277,7 @@ impl Skills {
                 .spawn(async move {
                     // On the computer that has the checkout.
                     let (api, root) = TaskPlace::reach(&root, api)?;
-                    api.testing_change(&root, &task, &change)
+                    write(&api, &root, &task)
                 })
                 .await;
             let _ = this.update(cx, |skills, cx| {
@@ -287,6 +311,8 @@ impl Skills {
         let previous = form.previous.clone();
         let list = lines(&form.list.read(cx).text());
         Ok(match form.kind {
+            // Its own way: a password never goes in the file (`account.rs`).
+            Kind::Account => return Err("skills.testing.saveError"),
             Kind::Never => TestingChange::SaveNever { never: list },
             Kind::Flow if list.is_empty() => return Err("skills.testing.stepsRequired"),
             Kind::Flow => TestingChange::SaveFlow {
@@ -335,6 +361,10 @@ impl Skills {
         let Some(form) = self.testing_form.as_ref().filter(|_| !self.busy) else {
             return;
         };
+        if form.kind == Kind::Account {
+            self.save_account(cx);
+            return;
+        }
         let change = match self.written(form, cx) {
             Ok(change) => change,
             Err(problem) => {
@@ -356,16 +386,21 @@ impl Skills {
         self.testing_change(change, Some(key), done, cx);
     }
 
-    fn said(&self, key: &str, name: String, cx: &Context<Self>) -> SharedString {
+    pub(super) fn said(&self, key: &str, name: String, cx: &Context<Self>) -> SharedString {
         Translate::t_with(&**cx, key, &Args::default().with("name", name))
     }
 
     pub(super) fn delete_testing(&mut self, kind: Kind, name: &str, cx: &mut Context<Self>) {
         let name = name.to_string();
+        if kind == Kind::Account {
+            self.delete_account(name, cx);
+            return;
+        }
         let done = self.said("skills.testing.deleted", name.clone(), cx);
         let change = match kind {
             Kind::Environment => TestingChange::DeleteEnvironment { name },
             Kind::Flow => TestingChange::DeleteFlow { name },
+            Kind::Account => TestingChange::DeleteAccount { name },
             Kind::Never => TestingChange::SaveNever { never: Vec::new() },
         };
         self.testing_change(change, None, done, cx);
@@ -393,7 +428,7 @@ impl Skills {
         self.ask_agent(text.to_string(), cx);
     }
 
-    fn ask_agent(&mut self, text: String, cx: &mut Context<Self>) {
+    pub(super) fn ask_agent(&mut self, text: String, cx: &mut Context<Self>) {
         // The one on screen: a member writes in its own checkout.
         if let Some(task) = self.task_place().map(|place| place.task.clone()) {
             cx.emit(SkillsEvent::AskAgent { task, text });

@@ -21,6 +21,8 @@ use crate::ui::text_input::{TextInput, TextInputEvent};
 
 /// How often a single-page app's URL is read again (it moves without a load).
 const URL_WATCH: Duration = Duration::from_secs(1);
+/// How long the window has to draw a new surface.
+const UNDRAWN_WAIT: Duration = Duration::from_secs(2);
 
 /// Builds the page in a window (the real one, or a fake in tests).
 pub type PageFactory = Rc<
@@ -123,6 +125,8 @@ pub struct BrowserSurface {
     pub(super) control_until: Option<std::time::Instant>,
     pub(super) control_busy: bool,
     pub(super) _control: Option<Task<()>>,
+    /// The test account DCC is signing in with now (`sign_in.rs`).
+    pub(super) signing_in: Option<String>,
     /// The evidence capture running, until collected.
     pub evidence: Option<super::evidence::Capture>,
     pub(super) evidence_busy: bool,
@@ -200,6 +204,7 @@ impl BrowserSurface {
             control_until: None,
             control_busy: false,
             _control: None,
+            signing_in: None,
             evidence: None,
             evidence_busy: false,
             _evidence: None,
@@ -287,6 +292,20 @@ impl BrowserSurface {
                 self.error = Some(error);
             }
         }
+    }
+
+    /// With the screen locked or asleep nothing is drawn, and a test would
+    /// wait for a page that is only made then.
+    pub(crate) fn make_page_undrawn(&mut self, window: &Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(UNDRAWN_WAIT).await;
+            let _ = this.update_in(cx, |surface, window, cx| {
+                if surface.page.is_none() && surface.error.is_none() {
+                    surface.make_hidden_page(window, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     /// The page, made the first time the surface is drawn in a window.

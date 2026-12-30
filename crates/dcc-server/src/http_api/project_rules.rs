@@ -81,18 +81,21 @@ pub(super) async fn testing(
     State(backend): State<Arc<HttpBackend>>,
     Json(input): Json<TestingInput>,
 ) -> Result<Json<Value>, HttpApiError> {
-    let change = input.change;
-    mutate(
-        &backend,
-        input.workspace_id,
-        &input.checkout_root,
-        move |root| {
-            dcc_infra::project_testing::change_testing(root, change)?;
-            project_rules::compile_rules(root)
-        },
-    )
-    .await?;
+    write_testing(&backend, input.workspace_id, &input.checkout_root, input.change).await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+pub(super) async fn write_testing(
+    backend: &HttpBackend,
+    workspace_id: String,
+    root: &str,
+    change: TestingChange,
+) -> Result<(), HttpApiError> {
+    mutate(backend, workspace_id, root, move |root| {
+        dcc_infra::project_testing::change_testing(root, change)?;
+        project_rules::compile_rules(root)
+    })
+    .await
 }
 
 pub(super) async fn delete(

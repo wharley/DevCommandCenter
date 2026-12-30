@@ -325,6 +325,86 @@ fn the_tests_tab_writes_a_test_and_asks_the_agent(cx: &mut TestAppContext) {
     )));
 }
 
+/// The test account: its secrets go to this computer and never come back.
+#[gpui::test]
+fn a_test_account_is_kept_and_only_its_dots_are_shown(cx: &mut TestAppContext) {
+    let dir = checkout();
+    let root = dir.path().to_string_lossy().into_owned();
+    let folder = dir.path().join(".devcommandcenter");
+    std::fs::create_dir_all(&folder).unwrap();
+    let local = "## Environment: Local\n\n- port: 3000\n- type: test\n";
+    std::fs::write(folder.join("testing.md"), local).unwrap();
+    let (skills, cx) = open(Some(root.clone()), cx);
+    click(cx, "skills-section-4");
+    const LIST: &str = "/api/v1/testing/accounts";
+    let kept = r#"{"accounts":[{"name":"Lojista","kept":true,"login":"ana@loja.test","hasTotp":true,"sites":["http://localhost:3000"]}]}"#;
+    let ok = r#"{"ok":true}"#;
+    let (port, server) = fake_desktop_routes(vec![
+        ("/api/v1/testing/accounts/save", 200, ok.into()),
+        (LIST, 200, kept.into()),
+        ("/api/v1/testing/accounts/save", 200, ok.into()),
+        (LIST, 200, kept.into()),
+        ("/api/v1/testing/accounts/delete", 200, ok.into()),
+    ]);
+    cx.update(|_, cx| skills.update(cx, |skills, _| skills.set_api(DesktopApi::new(port, "k"))));
+    let write = |cx: &mut VisualTestContext, field: &'static str, text: &str| {
+        skills.update_in(cx, |skills, window, cx| {
+            let form = skills.testing_form.as_ref().unwrap();
+            let fields = form.account.as_ref().unwrap();
+            let input = match field {
+                "name" => &form.name,
+                "login" => &fields.login,
+                "password" => &fields.password,
+                _ => &fields.totp,
+            };
+            let focus = gpui::Focusable::focus_handle(input.read(cx), cx);
+            window.focus(&focus, cx);
+        });
+        cx.run_until_parked();
+        cx.simulate_input(text);
+    };
+    click(cx, "testing-new-account");
+    write(cx, "name", "Lojista");
+    write(cx, "login", "ana@loja.test");
+    // No password yet, then a key that is none: nothing is sent.
+    click(cx, "testing-save");
+    write(cx, "password", "segredo-de-teste");
+    write(cx, "totp", "123456");
+    click(cx, "testing-save");
+    skills.update(cx, |skills, cx| {
+        let fields = skills.testing_form.as_ref().unwrap().account.as_ref().unwrap();
+        fields.totp.update(cx, |input, cx| input.set_text("GEZD GNBV", cx));
+    });
+    let saved = format!("{local}\n## Account: Lojista\n");
+    std::fs::write(folder.join("testing.md"), saved).unwrap();
+    click(cx, "testing-save");
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| skills.read(cx).testing_form.is_none()));
+    assert!(cx.debug_bounds("testing-sign-in").is_some(), "kept: it can be tried");
+
+    // Edited with the secrets left alone.
+    click(cx, "testing-edit");
+    skills.read_with(cx, |skills, cx| {
+        let fields = skills.testing_form.as_ref().unwrap().account.as_ref().unwrap();
+        assert_eq!(fields.password.read(cx).text(), "");
+        assert_eq!(fields.login.read(cx).text(), "ana@loja.test");
+    });
+    click(cx, "testing-save");
+    cx.run_until_parked();
+    skills.update(cx, |skills, cx| skills.delete_testing(super::testing::Kind::Account, "Lojista", cx));
+    cx.run_until_parked();
+    let seen = server.join().unwrap();
+    let bodies: Vec<serde_json::Value> = seen
+        .iter()
+        .map(|(_, body)| serde_json::from_str(body).unwrap())
+        .collect();
+    assert_eq!(bodies[0]["account"]["sites"][0], "localhost:3000", "the project's own");
+    assert_eq!(bodies[0]["account"]["password"], "segredo-de-teste");
+    assert_eq!(bodies[2]["previous"], "Lojista");
+    assert_eq!(bodies[2]["account"]["password"], "", "keeps the one there");
+    assert_eq!(bodies[4]["name"], "Lojista");
+}
+
 /// Two projects, one with two tasks and one with none.
 #[gpui::test]
 fn the_page_follows_the_open_task_and_a_draft_holds_it(cx: &mut TestAppContext) {

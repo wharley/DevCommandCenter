@@ -185,6 +185,7 @@ pub mod task_delivery;
 pub mod task_git;
 pub mod task_origin;
 pub mod task_place;
+pub mod test_accounts;
 pub mod test_runs;
 #[cfg(test)]
 mod task_place_guard;

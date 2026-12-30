@@ -44,6 +44,22 @@ impl TestRunPhase {
     }
 }
 
+/// How the test account gets in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum TestSignIn {
+    /// The person signs in on the page, once.
+    #[default]
+    Person,
+    /// This computer keeps the account: DCC signs in when it is asked to.
+    Ready,
+    /// DCC is filling the form now.
+    Filling,
+    Entered,
+    /// The page did not take it, or wants what only the person can do.
+    Stopped,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum TestFlowStatus {
@@ -78,6 +94,7 @@ pub struct TestRun {
     pub production: bool,
     /// The test account's name, when the project has one.
     pub account: String,
+    pub sign_in: TestSignIn,
     pub flows: Vec<TestRunFlow>,
     /// What was left out, in the agent's words.
     pub not_tested: Vec<String>,

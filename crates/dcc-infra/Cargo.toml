@@ -37,8 +37,9 @@ aes = "0.8"
 cbc = "0.1"
 pbkdf2 = "0.12"
 sha1 = "0.10"
+hmac = "0.12"
 psl = "2"
-zeroize = "1"
+zeroize = { version = "1", features = ["serde"] }
 # Its localStorage (a LevelDB read from a private copy).
 rusty-leveldb = "4"
 tempfile = "3"

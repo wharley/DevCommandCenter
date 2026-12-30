@@ -6107,7 +6107,7 @@
       "anyEnvironment": "Any environment",
       "accountLine": "You sign in once",
       "accountText": "The first time, you sign in on the test page. The next ones open already signed in.",
-      "accountHint": "DCC keeps the sign-in in this project's test browser, apart from yours. The password is not kept and never goes in the repository. Use an account made only for tests.",
+      "accountHint": "DCC keeps the sign-in in this project's test browser, apart from yours. Keep the password here and it signs in by itself next time. Use an account made only for tests.",
       "newFlow": "New test",
       "editFlow": "Edit test",
       "newEnvironment": "New environment",
@@ -6162,7 +6162,35 @@
       "nameRequired": "Give it a name",
       "stepsRequired": "Write at least one step",
       "portInvalid": "The port is a number, like 3000",
-      "urlInvalid": "Use a whole https:// address, with no user or password"
+      "urlInvalid": "Use a whole https:// address, with no user or password",
+      "newAccount": "New account",
+      "accountPlaceholder": "Test merchant",
+      "accountAlone": "Signs in by itself",
+      "accountAloneTotp": "Signs in by itself · with 2FA",
+      "accountKeptText": "DCC signs in with this account. The agent sees neither the password nor the 2FA key.",
+      "accountWarning": "Use an account made only for tests, never yours. The app being tested receives this password.",
+      "login": "Email or username",
+      "password": "Password",
+      "totp": "Authenticator app key (optional)",
+      "totpShort": "Authenticator app",
+      "totpNone": "No code",
+      "totpHint": "It is the key shown beside the QR code. With it, DCC makes the 6-digit code.",
+      "totpForget": "Delete the kept key",
+      "keepsSecret": "Kept. Type only to change it.",
+      "sites": "Where it may sign in",
+      "sitesHint": "Exact addresses, one per line. If the sign-in opens at another address, add that one too.",
+      "sitesPlaceholder": "localhost:3000",
+      "keptMac": "Kept in this Mac's Keychain. It never goes in the repository.",
+      "keptHere": "Kept on this computer. It never goes in the repository.",
+      "accountMachine": "For now, only this computer's tasks sign in by themselves. Here, you sign in on the test page.",
+      "keepAccount": "Keep the password",
+      "signInNow": "Test sign-in",
+      "signInPrompt": "Test only the sign-in now with the test account “{{name}}”: sign out if already in, sign in and tell me whether it worked.",
+      "loginRequired": "Write the email or username",
+      "passwordRequired": "Write the password",
+      "totpInvalid": "That authenticator key is not valid. Use the one shown beside the QR code.",
+      "sitesRequired": "Say where this account may sign in",
+      "sitesInvalid": "Use exact addresses, like localhost:3000 or https://staging.yourstore.com"
     }
   },
   "diffAnnotate": {
@@ -6974,7 +7002,9 @@
       "saveOnMac": "Save on this Mac",
       "saving": "Saving…",
       "saveFailed": "The file did not come from the machine"
-    }
+    },
+    "signingIn": "Signing in as {{name}}",
+    "takeOver": "Take over"
   },
   "workspaceSearch": {
     "title": "Search in workspace",
@@ -8267,6 +8297,7 @@
     "accountOnce": "you sign in once",
     "willTest": "Will test",
     "willAsk": "Will ask",
+    "willAskAlone": "CAPTCHA, a code by message and before paying, sending or deleting",
     "willAskText": "Sign-in, codes and before paying, sending or deleting",
     "start": "Test",
     "notNow": "Not now",
@@ -8295,6 +8326,11 @@
     "againPrompt": "Test again as a person would: {{flows}}.",
     "gone": "This test is already over.",
     "commit": "commit {{commit}}",
-    "fixing": "The agent is fixing it · Try {{count}} of {{total}}"
+    "fixing": "The agent is fixing it · Try {{count}} of {{total}}",
+    "accountAlone": "DCC signs in by itself",
+    "signIn": "Sign in as {{name}}",
+    "signingIn": "DCC is filling the sign-in form",
+    "signedIn": "Signed in",
+    "notSignedIn": "DCC could not sign in by itself"
   }
 }

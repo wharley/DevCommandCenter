@@ -215,6 +215,8 @@ impl BrowserSurface {
                     &Args::default().with("error", error.clone()),
                 ))
                 .into_any_element()
+        } else if let Some(signing_in) = self.sign_in_strip(cx) {
+            signing_in
         } else if let Some(capture) = self.evidence_strip(cx) {
             capture
         } else if let Some(machine) = self.machine_strip(cx) {

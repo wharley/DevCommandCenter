@@ -6107,7 +6107,7 @@
       "anyEnvironment": "Qualquer ambiente",
       "accountLine": "Você entra uma vez",
       "accountText": "Na primeira vez, você entra na página de teste. As próximas já abrem com a conta dentro.",
-      "accountHint": "O DCC guarda a entrada no navegador de teste deste projeto, separado do seu. A senha não é guardada nem vai para o repositório. Use uma conta criada só para testes.",
+      "accountHint": "O DCC guarda a entrada no navegador de teste deste projeto, separado do seu. Guarde a senha aqui e ele entra sozinho nas próximas vezes. Use uma conta criada só para testes.",
       "newFlow": "Novo teste",
       "editFlow": "Editar teste",
       "newEnvironment": "Novo ambiente",
@@ -6162,7 +6162,35 @@
       "nameRequired": "Dê um nome",
       "stepsRequired": "Escreva pelo menos um passo",
       "portInvalid": "A porta é um número, como 3000",
-      "urlInvalid": "Use um endereço https:// completo, sem usuário nem senha"
+      "urlInvalid": "Use um endereço https:// completo, sem usuário nem senha",
+      "newAccount": "Nova conta",
+      "accountPlaceholder": "Lojista de teste",
+      "accountAlone": "Entra sozinha",
+      "accountAloneTotp": "Entra sozinha · com 2FA",
+      "accountKeptText": "O DCC entra com esta conta. O agente não vê a senha nem a chave do 2FA.",
+      "accountWarning": "Use uma conta criada só para testes, nunca a sua. O app que está sendo testado recebe esta senha.",
+      "login": "E-mail ou usuário",
+      "password": "Senha",
+      "totp": "Chave do app autenticador (opcional)",
+      "totpShort": "App autenticador",
+      "totpNone": "Sem código",
+      "totpHint": "É a chave mostrada junto do QR code. Com ela, o DCC gera o código de 6 números.",
+      "totpForget": "Apagar a chave guardada",
+      "keepsSecret": "Guardada. Escreva só para trocar.",
+      "sites": "Onde pode entrar",
+      "sitesHint": "Endereços exatos, um por linha. Se o login abre em outro endereço, ponha ele também.",
+      "sitesPlaceholder": "localhost:3000",
+      "keptMac": "Guardada no Keychain deste Mac. Não vai para o repositório.",
+      "keptHere": "Guardada neste computador. Não vai para o repositório.",
+      "accountMachine": "Por enquanto, só tarefas deste computador entram sozinhas. Aqui, você entra na página de teste.",
+      "keepAccount": "Guardar a senha",
+      "signInNow": "Testar entrada",
+      "signInPrompt": "Teste agora só a entrada com a conta de teste “{{name}}”: saia da conta se já estiver dentro, entre e me diga se deu certo.",
+      "loginRequired": "Escreva o e-mail ou usuário",
+      "passwordRequired": "Escreva a senha",
+      "totpInvalid": "Essa chave do autenticador não é válida. Use a que aparece junto do QR code.",
+      "sitesRequired": "Diga onde esta conta pode entrar",
+      "sitesInvalid": "Use endereços exatos, como localhost:3000 ou https://homologacao.sualoja.com"
     }
   },
   "diffAnnotate": {
@@ -6974,7 +7002,9 @@
       "saveOnMac": "Salvar no Mac",
       "saving": "Salvando…",
       "saveFailed": "O arquivo não veio da máquina"
-    }
+    },
+    "signingIn": "Entrando com {{name}}",
+    "takeOver": "Assumir"
   },
   "workspaceSearch": {
     "title": "Buscar no workspace",
@@ -8267,6 +8297,7 @@
     "accountOnce": "você entra uma vez",
     "willTest": "Vai testar",
     "willAsk": "Vai perguntar",
+    "willAskAlone": "CAPTCHA, código por mensagem e antes de pagar, enviar ou apagar",
     "willAskText": "Login, código e antes de pagar, enviar ou apagar",
     "start": "Testar",
     "notNow": "Agora não",
@@ -8295,6 +8326,11 @@
     "againPrompt": "Teste de novo como uma pessoa faria: {{flows}}.",
     "gone": "Este teste já terminou.",
     "commit": "commit {{commit}}",
-    "fixing": "O agente está corrigindo · Tentativa {{count}} de {{total}}"
+    "fixing": "O agente está corrigindo · Tentativa {{count}} de {{total}}",
+    "accountAlone": "o DCC entra sozinho",
+    "signIn": "Entrar com {{name}}",
+    "signingIn": "O DCC está preenchendo o login",
+    "signedIn": "Entrou",
+    "notSignedIn": "O DCC não conseguiu entrar sozinho"
   }
 }

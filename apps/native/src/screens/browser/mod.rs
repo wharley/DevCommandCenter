@@ -32,6 +32,7 @@ pub mod preview_page;
 mod profile;
 pub mod sessions;
 mod sessions_view;
+mod sign_in;
 mod storage_import;
 pub mod surface;
 mod surface_view;

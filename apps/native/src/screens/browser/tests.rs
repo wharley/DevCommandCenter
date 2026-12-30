@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use futures::channel::mpsc::UnboundedSender;
-use gpui::{Entity, TestAppContext, VisualTestContext, WindowAppearance, px, size};
+use gpui::{AppContext, Entity, TestAppContext, VisualTestContext, WindowAppearance, px, size};
 
 use super::page::{FakePage, Page, PageEvent};
 use super::surface::PageFactory;
@@ -588,4 +588,54 @@ fn finished_downloads_ask_where_they_go_one_at_a_time(cx: &mut TestAppContext) {
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "relatorio.pdf");
     assert!(!files[1].parent().unwrap().exists(), "nothing left staged");
     assert!(!cx.did_prompt_for_new_path());
+}
+
+/// The screen is locked: no frame comes, and a test's page opens anyway.
+#[gpui::test]
+fn a_page_is_made_even_when_nothing_is_drawn(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("database.sqlite");
+    let (shown, undrawn) = (Rc::new(Pages::default()), Rc::new(Pages::default()));
+    let (_, cx) = open(cx, &db, Some("https://example.com/"), &shown);
+    let request = BrowserRequest {
+        workspace_id: "w-2".into(),
+        session_id: Some("s-2".into()),
+        initial_url: Some("http://localhost:41030/".into()),
+        opened_there: false,
+        test_profile: None,
+    };
+    let make = factory(&undrawn);
+    let surface = cx.update(|window, cx| {
+        let surface = cx.new(|cx| BrowserSurface::new(request, make, db, window, cx));
+        surface.update(cx, |surface, cx| surface.make_page_undrawn(window, cx));
+        surface
+    });
+    cx.run_until_parked();
+    assert!(!surface.read_with(cx, |surface, _| surface.has_page()));
+    cx.executor().advance_clock(std::time::Duration::from_secs(3));
+    cx.run_until_parked();
+    assert!(surface.read_with(cx, |surface, _| surface.has_page()));
+    assert_eq!(*undrawn.opened_on.borrow(), ["http://localhost:41030/"]);
+}
+
+/// The strip says which account DCC signs in with, until it is done.
+#[gpui::test]
+fn the_strip_shows_the_account_dcc_signs_in_with(cx: &mut TestAppContext) {
+    use crate::data::browser_bridge::{BridgeOp, BridgeOpKind};
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("database.sqlite");
+    let pages = Rc::new(Pages::default());
+    let (surface, cx) = open(cx, &db, Some("https://example.com/"), &pages);
+    let (bridge, _outbox) = super::bridge::SurfaceBridge::for_test(41);
+    surface.update(cx, |surface, _| surface.bridge = Some(bridge));
+    for (name, shows) in [(Some("Lojista"), true), (None, false)] {
+        let kind = BridgeOpKind::SigningIn {
+            name: name.map(str::to_string),
+        };
+        let op = BridgeOp { op_id: 1, token: 41, kind };
+        surface.update(cx, |surface, cx| surface.run_op(op, cx));
+        cx.run_until_parked();
+        assert_eq!(cx.debug_bounds("browser-signing-in").is_some(), shows);
+        assert_eq!(cx.debug_bounds("browser-take-over").is_some(), shows);
+    }
 }

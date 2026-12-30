@@ -20,7 +20,7 @@ pub struct PageLook {
 }
 
 /// The page the agent may act on now: its lifecycle and URL.
-async fn acting_page(
+pub(super) async fn acting_page(
     state: &BrowserPage,
     sessions: &SessionCommandState,
     workspace_id: &str,

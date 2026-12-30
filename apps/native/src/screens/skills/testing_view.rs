@@ -165,7 +165,7 @@ impl Skills {
                         account_key(account),
                         "key-round",
                         account.clone().into(),
-                        cx.t("skills.testing.accountLine"),
+                        self.account_line(account, cx),
                     )
                 })
                 .collect(),
@@ -233,6 +233,15 @@ impl Skills {
                 ButtonVariant::Outline,
                 cx,
             ))
+            .children(self.keeps_accounts().then(|| {
+                add(
+                    "testing-new-account",
+                    "skills.testing.newAccount",
+                    Kind::Account,
+                    ButtonVariant::Outline,
+                    cx,
+                )
+            }))
             .into_any_element()
     }
 
@@ -332,16 +341,7 @@ impl Skills {
             return self.environment_detail(environment.clone(), cx);
         }
         if let Some(account) = testing.accounts.iter().find(|name| find(account_key(name))) {
-            let parts = vec![
-                title(
-                    account.clone().into(),
-                    cx.t("skills.testing.accountText"),
-                    cx,
-                ),
-                hint(cx.t("skills.testing.accountHint"), cx),
-                path(TESTING_FILE.into(), cx),
-            ];
-            return self.side("testing-account", column(parts), None, cx);
+            return self.account_detail(account, cx);
         }
         self.nothing("circle-check-big", cx.t("skills.testing.emptyTitle"), cx)
             .into_any_element()

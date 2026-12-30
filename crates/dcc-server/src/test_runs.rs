@@ -47,6 +47,10 @@ pub struct LiveRun {
     pub stop: StopControl,
     /// The app DCC runs for it; it goes down when the test ends.
     pub app: Option<Arc<TestApp>>,
+    /// "Assumir": the person signs in from here on.
+    pub taken_over: bool,
+    /// Accounts the page did not take in this test.
+    pub refused: Vec<String>,
 }
 
 #[derive(Default)]
@@ -158,6 +162,21 @@ impl TestRuns {
                 .remove(id)
                 .map(|live| Answered::Stopped(Box::new(live)))
         })
+    }
+
+    /// The session's test, whatever it is doing.
+    pub fn in_session(&self, session_id: &str) -> Option<LiveRun> {
+        self.with(|inner| {
+            inner
+                .live
+                .values()
+                .find(|live| live.session_id == session_id)
+                .cloned()
+        })
+    }
+
+    pub fn get(&self, id: &str) -> Option<LiveRun> {
+        self.with(|inner| inner.live.get(id).cloned())
     }
 
     pub fn is_live(&self, id: &str) -> bool {
@@ -299,6 +318,8 @@ mod tests {
             opened: false,
             stop: Arc::new(|| {}),
             app: None,
+            refused: Vec::new(),
+            taken_over: false,
         }
     }
 

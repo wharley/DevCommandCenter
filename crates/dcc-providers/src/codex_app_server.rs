@@ -2228,6 +2228,7 @@ fn is_auto_allowed_dcc_browser_tool(
                 | "dcc_browser_wait"
                 | "dcc_browser_resize"
                 | "dcc_browser_upload"
+                | "dcc_browser_sign_in"
                 | "dcc_test_start"
                 | "dcc_test_needs_person"
                 | "dcc_test_report"

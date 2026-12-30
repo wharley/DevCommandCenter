@@ -199,7 +199,12 @@ impl Shell {
         let profile = Some(request.test_profile.clone()).filter(|project| !project.is_empty());
         self.open_browser_on(Some(request.url.clone()), false, profile, window, cx);
         if let Some(open) = self.browser.open.as_mut() {
+            let test = request.is_test();
             open.approval = Some(request);
+            if test {
+                let surface = open.surface.clone();
+                surface.update(cx, |surface, cx| surface.make_page_undrawn(window, cx));
+            }
         }
     }
 

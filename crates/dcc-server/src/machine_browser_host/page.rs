@@ -143,6 +143,8 @@ pub async fn run(
             .map(|_| "true".to_string())
             .map_err(|_| "this Browser cannot change its width".to_string()),
         ),
+        // Its strip is drawn where the person watches, not on the page.
+        BridgeOpKind::SigningIn { .. } => Some(Ok("true".to_string())),
         BridgeOpKind::Snapshot => Some(
             async {
                 let metrics = call("Page.getLayoutMetrics", json!({})).await?;

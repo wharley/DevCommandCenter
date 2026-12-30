@@ -12,7 +12,7 @@ use dcc_core::domain::browser::validate_browser_url;
 use dcc_core::domain::project_testing::{ProjectTesting, TestAddress, TestEnvironment};
 use dcc_core::domain::session::SessionId;
 use dcc_core::domain::test_run::{
-    FlowReport, TestRun, TestRunFlow, TestRunPhase, MAX_NOTE_CHARS, MAX_RETRIES, MAX_RUN_FLOWS,
+    FlowReport, TestRun, TestRunFlow, TestRunPhase, TestSignIn, MAX_NOTE_CHARS, MAX_RETRIES, MAX_RUN_FLOWS,
 };
 use dcc_core::ports::{SessionRepo, WorkspaceRepo};
 use dcc_tauri::state::SessionCommandState;
@@ -367,6 +367,24 @@ fn flows(testing: &ProjectTesting, asked: &[String]) -> Vec<TestRunFlow> {
     flows
 }
 
+/// The accounts DCC signs in with here, as the card names them; with none
+/// kept on this computer, the first, whose person signs in on the page.
+async fn accounts(testing: &ProjectTesting, project_id: &str) -> (String, TestSignIn) {
+    let store = crate::test_account_store::store();
+    let mut kept = Vec::new();
+    for name in &testing.accounts {
+        let account = dcc_infra::test_accounts::load(store.as_ref(), project_id, name).await;
+        if matches!(account, Ok(Some(_))) {
+            kept.push(name.as_str());
+        }
+    }
+    if kept.is_empty() {
+        let first = testing.accounts.first().cloned().unwrap_or_default();
+        return (first, TestSignIn::Person);
+    }
+    (kept.join(", "), TestSignIn::Ready)
+}
+
 /// The try this is: failed ones of the same turn count.
 fn attempt(before: &[TestRun]) -> Result<u32, String> {
     let failed = before
@@ -413,8 +431,13 @@ fn plan(testing: &ProjectTesting, run: &TestRun, opened: Result<(), String>) -> 
     if run.production {
         out.push_str("\nThis is production, with real data: look only. Create, change, pay, send and delete nothing.\n");
     }
+    out.push_str(&if run.sign_in == TestSignIn::Ready {
+        format!("\nIf it asks to sign in, open its sign-in form and call dcc_browser_sign_in: DCC signs in with the test account ({}). Call {NEEDS_PERSON} only for what that leaves to the person, such as a CAPTCHA or a code by message.", run.account)
+    } else {
+        format!("\nIf it asks to sign in, for a code or a CAPTCHA, call {NEEDS_PERSON}: the sign-in stays in this test profile.")
+    });
     out.push_str(&format!(
-        "\nIf it asks to sign in, for a code or a CAPTCHA, call {NEEDS_PERSON}: the sign-in stays in this test profile. Take a dcc_browser_screenshot where each flow's result shows. End with {REPORT}, testId {}.",
+        " Take a dcc_browser_screenshot where each flow's result shows. End with {REPORT}, testId {}.",
         run.id
     ));
     out
@@ -435,15 +458,15 @@ fn engine() -> &'static str {
     }
 }
 
-fn said(text: String) -> ToolDispatch {
+pub(super) fn said(text: String) -> ToolDispatch {
     ToolDispatch::executed(
         json!({"content":[{"type":"text","text":text}]}),
         BrowserAuditGrantState::NotApplicable,
     )
 }
 
-const STOPPED: &str = "The person stopped this test. Do not go on testing: say what was left untested.";
-const GONE: &str = "This test is no longer going on (stopped, finished or replaced by another). Start another with dcc_test_start if it is still needed.";
+pub(super) const STOPPED: &str = "The person stopped this test. Do not go on testing: say what was left untested.";
+pub(super) const GONE: &str = "This test is no longer going on (stopped, finished or replaced by another). Start another with dcc_test_start if it is still needed.";
 
 pub(super) async fn run(
     bridge: &BrowserMcpBridge,
@@ -469,7 +492,7 @@ pub(super) async fn run(
 }
 
 /// Keeps the test as it is now in the session.
-async fn record(sessions: &SessionCommandState, live: &LiveRun) -> Result<(), String> {
+pub(super) async fn record(sessions: &SessionCommandState, live: &LiveRun) -> Result<(), String> {
     sessions
         .record_test_run(
             &SessionId(live.session_id.clone()),
@@ -643,6 +666,7 @@ async fn start(
         || target.unknown
         || (unseen && !turn.full_access)
         || !(turn.full_access || test_runs().allowed(&binding.session_id));
+    let (account, sign_in) = accounts(&testing, &place.project_id).await;
     let id = format!("test-{}", uuid::Uuid::new_v4().simple());
     let live = LiveRun {
         session_id: binding.session_id.clone(),
@@ -659,7 +683,8 @@ async fn start(
             url: target.url.clone(),
             command: command.clone().unwrap_or_default(),
             production: target.production,
-            account: testing.accounts.first().cloned().unwrap_or_default(),
+            account,
+            sign_in,
             flows: flows(&testing, &args.flows),
             commit,
             browser: engine().to_string(),
@@ -680,6 +705,8 @@ async fn start(
             })
         },
         app: None,
+        refused: Vec::new(),
+        taken_over: false,
     };
     if let Some(before) = test_runs().begin(live.clone()) {
         close(sessions, before, TestRunPhase::Stopped).await;

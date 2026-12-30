@@ -129,6 +129,9 @@ fn skills_picture() {
             (1130.0, "testing-environment"),
             (1130.0, "testing-never"),
             (1130.0, "testing-draft"),
+            (1130.0, "testing-account"),
+            (1130.0, "testing-account-form"),
+            (770.0, "testing-account-form"),
             (770.0, "testing-flow-form"),
             (1130.0, "testing-site-form"),
         ] {
@@ -158,7 +161,7 @@ fn skills_picture() {
                 _ => {}
             }
             let window = cx
-                .open_window(size(px(width), px(700.0)), |window, cx| {
+                .open_window(size(px(width), px(if what == "testing-account-form" { 940.0 } else { 700.0 })), |window, cx| {
                     let skills = cx.new(|cx| Skills::new(window, cx));
                     skills.update(cx, |skills, cx| {
                         skills.set_places(places, cx);
@@ -177,6 +180,25 @@ fn skills_picture() {
             cx.run_until_parked();
             cx.update(|cx| {
                 window.update(cx, |skills, window, cx| match what {
+                    "testing-account" | "testing-account-form" => {
+                        skills.accounts = vec![dcc_infra::test_accounts::AccountSummary {
+                            name: "Lojista de teste".into(),
+                            kept: true,
+                            login: "teste-da-integracao-trevofy@loja-exemplo.com".into(),
+                            has_totp: true,
+                            sites: vec![
+                                "http://localhost:3000".into(),
+                                "https://homologacao.checkout-integracao-trevofy-v2.loja-exemplo.com".into(),
+                            ],
+                        }];
+                        if what == "testing-account" {
+                            skills.picked =
+                                Some(super::testing::account_key("Lojista de teste"));
+                            cx.notify();
+                        } else {
+                            skills.open_testing(Kind::Account, "Lojista de teste", window, cx)
+                        }
+                    }
                     "form" => skills.open_edit(skills.skills[0].clone(), window, cx),
                     "rule-form" => skills.open_rule(skills.rules[0].clone(), window, cx),
                     "rule-new" => skills.open_rule(ProjectRule::default(), window, cx),

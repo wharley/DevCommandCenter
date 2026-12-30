@@ -41,6 +41,8 @@ use crate::browser_agent_requests::{BrowserAgentRequestBroker, BrowserAgentReque
 mod browser_page_tools;
 #[path = "browser_steps.rs"]
 mod browser_steps;
+#[path = "browser_sign_in_tool.rs"]
+mod browser_sign_in_tool;
 #[path = "test_run_tools.rs"]
 pub(crate) mod test_run_tools;
 use crate::browser_commands::{
@@ -114,6 +116,7 @@ const DCC_MCP_TOOL_COUNT: usize =
         + 13
         + browser_page_tools::NAMES.len()
         + test_run_tools::NAMES.len()
+        + 1
         + crate::chrome_cdp::mcp_tools::NAMES.len();
 /// Starting a delegation prepares a worktree and a child thread before it
 /// returns the task id; the child's turn itself runs in the background.
@@ -122,7 +125,7 @@ const MAX_DELEGATED_TASK_CHARS: usize = 32_000;
 const MAX_DELEGATED_TITLE_CHARS: usize = 80;
 /// A little past the five minutes a Browser or computer-use approval waits.
 const COMPUTER_CONTROL_REQUEST_HTTP_TIMEOUT: Duration = Duration::from_secs(5 * 60 + 10);
-const DCC_MCP_SERVER_INSTRUCTIONS: &str = "DCC exposes browser and desktop tools for this session. For a web task, call dcc_browser_status first. If the target is not open, call dcc_browser_open with an explicit HTTP(S) URL and a concise reason. It waits for the user to approve the visible DCC Browser. At sign-in, MFA, CAPTCHA, payment, or identity-sensitive steps, let the user complete the handoff; never request, copy, import, or invent cookies, passwords, or credentials. The user can use the Browser Sessions menu to import an eligible existing site session locally or sign in manually, including in an owned login popup; agents never receive or import cookies. After every navigation, click, fill, select, key press, reload, or user handoff, call dcc_browser_context again and use its fresh anchors before reporting a result, login state, or blocker; never infer one from the action alone. Do not use curl or another HTTP client to judge that Browser's authenticated access. After a change a person would notice, test it as that person would: dcc_test_start (it opens the page in the project's test profile), the dcc_browser_* tools, then dcc_test_report; never say it works on screen without that. Computer Use is a separate capability for an explicitly user-requested external desktop-app task; it is never an automatic Browser fallback. Its observation is a screenshot plus an element list: act on a listed element by ref, and use x/y on the screenshot only for what the list does not show. Every action returns the window as it looks afterwards with a new generation; check it before reporting a result. What the human asks for in this conversation is yours to do here — investigate, implement, review, fix and test it yourself; never split their request into child tasks. When the human asks for another coding agent (another provider or model) on a bounded piece, call dcc_delegate_task: it returns a taskId at once and DCC later delivers the result into this conversation as a message starting with [DCC] (mid-turn when you are still working). Continue independent work or end your turn instead of polling; pass wait=true, or call dcc_task_wait, only when you cannot continue without the result. When a task asks something, DCC brings you the question: answer with dcc_task_answer only what follows from the brief or the human's words, else ask the human. Only when the human asks to split work off, run it in parallel or open another task, or for an independent piece outside their request, call dcc_propose_task: the human starts it from a card, and each time it ends a turn DCC sends you a short [DCC] status to report, not to act on.";
+const DCC_MCP_SERVER_INSTRUCTIONS: &str = "DCC exposes browser and desktop tools for this session. For a web task, call dcc_browser_status first. If the target is not open, call dcc_browser_open with an explicit HTTP(S) URL and a concise reason. It waits for the user to approve the visible DCC Browser. During a test (dcc_test_start), dcc_browser_sign_in signs in with the project's own test account; at any other sign-in, MFA, CAPTCHA, payment, or identity-sensitive step, let the user complete the handoff; never request, copy, import, or invent cookies, passwords, or credentials. The user can use the Browser Sessions menu to import an eligible existing site session locally or sign in manually, including in an owned login popup; agents never receive or import cookies. After every navigation, click, fill, select, key press, reload, or user handoff, call dcc_browser_context again and use its fresh anchors before reporting a result, login state, or blocker; never infer one from the action alone. Do not use curl or another HTTP client to judge that Browser's authenticated access. After a change a person would notice, test it as that person would: dcc_test_start (it opens the page in the project's test profile), the dcc_browser_* tools, then dcc_test_report; never say it works on screen without that. Computer Use is a separate capability for an explicitly user-requested external desktop-app task; it is never an automatic Browser fallback. Its observation is a screenshot plus an element list: act on a listed element by ref, and use x/y on the screenshot only for what the list does not show. Every action returns the window as it looks afterwards with a new generation; check it before reporting a result. What the human asks for in this conversation is yours to do here — investigate, implement, review, fix and test it yourself; never split their request into child tasks. When the human asks for another coding agent (another provider or model) on a bounded piece, call dcc_delegate_task: it returns a taskId at once and DCC later delivers the result into this conversation as a message starting with [DCC] (mid-turn when you are still working). Continue independent work or end your turn instead of polling; pass wait=true, or call dcc_task_wait, only when you cannot continue without the result. When a task asks something, DCC brings you the question: answer with dcc_task_answer only what follows from the brief or the human's words, else ask the human. Only when the human asks to split work off, run it in parallel or open another task, or for an independent piece outside their request, call dcc_propose_task: the human starts it from a card, and each time it ends a turn DCC sends you a short [DCC] status to report, not to act on.";
 
 /// Whether the task's latest turn runs with Full access, which allows the
 /// visible DCC Browser without a prompt.
@@ -853,7 +856,9 @@ fn rpc_timeout(value: &Value) -> Duration {
         .then(|| value.pointer("/params/name").and_then(Value::as_str))
         .flatten();
     if let Some(timeout) = called.and_then(|name| {
-        test_run_tools::rpc_timeout(name).or_else(|| browser_page_tools::rpc_timeout(name))
+        test_run_tools::rpc_timeout(name)
+            .or_else(|| browser_page_tools::rpc_timeout(name))
+            .or((name == browser_sign_in_tool::NAME).then_some(browser_sign_in_tool::RPC_TIMEOUT))
     }) {
         return timeout;
     }
@@ -1061,7 +1066,8 @@ async fn handle_rpc(
                                 "started",
                             );
                         }
-                        let dispatched = dispatch_tool(&bridge, &binding, call).await;
+                        let mut dispatched = dispatch_tool(&bridge, &binding, call).await;
+                        crate::test_secrets::redact(&binding.session_id, &mut dispatched.response);
                         if let Some(activity_id) = computer_activity_id.as_deref() {
                             let failed = dispatched
                                 .response
@@ -1531,6 +1537,9 @@ fn computer_set_value_args_are_well_formed(arguments: &Value) -> bool {
 fn tool_call_is_well_formed(call: &ToolCall) -> bool {
     match call.name.as_str() {
         browser_steps::NAME => browser_steps::is_well_formed(call.arguments.as_ref()),
+        browser_sign_in_tool::NAME => {
+            browser_sign_in_tool::is_well_formed(call.arguments.as_ref())
+        }
         name if browser_page_tools::is_page_tool(name) => {
             browser_page_tools::is_well_formed(name, call.arguments.as_ref())
         }
@@ -2696,6 +2705,9 @@ async fn dispatch_tool(
             _ => ToolDispatch::rejected(),
         },
         browser_steps::NAME => browser_steps::run(bridge, binding, call.arguments).await,
+        browser_sign_in_tool::NAME => {
+            browser_sign_in_tool::run(bridge, binding, call.arguments).await
+        }
         name if browser_page_tools::is_page_tool(name) => {
             browser_page_tools::run(bridge, binding, name, call.arguments).await
         }
@@ -3273,6 +3285,12 @@ fn tool_error(error: &str) -> Value {
             "The Browser page changed and its action anchor is stale.",
             "Call dcc_browser_context again and use only the fresh anchor it returns.",
         )
+    } else if error.contains(crate::browser_commands::sign_in::SHOWS_SECRET) {
+        (
+            "browser_shows_secret",
+            "The page shows the test account's password as text, so DCC takes no picture of it.",
+            "Do not retry on this page. Go on by reading dcc_browser_context, and take pictures of other pages. A page that shows a password may be a defect worth reporting.",
+        )
     } else if error.contains("shutting down") {
         (
             "browser_bridge_unavailable",
@@ -3662,6 +3680,7 @@ fn tools() -> Vec<Value> {
     ]
     .into_iter()
     .chain(browser_page_tools::definitions())
+    .chain([browser_sign_in_tool::definition()])
     .chain(test_run_tools::definitions())
     // A resident agent's memory.
     .chain([crate::agent_memory_tools::definition()])
@@ -5189,6 +5208,7 @@ mod tests {
                 "dcc_browser_wait",
                 "dcc_browser_resize",
                 "dcc_browser_upload",
+                "dcc_browser_sign_in",
                 "dcc_test_start",
                 "dcc_test_needs_person",
                 "dcc_test_report",

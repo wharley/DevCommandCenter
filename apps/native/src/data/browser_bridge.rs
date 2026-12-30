@@ -45,6 +45,10 @@ pub enum BridgeOpKind {
     Width {
         width: Option<u32>,
     },
+    /// DCC is signing this test account in; none: it is done.
+    SigningIn {
+        name: Option<String>,
+    },
     /// The viewport as PNG, base64 in the answer.
     Snapshot,
 }

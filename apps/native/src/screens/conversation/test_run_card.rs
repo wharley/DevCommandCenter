@@ -4,7 +4,9 @@
 
 use std::collections::HashMap;
 
-use dcc_core::domain::test_run::{MAX_RETRIES, TestFlowStatus, TestRun, TestRunFlow, TestRunPhase};
+use dcc_core::domain::test_run::{
+    MAX_RETRIES, TestFlowStatus, TestRun, TestRunFlow, TestRunPhase, TestSignIn,
+};
 use gpui::{
     AnyElement, Context, FontWeight, Hsla, ObjectFit, SharedString, div, img, prelude::*, px,
 };
@@ -240,6 +242,34 @@ fn flow_row(flow: &TestRunFlow, cx: &gpui::App) -> AnyElement {
         .into_any_element()
 }
 
+/// "Entrar na conta", while DCC signs the test account in and after.
+fn sign_in_row(run: &TestRun, cx: &gpui::App) -> Option<AnyElement> {
+    let (status, note) = match run.sign_in {
+        TestSignIn::Person | TestSignIn::Ready => return None,
+        TestSignIn::Filling => (TestFlowStatus::default(), cx.t("testRun.signingIn")),
+        TestSignIn::Entered => (
+            TestFlowStatus::Passed,
+            cx.t("testRun.signedIn"),
+        ),
+        TestSignIn::Stopped => (TestFlowStatus::Blocked, cx.t("testRun.notSignedIn")),
+    };
+    let row = TestRunFlow {
+        name: cx
+            .t_with(
+                "testRun.signIn",
+                &Args::default().with("name", run.account.clone()),
+            )
+            .to_string(),
+        note: note.to_string(),
+        status,
+        ..Default::default()
+    };
+    let line = div()
+        .debug_selector(|| "test-run-sign-in".into())
+        .child(flow_row(&row, cx));
+    Some(line.into_any_element())
+}
+
 /// `.crd .f`.
 fn footer(items: Vec<AnyElement>, cx: &gpui::App) -> AnyElement {
     div()
@@ -359,6 +389,7 @@ pub(super) fn test_run_card(
                 Some(stop),
                 cx,
             ));
+            parts.extend(sign_in_row(run, cx));
             parts.extend(run.flows.iter().map(|flow| flow_row(flow, cx)));
         }
         TestRunPhase::NeedsPerson => {
@@ -497,7 +528,15 @@ fn asking(
     if !run.account.is_empty() {
         facts.push(fact(
             cx.t("testRun.account"),
-            SharedString::from(format!("{} · {}", run.account, cx.t("testRun.accountOnce"))),
+            SharedString::from(format!(
+                "{} · {}",
+                run.account,
+                cx.t(if run.sign_in == TestSignIn::Person {
+                    "testRun.accountOnce"
+                } else {
+                    "testRun.accountAlone"
+                })
+            )),
             cx,
         ));
     }
@@ -506,7 +545,10 @@ fn asking(
     }
     facts.push(fact(
         cx.t("testRun.willAsk"),
-        cx.t("testRun.willAskText"),
+        cx.t(match run.sign_in {
+            TestSignIn::Person => "testRun.willAskText",
+            _ => "testRun.willAskAlone",
+        }),
         cx,
     ));
     parts.push(

@@ -253,6 +253,11 @@ impl BrowserSurface {
                 self.set_page_width(width, cx);
                 self.answer(op.op_id, Ok("true".to_string()));
             }
+            BridgeOpKind::SigningIn { name } => {
+                self.signing_in = name;
+                cx.notify();
+                self.answer(op.op_id, Ok("true".to_string()));
+            }
             BridgeOpKind::Snapshot => {
                 let (reply, image) = futures::channel::oneshot::channel();
                 page.snapshot(reply);

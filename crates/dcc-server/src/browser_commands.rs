@@ -18,6 +18,8 @@ use url::Url;
 use crate::http_api as dcc_http;
 #[path = "browser_page_ops.rs"]
 pub mod page_ops;
+#[path = "browser_sign_in.rs"]
+pub mod sign_in;
 pub use crate::browser_pages::BrowserState;
 pub use dcc_core::domain::browser_context::*;
 use dcc_core::domain::session::SessionId;
@@ -1007,6 +1009,7 @@ pub async fn capture_browser_viewport_for_lease(
     if !context_ready_for_scope(state, workspace_id, Some(session_id), initial_url)? {
         return Err("browser page is still loading".to_string());
     }
+    sign_in::hide_typed(state, &crate::test_secrets::of(session_id)).await?;
     let bytes = remote_capture(state).await?;
     authorize()?;
     let after = current_snapshot(state)?;

@@ -5,6 +5,7 @@
 //! imported from GitHub, then compiled. The checkout is a task's, picked on
 //! the page (`place.rs`); a project with no task is only read.
 
+mod account;
 mod detail;
 mod form;
 mod list;
@@ -92,6 +93,9 @@ pub struct Skills {
     /// How it is tested (`.devcommandcenter/testing.md`).
     testing: dcc_infra::project_testing::CheckoutTesting,
     testing_form: Option<testing::TestingForm>,
+    /// What this computer keeps of the file's test accounts.
+    accounts: Vec<dcc_infra::test_accounts::AccountSummary>,
+    _accounts: Option<Task<()>>,
     detections: Vec<SkillContextDetection>,
     loading: bool,
     form: Option<Form>,
@@ -149,6 +153,8 @@ impl Skills {
             rule_form: None,
             testing: Default::default(),
             testing_form: None,
+            accounts: Vec::new(),
+            _accounts: None,
             detections: Vec::new(),
             loading: false,
             form: None,
@@ -189,6 +195,7 @@ impl Skills {
             self.skills.clear();
             self.rules.clear();
             self.testing = Default::default();
+            self.accounts.clear();
             self.detections.clear();
             return;
         };
@@ -207,6 +214,7 @@ impl Skills {
                         skills.detections = read.detections;
                         skills.rules = read.rules;
                         skills.testing = read.testing;
+                        skills.read_accounts(cx);
                     }
                     Err(error) => Toaster::error(error, cx),
                 }

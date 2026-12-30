@@ -177,6 +177,28 @@ fn a_finished_test_says_what_was_left_out_and_can_run_again(cx: &mut TestAppCont
     assert!(cx.debug_bounds("test-run-closed").is_some());
 }
 
+#[gpui::test]
+fn the_sign_in_dcc_does_is_a_line_of_the_test(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
+        crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
+        crate::ui::text_input::bind_keys(cx);
+    });
+    let (view, cx) = cx.add_window_view(ConversationView::new);
+    for (state, shows) in [
+        ("person", false),
+        ("ready", false),
+        ("filling", true),
+        ("entered", true),
+        ("stopped", true),
+    ] {
+        let mut running = run("running");
+        running["signIn"] = json!(state);
+        show(&view, running, true, cx);
+        assert_eq!(cx.debug_bounds("test-run-sign-in").is_some(), shows, "{state}");
+    }
+}
+
 #[test]
 #[ignore = "renders with the GPU"]
 fn test_card_picture() {
@@ -202,6 +224,10 @@ fn test_card_picture() {
         }
         passed["shots"] = json!(4);
     }
+    let mut entering = run("running");
+    entering["signIn"] = json!("filling");
+    let mut alone = run("asking");
+    alone["signIn"] = json!("ready");
     let mut local = run("asking");
     local["environment"] = json!("Local");
     local["url"] = json!("http://localhost:41000");
@@ -210,6 +236,8 @@ fn test_card_picture() {
         ("asking", run("asking"), true),
         ("asking-local", local, true),
         ("running", run("running"), true),
+        ("asking-alone", alone, true),
+        ("entering", entering, true),
         ("needs", needs, true),
         ("passed", passed, false),
         ("fixing", ended("failed", "failed", "O total veio sem o cupom"), true),

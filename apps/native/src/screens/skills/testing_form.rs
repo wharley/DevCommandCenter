@@ -19,7 +19,7 @@ fn label(text: SharedString) -> gpui::Div {
 }
 
 impl Skills {
-    fn testing_note(&self, key: &str, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn testing_note(&self, key: &str, cx: &Context<Self>) -> AnyElement {
         div()
             .mt(px(8.0))
             .text_size(px(11.0))
@@ -43,6 +43,8 @@ impl Skills {
                 "skills.testing.environmentText",
             ),
             Kind::Never => ("skills.testing.never", "skills.testing.neverText"),
+            Kind::Account if new => ("skills.testing.newAccount", "skills.testing.accountKeptText"),
+            Kind::Account => ("skills.testing.account", "skills.testing.accountKeptText"),
         };
         div()
             .child(
@@ -62,10 +64,11 @@ impl Skills {
             .into_any_element()
     }
 
-    fn testing_list_field(
+    pub(super) fn testing_list_field(
         &self,
         form: &TestingForm,
         key: &str,
+        note: &str,
         window: &Window,
         cx: &Context<Self>,
     ) -> AnyElement {
@@ -90,7 +93,7 @@ impl Skills {
                     .line_height(px(20.4))
                     .child(form.list.clone()),
             )
-            .child(self.testing_note("skills.testing.onePerLine", cx))
+            .child(self.testing_note(note, cx))
             .into_any_element()
     }
 
@@ -156,10 +159,22 @@ impl Skills {
         }
         match form.kind {
             Kind::Never => {
-                parts.push(self.testing_list_field(form, "skills.testing.never", window, cx))
+                parts.push(self.testing_list_field(
+                    form,
+                    "skills.testing.never",
+                    "skills.testing.onePerLine",
+                    window,
+                    cx,
+                ))
             }
             Kind::Flow => {
-                parts.push(self.testing_list_field(form, "skills.testing.steps", window, cx));
+                parts.push(self.testing_list_field(
+                    form,
+                    "skills.testing.steps",
+                    "skills.testing.onePerLine",
+                    window,
+                    cx,
+                ));
                 parts.push(self.testing_places(form, cx));
                 parts.push(
                     div()
@@ -175,6 +190,7 @@ impl Skills {
                 );
             }
             Kind::Environment => self.environment_fields(form, &mut parts, window, cx),
+            Kind::Account => self.account_form(form, &mut parts, window, cx),
         }
         div()
             .flex()
