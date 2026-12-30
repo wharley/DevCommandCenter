@@ -41,6 +41,10 @@ pub enum BridgeOpKind {
     Press {
         key: String,
     },
+    /// The page laid out at this width, in its own pixels; none: the panel's.
+    Width {
+        width: Option<u32>,
+    },
     /// The viewport as PNG, base64 in the answer.
     Snapshot,
 }

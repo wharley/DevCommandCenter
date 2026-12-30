@@ -271,6 +271,11 @@ pub enum CoreEvent {
         action: String,
         target_session_id: Option<String>,
     },
+    SessionTestRunUpdated {
+        session_id: String,
+        turn_id: String,
+        run: crate::domain::test_run::TestRun,
+    },
     SessionDelegationRequested {
         session_id: String,
         delegation_id: String,
@@ -350,6 +355,7 @@ impl CoreEvent {
             | Self::SessionCheckpointCreated { session_id, .. }
             | Self::SessionPlanApproved { session_id, .. }
             | Self::SessionPlanHandedOff { session_id, .. }
+            | Self::SessionTestRunUpdated { session_id, .. }
             | Self::SessionDelegationRequested { session_id, .. }
             | Self::SessionDelegationStarted { session_id, .. }
             | Self::SessionDelegationDelta { session_id, .. }
@@ -885,6 +891,14 @@ impl CoreEvent {
                     && target_session_id.as_ref().map(|id| &id.0)
                         == actual_target_session_id.as_ref()
             }
+            (
+                SessionEventKind::TestRunUpdated { turn_id, run },
+                Self::SessionTestRunUpdated {
+                    turn_id: actual_turn_id,
+                    run: actual_run,
+                    ..
+                },
+            ) => turn_id.0 == *actual_turn_id && run == actual_run,
             (
                 SessionEventKind::DelegationRequested { delegation_id },
                 Self::SessionDelegationRequested {

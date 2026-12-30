@@ -67,7 +67,7 @@ impl Skills {
 
     /// Nothing is being written: the page may change folders.
     pub(super) fn can_move(&self) -> bool {
-        self.form.is_none() && self.rule_form.is_none() && !self.busy
+        self.form.is_none() && self.rule_form.is_none() && self.testing_form.is_none() && !self.busy
     }
 
     fn go_to_task(&mut self, task: SkillTask, cx: &mut Context<Self>) {
@@ -100,6 +100,7 @@ impl Skills {
         if self.root != root {
             self.skills.clear();
             self.rules.clear();
+            self.testing = Default::default();
             self.detections.clear();
             self.picked = None;
         }
@@ -109,7 +110,7 @@ impl Skills {
         cx.notify();
     }
 
-    fn task_place(&self) -> Option<&SkillTask> {
+    pub(super) fn task_place(&self) -> Option<&SkillTask> {
         let id = self.task.as_ref()?;
         self.places.tasks.iter().find(|task| &task.id == id)
     }

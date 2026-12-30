@@ -152,6 +152,9 @@ impl Page for MachinePage {
         self.watch();
     }
 
+    /// The machine lays its own page out.
+    fn set_zoom(&self, _: f64) {}
+
     /// Hidden, nobody watches: the machine stops drawing for it.
     fn set_visible(&self, visible: bool) {
         self.shown.set(visible);

@@ -4,6 +4,7 @@
 //! the middle of an agent's edit).
 use super::*;
 use dcc_core::domain::project_rules::ProjectRule;
+use dcc_core::domain::project_testing::TestingChange;
 use dcc_core::domain::workspace::WorkspaceId;
 use dcc_infra::project_rules;
 
@@ -64,6 +65,34 @@ pub(super) async fn save(
     )
     .await?;
     Ok(Json(json!({ "ok": true, "name": name })))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct TestingInput {
+    checkout_root: String,
+    workspace_id: String,
+    change: TestingChange,
+}
+
+/// Skills › Testes: one change to how the project is tested, then the
+/// agents' files, which mention it beside the rules.
+pub(super) async fn testing(
+    State(backend): State<Arc<HttpBackend>>,
+    Json(input): Json<TestingInput>,
+) -> Result<Json<Value>, HttpApiError> {
+    let change = input.change;
+    mutate(
+        &backend,
+        input.workspace_id,
+        &input.checkout_root,
+        move |root| {
+            dcc_infra::project_testing::change_testing(root, change)?;
+            project_rules::compile_rules(root)
+        },
+    )
+    .await?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 pub(super) async fn delete(

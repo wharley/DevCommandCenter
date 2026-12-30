@@ -574,7 +574,7 @@ fn the_browsers_page_context_lands_in_the_composers_draft(cx: &mut TestAppContex
     });
     cx.run_until_parked();
     shell.update_in(cx, |shell, window, cx| {
-        shell.browser.pages = std::rc::Rc::new(|_, _, _| {
+        shell.browser.pages = std::rc::Rc::new(|_, _, _, _| {
             Ok(std::rc::Rc::new(FakePage::default()) as std::rc::Rc<dyn Page>)
         });
         shell.open_browser(Some("https://example.com/".into()), window, cx);
@@ -617,7 +617,7 @@ fn an_allowed_open_goes_to_its_conversation_and_opens_the_browser_there(cx: &mut
     conversation.update(cx, |view, cx| view.show_loaded(loaded("s-1"), cx));
     cx.run_until_parked();
     shell.update_in(cx, |shell, window, cx| {
-        shell.browser.pages = std::rc::Rc::new(|_, _, _| {
+        shell.browser.pages = std::rc::Rc::new(|_, _, _, _| {
             Ok(std::rc::Rc::new(FakePage::default()) as std::rc::Rc<dyn Page>)
         });
         shell.open_approved(

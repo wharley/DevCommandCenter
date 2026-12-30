@@ -23,7 +23,7 @@ pub(super) struct Pages {
 
 fn factory(pages: &Rc<Pages>) -> PageFactory {
     let pages = pages.clone();
-    Rc::new(move |_, url, events| {
+    Rc::new(move |_, url, _, events| {
         pages.opened_on.borrow_mut().push(url.to_string());
         *pages.events.borrow_mut() = Some(events);
         *pages.page.url.borrow_mut() = Some(url.to_string());
@@ -47,6 +47,7 @@ pub(super) fn open<'a>(
         session_id: Some("s-1".into()),
         initial_url: initial_url.map(str::to_string),
         opened_there: false,
+        test_profile: None,
     };
     let make = factory(pages);
     let db = db.to_path_buf();

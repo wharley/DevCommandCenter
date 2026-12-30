@@ -195,7 +195,9 @@ pub struct TimelineMessage {
     pub retry_of_turn_id: Option<String>,
     pub action: Option<OpenSession>,
     pub delegation: Option<TimelineDelegation>,
-    /// The turn a delegation card belongs after: the one that requested it.
+    /// A test done as a person would (`domain::test_run`).
+    pub test_run: Option<crate::domain::test_run::TestRun>,
+    /// The turn a delegation's or a test's card belongs after: its own.
     pub delegation_turn_id: Option<String>,
     /// A `[DCC]` turn the backend wrote for the agent, not the person.
     pub hand_back: Option<DelegationHandBack>,
@@ -224,6 +226,7 @@ impl TimelineMessage {
             retry_of_turn_id: None,
             action: None,
             delegation: None,
+            test_run: None,
             delegation_turn_id: None,
             hand_back: None,
         }

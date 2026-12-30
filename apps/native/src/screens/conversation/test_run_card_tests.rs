@@ -1,0 +1,241 @@
+//! A test's card driven headlessly: the OK it asks for, "Já entrei" and
+//! "Parar" on the wire, an answer that came too late, and what a finished
+//! test shows. The picture test draws every phase with Metal:
+//! `DCC_TEST_CARD_PICTURE=/tmp/card cargo test test_card_picture -- --ignored`.
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use dcc_core::domain::session::SessionEventRecord;
+use dcc_core::domain::timeline::project_session;
+use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowAppearance};
+use serde_json::{Value, json};
+
+use super::ConversationView;
+use crate::data::conversation::Conversation;
+use crate::data::desktop_api::DesktopApi;
+use crate::test_support::fake_desktop_routes;
+use crate::theme::{Theme, ThemePreference};
+
+const ID: &str = "test-0123456789abcdef0123456789abcdef";
+
+static READS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+fn run(phase: &str) -> Value {
+    json!({
+        "id": ID,
+        "phase": phase,
+        "environment": "Homologação da integração Trevofy com o checkout novo",
+        "url": "https://homologacao.checkout-integracao-trevofy-v2.loja-exemplo.com/carrinho?token=x",
+        "account": "Lojista de teste",
+        "commit": "4f1c2a9d5e",
+        "flows": [
+            { "name": "Entrar na conta", "steps": 2 },
+            { "name": "Comprar com cartão em até 12 parcelas sem juros usando cupom", "steps": 4 },
+        ],
+        "attempt": 1,
+    })
+}
+
+fn ended(phase: &str, second: &str, note: &str) -> Value {
+    let mut run = run(phase);
+    run["flows"][0]["status"] = json!("passed");
+    run["flows"][0]["note"] = json!("Entrou e abriu o painel do lojista");
+    run["flows"][1]["status"] = json!(second);
+    run["flows"][1]["note"] = json!(note);
+    run["notTested"] = json!(["pagamento por Pix, que não tem ambiente de teste"]);
+    run["browser"] = json!("WebKit, como no Safari");
+    run
+}
+
+fn conversation(run: Value, open: bool) -> Conversation {
+    let mut kinds = vec![
+        json!({ "type": "turn_started", "turnId": "t1", "prompt": "Mostra as parcelas no checkout" }),
+        json!({ "type": "test_run_updated", "turnId": "t1", "run": run }),
+    ];
+    if !open {
+        kinds.push(json!({ "type": "turn_completed", "turnId": "t1" }));
+    }
+    let events: Vec<SessionEventRecord> = kinds
+        .into_iter()
+        .enumerate()
+        .map(|(index, kind)| {
+            serde_json::from_value(json!({
+                "eventId": format!("evt-{index}"),
+                "sessionId": "s-1",
+                "sequence": index + 1,
+                "occurredAt": format!("2026-12-30T12:00:{index:02}Z"),
+                "kind": kind,
+            }))
+            .unwrap()
+        })
+        .collect();
+    Conversation {
+        task_id: "w-1".into(),
+        session_id: Some("s-1".into()),
+        provider_id: Some("codex".into()),
+        running: open,
+        rows: Arc::new(project_session(&events, "s-1")),
+        // Each state is a later read of the same conversation.
+        last_sequence: READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        ..Conversation::default()
+    }
+}
+
+fn show(view: &gpui::Entity<ConversationView>, run: Value, open: bool, cx: &mut VisualTestContext) {
+    view.update(cx, |view, cx| {
+        view.task_id = Some("w-1".into());
+        view.loading = false;
+        view.apply(Rc::new(conversation(run, open)), cx);
+    });
+    cx.run_until_parked();
+}
+
+fn click(cx: &mut VisualTestContext, selector: &'static str) {
+    cx.run_until_parked();
+    let bounds = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} on screen"));
+    cx.simulate_click(bounds.center(), Modifiers::none());
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_person_answers_a_test_where_it_is_asked(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
+        crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
+        crate::ui::text_input::bind_keys(cx);
+    });
+    const PATH: &str = "/api/v1/tests/test-0123456789abcdef0123456789abcdef/answer";
+    let ok = || (PATH, 200, r#"{"ok":true}"#.to_string());
+    let late = r#"{"error":{"code":"already_resolved","message":"over"}}"#;
+    let (port, server) = fake_desktop_routes(vec![ok(), ok(), (PATH, 409, late.into())]);
+    let (view, cx) = cx.add_window_view(ConversationView::new);
+    view.update(cx, |view, cx| {
+        view.composer.update(cx, |composer, _| {
+            composer.endpoint = Some(DesktopApi::new(port, "k"));
+        })
+    });
+
+    show(&view, run("asking"), true, cx);
+    assert!(cx.debug_bounds("test-run-command").is_none(), "runs nothing");
+    let mut local = run("asking");
+    local["command"] = json!("PORT=41000 node server.js");
+    show(&view, local, true, cx);
+    assert!(cx.debug_bounds("test-run-command").is_some());
+    click(cx, "test-run-start");
+
+    show(&view, run("running"), true, cx);
+    assert!(cx.debug_bounds("test-run-start").is_none(), "answered");
+    assert!(cx.debug_bounds("test-run-stop").is_some());
+
+    let mut needs = run("needs_person");
+    needs["needs"] = json!("O site pediu um código por SMS");
+    show(&view, needs, true, cx);
+    click(cx, "test-run-done");
+    assert!(cx.debug_bounds("test-run-error").is_none());
+    click(cx, "test-run-stop");
+    assert!(cx.debug_bounds("test-run-error").is_some(), "came too late");
+
+    let sent: Vec<Value> = server
+        .join()
+        .unwrap()
+        .iter()
+        .map(|(_, body)| serde_json::from_str(body).unwrap())
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            json!({ "answer": "start" }),
+            json!({ "answer": "done" }),
+            json!({ "answer": "stop" })
+        ]
+    );
+}
+
+#[gpui::test]
+fn a_finished_test_says_what_was_left_out_and_can_run_again(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
+        crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
+        crate::ui::text_input::bind_keys(cx);
+    });
+    let (view, cx) = cx.add_window_view(ConversationView::new);
+    show(&view, ended("failed", "failed", "O total veio sem o cupom"), true, cx);
+    assert!(cx.debug_bounds("test-run-about").is_some());
+    assert!(
+        cx.debug_bounds("test-run-again").is_none(),
+        "the agent is still on it"
+    );
+    assert!(cx.debug_bounds("test-run-shots").is_none(), "none was kept");
+    show(&view, ended("failed", "failed", "O total veio sem o cupom"), false, cx);
+    assert!(cx.debug_bounds("test-run-again").is_some());
+    // Closed with no result: one quiet line, no card.
+    show(&view, run("declined"), false, cx);
+    assert!(cx.debug_bounds("test-run-card").is_none());
+    assert!(cx.debug_bounds("test-run-closed").is_some());
+}
+
+#[test]
+#[ignore = "renders with the GPU"]
+fn test_card_picture() {
+    use gpui::{AppContext, px, size};
+    let out = std::env::var("DCC_TEST_CARD_PICTURE").expect("DCC_TEST_CARD_PICTURE");
+    let mut cx = gpui::HeadlessAppContext::with_platform(
+        Arc::new(gpui_apple::AppleTextSystem::new()),
+        Arc::new(crate::assets::Assets),
+        gpui_platform::current_headless_renderer,
+    );
+    cx.update(|cx| crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx));
+    let mut needs = run("needs_person");
+    needs["needs"] = json!("O site pediu um código por SMS");
+    // `DCC_APP_DATA_DIR`: a folder to draw pictures from, never the app's.
+    let mut passed = ended("passed", "passed", "3 parcelas, pedido 1048 como “Pago”");
+    if let Some(dir) = std::env::var_os("DCC_APP_DATA_DIR") {
+        let folder = std::path::PathBuf::from(dir).join("test-shots").join(ID);
+        std::fs::create_dir_all(&folder).unwrap();
+        for number in 1..=4u8 {
+            image::RgbImage::from_pixel(1280, 800, image::Rgb([60 * number, 140, 120]))
+                .save(folder.join(format!("{number}.png")))
+                .unwrap();
+        }
+        passed["shots"] = json!(4);
+    }
+    let mut local = run("asking");
+    local["environment"] = json!("Local");
+    local["url"] = json!("http://localhost:41000");
+    local["command"] = json!("PORT=41000 yarn workspace @loja/checkout-integracao dev --host 127.0.0.1 --strictPort --mode homologacao");
+    let states = [
+        ("asking", run("asking"), true),
+        ("asking-local", local, true),
+        ("running", run("running"), true),
+        ("needs", needs, true),
+        ("passed", passed, false),
+        ("fixing", ended("failed", "failed", "O total veio sem o cupom"), true),
+        ("blocked", ended("blocked", "blocked", "O cartão de teste foi recusado"), false),
+        ("stopped", run("stopped"), false),
+    ];
+    for (theme, appearance, name) in [
+        (ThemePreference::Light, WindowAppearance::Light, "light"),
+        (ThemePreference::Dark, WindowAppearance::Dark, "dark"),
+    ] {
+        cx.update(|cx| cx.set_global(Theme::new(theme, appearance)));
+        for (what, run, open) in &states {
+            let window = cx
+                .open_window(size(px(620.0), px(560.0)), |window, cx| {
+                    let view = cx.new(|cx| ConversationView::new(window, cx));
+                    view.update(cx, |view, cx| {
+                        view.task_id = Some("w-1".into());
+                        view.loading = false;
+                        view.apply(Rc::new(conversation(run.clone(), *open)), cx);
+                    });
+                    view
+                })
+                .unwrap();
+            cx.run_until_parked();
+            let picture = cx.capture_screenshot(window.into()).unwrap();
+            picture.save(format!("{out}-{name}-{what}.png")).unwrap();
+        }
+    }
+}

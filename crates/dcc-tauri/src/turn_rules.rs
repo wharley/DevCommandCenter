@@ -11,6 +11,7 @@ use dcc_core::domain::workspace::WorkspaceId;
 use dcc_core::ports::WorkspaceRepo;
 use dcc_infra::db::SqliteWorkspaceRepo;
 use dcc_infra::project_rules::{compile_rules_from, rules_source};
+use dcc_infra::project_testing::testing_source;
 
 use crate::state::SessionCommandState;
 
@@ -49,7 +50,8 @@ pub(crate) async fn ensure_rules_for_turn(state: &SessionCommandState, task: &Wo
     }
     let written = tokio::task::spawn_blocking(move || {
         let source = rules_source(&checkout, &project_root).to_string();
-        let rules = compile_rules_from(&source, &checkout);
+        let testing = testing_source(&checkout, &project_root).to_string();
+        let rules = compile_rules_from(&source, &testing, &checkout);
         // The skills too, in each provider's place (`turn_skills`).
         let skills = crate::turn_skills::ensure_skills_in(&checkout, &project_root);
         // Out of the task's changes (`turn_exclude`).

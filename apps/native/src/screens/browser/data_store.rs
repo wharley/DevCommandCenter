@@ -31,37 +31,52 @@ pub fn dir_bytes(path: &Path) -> u64 {
         .sum()
 }
 
-/// `~/Library/WebKit/<the app's bundle id, or its process name>/WebsiteDataStore/<id>`.
+/// `~/Library/WebKit/<the app's bundle id, or its process name>/WebsiteDataStore`:
+/// a folder for the person's store and one for each project's test profile.
 #[cfg(target_os = "macos")]
-fn store_dir() -> Option<PathBuf> {
+fn stores_dir() -> Option<PathBuf> {
     use objc2_foundation::{NSBundle, NSProcessInfo};
     let owner = NSBundle::mainBundle()
         .bundleIdentifier()
         .map(|id| id.to_string())
         .unwrap_or_else(|| NSProcessInfo::processInfo().processName().to_string());
-    let identifier = uuid::Uuid::from_bytes(super::page::DATA_STORE_IDENTIFIER);
     Some(
         PathBuf::from(std::env::var_os("HOME")?)
             .join("Library/WebKit")
             .join(owner)
-            .join("WebsiteDataStore")
-            .join(identifier.to_string()),
+            .join("WebsiteDataStore"),
     )
+}
+
+/// Every store the Browser made, the person's always among them.
+#[cfg(target_os = "macos")]
+fn stores() -> Vec<uuid::Uuid> {
+    let personal = uuid::Uuid::from_bytes(super::profile::PERSONAL);
+    let mut stores = vec![personal];
+    if let Some(entries) = stores_dir().and_then(|dir| std::fs::read_dir(dir).ok()) {
+        stores.extend(
+            entries
+                .flatten()
+                .filter_map(|entry| uuid::Uuid::parse_str(entry.file_name().to_str()?).ok())
+                .filter(|store| *store != personal),
+        );
+    }
+    stores
 }
 
 /// `usage`
 pub fn usage() -> Usage {
     #[cfg(target_os = "macos")]
     if super::page::named_store_available()
-        && let Some(store) = store_dir()
+        && let Some(dir) = stores_dir()
     {
+        let stores = || stores().into_iter().map(|store| dir.join(store.to_string()));
         return Usage {
             supported: true,
-            cache_bytes: CACHE_FOLDERS
-                .iter()
-                .map(|folder| dir_bytes(&store.join(folder)))
+            cache_bytes: stores()
+                .flat_map(|store| CACHE_FOLDERS.map(|folder| dir_bytes(&store.join(folder))))
                 .sum(),
-            total_bytes: dir_bytes(&store),
+            total_bytes: stores().map(|store| dir_bytes(&store)).sum(),
         };
     }
     Usage::default()
@@ -87,8 +102,6 @@ pub fn clear(everything: bool, done: impl FnOnce(Result<(), String>) + 'static) 
             done(Ok(()));
             return;
         }
-        let uuid = NSUUID::from_bytes(super::page::DATA_STORE_IDENTIFIER);
-        let store = unsafe { WKWebsiteDataStore::dataStoreForIdentifier(&uuid, main) };
         let types = if everything {
             unsafe { WKWebsiteDataStore::allWebsiteDataTypes(main) }
         } else {
@@ -102,19 +115,29 @@ pub fn clear(everything: bool, done: impl FnOnce(Result<(), String>) + 'static) 
             };
             NSSet::from_slice(&kinds)
         };
+        let stores = stores();
+        let left = std::cell::Cell::new(stores.len());
         let done = RefCell::new(Some(done));
+        // Done once the last store is.
         let block = RcBlock::new(move || {
-            if let Some(done) = done.borrow_mut().take() {
+            left.set(left.get().saturating_sub(1));
+            if left.get() == 0
+                && let Some(done) = done.borrow_mut().take()
+            {
                 done(Ok(()));
             }
         });
-        unsafe {
-            store.removeDataOfTypes_modifiedSince_completionHandler(
-                &types,
-                &NSDate::distantPast(),
-                &block,
-            )
-        };
+        for store in stores {
+            let uuid = NSUUID::from_bytes(store.into_bytes());
+            unsafe {
+                WKWebsiteDataStore::dataStoreForIdentifier(&uuid, main)
+                    .removeDataOfTypes_modifiedSince_completionHandler(
+                        &types,
+                        &NSDate::distantPast(),
+                        &block,
+                    )
+            };
+        }
     }
     #[cfg(not(target_os = "macos"))]
     {

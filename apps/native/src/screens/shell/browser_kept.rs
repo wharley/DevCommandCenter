@@ -124,6 +124,21 @@ impl Shell {
         cx.notify();
     }
 
+    /// A task's new Browser that was never on screen, in the place of the
+    /// one it had.
+    pub(super) fn keep_browser_behind(
+        &mut self,
+        task_id: String,
+        open: OpenBrowser,
+        cx: &mut Context<Self>,
+    ) {
+        let before = self.browser.kept.take(&task_id);
+        close_all(before.into_iter().collect(), cx);
+        let now = cx.background_executor().now();
+        self.browser.kept.keep(task_id, open, now);
+        self.trim_kept_browsers(cx);
+    }
+
     /// No more than [`MAX_ALIVE`] pages: the oldest hidden ones close.
     pub(super) fn trim_kept_browsers(&mut self, cx: &mut Context<Self>) {
         let gone = self.browser.kept.over_limit(self.browser.open.is_some());

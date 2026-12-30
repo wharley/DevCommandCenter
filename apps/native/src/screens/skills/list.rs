@@ -5,7 +5,7 @@
 use dcc_core::domain::project_rules::ProjectRule;
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
 
-use super::{Section, Skills};
+use super::{Section, Skills, testing};
 use crate::data::project_rules::{critical_flow_example, joined, tests_example};
 use crate::data::skills::{catalog, target};
 use crate::i18n::{Args, Translate};
@@ -13,12 +13,14 @@ use crate::theme::ActiveTheme;
 use crate::ui::list_page::search_field;
 use crate::ui::{Button, ButtonSize, ButtonVariant, Icon, spinner};
 
-struct Row {
-    key: String,
-    icon: &'static str,
-    title: SharedString,
-    text: SharedString,
-    meta: SharedString,
+pub(super) struct Row {
+    /// Shown over the row that starts a group.
+    pub heading: Option<SharedString>,
+    pub key: String,
+    pub icon: &'static str,
+    pub title: SharedString,
+    pub text: SharedString,
+    pub meta: SharedString,
 }
 
 impl Skills {
@@ -28,6 +30,7 @@ impl Skills {
                 .filtered(cx)
                 .into_iter()
                 .map(|skill| Row {
+                    heading: None,
                     key: skill.name.clone(),
                     icon: "file-text",
                     title: skill.name.clone().into(),
@@ -39,6 +42,7 @@ impl Skills {
                 .rules
                 .iter()
                 .map(|rule| Row {
+                    heading: None,
                     key: rule.name.clone(),
                     icon: "shield-check",
                     title: rule.title.clone().into(),
@@ -56,10 +60,12 @@ impl Skills {
                     },
                 })
                 .collect(),
+            Section::Testing => self.testing_rows(cx),
             Section::Detected => self
                 .detections
                 .iter()
                 .map(|item| Row {
+                    heading: None,
                     key: format!("{}:{}", item.root_kind, item.relative_path),
                     icon: "file-text",
                     title: item.title.clone().into(),
@@ -70,6 +76,7 @@ impl Skills {
             Section::Catalog => catalog()
                 .into_iter()
                 .map(|(skill, title, description)| Row {
+                    heading: None,
                     key: skill.name.clone(),
                     icon: "workflow",
                     title: cx.t(title),
@@ -96,6 +103,10 @@ impl Skills {
                 .rule_form
                 .as_ref()
                 .is_some_and(|form| form.name.is_empty()),
+            Section::Testing => self
+                .testing_form
+                .as_ref()
+                .is_some_and(testing::TestingForm::is_new),
             Section::Library => self
                 .form
                 .as_ref()
@@ -110,6 +121,7 @@ impl Skills {
         let name = match self.section {
             Section::Library => "skills-card",
             Section::Rules => "rules-card",
+            Section::Testing => "testing-card",
             Section::Detected => "skills-detection",
             Section::Catalog => "skills-preset",
         };
@@ -158,14 +170,16 @@ impl Skills {
                             .text_color(colors.muted_foreground)
                             .child(row.text),
                     )
-                    .child(
-                        div()
-                            .mt(px(3.0))
-                            .truncate()
-                            .text_size(px(11.0))
-                            .text_color(colors.muted_foreground)
-                            .child(row.meta),
-                    ),
+                    .when(!row.meta.is_empty(), |text| {
+                        text.child(
+                            div()
+                                .mt(px(3.0))
+                                .truncate()
+                                .text_size(px(11.0))
+                                .text_color(colors.muted_foreground)
+                                .child(row.meta),
+                        )
+                    }),
             )
             .into_any_element()
     }
@@ -176,14 +190,16 @@ impl Skills {
             .rows(cx)
             .into_iter()
             .enumerate()
-            .map(|(index, row)| {
+            .flat_map(|(index, mut row)| {
                 let chosen = picked.as_ref() == Some(&row.key);
-                self.row(index, row, chosen, cx)
+                let heading = row.heading.take().map(|text| group_heading(text, cx));
+                heading.into_iter().chain([self.row(index, row, chosen, cx)])
             })
             .collect();
         let tools = match self.section {
             Section::Library => Some(self.library_tools(cx)),
             Section::Rules => Some(self.rules_tools(cx)),
+            Section::Testing => Some(self.testing_tools(cx)),
             Section::Detected | Section::Catalog => None,
         };
         div()
@@ -408,6 +424,19 @@ impl Skills {
                     }),
             )
     }
+}
+
+fn group_heading(text: SharedString, cx: &Context<Skills>) -> AnyElement {
+    div()
+        .flex_none()
+        .px(px(10.0))
+        .pt(px(12.0))
+        .pb(px(5.0))
+        .text_size(px(11.0))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(cx.theme().colors.muted_foreground)
+        .child(text)
+        .into_any_element()
 }
 
 /// "Claude · Codex"

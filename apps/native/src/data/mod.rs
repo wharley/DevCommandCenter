@@ -133,6 +133,7 @@ pub mod project_delivery;
 pub mod project_logo;
 pub mod project_removal;
 pub mod project_rules;
+pub mod project_testing;
 pub mod prompt;
 pub mod provider_accounts;
 pub mod provider_catalog;
@@ -184,6 +185,7 @@ pub mod task_delivery;
 pub mod task_git;
 pub mod task_origin;
 pub mod task_place;
+pub mod test_runs;
 #[cfg(test)]
 mod task_place_guard;
 pub mod task_proposal;

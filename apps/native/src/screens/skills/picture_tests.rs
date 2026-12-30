@@ -8,6 +8,7 @@ use dcc_core::domain::project_rules::ProjectRule;
 use dcc_infra::skills::SkillRecord;
 use gpui::{AppContext, WindowAppearance, px, size};
 
+use super::testing::Kind;
 use super::{Section, Skills};
 use crate::data::skill_places::{SkillPlaces, SkillProject, SkillTask};
 use crate::theme::{Theme, ThemePreference};
@@ -49,6 +50,52 @@ fn checkout() -> tempfile::TempDir {
     dir
 }
 
+/// How a shop is tested, with names as long as real ones get.
+fn write_testing(root: &str, file: &str) {
+    let text = r#"# How to test this project
+
+## Environment: Local
+
+- start: yarn workspace @loja/checkout-integracao-trevofy dev --host
+- port: 3000
+- type: test
+
+## Environment: Homologação da integração Trevofy com o checkout novo
+
+- url: https://homologacao.checkout-integracao-trevofy-v2.loja-exemplo.com/carrinho
+- type: test
+
+## Environment: Produção
+
+- url: https://loja-exemplo.com
+- type: production
+
+## Account: Lojista de teste
+
+## Flow: Comprar com cartão em até 12 parcelas sem juros usando cupom
+
+- where: Local
+- when-changed: src/checkout/**, src/payments/**
+
+1. Colocar um produto no carrinho e aplicar o cupom
+2. Pagar com o cartão de teste em 3 parcelas, conferindo que o valor de cada parcela bate com o total do pedido
+3. Ver o pedido como “Pago”
+
+## Flow: Entrar na conta
+
+1. Abrir a página de entrada
+2. Entrar com a conta de teste
+
+## Never
+
+- Usar cartão real
+- Mandar e-mail para cliente
+"#;
+    let folder = std::path::Path::new(root).join(".devcommandcenter");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join(file), text).unwrap();
+}
+
 #[test]
 #[ignore = "renders with the GPU"]
 fn skills_picture() {
@@ -76,6 +123,14 @@ fn skills_picture() {
             (1130.0, "rule-new"),
             (1130.0, "detected"),
             (1130.0, "catalog"),
+            (1130.0, "testing-empty"),
+            (1130.0, "testing-flow"),
+            (770.0, "testing-flow"),
+            (1130.0, "testing-environment"),
+            (1130.0, "testing-never"),
+            (1130.0, "testing-draft"),
+            (770.0, "testing-flow-form"),
+            (1130.0, "testing-site-form"),
         ] {
             let project = "integracao-trevofy-checkout-v2-homologacao";
             let task = SkillTask {
@@ -93,6 +148,15 @@ fn skills_picture() {
                 }],
                 tasks: if what == "read" { vec![] } else { vec![task] },
             };
+            let _ = std::fs::remove_file(dir.path().join(".devcommandcenter/testing.draft.md"));
+            match what {
+                "testing-empty" => {
+                    let _ = std::fs::remove_file(dir.path().join(".devcommandcenter/testing.md"));
+                }
+                "testing-draft" => write_testing(&root, "testing.draft.md"),
+                _ if what.starts_with("testing") => write_testing(&root, "testing.md"),
+                _ => {}
+            }
             let window = cx
                 .open_window(size(px(width), px(700.0)), |window, cx| {
                     let skills = cx.new(|cx| Skills::new(window, cx));
@@ -103,6 +167,7 @@ fn skills_picture() {
                             "rules" | "rule-form" | "rule-new" => Section::Rules,
                             "detected" => Section::Detected,
                             "catalog" => Section::Catalog,
+                            what if what.starts_with("testing") => Section::Testing,
                             _ => Section::Library,
                         };
                     });
@@ -116,6 +181,25 @@ fn skills_picture() {
                     "rule-form" => skills.open_rule(skills.rules[0].clone(), window, cx),
                     "rule-new" => skills.open_rule(ProjectRule::default(), window, cx),
                     "import" => skills.toggle_import(cx),
+                    "testing-flow" => {
+                        skills.picked = Some(super::testing::flow_key(
+                            "Comprar com cartão em até 12 parcelas sem juros usando cupom",
+                        ));
+                        cx.notify();
+                    }
+                    "testing-never" => {
+                        skills.picked = Some(super::testing::NEVER.into());
+                        cx.notify();
+                    }
+                    "testing-flow-form" => skills.open_testing(
+                        Kind::Flow,
+                        "Comprar com cartão em até 12 parcelas sem juros usando cupom",
+                        window,
+                        cx,
+                    ),
+                    "testing-site-form" => {
+                        skills.open_testing(Kind::Environment, "Produção", window, cx)
+                    }
                     _ => {}
                 })
             })

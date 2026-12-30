@@ -11,6 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use dcc_core::domain::project_rules::{RULES_BLOCK_END, RULES_BLOCK_START};
+use dcc_core::domain::project_testing::TESTING_DRAFT_FILE;
 use dcc_infra::git::run_git_output;
 use dcc_infra::skills_context::{
     read_managed_names, AGENTS_BLOCK_END, AGENTS_BLOCK_START, MANAGED_MARKER_FILE,
@@ -82,6 +83,10 @@ fn written_paths(checkout: &Path) -> Vec<String> {
     if !cursor.is_empty() {
         paths.extend(cursor.iter().map(|name| format!("{CURSOR_RULES}/{name}.mdc")));
         paths.push(format!("{CURSOR_RULES}/{MANAGED_MARKER_FILE}"));
+    }
+    // The agent's draft of the tests, until the person reviews it.
+    if checkout.join(TESTING_DRAFT_FILE).is_file() {
+        paths.push(TESTING_DRAFT_FILE.to_string());
     }
     for file in INSTRUCTION_FILES {
         if let Ok(text) = fs::read_to_string(checkout.join(file)) {

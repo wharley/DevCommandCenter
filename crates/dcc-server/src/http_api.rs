@@ -81,6 +81,7 @@ mod code_accounts_carry;
 mod computer_bridge;
 mod conversation_rewind;
 mod side_questions;
+mod test_runs;
 mod decision_provider;
 mod delegation_review;
 mod device_lend;
@@ -1140,6 +1141,9 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .route("/api/v1/plugin/review", post(plugin_review::review))
         .route("/api/v1/rules/save", post(project_rules::save))
         .route("/api/v1/rules/delete", post(project_rules::delete))
+        .route("/api/v1/testing/change", post(project_rules::testing))
+        .route("/api/v1/tests/:id/answer", post(test_runs::answer))
+        .route("/api/v1/tests/:id/shots/:number", get(test_runs::shot))
         .route("/api/v1/git/stage-file", post(git_changes::stage_file))
         .route("/api/v1/git/unstage-file", post(git_changes::unstage_file))
         .route("/api/v1/git/discard-file", post(git_changes::discard_file))
@@ -2351,6 +2355,9 @@ async fn root_handler(State(config): State<Arc<RwLock<HttpConfig>>>) -> Json<Val
             "POST /api/v1/skills/compile",
             "POST /api/v1/rules/save",
             "POST /api/v1/rules/delete",
+            "POST /api/v1/testing/change",
+            "POST /api/v1/tests/:id/answer",
+            "GET /api/v1/tests/:id/shots/:number",
             "POST /api/v1/sessions/:session_id/agent",
             "POST /api/v1/agents/:agent_id",
             "POST /api/v1/agents/:agent_id/delete",
@@ -2481,6 +2488,7 @@ fn is_lifecycle_event(event: &CoreEvent) -> bool {
             | CoreEvent::SessionTurnUserInputResolved { .. }
             | CoreEvent::SessionTurnPermissionRequested { .. }
             | CoreEvent::SessionTurnPermissionResolved { .. }
+            | CoreEvent::SessionTestRunUpdated { .. }
             | CoreEvent::SessionDelegationRequested { .. }
             | CoreEvent::SessionDelegationStarted { .. }
             | CoreEvent::SessionDelegationCompleted { .. }
@@ -7189,6 +7197,26 @@ mod tests {
             let text = std::fs::read_to_string(repo.join(file)).unwrap();
             assert!(text.contains("### Checkout nunca trava"), "{file}");
         }
+        let testing = |change: Value| {
+            json!({ "checkoutRoot": root, "workspaceId": "w-rules", "change": change })
+        };
+        let (status, saved) = post_json(
+            &fixture.app,
+            "/api/v1/testing/change",
+            testing(json!({ "op": "saveFlow", "previous": "",
+                "flow": { "name": "Entrar", "steps": ["Abrir /login."] } })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let text = std::fs::read_to_string(repo.join("AGENTS.md")).unwrap();
+        assert!(text.contains("### Checkout nunca trava") && text.contains("- Entrar"));
+        let (status, _) = post_json(
+            &fixture.app,
+            "/api/v1/testing/change",
+            testing(json!({ "op": "deleteFlow", "name": "Entrar" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
         let (status, _) = post_json(
             &fixture.app,
             "/api/v1/rules/delete",

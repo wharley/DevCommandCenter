@@ -168,12 +168,16 @@ pub(super) fn fold_assistant_turns(
 
 /// A delegation is requested mid-turn, but the turn's reply renders after
 /// its folded activity: the card goes right after that turn's last row.
+fn is_card(message: &TimelineMessage) -> bool {
+    message.delegation.is_some() || message.test_run.is_some()
+}
+
 pub(super) fn place_delegations_after_their_turn(
     messages: Vec<TimelineMessage>,
 ) -> Vec<TimelineMessage> {
     if !messages
         .iter()
-        .any(|message| message.delegation.is_some() && message.delegation_turn_id.is_some())
+        .any(|message| is_card(message) && message.delegation_turn_id.is_some())
     {
         return messages;
     }
@@ -192,7 +196,7 @@ pub(super) fn place_delegations_after_their_turn(
             .and_then(|turn| last_row_by_turn.get(turn))
             .copied();
         match anchor {
-            Some(anchor) if message.delegation.is_some() && anchor > index => {
+            Some(anchor) if is_card(&message) && anchor > index => {
                 anchored.entry(anchor).or_default().push(message);
             }
             _ => kept.push((index, message)),

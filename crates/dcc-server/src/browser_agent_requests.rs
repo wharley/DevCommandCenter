@@ -56,6 +56,10 @@ pub struct BrowserAgentRequestView {
     /// asks otherwise, since opening it would take the person's screen.
     #[serde(default)]
     pub preapproved: bool,
+    /// The project whose test profile the page opens with: its logins are
+    /// apart from the person's. None outside a test.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub test_profile: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -152,7 +156,7 @@ impl BrowserAgentRequestBroker {
         url: String,
         reason: String,
     ) -> BrowserAgentOpenResult {
-        self.request_open_with(scope, url, reason, false).await
+        self.request_open_with(scope, url, reason, false, None).await
     }
 
     /// `request_open` for a task that may need no prompt (`preapproved`).
@@ -162,6 +166,7 @@ impl BrowserAgentRequestBroker {
         url: String,
         reason: String,
         preapproved: bool,
+        test_profile: Option<String>,
     ) -> BrowserAgentOpenResult {
         if !valid_scope(&scope)
             || validate_browser_url(&url).is_err()
@@ -184,6 +189,7 @@ impl BrowserAgentRequestBroker {
             reason,
             expires_at_ms,
             preapproved,
+            test_profile,
         };
         let (completion, receiver) = oneshot::channel();
         {
@@ -651,6 +657,7 @@ mod tests {
                         reason: "open".into(),
                         expires_at_ms: now_ms() + ttl - age_ms,
                         preapproved,
+                        test_profile: None,
                     },
                     completion,
                     claimed: false,
@@ -684,6 +691,7 @@ mod tests {
                     reason: "open".into(),
                     expires_at_ms: now_ms() + 30_000,
                     preapproved: false,
+                    test_profile: None,
                 },
                 completion,
                 claimed: false,
@@ -860,6 +868,7 @@ mod tests {
                     reason: "open".into(),
                     expires_at_ms: 0,
                     preapproved: false,
+                    test_profile: None,
                 },
                 completion,
                 claimed: false,

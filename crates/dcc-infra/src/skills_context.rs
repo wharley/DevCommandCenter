@@ -61,6 +61,9 @@ pub struct CheckoutSkills {
     pub skills: Vec<crate::skills::SkillRecord>,
     pub detections: Vec<SkillContextDetection>,
     pub rules: Vec<dcc_core::domain::project_rules::ProjectRule>,
+    /// Empty from a machine whose DCC does not know it yet.
+    #[serde(default)]
+    pub testing: crate::project_testing::CheckoutTesting,
 }
 
 pub fn read_checkout(root: &str) -> CheckoutSkills {
@@ -68,6 +71,7 @@ pub fn read_checkout(root: &str) -> CheckoutSkills {
         skills: crate::skills::load_skills(root),
         detections: detect_context_sources(root, Some(root)),
         rules: crate::project_rules::load_rules(root),
+        testing: crate::project_testing::read_testing(root),
     }
 }
 

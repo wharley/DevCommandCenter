@@ -13,6 +13,9 @@ mod picture_tests;
 mod place;
 mod rule_form;
 mod rules;
+mod testing;
+mod testing_form;
+mod testing_view;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -33,6 +36,8 @@ use crate::ui::text_input::{TextInput, TextInputEvent};
 pub enum SkillsEvent {
     /// "Nova tarefa" in the project (its folder), to write in it.
     NewTask(String),
+    /// A request for the task's agent, put in its composer.
+    AskAgent { task: String, text: String },
     /// Saved, imported or deleted: the sidebar recounts.
     Changed,
 }
@@ -44,6 +49,8 @@ pub enum Section {
     Catalog,
     /// Shown second; last here so the sections keep their numbers.
     Rules,
+    /// Shown third.
+    Testing,
 }
 
 /// `FormState`: one skill being written.
@@ -82,6 +89,9 @@ pub struct Skills {
     /// The project's rules (`.devcommandcenter/rules/`).
     rules: Vec<dcc_core::domain::project_rules::ProjectRule>,
     rule_form: Option<rules::RuleForm>,
+    /// How it is tested (`.devcommandcenter/testing.md`).
+    testing: dcc_infra::project_testing::CheckoutTesting,
+    testing_form: Option<testing::TestingForm>,
     detections: Vec<SkillContextDetection>,
     loading: bool,
     form: Option<Form>,
@@ -137,6 +147,8 @@ impl Skills {
             skills: Vec::new(),
             rules: Vec::new(),
             rule_form: None,
+            testing: Default::default(),
+            testing_form: None,
             detections: Vec::new(),
             loading: false,
             form: None,
@@ -176,6 +188,7 @@ impl Skills {
         let Some(root) = self.root.clone() else {
             self.skills.clear();
             self.rules.clear();
+            self.testing = Default::default();
             self.detections.clear();
             return;
         };
@@ -193,6 +206,7 @@ impl Skills {
                         skills.skills = read.skills;
                         skills.detections = read.detections;
                         skills.rules = read.rules;
+                        skills.testing = read.testing;
                     }
                     Err(error) => Toaster::error(error, cx),
                 }

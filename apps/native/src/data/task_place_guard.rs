@@ -38,6 +38,7 @@ const THIS_MACS: &[(&str, &[&str])] = &[
             "screens/conversation/requests.rs",
             "screens/conversation/rewind/mod.rs",
             "screens/conversation/side_panel/mod.rs",
+            "screens/conversation/test_run_card.rs",
         ],
     ),
     (

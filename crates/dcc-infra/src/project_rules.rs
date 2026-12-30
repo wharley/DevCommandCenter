@@ -14,6 +14,9 @@ use dcc_core::domain::project_rules::{
     self, ProjectRule, RULES_BLOCK_END, RULES_BLOCK_START, RULES_DIR,
 };
 
+use dcc_core::domain::project_testing;
+
+use crate::project_testing::load_testing;
 use crate::skills::upsert_marked_block;
 
 /// The instruction files the block goes into; the last flag says whether
@@ -123,14 +126,22 @@ pub fn rules_source<'a>(checkout: &'a str, project_root: &'a str) -> &'a str {
 /// block where there are rules, removed where there are none. A file that
 /// held nothing but the block goes with it.
 pub fn compile_rules(checkout: &str) -> Result<(), String> {
-    compile_rules_from(checkout, checkout)
+    compile_rules_from(checkout, checkout, checkout)
 }
 
 /// `compile_rules` with the rules read from `source` (`rules_source`). The
 /// instruction files are often git-ignored, so a new worktree comes without
 /// them: DCC writes them before each turn. Only what differs is written.
-pub fn compile_rules_from(source: &str, checkout: &str) -> Result<(), String> {
-    let inner = project_rules::render_block(&load_rules(source));
+/// How the project is tested (`testing`, `testing_source`) goes in the same
+/// block, after the rules.
+pub fn compile_rules_from(source: &str, testing: &str, checkout: &str) -> Result<(), String> {
+    let rules = project_rules::render_block(&load_rules(source));
+    let testing = project_testing::render_block(&load_testing(testing));
+    let inner = [rules, testing]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
     for (file, may_import) in TARGETS {
         let path = Path::new(checkout).join(file);
         let existing = fs::read_to_string(&path).unwrap_or_default();
@@ -193,6 +204,23 @@ mod tests {
     }
 
     #[test]
+    fn how_the_project_is_tested_goes_with_the_rules() {
+        let dir = checkout();
+        let root = dir.path().to_str().unwrap();
+        let file = dir.path().join(project_testing::TESTING_FILE);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, "## Flow: Entrar\n\n1. Abrir /login.\n").unwrap();
+        compile_rules(root).unwrap();
+        let alone = read(&dir, "AGENTS.md").unwrap();
+        assert!(alone.contains("dcc_test_start") && alone.contains("- Entrar"));
+        save_rule(root, rule("Checkout não trava")).unwrap();
+        compile_rules(root).unwrap();
+        let both = read(&dir, "AGENTS.md").unwrap();
+        assert!(both.contains("### Checkout não trava") && both.contains("- Entrar"));
+        assert_eq!(both.matches(RULES_BLOCK_START).count(), 1);
+    }
+
+    #[test]
     fn a_new_worktree_gets_the_projects_rules() {
         let (project, worktree) = (checkout(), checkout());
         let (project_root, task_root) = (
@@ -202,7 +230,7 @@ mod tests {
         save_rule(project_root, rule("Checkout não trava")).unwrap();
         let source = rules_source(task_root, project_root);
         assert_eq!(source, project_root, "the worktree has no rules yet");
-        compile_rules_from(source, task_root).unwrap();
+        compile_rules_from(source, source, task_root).unwrap();
         assert!(read(&worktree, "CLAUDE.md")
             .unwrap()
             .contains("### Checkout não trava"));

@@ -29,6 +29,9 @@ pub(crate) mod image;
 pub(crate) mod paced;
 mod permission_panel;
 mod proposal_card;
+mod test_run_card;
+#[cfg(test)]
+mod test_run_card_tests;
 #[cfg(test)]
 mod proposal_card_tests;
 mod reply_selection;
@@ -216,6 +219,8 @@ pub struct ConversationView {
     rewind: rewind::RewindState,
     /// Task proposals waiting on the person: briefs being edited, answers.
     proposals: proposal_card::ProposalCards,
+    /// An agent's tests waiting on the person: answers and failures.
+    tests: test_run_card::TestCards,
     /// What the last turn left broken (`turn_problems`).
     _turn_checks: gpui::Subscription,
     _clock: Task<()>,
@@ -323,6 +328,7 @@ impl ConversationView {
             trail_memo: trail::TrailMemo::default(),
             new_activity: false,
             proposals: Default::default(),
+            tests: Default::default(),
             rewind: Default::default(),
             _turn_checks: {
                 let checks = crate::data::lsp::turns::turn_checks(cx);
@@ -891,11 +897,12 @@ fn row_element(
             None => user_row::user_row(view, message, window, cx),
         },
         Role::Assistant => assistant_row::assistant_row(view, data, message, window, cx),
-        Role::System => match &message.delegation {
-            Some(delegation) => {
+        Role::System => match (&message.delegation, &message.test_run) {
+            (_, Some(run)) => test_run_card::test_run_card(view, run, cx),
+            (Some(delegation), _) => {
                 delegation_card::delegation_card(view, data, message, delegation, window, cx)
             }
-            None => system_rows::system_row(view, message, cx),
+            _ => system_rows::system_row(view, message, cx),
         },
     }
 }

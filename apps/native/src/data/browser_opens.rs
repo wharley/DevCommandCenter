@@ -27,6 +27,9 @@ pub struct OpenRequest {
     pub expires_at_ms: u64,
     /// The task needs no prompt; it opens at once while it is on screen.
     pub preapproved: bool,
+    /// The project whose test profile the page opens with; empty: the
+    /// person's own logins.
+    pub test_profile: String,
     /// `"click"`: a consequential click on the task's page waiting for the
     /// person (`label` is what the button says, `url` its page);
     /// `"simulator"`: a paired `machine` that wants this Mac's `simulator`;
@@ -44,6 +47,11 @@ impl OpenRequest {
     /// Asked by a paired machine's task: the machine opens it.
     pub fn on_machine(&self) -> bool {
         !self.machine_id.is_empty()
+    }
+
+    /// A page of a test, in its project's test profile.
+    pub fn is_test(&self) -> bool {
+        !self.test_profile.is_empty()
     }
 
     /// A consequential click, not an open.

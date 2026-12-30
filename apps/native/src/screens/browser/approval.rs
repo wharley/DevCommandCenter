@@ -174,13 +174,16 @@ impl BrowserApprovals {
         self.requests.first()
     }
 
-    /// `opensItself`: Full access, or a task already allowed, on screen.
+    /// `opensItself`: Full access, or a task already allowed, on screen. A
+    /// test the person already allowed asks nothing more wherever they are:
+    /// its page opens behind what they see.
     fn opens_itself(&self) -> bool {
         self.current().is_some_and(|request| {
             !request.is_click()
                 && !request.is_simulator()
                 && request.preapproved
-                && Some(&request.session_id) == self.visible_session.as_ref()
+                && (Some(&request.session_id) == self.visible_session.as_ref()
+                    || (request.is_test() && !request.on_machine()))
         })
     }
 

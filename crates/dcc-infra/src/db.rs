@@ -5808,6 +5808,7 @@ impl SqliteSessionRepo {
                 | SessionEventKind::UsageLimitResumed { .. }
                 | SessionEventKind::UsageLimitAutoResumeChanged { .. }
                 | SessionEventKind::GoalUpdated { .. }
+                | SessionEventKind::TestRunUpdated { .. }
                 | SessionEventKind::ConversationRewound { .. }
                 | SessionEventKind::SessionResumed => {}
             }

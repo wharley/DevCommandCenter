@@ -540,6 +540,12 @@ pub enum SessionEventKind {
         turn_id: Option<TurnId>,
         goal: Option<super::goal::SessionGoal>,
     },
+    /// A test done as a person would, as it stands now (`domain::test_run`).
+    TestRunUpdated {
+        #[serde(rename = "turnId")]
+        turn_id: TurnId,
+        run: super::test_run::TestRun,
+    },
     /// "Edit from here": the conversation went back to just before
     /// `anchor_turn_id`. The anchor and every later turn leave the
     /// conversation. Their events stay durable for audit, but every
@@ -596,6 +602,7 @@ impl SessionEventKind {
             | Self::TurnModelEffective { turn_id, .. }
             | Self::TurnCompleted { turn_id }
             | Self::TurnAborted { turn_id, .. }
+            | Self::TestRunUpdated { turn_id, .. }
             | Self::UsageLimitReached { turn_id, .. } => Some(turn_id),
             Self::GoalUpdated { turn_id, .. } => turn_id.as_ref(),
             Self::SessionStarted { .. }
@@ -845,6 +852,7 @@ impl SessionProjection {
             | SessionEventKind::UsageLimitReached { .. }
             | SessionEventKind::UsageLimitResumed { .. }
             | SessionEventKind::UsageLimitAutoResumeChanged { .. }
+            | SessionEventKind::TestRunUpdated { .. }
             | SessionEventKind::GoalUpdated { .. } => {}
             SessionEventKind::ConversationRewound { .. } => {
                 self.active_turn_id = None;
@@ -1014,6 +1022,15 @@ fn open_turn_requests(events: &[SessionEventRecord]) -> Option<OpenTurnRequests<
             SessionEventKind::TurnUserInputResolved { request_id, .. } => {
                 inputs.retain(|(pending, _)| *pending != request_id.as_str());
             }
+            // A test as a person: its OK, or something only they can do.
+            SessionEventKind::TestRunUpdated { turn_id, run } => {
+                let known = inputs.iter().any(|(pending, _)| *pending == run.id);
+                if !run.phase.waits() {
+                    inputs.retain(|(pending, _)| *pending != run.id);
+                } else if open_turn == Some(turn_id) && !known {
+                    inputs.push((&run.id, event.occurred_at.as_str()));
+                }
+            }
             SessionEventKind::SessionCompleted | SessionEventKind::SessionAborted { .. } => {
                 open_turn = None;
             }
@@ -1086,6 +1103,38 @@ mod tests {
                 file: None,
             },
         )
+    }
+
+    #[test]
+    fn a_test_waits_for_the_person_only_while_it_asks_or_needs_them() {
+        use crate::domain::test_run::{TestRun, TestRunPhase};
+        let run = |sequence: u64, at: &str, phase| {
+            event(
+                sequence,
+                at,
+                SessionEventKind::TestRunUpdated {
+                    turn_id: TurnId("t".into()),
+                    run: TestRun {
+                        id: "test-1".into(),
+                        phase,
+                        ..Default::default()
+                    },
+                },
+            )
+        };
+        let asking = run(2, "2026-09-30T10:00:01Z", TestRunPhase::Asking);
+        let mut events = vec![turn_started(1, "t"), asking.clone(), asking];
+        assert_eq!(last_turn_awaiting_user(&events).as_deref(), Some("input"));
+        assert!(open_turn_request_events(&events).is_empty(), "not a question");
+        events.push(run(3, "2026-09-30T10:00:02Z", TestRunPhase::Running));
+        assert_eq!(last_turn_awaiting_user(&events), None);
+        events.push(run(4, "2026-09-30T10:00:09Z", TestRunPhase::NeedsPerson));
+        assert_eq!(
+            last_turn_awaiting_since(&events).as_deref(),
+            Some("2026-09-30T10:00:09Z")
+        );
+        events.push(run(5, "2026-09-30T10:00:10Z", TestRunPhase::Stopped));
+        assert_eq!(last_turn_awaiting_user(&events), None);
     }
 
     fn permission_resolved(sequence: u64, turn: &str, request: &str) -> SessionEventRecord {

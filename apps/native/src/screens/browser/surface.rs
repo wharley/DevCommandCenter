@@ -23,12 +23,18 @@ use crate::ui::text_input::{TextInput, TextInputEvent};
 const URL_WATCH: Duration = Duration::from_secs(1);
 
 /// Builds the page in a window (the real one, or a fake in tests).
-pub type PageFactory =
-    Rc<dyn Fn(&Window, &str, UnboundedSender<PageEvent>) -> Result<Rc<dyn Page>, String>>;
+pub type PageFactory = Rc<
+    dyn Fn(
+        &Window,
+        &str,
+        Option<&str>,
+        UnboundedSender<PageEvent>,
+    ) -> Result<Rc<dyn Page>, String>,
+>;
 
 pub fn wry_pages() -> PageFactory {
-    Rc::new(|window, url, events| {
-        WryPage::new(window, url, events).map(|page| Rc::new(page) as Rc<dyn Page>)
+    Rc::new(|window, url, profile, events| {
+        WryPage::new(window, url, profile, events).map(|page| Rc::new(page) as Rc<dyn Page>)
     })
 }
 
@@ -42,6 +48,9 @@ pub struct BrowserRequest {
     /// The task's machine is opening `initial_url` itself: the panel only
     /// watches it.
     pub opened_there: bool,
+    /// The project whose test profile the page uses; none for the person's
+    /// own logins.
+    pub test_profile: Option<String>,
 }
 
 pub enum BrowserEvent {
@@ -84,6 +93,9 @@ pub struct BrowserSurface {
     pub(crate) shown: bool,
     /// Where it last showed, the size it keeps off screen.
     pub(super) last_bounds: Option<gpui::Bounds<gpui::Pixels>>,
+    /// The width an agent asked the page for (`page_width`).
+    pub(super) page_width: Option<u32>,
+    pub(super) page_zoom: f64,
     /// Off screen but drawn, while its agent acts (`out_of_view`).
     pub(super) out_of_view: bool,
     /// Agent operations running on it out of view (none: the lease runs).
@@ -164,6 +176,8 @@ impl BrowserSurface {
             events: None,
             shown: false,
             last_bounds: None,
+            page_width: None,
+            page_zoom: 1.0,
             out_of_view: false,
             ops_in_flight: 0,
             _out_of_view: None,
@@ -248,6 +262,33 @@ impl BrowserSurface {
         }));
     }
 
+    #[cfg(test)]
+    pub(crate) fn has_page(&self) -> bool {
+        self.page.is_some()
+    }
+
+    /// The page of a task that is not on screen, made without a drawing of
+    /// its surface, at the size its agent works on.
+    pub(crate) fn make_hidden_page(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let Some(url) = self.request.initial_url.clone() else {
+            return;
+        };
+        self._restore = None;
+        match select_open_url(Some(&url), None, None, false) {
+            Ok(url) => {
+                let url = url.to_string();
+                self.set_address(&url, cx);
+                self.pending = Some(url);
+                self.ensure_page(window, cx);
+                self.place_out_of_view();
+            }
+            Err(error) => {
+                self.loading = false;
+                self.error = Some(error);
+            }
+        }
+    }
+
     /// The page, made the first time the surface is drawn in a window.
     pub(super) fn ensure_page(&mut self, window: &Window, cx: &mut Context<Self>) {
         if self.page.is_some() {
@@ -269,7 +310,8 @@ impl BrowserSurface {
             return;
         }
         let (sender, mut receiver) = unbounded::<PageEvent>();
-        match (self.make_page)(window, &url, sender.clone()) {
+        let profile = self.request.test_profile.clone();
+        match (self.make_page)(window, &url, profile.as_deref(), sender.clone()) {
             Ok(page) => {
                 self.page = Some(page);
                 self.events = Some(sender);

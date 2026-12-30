@@ -242,6 +242,89 @@ fn a_rule_is_written_from_the_example_and_deleted(cx: &mut TestAppContext) {
     assert_eq!(deleted["name"], "checkout-nunca-trava");
 }
 
+/// Nothing written yet asks one question; a test is written, its draft is
+/// kept by the person, and the agent's requests go out with the task.
+#[gpui::test]
+fn the_tests_tab_writes_a_test_and_asks_the_agent(cx: &mut TestAppContext) {
+    use std::{cell::RefCell, rc::Rc};
+    let dir = checkout();
+    let root = dir.path().to_string_lossy().into_owned();
+    let (skills, cx) = open(Some(root.clone()), cx);
+    let asked: Rc<RefCell<Vec<(String, String)>>> = Rc::default();
+    let heard = asked.clone();
+    let _events = cx.update(|_, cx| {
+        cx.subscribe(&skills, move |_, event: &super::SkillsEvent, _| {
+            if let super::SkillsEvent::AskAgent { task, text } = event {
+                heard.borrow_mut().push((task.clone(), text.clone()));
+            }
+        })
+    });
+    click(cx, "skills-section-4");
+    assert_eq!(cx.update(|_, cx| skills.read(cx).section), Section::Testing);
+    assert!(cx.debug_bounds("testing-empty").is_some());
+    click(cx, "testing-draft");
+    assert_eq!(asked.borrow()[0].0, "t-1");
+    assert!(asked.borrow()[0].1.contains("testing.draft.md"));
+
+    let ok = r#"{"ok":true}"#.to_string();
+    let (port, server) = fake_desktop_routes(vec![
+        ("/api/v1/testing/change", 200, ok.clone()),
+        ("/api/v1/testing/change", 200, ok),
+    ]);
+    cx.update(|_, cx| skills.update(cx, |skills, _| skills.set_api(DesktopApi::new(port, "k"))));
+    click(cx, "testing-write");
+    cx.simulate_input("Comprar com cartão");
+    // Without a step it is not a test: nothing is sent.
+    click(cx, "testing-save");
+    assert!(cx.update(|_, cx| skills.read(cx).testing_form.is_some()));
+    click(cx, "testing-list");
+    cx.simulate_input("1. Pagar\n2. Ver o pedido");
+    // What the desktop writes, as the page reads it back.
+    let folder = dir.path().join(".devcommandcenter");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("testing.md"),
+        "## Flow: Comprar com cartão\n\n1. Pagar\n2. Ver o pedido\n",
+    )
+    .unwrap();
+    std::fs::write(
+        folder.join("testing.draft.md"),
+        "## Flow: Entrar na conta\n\n1. Entrar\n",
+    )
+    .unwrap();
+    click(cx, "testing-save");
+    assert!(cx.update(|_, cx| skills.read(cx).testing_form.is_none()));
+    assert!(cx.debug_bounds("testing-steps").is_some());
+    click(cx, "testing-now");
+    assert!(asked.borrow()[1].1.contains("“Comprar com cartão”"));
+
+    // The draft is first in the list, and only the person's OK keeps it.
+    click(cx, "testing-card-0");
+    click(cx, "testing-draft-save");
+    let sent: Vec<serde_json::Value> = server
+        .join()
+        .unwrap()
+        .iter()
+        .map(|(_, body)| serde_json::from_str(body).unwrap())
+        .collect();
+    assert_eq!(sent[0]["checkoutRoot"], root.as_str());
+    assert_eq!(sent[0]["workspaceId"], "t-1");
+    let change: dcc_core::domain::project_testing::TestingChange =
+        serde_json::from_value(sent[0]["change"].clone()).unwrap();
+    let dcc_core::domain::project_testing::TestingChange::SaveFlow { flow, .. } = change else {
+        panic!("{}", sent[0]);
+    };
+    assert_eq!(flow.name, "Comprar com cartão");
+    assert_eq!(flow.steps, ["Pagar", "Ver o pedido"]);
+    assert!(serde_json::from_value::<dcc_core::domain::project_testing::TestingChange>(
+        sent[1]["change"].clone()
+    )
+    .is_ok_and(|change| matches!(
+        change,
+        dcc_core::domain::project_testing::TestingChange::AcceptDraft
+    )));
+}
+
 /// Two projects, one with two tasks and one with none.
 #[gpui::test]
 fn the_page_follows_the_open_task_and_a_draft_holds_it(cx: &mut TestAppContext) {

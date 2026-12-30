@@ -222,6 +222,7 @@ mod tests {
             retry_of_turn_id: None,
             action: None,
             delegation: None,
+            test_run: None,
             delegation_turn_id: None,
             hand_back: None,
         };

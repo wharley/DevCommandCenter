@@ -32,6 +32,8 @@ pub trait Page {
     /// Window-relative, logical pixels.
     fn set_bounds(&self, bounds: Bounds<Pixels>);
     fn set_visible(&self, visible: bool);
+    /// Lays the page out as if the view were `1 / zoom` as wide.
+    fn set_zoom(&self, zoom: f64);
     /// The URL shown now (a single-page app moves it without a load).
     fn url(&self) -> Option<String>;
     /// The keyboard back to the GPUI window.
@@ -51,13 +53,6 @@ pub trait Page {
         reply: futures::channel::oneshot::Sender<(usize, usize)>,
     );
 }
-
-/// A Browser-only WebKit store (macOS 14+), apart from anything else in
-/// the app; every Browser view of the native app shares its logins.
-#[cfg(target_os = "macos")]
-pub(crate) const DATA_STORE_IDENTIFIER: [u8; 16] = [
-    0x3d, 0xc1, 0x8e, 0x52, 0x07, 0x6a, 0x4f, 0x19, 0x9b, 0x2e, 0xd4, 0x61, 0xa8, 0x35, 0x7c, 0x0f,
-];
 
 /// `named_browser_store_is_available`: `dataStoreForIdentifier` is macOS 14+.
 #[cfg(target_os = "macos")]
@@ -103,10 +98,12 @@ impl Drop for WryPage {
 }
 
 impl WryPage {
-    /// The page as a child of `window`, opening on `url` (already checked).
+    /// The page as a child of `window`, opening on `url` (already checked)
+    /// with the logins of `profile` (`profile`).
     pub fn new(
         window: &gpui::Window,
         url: &str,
+        profile: Option<&str>,
         events: UnboundedSender<PageEvent>,
     ) -> Result<Self, String> {
         let popups = super::popup::Popups::new(events.clone());
@@ -115,14 +112,14 @@ impl WryPage {
             use wry::WebViewBuilderExtDarwin;
             let builder = configure(wry::WebViewBuilder::new(), url, events, &popups);
             let builder = if named_store_available() {
-                builder.with_data_store_identifier(DATA_STORE_IDENTIFIER)
+                builder.with_data_store_identifier(super::profile::store_identifier(profile))
             } else {
                 builder.with_incognito(true)
             };
             Self::build(builder, window, popups)
         }
         #[cfg(not(target_os = "macos"))]
-        with_profile(|profile| {
+        with_profile(profile, |profile| {
             let builder = wry::WebViewBuilder::new_with_web_context(profile);
             Self::build(
                 configure(builder, url, events, &popups),
@@ -206,20 +203,26 @@ fn configure<'a>(
         })
 }
 
-/// Off macOS the Browser's own profile is a data directory: one context
-/// for every page, so cookies are shared and the engine opens it once.
+/// Off macOS a profile is a data directory: one context for all its pages,
+/// so cookies are shared and the engine opens it once.
 #[cfg(not(target_os = "macos"))]
 fn with_profile<T>(
+    profile: Option<&str>,
     build: impl FnOnce(&mut wry::WebContext) -> Result<T, String>,
 ) -> Result<T, String> {
+    use std::collections::HashMap;
     thread_local! {
-        static PROFILE: std::cell::RefCell<Option<wry::WebContext>> =
-            const { std::cell::RefCell::new(None) };
+        static PROFILES: std::cell::RefCell<HashMap<std::path::PathBuf, wry::WebContext>> =
+            std::cell::RefCell::new(HashMap::new());
     }
-    let directory = crate::prefs::native_file("browser-profile");
+    let directory = super::profile::directory(profile);
     std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
-    PROFILE.with_borrow_mut(|profile| {
-        build(profile.get_or_insert_with(|| wry::WebContext::new(Some(directory))))
+    PROFILES.with_borrow_mut(|profiles| {
+        build(
+            profiles
+                .entry(directory.clone())
+                .or_insert_with(|| wry::WebContext::new(Some(directory))),
+        )
     })
 }
 
@@ -256,6 +259,10 @@ impl Page for WryPage {
         }
         #[cfg(not(target_os = "linux"))]
         let _ = self.view.set_bounds(rect(bounds));
+    }
+
+    fn set_zoom(&self, zoom: f64) {
+        let _ = self.view.zoom(zoom);
     }
 
     fn set_visible(&self, visible: bool) {
@@ -374,6 +381,10 @@ impl Page for FakePage {
         if bounds.origin.x < gpui::px(0.) {
             self.calls.borrow_mut().push("off screen".into());
         }
+    }
+
+    fn set_zoom(&self, zoom: f64) {
+        self.calls.borrow_mut().push(format!("zoom {zoom}"));
     }
 
     fn set_visible(&self, visible: bool) {

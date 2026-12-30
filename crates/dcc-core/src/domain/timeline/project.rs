@@ -5,7 +5,10 @@
 use std::collections::{HashMap, HashSet};
 
 use super::events::TimelineEvent;
+use super::activity::{classify_tool_action, ToolKind};
 use super::fold::{fold_assistant_turns, place_delegations_after_their_turn};
+use crate::domain::test_run::{TestRun, TestRunPhase};
+
 use super::hand_back::parse_delegation_hand_back;
 use super::summary::{delegation_text, system_note, with_session_id};
 use super::{
@@ -539,6 +542,9 @@ impl Projector {
                 file,
             } => {
                 self.text_breaks.insert(turn_id.0.clone());
+                if classify_tool_action(action) == ToolKind::Edit {
+                    self.outdate_test_runs();
+                }
                 if is_hidden_tool_action(action) {
                     return;
                 }
@@ -894,6 +900,9 @@ impl Projector {
             | SessionEventKind::DelegationCancelled { delegation_id, .. } => {
                 self.apply_delegation(&delegation_id.0, &event.kind, at);
             }
+            SessionEventKind::TestRunUpdated { turn_id, run } => {
+                self.apply_test_run(&turn_id.0, run, at);
+            }
             kind => {
                 if let Some((label, content)) = system_note(kind) {
                     let mut message = TimelineMessage::new(
@@ -905,6 +914,48 @@ impl Projector {
                     message.created_at = Some(at);
                     self.messages.push(message);
                 }
+            }
+        }
+    }
+
+    /// One card per test, as it stands now.
+    fn apply_test_run(&mut self, turn_id: &str, run: &TestRun, at: String) {
+        let known = self
+            .messages
+            .iter()
+            .rposition(|row| row.test_run.as_ref().is_some_and(|known| known.id == run.id));
+        let index = known.unwrap_or_else(|| {
+            let mut message = TimelineMessage::new(
+                format!("test-run-{}", run.id),
+                Role::System,
+                "test_run",
+                String::new(),
+            );
+            message.created_at = Some(at);
+            message.delegation_turn_id = Some(turn_id.to_string());
+            self.messages.push(message);
+            self.messages.len() - 1
+        });
+        self.messages[index].test_run = Some(run.clone());
+    }
+
+    /// The code changed: what was tested before it is of the code as it was.
+    fn outdate_test_runs(&mut self) {
+        for run in self.messages.iter_mut().filter_map(|row| row.test_run.as_mut()) {
+            if matches!(run.phase, TestRunPhase::Passed | TestRunPhase::Failed) {
+                run.outdated = true;
+            }
+        }
+    }
+
+    /// A test its turn left without a report ended with it.
+    fn close_test_runs(&mut self) {
+        for row in &mut self.messages {
+            let ended = row.delegation_turn_id.as_ref().is_some_and(|turn| {
+                self.completed_turns.contains(turn) || self.aborted_turns.contains_key(turn)
+            });
+            if let Some(run) = row.test_run.as_mut().filter(|run| ended && run.phase.is_open()) {
+                run.phase = TestRunPhase::Stopped;
             }
         }
     }
@@ -977,6 +1028,7 @@ impl Projector {
     }
 
     fn finish(mut self) -> Vec<TimelineMessage> {
+        self.close_test_runs();
         for (turn, model) in std::mem::take(&mut self.turn_model) {
             let Some(model) = model else { continue };
             for index in self.turn_messages(&turn).cloned().unwrap_or_default() {

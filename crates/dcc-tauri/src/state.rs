@@ -21,6 +21,8 @@ mod claude_turn_usage;
 mod pr_review_records;
 mod pr_review_requests;
 mod side_questions;
+mod test_runs;
+pub use test_runs::TestingTurn;
 pub use agent_changes::ProposedChange;
 pub use agent_grant_proposals::ProposedGrants;
 pub use agent_proposals::ProposedAgent;
@@ -149,6 +151,8 @@ This provider session has DCC MCP tools attached.
 For a web task, start with dcc_browser_status. If the target is not already open, call dcc_browser_open with the explicit HTTP(S) URL. DCC asks the user to approve opening the visible in-app Browser and, after approval, returns its lifecycle and a time-limited control grant. Then call dcc_browser_context and use its fresh anchors for browser actions. Do not substitute curl, HTTP clients, Playwright, or a shell request for the in-app Browser: a 401 or 403 from those clients does not show that the Browser is unavailable.
 
 When the Browser reaches a sign-in, MFA, CAPTCHA, payment, or any identity-sensitive step, stop and let the user complete it in the visible Browser. Never ask for, copy, import, or invent cookies, passwords, credentials, or a shared external-browser session. After the user completes the handoff, call dcc_browser_status or dcc_browser_context again.
+
+To check what you changed as a person would, call dcc_test_start instead of dcc_browser_open: it opens the page in the project's own test profile, gives the project's steps, and dcc_test_report ends it. For an app on this computer pass its command too and DCC has it up, so do not start it yourself. When it needs a sign-in or a code, dcc_test_needs_person waits for the user. Do it after a change a person would notice, as small as the change.
 
 Computer Use is a separate experimental capability for an explicitly user-requested external desktop-app task (not the iOS Simulator). It is not an automatic fallback for Browser access. For that separate task, first call dcc_computer_status; if access is needed, call dcc_computer_request_control with the concrete reason and wait for the user's decision. Do not attempt OS automation or claim desktop access without that grant."#;
 const DCC_APP_MCP_TOOL_ROUTING_END: &str = "[End DCC host tool routing]";

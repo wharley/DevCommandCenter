@@ -206,6 +206,8 @@ pub struct Shell {
     place: Option<places::OpenPlace>,
     /// Skills, while open.
     skills: Option<skills::OpenSkills>,
+    /// A request waiting for its task's composer (`skills`).
+    ask_when_shown: Option<(String, String)>,
     /// "Feedback DCC", while open.
     feedback: Option<feedback::OpenFeedback>,
     /// The first-run guide, while open.
@@ -526,6 +528,7 @@ impl Shell {
             usage: None,
             feedback: None,
             skills: None,
+            ask_when_shown: None,
             settings: None,
             place: None,
             terminal,

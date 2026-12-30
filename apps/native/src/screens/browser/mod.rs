@@ -26,8 +26,10 @@ pub mod layout;
 #[cfg_attr(test, allow(dead_code))]
 mod linux;
 pub mod page;
+mod page_width;
 mod popup;
 pub mod preview_page;
+mod profile;
 pub mod sessions;
 mod sessions_view;
 mod storage_import;

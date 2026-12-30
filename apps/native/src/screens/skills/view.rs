@@ -16,6 +16,7 @@ impl Skills {
     pub(super) fn writing(&self) -> bool {
         match self.section {
             Section::Rules => self.rule_form.is_some(),
+            Section::Testing => self.testing_form.is_some(),
             Section::Library | Section::Catalog => self.form.is_some(),
             Section::Detected => false,
         }
@@ -42,6 +43,12 @@ impl Skills {
                 "shield-check",
                 cx.t("skills.rules.tab"),
                 count(self.rules.len()),
+            ),
+            (
+                Section::Testing,
+                "circle-check-big",
+                cx.t("skills.testing.tab"),
+                count(self.testing.testing.flows.len()),
             ),
             (
                 Section::Detected,
@@ -177,6 +184,20 @@ impl Render for Skills {
         let mut above = vec![head];
         above.extend(self.read_only_strip(cx));
         above.push(self.navigation(cx));
+        // Nothing written yet: one question for the whole page.
+        if self.section == Section::Testing && !self.writing() && self.testing_is_blank() {
+            let colors = &cx.theme().colors;
+            return div()
+                .debug_selector(|| "skills-page".into())
+                .size_full()
+                .flex()
+                .flex_col()
+                .bg(colors.background)
+                .text_color(colors.foreground)
+                .children(above)
+                .child(self.testing_empty(cx))
+                .into_any_element();
+        }
         let list = self.list(cx);
         let detail = if !self.writing() {
             self.detail(cx)
@@ -188,6 +209,14 @@ impl Render for Skills {
             self.rule_form = Some(form);
             let foot = self.rule_footer(cx);
             self.side("rules-form", content, Some(foot), cx)
+        } else if self.section == Section::Testing {
+            let Some(form) = self.testing_form.take() else {
+                return div().into_any_element();
+            };
+            let content = self.testing_body(&form, window, cx);
+            self.testing_form = Some(form);
+            let foot = self.testing_footer(cx);
+            self.side("testing-form", content, Some(foot), cx)
         } else {
             let Some(form) = self.form.take() else {
                 return div().into_any_element();

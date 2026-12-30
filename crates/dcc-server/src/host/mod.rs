@@ -348,6 +348,7 @@ impl Host {
     /// evidence and the ai-memory sidecar.
     pub fn shutdown(&self) {
         crate::terminals::kill_all(&self.terminals, &self.events);
+        crate::test_runs::test_runs().close_all();
         if let Some(bridge) = &self.mcp_bridge {
             bridge.shutdown();
         }

@@ -12,6 +12,7 @@ use gpui::{AppContext, Context, Entity, Subscription, Window};
 
 use super::{Shell, Surface};
 use crate::data::browser_opens::OpenRequest;
+use crate::screens::browser::BrowserRequest;
 use crate::screens::browser::approval::{ApprovalEvent, BrowserApprovals, TitleOf};
 use crate::screens::conversation::ConversationView;
 use crate::screens::sidebar::Sidebar;
@@ -56,6 +57,9 @@ pub(super) fn new_approvals(
         &approvals,
         window,
         |shell, _, event, window, cx| match event {
+            ApprovalEvent::Open(request) if shell.opens_behind(request, cx) => {
+                shell.open_behind(request.clone(), window, cx)
+            }
             ApprovalEvent::Open(request) => shell.open_approved(request.clone(), window, cx),
             ApprovalEvent::Show(request) => shell.show_opened(request.clone(), window, cx),
         },
@@ -66,6 +70,7 @@ pub(super) fn new_approvals(
             approvals.set_visible_session(session, cx)
         });
         shell.open_waiting_browser(window, cx);
+        shell.ask_waiting(window, cx);
     });
     (approvals, [events, shown])
 }
@@ -93,6 +98,38 @@ impl Shell {
         });
         self.show(Surface::Conversation, cx);
         self.open_waiting_browser(window, cx);
+    }
+
+    /// A test the person already allowed, of a task that is not on screen.
+    fn opens_behind(&self, request: &OpenRequest, cx: &Context<Self>) -> bool {
+        let shown = self.conversation.read(cx).data();
+        request.preapproved
+            && request.is_test()
+            && !request.on_machine()
+            && shown.map(|data| data.task_id.as_str()) != Some(request.workspace_id.as_str())
+    }
+
+    /// The page opens out of sight and nobody is taken anywhere: going to
+    /// the task shows it.
+    pub(super) fn open_behind(
+        &mut self,
+        request: OpenRequest,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let asked = BrowserRequest {
+            workspace_id: request.workspace_id.clone(),
+            session_id: Some(request.session_id.clone()),
+            initial_url: Some(request.url.clone()),
+            opened_there: false,
+            test_profile: Some(request.test_profile.clone()),
+        };
+        let task = request.workspace_id.clone();
+        let mut open = self.new_browser(asked, window, cx);
+        open.approval = Some(request);
+        let surface = open.surface.clone();
+        self.keep_browser_behind(task, open, cx);
+        surface.update(cx, |surface, cx| surface.make_hidden_page(window, cx));
     }
 
     /// A machine's browser opened a page for its task by itself: its panel
@@ -127,7 +164,7 @@ impl Shell {
                 && shown.session_id.as_deref() == Some(request.session_id.as_str())
         });
         if !there {
-            self.open_browser_on(Some(request.url.clone()), true, window, cx);
+            self.open_browser_on(Some(request.url.clone()), true, None, window, cx);
         }
     }
 
@@ -159,7 +196,8 @@ impl Shell {
             self.show_machine_page(&request, window, cx);
             return;
         }
-        self.open_browser(Some(request.url.clone()), window, cx);
+        let profile = Some(request.test_profile.clone()).filter(|project| !project.is_empty());
+        self.open_browser_on(Some(request.url.clone()), false, profile, window, cx);
         if let Some(open) = self.browser.open.as_mut() {
             open.approval = Some(request);
         }

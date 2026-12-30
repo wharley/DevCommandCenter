@@ -16,6 +16,8 @@ use tokio::time::{timeout, Duration};
 use url::Url;
 
 use crate::http_api as dcc_http;
+#[path = "browser_page_ops.rs"]
+pub mod page_ops;
 pub use crate::browser_pages::BrowserState;
 pub use dcc_core::domain::browser_context::*;
 use dcc_core::domain::session::SessionId;

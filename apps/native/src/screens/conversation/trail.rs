@@ -129,6 +129,7 @@ mod tests {
             action: None,
             delegation: None,
             delegation_turn_id: None,
+            test_run: None,
             hand_back: None,
         }
     }

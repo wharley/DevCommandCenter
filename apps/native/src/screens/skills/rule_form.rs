@@ -38,7 +38,7 @@ impl Skills {
             .into_any_element()
     }
 
-    fn rule_field(
+    pub(super) fn rule_field(
         &self,
         label: SharedString,
         input: &Entity<TextInput>,

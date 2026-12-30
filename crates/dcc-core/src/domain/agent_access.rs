@@ -61,7 +61,7 @@ pub struct ToolAccess {
 
 /// The group a DCC tool belongs to; none for the agent's own tools.
 pub fn dcc_group(tool: &str) -> Option<&'static str> {
-    if tool.starts_with("dcc_browser_") {
+    if tool.starts_with("dcc_browser_") || tool.starts_with("dcc_test_") {
         Some("browser")
     } else if tool.starts_with("dcc_computer_") || tool.starts_with("dcc_chrome_") {
         // The person's browser pages ride on the computer-use grant.

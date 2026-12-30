@@ -34,7 +34,7 @@ fn target_badges(targets: &[String], cx: &Context<Skills>) -> AnyElement {
         .into_any_element()
 }
 
-fn title(text: SharedString, description: SharedString, cx: &Context<Skills>) -> AnyElement {
+pub(super) fn title(text: SharedString, description: SharedString, cx: &Context<Skills>) -> AnyElement {
     div()
         .child(
             div()
@@ -56,7 +56,7 @@ fn title(text: SharedString, description: SharedString, cx: &Context<Skills>) ->
 }
 
 /// The instructions as written.
-fn block(text: &str, mono: bool, cx: &Context<Skills>) -> AnyElement {
+pub(super) fn block(text: &str, mono: bool, cx: &Context<Skills>) -> AnyElement {
     div()
         .px(px(15.0))
         .py(px(13.0))
@@ -73,7 +73,7 @@ fn block(text: &str, mono: bool, cx: &Context<Skills>) -> AnyElement {
         .into_any_element()
 }
 
-fn path(text: String, cx: &Context<Skills>) -> AnyElement {
+pub(super) fn path(text: String, cx: &Context<Skills>) -> AnyElement {
     div()
         .font_family(fonts::MONO)
         .text_size(px(11.0))
@@ -82,7 +82,7 @@ fn path(text: String, cx: &Context<Skills>) -> AnyElement {
         .into_any_element()
 }
 
-fn hint(text: SharedString, cx: &Context<Skills>) -> AnyElement {
+pub(super) fn hint(text: SharedString, cx: &Context<Skills>) -> AnyElement {
     div()
         .text_size(px(12.0))
         .line_height(px(19.0))
@@ -92,7 +92,7 @@ fn hint(text: SharedString, cx: &Context<Skills>) -> AnyElement {
 }
 
 /// A small label over its text.
-fn labelled(label: SharedString, text: String, cx: &Context<Skills>) -> AnyElement {
+pub(super) fn labelled(label: SharedString, text: String, cx: &Context<Skills>) -> AnyElement {
     div()
         .child(
             div()
@@ -104,7 +104,7 @@ fn labelled(label: SharedString, text: String, cx: &Context<Skills>) -> AnyEleme
         .into_any_element()
 }
 
-fn column(parts: Vec<AnyElement>) -> AnyElement {
+pub(super) fn column(parts: Vec<AnyElement>) -> AnyElement {
     div()
         .flex()
         .flex_col()
@@ -139,6 +139,7 @@ impl Skills {
                         .into_any_element(),
                 }
             }
+            Section::Testing => self.testing_detail(key.as_deref(), cx),
             Section::Detected => {
                 let item = self
                     .detections
@@ -188,7 +189,7 @@ impl Skills {
     }
 
     /// "Editar" and "Excluir".
-    fn actions(
+    pub(super) fn actions(
         &self,
         ids: [&'static str; 2],
         edit: impl Fn(&mut Self, &mut gpui::Window, &mut Context<Self>) + 'static,

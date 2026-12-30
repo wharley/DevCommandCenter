@@ -51,11 +51,19 @@ const START_TIMEOUT: Duration = Duration::from_secs(15);
 /// What is kept of the browser's own output, to say why it did not start.
 const STDERR_KEPT: usize = 8 * 1024;
 
+static HOSTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether this server opens the pages itself, in Chrome.
+pub fn hosts_pages() -> bool {
+    HOSTS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Starts it for the life of the server. Only on Linux, outside the plugin.
 pub fn start(host: HostBrowser) {
     let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
         return;
     };
+    HOSTS.store(true, std::sync::atomic::Ordering::Relaxed);
     tokio::spawn(Host::new(host, home).run());
 }
 

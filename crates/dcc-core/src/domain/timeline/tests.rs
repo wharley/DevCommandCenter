@@ -351,6 +351,54 @@ fn delegation_cards_follow_the_turn_that_asked_for_them() {
 }
 
 #[test]
+fn a_test_is_one_card_after_its_turn_and_ages_with_the_code() {
+    use crate::domain::test_run::TestRunPhase;
+    let run = |id: &str, turn: &str, phase: &str| {
+        json!({ "type": "test_run_updated", "turnId": turn, "run": { "id": id, "phase": phase, "environment": "Local" } })
+    };
+    let edit = |turn: &str, id: &str| {
+        json!({ "type": "turn_tool_call_started", "turnId": turn, "toolCallId": id, "action": "Edit", "command": null, "file": "a.rs" })
+    };
+    let script = || {
+        Script::new()
+            .started("turn-1", "Alpha")
+            .push(edit("turn-1", "t1"))
+            .push(run("r1", "turn-1", "asking"))
+            .push(run("r1", "turn-1", "running"))
+            .push(run("r1", "turn-1", "passed"))
+            .delta("turn-1", "Testei.")
+            .completed("turn-1")
+    };
+    let cards = |rows: &[super::TimelineMessage]| {
+        rows.iter()
+            .filter_map(|row| row.test_run.clone())
+            .map(|run| (run.id, run.phase, run.outdated))
+            .collect::<Vec<_>>()
+    };
+    let rows = script().project();
+    assert_eq!(cards(&rows), [("r1".into(), TestRunPhase::Passed, false)]);
+    assert!(rows.last().unwrap().test_run.is_some(), "after its turn");
+    let rows = script()
+        .started("turn-2", "Beta")
+        .push(edit("turn-2", "t2"))
+        .push(run("r2", "turn-2", "needs_person"))
+        .project();
+    assert_eq!(
+        cards(&rows),
+        [
+            ("r1".into(), TestRunPhase::Passed, true),
+            ("r2".into(), TestRunPhase::NeedsPerson, false)
+        ]
+    );
+    let rows = script()
+        .started("turn-2", "Beta")
+        .push(run("r2", "turn-2", "running"))
+        .completed("turn-2")
+        .project();
+    assert_eq!(cards(&rows)[1].1, TestRunPhase::Stopped);
+}
+
+#[test]
 fn the_conversation_starts_with_the_prompt_and_shows_forks_and_pauses() {
     let plain = Script::new()
         .push(json!({ "type": "session_started", "workspaceId": "w", "projectId": "p", "providerId": "claude", "model": null }))

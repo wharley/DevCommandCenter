@@ -119,3 +119,5 @@ pub mod server_install;
 pub mod shell_env;
 pub mod reply_tools;
 pub mod terminals;
+pub mod test_app;
+pub mod test_runs;

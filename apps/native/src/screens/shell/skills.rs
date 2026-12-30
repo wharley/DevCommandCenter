@@ -13,8 +13,11 @@ impl Shell {
     pub(super) fn open_skills(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.skills.is_none() {
             let skills = cx.new(|cx| Skills::new(window, cx));
-            let events = cx.subscribe(&skills, |shell, _, event, cx| match event {
+            let events = cx.subscribe_in(&skills, window, |shell, _, event, window, cx| match event {
                 SkillsEvent::NewTask(root) => shell.new_task_for_skills(root, cx),
+                SkillsEvent::AskAgent { task, text } => {
+                    shell.ask_in_task(task, text.clone(), window, cx)
+                }
                 SkillsEvent::Changed => shell
                     .sidebar
                     .update(cx, |sidebar, cx| sidebar.refresh_skill_count(cx)),
@@ -50,6 +53,38 @@ impl Shell {
         if let Some(project) = project {
             self.new_task
                 .update(cx, |new_task, cx| new_task.select_project(&project, cx));
+        }
+    }
+
+    /// To the task's conversation, with `text` in its composer once it shows.
+    fn ask_in_task(
+        &mut self,
+        task: &str,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.ask_when_shown = Some((task.to_string(), text));
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.reveal_task(task, cx));
+        self.conversation
+            .update(cx, |conversation, cx| conversation.open(task, None, cx));
+        self.show(Surface::Conversation, cx);
+        self.ask_waiting(window, cx);
+    }
+
+    /// The request waiting for the task on screen goes in its composer.
+    pub(super) fn ask_waiting(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((task, text)) = self.ask_when_shown.clone() else {
+            return;
+        };
+        let conversation = self.conversation.read(cx);
+        if conversation.data().map(|data| data.task_id.as_str()) != Some(task.as_str()) {
+            return;
+        }
+        let composer = conversation.composer.clone();
+        if composer.update(cx, |composer, cx| composer.append_text(&text, window, cx)) {
+            self.ask_when_shown = None;
         }
     }
 

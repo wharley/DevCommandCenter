@@ -61,17 +61,21 @@ impl BrowserSurface {
             return false;
         }
         self.out_of_view = true;
+        self.place_out_of_view();
+        page.set_visible(true);
+        true
+    }
+
+    pub(super) fn place_out_of_view(&mut self) {
         // The size it had on screen, for the same layout the agent saw.
         let last = self.last_bounds.unwrap_or(Bounds {
             origin: point(px(0.), px(0.)),
             size: size(px(DEFAULT_SIZE.0), px(DEFAULT_SIZE.1)),
         });
-        page.set_bounds(Bounds {
+        self.place_page(Bounds {
             origin: point(px(AWAY), last.origin.y),
             size: last.size,
         });
-        page.set_visible(true);
-        true
     }
 
     /// An agent's operation ended: with none left, [`LEASE`] to hiding.

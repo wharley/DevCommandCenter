@@ -128,11 +128,13 @@ fn read_here(conn: &mut Connection, homes: bool) -> Result<Vec<Task>, rusqlite::
          ORDER BY sequence DESC LIMIT 1",
     )?;
     let mut pending = tx.prepare(
-        "SELECT json_extract(kind_json, '$.type'), json_extract(kind_json, '$.requestId')
+        "SELECT json_extract(kind_json, '$.type'), COALESCE(json_extract(kind_json, '$.requestId'), json_extract(kind_json, '$.run.id')),
+                json_extract(kind_json, '$.run.phase')
          FROM dcc_session_events WHERE session_id = ?1 AND sequence > ?2
          AND json_extract(kind_json, '$.turnId') = ?3
          AND json_extract(kind_json, '$.type') IN
-           ('turn_permission_requested','turn_permission_resolved','turn_user_input_requested','turn_user_input_resolved')
+           ('turn_permission_requested','turn_permission_resolved','turn_user_input_requested','turn_user_input_resolved',
+            'test_run_updated')
          ORDER BY sequence"
     )?;
     for (session_id, workspace_id, title, project) in candidates {
@@ -160,17 +162,24 @@ fn read_here(conn: &mut Connection, homes: bool) -> Result<Vec<Task>, rusqlite::
             let mut requests = HashMap::new();
             let controls = pending
                 .query_map(rusqlite::params![session_id, sequence, turn_id], |row| {
-                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, Option<String>>(2)?,
+                    ))
                 })?;
             for control in controls {
-                let (kind, id) = control?;
+                let (kind, id, test) = control?;
                 let category = if kind.contains("permission") {
                     "permission"
                 } else {
                     "input"
                 };
                 let key = (category, id);
-                if kind.ends_with("_requested") {
+                // A test waits while it asks for the OK or needs the person.
+                let asks = kind.ends_with("_requested")
+                    || matches!(test.as_deref(), Some("asking" | "needs_person"));
+                if asks {
                     requests.insert(key, category);
                 } else {
                     requests.remove(&key);
@@ -368,6 +377,27 @@ mod tests {
             ],
         )
         .unwrap();
+    }
+    #[test]
+    fn a_test_waiting_for_the_person_shows_in_the_menu_bar() {
+        let mut conn = database();
+        let test = |conn: &Connection, seq: i64, phase: &str| {
+            let kind = serde_json::json!({
+                "type": "test_run_updated", "turnId": "t", "run": { "id": "test-1", "phase": phase }
+            });
+            conn.execute(
+                "INSERT INTO dcc_session_events VALUES ('s',?1,?2,'2026-09-24T12:00:00Z')",
+                rusqlite::params![seq, kind.to_string()],
+            )
+            .unwrap();
+        };
+        event(&conn, "s", 1, "turn_started", "t", "");
+        test(&conn, 2, "asking");
+        assert_eq!(read_tasks(&mut conn).unwrap()[0].status, "input");
+        test(&conn, 3, "running");
+        assert_eq!(read_tasks(&mut conn).unwrap()[0].status, "running");
+        test(&conn, 4, "needs_person");
+        assert_eq!(read_tasks(&mut conn).unwrap()[0].status, "input");
     }
     #[test]
     fn idle_sessions_are_not_running_and_terminal_turns_clear_pending_requests() {

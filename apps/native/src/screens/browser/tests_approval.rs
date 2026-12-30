@@ -67,6 +67,7 @@ fn the_card_answers_and_the_shell_opens_what_was_allowed(cx: &mut TestAppContext
     let (port, server) = fake_desktop_routes(vec![
         ("/api/v1/browser/bridge/opens/r-1/allow", 200, "{}".into()),
         ("/api/v1/browser/bridge/opens/r-3/allow", 200, "{}".into()),
+        ("/api/v1/browser/bridge/opens/r-4/allow", 200, "{}".into()),
         (
             "/api/v1/browser/bridge/opens/r-1/opened",
             200,
@@ -103,6 +104,14 @@ fn the_card_answers_and_the_shell_opens_what_was_allowed(cx: &mut TestAppContext
     });
     apply(cx, OpensEvent::Waiting(vec![request("r-3", "s-9", true)]));
     assert_eq!(*opened.borrow(), ["r-1", "r-2", "r-3"]);
+    // An allowed test asks nothing more, wherever the person is; any other
+    // page of a task out of sight still asks.
+    let mut test = request("r-4", "s-1", true);
+    test.test_profile = "p-1".into();
+    apply(cx, OpensEvent::Waiting(vec![test]));
+    assert_eq!(*opened.borrow(), ["r-1", "r-2", "r-3", "r-4"]);
+    apply(cx, OpensEvent::Waiting(vec![request("r-5", "s-1", true)]));
+    assert_eq!(opened.borrow().len(), 4);
     // The Browser opened r-1 on lifecycle 41.
     cx.update(|_, cx| {
         approvals.update(cx, |approvals, cx| {
@@ -114,7 +123,7 @@ fn the_card_answers_and_the_shell_opens_what_was_allowed(cx: &mut TestAppContext
     let allow: serde_json::Value = serde_json::from_str(&requests[0].1).unwrap();
     assert_eq!(allow["workspaceId"], "w-1");
     assert_eq!(allow["sessionId"], "s-1");
-    let ack: serde_json::Value = serde_json::from_str(&requests[2].1).unwrap();
+    let ack: serde_json::Value = serde_json::from_str(&requests[3].1).unwrap();
     assert_eq!(ack["lifecycleToken"], 41);
 }
 

@@ -68,8 +68,8 @@ impl Element for Viewport {
         let covered = crate::ui::occlusion::page_covered(self.surface.entity_id(), bounds, cx);
         self.surface.update(cx, |surface, _| {
             let visible = !covered && !surface.force_hidden;
-            if visible && let Some(page) = &surface.page {
-                page.set_bounds(bounds);
+            if visible && surface.page.is_some() {
+                surface.place_page(bounds);
                 surface.last_bounds = Some(bounds);
             }
             surface.show_page(visible);

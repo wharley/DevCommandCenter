@@ -74,14 +74,16 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_browser_on(initial_url, false, window, cx);
+        self.open_browser_on(initial_url, false, None, window, cx);
     }
 
-    /// `opened_there`: the task's machine is opening the page itself.
+    /// `opened_there`: the task's machine is opening the page itself;
+    /// `test_profile`: the project it tests, with its own logins.
     pub(super) fn open_browser_on(
         &mut self,
         initial_url: Option<String>,
         opened_there: bool,
+        test_profile: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -97,7 +99,21 @@ impl Shell {
             session_id,
             initial_url,
             opened_there,
+            test_profile,
         };
+        self.browser.open = Some(self.new_browser(request, window, cx));
+        self.trim_kept_browsers(cx);
+        self.sync_header(cx);
+        cx.notify();
+    }
+
+    /// A Browser the shell answers to, on screen or not yet.
+    pub(super) fn new_browser(
+        &mut self,
+        request: BrowserRequest,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> OpenBrowser {
         let pages = self.browser.pages.clone();
         let db_path = crate::data::loader::database_path();
         let surface = cx.new(|cx| BrowserSurface::new(request, pages, db_path, window, cx));
@@ -120,15 +136,12 @@ impl Shell {
                     }
                 },
             );
-        self.browser.open = Some(OpenBrowser {
+        OpenBrowser {
             surface,
             _events: events,
             drag: None,
             approval: None,
-        });
-        self.trim_kept_browsers(cx);
-        self.sync_header(cx);
-        cx.notify();
+        }
     }
 
     /// `handleSendBrowserToAgent`: the page's context into the draft; then

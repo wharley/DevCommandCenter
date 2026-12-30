@@ -129,6 +129,20 @@ pub async fn run(
         }),
         // At CSS size (half the 2x drawing), what an agent's eyes read best;
         // the page is as large as the panel watching it.
+        BridgeOpKind::Width { width } => Some(
+            call(
+                "Emulation.setDeviceMetricsOverride",
+                json!({
+                    "width": width.unwrap_or(VIEWPORT.0),
+                    "height": VIEWPORT.1,
+                    "deviceScaleFactor": SCALE,
+                    "mobile": false,
+                }),
+            )
+            .await
+            .map(|_| "true".to_string())
+            .map_err(|_| "this Browser cannot change its width".to_string()),
+        ),
         BridgeOpKind::Snapshot => Some(
             async {
                 let metrics = call("Page.getLayoutMetrics", json!({})).await?;
