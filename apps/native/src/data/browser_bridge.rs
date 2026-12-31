@@ -55,6 +55,23 @@ pub enum BridgeOpKind {
     },
     /// The viewport as PNG, base64 in the answer.
     Snapshot,
+    /// The video of this test, kept with its pictures.
+    Record {
+        test: String,
+        step: RecordStep,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecordStep {
+    Start,
+    /// The person acts on the page.
+    Pause,
+    Resume,
+    /// Keeps it; answers `{ "seconds": n }`.
+    Finish,
+    Discard,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -340,6 +357,20 @@ mod tests {
                 op_id: 10,
                 token: 0,
                 kind: BridgeOpKind::Snapshot,
+            })
+        );
+        assert_eq!(
+            BridgeOps::op(
+                "browser-op",
+                r#"{"opId":11,"kind":"record","test":"test-1","step":"finish"}"#
+            ),
+            Some(BridgeOp {
+                op_id: 11,
+                token: 0,
+                kind: BridgeOpKind::Record {
+                    test: "test-1".into(),
+                    step: RecordStep::Finish,
+                },
             })
         );
         assert_eq!(BridgeOps::op("browser-lagged", "{}"), None);

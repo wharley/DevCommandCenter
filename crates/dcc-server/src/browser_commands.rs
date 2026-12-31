@@ -19,6 +19,8 @@ use url::Url;
 use crate::http_api as dcc_http;
 #[path = "browser_page_ops.rs"]
 pub mod page_ops;
+#[path = "browser_recording.rs"]
+pub mod recording;
 #[path = "browser_landing.rs"]
 pub mod landing;
 #[path = "browser_sign_in.rs"]

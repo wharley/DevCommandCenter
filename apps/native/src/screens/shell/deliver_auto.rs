@@ -131,6 +131,7 @@ impl Shell {
                         .with("task", task.name.clone());
                     match sent {
                         Ok(()) => {
+                            shell.proof_goes_along(&task.id, cx);
                             if !task.has_request {
                                 shell.deliver.opened.insert(task.id.clone(), task.clone());
                             }
@@ -155,6 +156,20 @@ impl Shell {
             })
             .detach();
         }
+    }
+
+    /// The task's last test result goes to the pull request as well.
+    fn proof_goes_along(&self, task: &str, cx: &mut Context<Self>) {
+        let (task, language) = (task.to_string(), crate::screens::conversation::test_proof::language(cx));
+        cx.background_executor()
+            .spawn(async move {
+                let sent = TaskPlace::api_of_task(&task)
+                    .and_then(|api| api.proof_goes_along(&task, language));
+                if let Err(error) = sent {
+                    eprintln!("[DCC] the test result of {task} did not go along: {error}");
+                }
+            })
+            .detach();
     }
 
     /// Tells the agent of each pull request that just opened, once the

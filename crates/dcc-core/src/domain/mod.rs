@@ -94,6 +94,7 @@ pub mod team_room_live;
 pub mod team_room_queue;
 pub mod team_room_steps;
 pub mod thread;
+pub mod test_proof;
 pub mod test_run;
 pub mod timeline;
 pub mod turn_instructions;

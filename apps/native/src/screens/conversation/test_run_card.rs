@@ -4,18 +4,19 @@
 
 use std::collections::HashMap;
 
+use dcc_core::domain::test_proof::TestVideoState;
 use dcc_core::domain::test_run::{
     MAX_RETRIES, TestDeployState, TestFlowStatus, TestRun, TestRunFlow, TestRunPhase, TestSignIn,
 };
 use gpui::{
-    AnyElement, Context, FontWeight, Hsla, ObjectFit, SharedString, div, img, prelude::*, px,
+    AnyElement, Context, FontWeight, Hsla, SharedString, div, prelude::*, px,
 };
 
 use super::ConversationView;
-use super::image::size_of;
 use super::system_rows::centered;
+use super::test_proof::{Kept, kept, proof_parts, thirds, tile};
 use crate::data::desktop_api::{ApiError, DesktopApi};
-use crate::data::test_runs::{TestAnswer, shots};
+use crate::data::test_runs::TestAnswer;
 use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
 use crate::theme::tailwind as tw;
@@ -29,6 +30,16 @@ const FIRST_SHOTS: usize = 3;
 pub(super) struct TestCards {
     busy: Option<String>,
     errors: HashMap<String, SharedString>,
+}
+
+impl TestCards {
+    pub(super) fn clear_error(&mut self, id: &str) {
+        self.errors.remove(id);
+    }
+
+    pub(super) fn set_error(&mut self, id: String, text: SharedString) {
+        self.errors.insert(id, text);
+    }
 }
 
 impl ConversationView {
@@ -121,7 +132,7 @@ fn origin(run: &TestRun, cx: &gpui::App) -> SharedString {
 }
 
 /// The three colors a result has, readable on both themes.
-fn tone(status: TestFlowStatus, cx: &gpui::App) -> Hsla {
+pub(super) fn tone(status: TestFlowStatus, cx: &gpui::App) -> Hsla {
     let dark = cx.theme().appearance == crate::theme::Appearance::Dark;
     match (status, dark) {
         (TestFlowStatus::Passed, false) => tw::EMERALD_600.hsla(),
@@ -202,7 +213,7 @@ fn fact(name: SharedString, value: impl IntoElement, cx: &gpui::App) -> AnyEleme
 }
 
 /// `.fl`: a flow and what was seen in it.
-fn flow_row(flow: &TestRunFlow, cx: &gpui::App) -> AnyElement {
+pub(super) fn flow_row(flow: &TestRunFlow, cx: &gpui::App) -> AnyElement {
     let colors = &cx.theme().colors;
     let note: SharedString = if !flow.note.is_empty() {
         flow.note.clone().into()
@@ -332,7 +343,7 @@ fn footer(items: Vec<AnyElement>, cx: &gpui::App) -> AnyElement {
         .into_any_element()
 }
 
-fn quiet(text: SharedString, cx: &gpui::App) -> AnyElement {
+pub(super) fn quiet(text: SharedString, cx: &gpui::App) -> AnyElement {
     div()
         .min_w_0()
         .text_size(px(12.0))
@@ -361,52 +372,28 @@ fn answer(
         .into_any_element()
 }
 
-/// The pictures in thirds; a click opens one in full.
-fn pictures(paths: &[String], cx: &mut Context<ConversationView>) -> AnyElement {
-    let border = cx.theme().colors.border;
-    let muted = cx.theme().colors.muted;
-    div()
+/// The video and the pictures; a click plays it or opens one in full.
+fn pictures(all: &[Kept], cx: &mut Context<ConversationView>) -> AnyElement {
+    let tiles = all
+        .iter()
+        .enumerate()
+        .map(|(index, one)| {
+            let open = one.clone();
+            tile("test-shot", index, one, cx).on_click(cx.listener(move |view, _, _, cx| {
+                if let Some((file, _)) = &open.video {
+                    cx.open_with_system(std::path::Path::new(file));
+                    return;
+                }
+                view.image_open = Some(open.picture.clone());
+                cx.notify();
+            }))
+        })
+        .collect();
+    thirds(tiles)
         .debug_selector(|| "test-run-shots".into())
-        .flex()
-        .flex_col()
-        .gap(px(8.0))
         .px(px(15.0))
         .pt(px(2.0))
         .pb(px(13.0))
-        .children(paths.chunks(FIRST_SHOTS).enumerate().map(|(line, paths)| {
-            div()
-                .flex()
-                .gap(px(8.0))
-                .children(paths.iter().enumerate().map(|(column, path)| {
-                    let index = line * FIRST_SHOTS + column;
-                    let open = path.clone();
-                    div()
-                        .id(SharedString::from(format!("test-shot-{path}")))
-                        .debug_selector(move || format!("test-shot-{index}"))
-                        .flex_1()
-                        .min_w_0()
-                        .h(px(74.0))
-                        .rounded(px(7.0))
-                        .overflow_hidden()
-                        .border_1()
-                        .border_color(border)
-                        .bg(muted)
-                        .cursor_pointer()
-                        .hover(|style| style.opacity(0.9))
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.image_open = Some(open.clone());
-                            cx.notify();
-                        }))
-                        .child(
-                            img(std::path::PathBuf::from(path))
-                                .size_full()
-                                .rounded(px(6.0))
-                                .object_fit(ObjectFit::Cover),
-                        )
-                }))
-                // The last line's pictures as wide as the others.
-                .children((paths.len()..FIRST_SHOTS).map(|_| div().flex_1()))
-        }))
         .into_any_element()
 }
 
@@ -681,12 +668,7 @@ fn ended(
         cx,
     ));
     let no_deploy = deploy_problem(run, cx).is_some();
-    // Gone after a while, or on the machine that tested: no empty frames.
-    let kept: Vec<String> = shots(run)
-        .into_iter()
-        .map(|path| path.to_string_lossy().into_owned())
-        .filter(|path| size_of(path, cx).is_some())
-        .collect();
+    let kept = kept(run, cx);
     let toggle = SharedString::from(format!("test-shots-{}", run.id));
     let all = view.is_open(&toggle);
     if !kept.is_empty() {
@@ -710,6 +692,9 @@ fn ended(
             &Args::default().with("name", run.browser.clone()),
         ));
     }
+    if run.video.state == TestVideoState::Failed {
+        about.push(cx.t("testRun.noVideo"));
+    }
     if run.outdated {
         about.push(cx.t("testRun.outdated"));
     }
@@ -728,7 +713,17 @@ fn ended(
                 .into_any_element(),
         );
     }
-    let mut items = Vec::new();
+    let latest = view.data.as_ref().is_some_and(|data| {
+        data.rows
+            .iter()
+            .rev()
+            .find_map(|row| row.test_run.as_ref())
+            .is_some_and(|last| last.id == run.id)
+    });
+    let sending = view.proofs.is_sending(&run.id);
+    let proof = proof_parts(view, run, latest, cx);
+    parts.extend(proof.row);
+    let mut items = proof.buttons;
     if kept.len() > FIRST_SHOTS {
         let toggle = toggle.clone();
         items.push(
@@ -756,19 +751,17 @@ fn ended(
         );
     }
     let running = view.data.as_ref().is_some_and(|data| data.running);
-    let latest = view.data.as_ref().is_some_and(|data| {
-        data.rows
-            .iter()
-            .rev()
-            .find_map(|row| row.test_run.as_ref())
-            .is_some_and(|last| last.id == run.id)
-    });
     if !running {
         let again = run.clone();
         items.push(
             Button::new("test-run-again")
-                .variant(ButtonVariant::Outline)
+                .variant(if proof.again_first {
+                    ButtonVariant::Default
+                } else {
+                    ButtonVariant::Outline
+                })
                 .size(ButtonSize::Sm)
+                .disabled(sending)
                 .on_click(cx.listener(move |view, _, _, cx| view.test_again(&again, cx)))
                 .child(cx.t(if no_deploy {
                     "testRun.tryAgain"

@@ -116,6 +116,18 @@ impl CodeColumn {
         }
     }
 
+    /// Where a test's result of this task may go.
+    pub fn test_request(&self) -> crate::screens::conversation::test_proof::TestRequest {
+        let remote = self.status.as_ref().is_some_and(|status| status.has_remote);
+        crate::screens::conversation::test_proof::TestRequest {
+            possible: self.root.is_some() && remote && self.delivery.request_label() == "PR",
+            number: self
+                .current_pr()
+                .filter(|pr| !pr.state.as_deref().unwrap_or("").eq_ignore_ascii_case("closed"))
+                .and_then(|pr| pr.number),
+        }
+    }
+
     /// The header's controls; none without a task's checkout.
     pub fn dock(&self) -> Option<DockControls> {
         self.root.as_ref()?;

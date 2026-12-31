@@ -167,6 +167,9 @@ pub async fn run(
         ),
         // Its strip is drawn where the person watches, not on the page.
         BridgeOpKind::SigningIn { .. } => Some(Ok("true".to_string())),
+        BridgeOpKind::Record { .. } => {
+            Some(Err(crate::browser_commands::recording::NOT_HERE.to_string()))
+        }
         BridgeOpKind::Cookies { cookies } => Some(
             call("Network.setCookies", json!({ "cookies": cookies.iter().map(cookie).collect::<Vec<_>>() }))
                 .await

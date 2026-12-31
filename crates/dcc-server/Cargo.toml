@@ -7,6 +7,7 @@ publish = false
 description = "The DCC backend without a UI: the HTTP API, the relay, pairing, the daemon and the sidecars"
 
 [dependencies]
+tempfile = "3"
 dcc-core = { path = "../dcc-core" }
 dcc-infra = { path = "../dcc-infra" }
 dcc-tauri = { path = "../dcc-tauri" }
@@ -53,7 +54,6 @@ zbus = "5"
 png = "0.17"
 
 [dev-dependencies]
-tempfile = "3"
 dcc-infra = { path = "../dcc-infra", features = ["test-support"] }
 futures-util = "0.3"
 tokio = { version = "1", features = ["test-util"] }

@@ -128,6 +128,8 @@ pub struct BrowserSurface {
     pub(super) _control: Option<Task<()>>,
     /// The test account DCC is signing in with now (`sign_in.rs`).
     pub(super) signing_in: Option<String>,
+    /// The test being recorded (`recording.rs`).
+    pub(super) recording: Option<super::recording::Recording>,
     /// The evidence capture running, until collected.
     pub evidence: Option<super::evidence::Capture>,
     pub(super) evidence_busy: bool,
@@ -211,6 +213,7 @@ impl BrowserSurface {
             control_busy: false,
             _control: None,
             signing_in: None,
+            recording: None,
             evidence: None,
             evidence_busy: false,
             _evidence: None,

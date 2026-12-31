@@ -14,6 +14,7 @@ use dcc_core::domain::test_run::{TestRun, TestRunPhase, MAX_RUN_SHOTS};
 use serde::Deserialize;
 use tokio::sync::oneshot;
 
+use crate::browser_commands::recording::Recording;
 use crate::test_app::TestApp;
 
 /// Pictures older than this go when another test starts.
@@ -47,6 +48,8 @@ pub struct LiveRun {
     pub stop: StopControl,
     /// The app DCC runs for it; it goes down when the test ends.
     pub app: Option<Arc<TestApp>>,
+    /// Its video, dropped with the test unless the report keeps it.
+    pub recording: Option<Arc<Recording>>,
     /// "Assumir": the person signs in from here on.
     pub taken_over: bool,
     /// Accounts the page did not take in this test.
@@ -300,6 +303,11 @@ pub fn shot_path(folder: &Path, id: &str, number: u32) -> Option<PathBuf> {
         .then(|| folder.join(id).join(format!("{number}.png")))
 }
 
+/// The test's video, beside its pictures.
+pub fn video_path(folder: &Path, id: &str) -> Option<PathBuf> {
+    shot_path(folder, id, 1).map(|shot| shot.with_file_name("video.mp4"))
+}
+
 /// Old tests' pictures, only in folders DCC named.
 pub fn forget_old_shots(folder: &Path, now: SystemTime) {
     let Ok(entries) = std::fs::read_dir(folder) else {
@@ -339,6 +347,7 @@ mod tests {
             opened: false,
             stop: Arc::new(|| {}),
             app: None,
+            recording: None,
             refused: Vec::new(),
             taken_over: false,
             deploy_origins: Vec::new(),

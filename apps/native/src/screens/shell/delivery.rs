@@ -106,6 +106,9 @@ impl Shell {
         self.delivery
             .buttons
             .update(cx, |buttons, cx| buttons.set(dock, cx));
+        let request = self.code_column.read(cx).test_request();
+        self.conversation
+            .update(cx, |view, cx| view.set_test_request(request, cx));
         self.sync_terminal_place(cx);
     }
 

@@ -936,7 +936,14 @@ impl Projector {
             self.messages.push(message);
             self.messages.len() - 1
         });
-        self.messages[index].test_run = Some(run.clone());
+        // Taking the result to the pull request does not make it newer.
+        let outdated = self.messages[index]
+            .test_run
+            .as_ref()
+            .is_some_and(|known| known.outdated && !run.phase.is_open());
+        let mut run = run.clone();
+        run.outdated = outdated;
+        self.messages[index].test_run = Some(run);
     }
 
     /// The code changed: what was tested before it is of the code as it was.

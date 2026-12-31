@@ -38,6 +38,8 @@ mod mac {
     use objc2_foundation::{NSPoint, NSProcessInfo, NSString};
     use objc2_web_kit::WKWebView;
 
+    use crate::data::test_video::{Frame, MAX_WIDTH};
+
     fn shown(view: &WKWebView) -> bool {
         view.window().is_some() && !view.isHidden()
     }
@@ -155,14 +157,72 @@ mod mac {
 
     /// `dcc_browser_snapshot`: the view's rendering, as PNG.
     pub fn snapshot(view: &WKWebView, done: Box<dyn FnOnce(Result<Vec<u8>, String>)>) {
+        use objc2_app_kit::NSBitmapImageFileType;
+        use objc2_foundation::NSDictionary;
+
+        draw(
+            view,
+            2048.0,
+            true,
+            Box::new(move |bitmap| {
+                let png = bitmap.map(|bitmap| unsafe {
+                    bitmap.representationUsingType_properties(
+                        NSBitmapImageFileType::PNG,
+                        &NSDictionary::new(),
+                    )
+                });
+                done(match png {
+                    Ok(Some(png)) if png.length() <= super::MAX_SNAPSHOT_BYTES => Ok(png.to_vec()),
+                    Ok(_) => Err("Browser snapshot exceeds the size limit".into()),
+                    Err(error) => Err(error),
+                });
+            }),
+        );
+    }
+
+    /// The viewport as it is drawn now, for a video.
+    pub fn frame(view: &WKWebView, done: Box<dyn FnOnce(Option<Frame>)>) {
+        draw(
+            view,
+            f64::from(MAX_WIDTH),
+            false,
+            Box::new(move |bitmap| {
+                done(bitmap.ok().and_then(|bitmap| {
+                    let (width, height, stride) = (
+                        usize::try_from(bitmap.pixelsWide()).ok()?,
+                        usize::try_from(bitmap.pixelsHigh()).ok()?,
+                        usize::try_from(bitmap.bytesPerRow()).ok()?,
+                    );
+                    let data = bitmap.bitmapData();
+                    if data.is_null() {
+                        return None;
+                    }
+                    let pixels =
+                        unsafe { std::slice::from_raw_parts(data, stride.checked_mul(height)?) };
+                    Some(Frame {
+                        width,
+                        height,
+                        stride,
+                        pixels: pixels.to_vec(),
+                    })
+                }));
+            }),
+        );
+    }
+
+    type Drawn = Result<Retained<objc2_app_kit::NSBitmapImageRep>, String>;
+
+    /// The viewport's rendering at its logical size, `max_side` at most;
+    /// `settled` waits for what the page has still to draw.
+    fn draw(view: &WKWebView, max_side: f64, settled: bool, done: Box<dyn FnOnce(Drawn)>) {
         use std::cell::RefCell;
 
         use block2::RcBlock;
         use objc2_app_kit::{
-            NSBitmapImageFileType, NSBitmapImageRep, NSCompositingOperation, NSDeviceRGBColorSpace,
+            NSBitmapImageRep, NSCompositingOperation, NSDeviceRGBColorSpace,
             NSGraphicsContext, NSImage,
         };
-        use objc2_foundation::{NSDictionary, NSError, NSNumber, NSRect, NSSize};
+        use objc2_foundation::{NSError, NSNumber, NSRect, NSSize};
         use objc2_web_kit::WKSnapshotConfiguration;
 
         let Some(mtm) = MainThreadMarker::new() else {
@@ -172,7 +232,7 @@ mod mac {
         if bounds.size.width <= 0.0 || bounds.size.height <= 0.0 {
             return done(Err("Browser viewport is unavailable".into()));
         }
-        let scale = (2048.0 / bounds.size.width.max(bounds.size.height)).min(1.0);
+        let scale = (max_side / bounds.size.width.max(bounds.size.height)).min(1.0);
         let size = NSSize::new(
             (bounds.size.width * scale).floor().max(1.0),
             (bounds.size.height * scale).floor().max(1.0),
@@ -180,6 +240,7 @@ mod mac {
         let configuration = unsafe { WKSnapshotConfiguration::new(mtm) };
         unsafe {
             configuration.setRect(bounds);
+            configuration.setAfterScreenUpdates(settled);
             configuration.setSnapshotWidth(Some(&NSNumber::new_f64(bounds.size.width * scale)));
         }
         let done = RefCell::new(Some(done));
@@ -220,16 +281,7 @@ mod mac {
                 1.0,
             );
             NSGraphicsContext::restoreGraphicsState_class();
-            let png = unsafe {
-                bitmap.representationUsingType_properties(
-                    NSBitmapImageFileType::PNG,
-                    &NSDictionary::new(),
-                )
-            };
-            match png {
-                Some(png) if png.length() <= super::MAX_SNAPSHOT_BYTES => done(Ok(png.to_vec())),
-                _ => done(Err("Browser snapshot exceeds the size limit".into())),
-            }
+            done(Ok(bitmap));
         });
         unsafe {
             view.takeSnapshotWithConfiguration_completionHandler(Some(&configuration), &handler)
@@ -238,7 +290,7 @@ mod mac {
 }
 
 #[cfg(target_os = "macos")]
-pub use mac::{click, press, snapshot};
+pub use mac::{click, frame, press, snapshot};
 
 #[cfg(test)]
 mod tests {

@@ -29,6 +29,7 @@ mod linux;
 pub mod page;
 mod page_width;
 mod popup;
+mod recording;
 pub mod preview_page;
 mod profile;
 pub mod sessions;

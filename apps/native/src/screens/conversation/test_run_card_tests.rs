@@ -49,6 +49,8 @@ fn ended(phase: &str, second: &str, note: &str) -> Value {
 }
 
 fn conversation(run: Value, open: bool) -> Conversation {
+    // The timeline says it, not the record: an edit came after the test.
+    let outdated = run["outdated"] == json!(true);
     let mut kinds = vec![
         json!({ "type": "turn_started", "turnId": "t1", "prompt": "Mostra as parcelas no checkout" }),
         json!({ "type": "test_run_updated", "turnId": "t1", "run": run }),
@@ -70,12 +72,16 @@ fn conversation(run: Value, open: bool) -> Conversation {
             .unwrap()
         })
         .collect();
+    let mut rows = project_session(&events, "s-1");
+    for run in rows.iter_mut().filter_map(|row| row.test_run.as_mut()) {
+        run.outdated = outdated;
+    }
     Conversation {
         task_id: "w-1".into(),
         session_id: Some("s-1".into()),
         provider_id: Some("codex".into()),
         running: open,
-        rows: Arc::new(project_session(&events, "s-1")),
+        rows: Arc::new(rows),
         // Each state is a later read of the same conversation.
         last_sequence: READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         ..Conversation::default()
@@ -224,6 +230,130 @@ fn the_deploy_is_a_line_of_the_test_or_what_stopped_it(cx: &mut TestAppContext) 
     assert!(cx.debug_bounds("test-run-unasked").is_some());
 }
 
+#[gpui::test]
+fn a_result_goes_to_the_pull_request_only_after_the_ok(cx: &mut TestAppContext) {
+    use super::test_proof::TestRequest;
+    cx.update(|cx| {
+        cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
+        crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
+        crate::ui::text_input::bind_keys(cx);
+    });
+    const PATH: &str = "/api/v1/tests/test-0123456789abcdef0123456789abcdef/proof";
+    let ok = |body: &str| (PATH, 200, body.to_string());
+    let (port, server) = fake_desktop_routes(vec![
+        ok(r#"{"number":1413,"repository":"loja/app","private":false}"#),
+        ok("{}"),
+        ok("{}"),
+        ok("{}"),
+        ok("{}"),
+    ]);
+    let (view, cx) = cx.add_window_view(ConversationView::new);
+    view.update(cx, |view, cx| {
+        view.composer.update(cx, |composer, _| {
+            composer.endpoint = Some(DesktopApi::new(port, "k"));
+        })
+    });
+    let request = |possible, number| TestRequest { possible, number };
+    let passed = || ended("passed", "passed", "Pago");
+    let with = |state: &str| {
+        let mut run = passed();
+        run["proof"] = json!({
+            "state": state, "number": 1413, "url": "https://github.com/loja/app/pull/1413#c",
+            "error": "Resource not accessible", "pick": { "shots": [2], "video": true, "language": "pt" },
+        });
+        run
+    };
+    show(&view, passed(), false, cx);
+    assert!(cx.debug_bounds("test-proof-take").is_none(), "nowhere to go");
+    view.update(cx, |view, cx| view.set_test_request(request(true, Some(1413)), cx));
+    click(cx, "test-proof-take");
+    assert!(cx.debug_bounds("test-proof-dialog").is_some());
+    click(cx, "proof-cancel");
+    assert!(cx.debug_bounds("test-proof-dialog").is_none(), "nothing went");
+    // Nor for a test that could not run.
+    show(&view, ended("blocked", "blocked", "Recusado"), false, cx);
+    assert!(cx.debug_bounds("test-proof-take").is_none());
+
+    show(&view, with("sent"), false, cx);
+    click(cx, "test-proof-open");
+    assert!(cx.opened_url().unwrap().ends_with("/pull/1413#c"));
+    assert!(cx.debug_bounds("test-proof-take").is_none(), "once each");
+
+    let mut changed = passed();
+    changed["outdated"] = json!(true);
+    show(&view, changed, false, cx);
+    assert!(cx.debug_bounds("test-proof-row").is_some());
+    assert!(cx.debug_bounds("test-proof-take").is_none());
+
+    show(&view, with("failed"), false, cx);
+    click(cx, "test-proof-text");
+    show(&view, with("old_cli"), false, cx);
+    click(cx, "test-proof-install");
+    view.update(cx, |view, cx| view.set_test_request(request(true, None), cx));
+    show(&view, with("waiting"), false, cx);
+    click(cx, "test-proof-forget");
+    show(&view, with("waiting"), false, cx);
+    // The pull request opened: what waited goes, once.
+    view.update(cx, |view, cx| {
+        view.set_test_request(request(true, Some(1413)), cx);
+        view.set_test_request(request(true, Some(1413)), cx);
+    });
+    cx.run_until_parked();
+
+    let sent: Vec<Value> = server
+        .join()
+        .unwrap()
+        .iter()
+        .map(|(_, body)| serde_json::from_str(body).unwrap())
+        .collect();
+    let pick = json!({ "shots": [2], "video": true, "language": "pt" });
+    let none = json!({ "shots": [], "video": false, "language": "pt" });
+    assert_eq!(
+        sent,
+        [
+            json!({ "sessionId": "s-1", "act": "look" }),
+            json!({ "sessionId": "s-1", "act": "send", "pick": none }),
+            json!({ "sessionId": "s-1", "act": "send", "pick": pick, "install": true }),
+            json!({ "sessionId": "s-1", "act": "forget" }),
+            json!({ "sessionId": "s-1", "act": "send", "pick": pick }),
+        ]
+    );
+}
+
+#[gpui::test]
+fn what_is_confirmed_goes_as_it_was_shown(cx: &mut TestAppContext) {
+    use super::test_proof::TestRequest;
+    cx.update(|cx| {
+        cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
+        crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
+        crate::ui::text_input::bind_keys(cx);
+    });
+    const PATH: &str = "/api/v1/tests/test-0123456789abcdef0123456789abcdef/proof";
+    let (port, server) = fake_desktop_routes(vec![
+        (PATH, 200, r#"{"number":94,"repository":"loja/app","private":false}"#.into()),
+        (PATH, 200, "{}".into()),
+    ]);
+    let (view, cx) = cx.add_window_view(ConversationView::new);
+    view.update(cx, |view, cx| {
+        view.composer.update(cx, |composer, _| {
+            composer.endpoint = Some(DesktopApi::new(port, "k"));
+        });
+        let request = TestRequest {
+            possible: true,
+            number: Some(94),
+        };
+        view.set_test_request(request, cx);
+    });
+    show(&view, ended("failed", "failed", "Sem o cupom"), false, cx);
+    click(cx, "test-proof-take");
+    click(cx, "proof-confirm");
+    assert!(cx.debug_bounds("test-proof-dialog").is_none());
+    let sent = server.join().unwrap();
+    let body: Value = serde_json::from_str(&sent[1].1).unwrap();
+    assert_eq!(body["act"], "send");
+    assert_eq!(body["pick"]["shots"], json!([]), "none is kept here");
+}
+
 fn failed_deploy() -> Value {
     let mut failed = run("blocked");
     failed["url"] = json!("");
@@ -258,6 +388,11 @@ fn test_card_picture() {
                 .unwrap();
         }
         passed["shots"] = json!(4);
+        std::fs::write(folder.join("video.mp4"), b"x").unwrap();
+        image::RgbImage::from_pixel(1280, 800, image::Rgb([200, 205, 214]))
+            .save(folder.join("video.png"))
+            .unwrap();
+        passed["video"] = json!({ "state": "kept", "seconds": 92 });
     }
     let mut entering = run("running");
     entering["signIn"] = json!("filling");
@@ -277,7 +412,27 @@ fn test_card_picture() {
     waiting["deploy"] = json!({ "state": "waiting" });
     let mut ready = run("running");
     ready["deploy"] = json!({ "state": "ready", "waited": 48 });
+    let proof = |state: &str| {
+        let mut run = passed.clone();
+        run["proof"] = json!({
+            "state": state, "number": 1413, "url": "https://github.com/loja/app/pull/1413",
+            "error": if state == "failed" { "Resource not accessible by personal access token" } else { "" },
+        });
+        run
+    };
+    let mut changed = passed.clone();
+    changed["outdated"] = json!(true);
+    let mut unseen = ended("failed", "failed", "O botão “Finalizar compra” não respondeu");
+    unseen["video"] = json!({ "state": "failed" });
     let states = [
+        ("proof-sent", proof("sent"), false),
+        ("proof-waiting", proof("waiting"), false),
+        ("proof-old-cli", proof("old_cli"), false),
+        ("proof-failed", proof("failed"), false),
+        ("proof-outdated", changed, false),
+        ("proof-no-video", unseen, false),
+        ("dialog-private", passed.clone(), false),
+        ("dialog-public", passed.clone(), false),
         ("asking", run("asking"), true),
         ("asking-preview", preview, true),
         ("deploy-waiting", waiting, true),
@@ -307,6 +462,8 @@ fn test_card_picture() {
                         view.task_id = Some("w-1".into());
                         view.loading = false;
                         view.apply(Rc::new(conversation(run.clone(), *open)), cx);
+                        // Waiting ones have none yet: nothing is sent here.
+                        view.show_proof(what.strip_prefix("dialog-"), *what != "proof-waiting", cx);
                     });
                     view
                 })

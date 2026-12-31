@@ -24,6 +24,7 @@ use dcc_tauri::commands::workspace_delivery::{
 };
 
 use super::super::agent_clock::with_triggers;
+use super::super::test_proof::delivered_alone;
 use super::super::HttpBackend;
 use super::marks::Phase;
 use super::rules::{ended_turn, is_open, reviewer_sessions};
@@ -201,6 +202,12 @@ async fn deliver(backend: &Arc<HttpBackend>, state: &Unattended, ready: &Ready, 
         },
     };
     let opened = kind == NoticeKind::Opened;
+    if opened || kind == NoticeKind::Pushed {
+        // No window here says which language the person reads.
+        if let Err(error) = delivered_alone(backend, id, Default::default()).await {
+            eprintln!("[DCC][unattended] test result of {id}: {error}");
+        }
+    }
     let name = ready.task.name.as_deref().unwrap_or_default();
     agent_notices::add(&state.app_data, (id, name), agent, kind, Utc::now());
     let note = with_triggers(backend, |triggers| triggers.deliver_note(&ready.agent_id))

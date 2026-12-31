@@ -8368,6 +8368,33 @@
     "willAskUnasked": "CAPTCHA, a code by message and before deleting",
     "willAskOnceUnasked": "Sign-in, a code and before deleting",
     "unasked": "Send and pay without asking",
-    "unaskedShort": "Allowed"
+    "unaskedShort": "Allowed",
+    "noVideo": "No video: DCC could not record this test.",
+    "proof": {
+      "take": "Take to PR #{{number}}",
+      "takeLater": "Take when the PR opens",
+      "looking": "Checking where it goes…",
+      "about": "A comment in your name, on {{repository}}.",
+      "aboutLater": "A comment in your name, on {{repository}}, as soon as the PR opens.",
+      "pick": "Click to leave out a picture or the video.",
+      "private": "Private repository: only people with access to it see the pictures and the video.",
+      "public": "Public repository: anyone will be able to see the pictures. Make sure there is no customer data.",
+      "cancel": "Cancel",
+      "confirm": "Comment on the PR",
+      "confirmLater": "Take when it opens",
+      "sending": "Sending to PR #{{number}}",
+      "saving": "Saving your choice",
+      "sent": "On PR #{{number}}",
+      "missing": "Not everything went: {{error}}",
+      "open": "View on GitHub",
+      "outdated": "Test again to take it to the PR",
+      "waiting": "Goes along when the PR opens",
+      "forget": "Leave it out",
+      "oldCli": "Your GitHub CLI is too old to send pictures. DCC downloads the new version just for itself.",
+      "install": "Download and take to the PR",
+      "failed": "The comment was not sent. GitHub answered: “{{error}}”.",
+      "retry": "Try again",
+      "textOnly": "Text only"
+    }
   }
 }

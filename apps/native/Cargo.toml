@@ -105,7 +105,7 @@ objc2-core-foundation = { version = "0.3", default-features = false, features = 
 # The Device panel decodes the iOS Simulator's H.264 into the CVPixelBuffer
 # GPUI draws (`surface`).
 objc2-video-toolbox = { version = "0.3", default-features = false, features = ["std", "VTDecompressionSession", "VTErrors", "VTBase", "objc2-core-media", "objc2-core-video"] }
-objc2-core-media = { version = "0.3", default-features = false, features = ["std", "CMBase", "CMBlockBuffer", "CMFormatDescription", "CMSampleBuffer", "CMTime", "objc2-core-video"] }
+objc2-core-media = { version = "0.3", default-features = false, features = ["std", "CMBase", "CMBlockBuffer", "CMFormatDescription", "CMSampleBuffer", "CMTime", "objc2", "objc2-core-video"] }
 objc2-core-video = { version = "0.3", default-features = false, features = ["std", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]

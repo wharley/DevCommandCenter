@@ -55,6 +55,11 @@ pub enum BridgeOpKind {
     },
     /// The viewport as PNG, base64 in the answer.
     Snapshot,
+    /// The video of this test, kept with its pictures.
+    Record {
+        test: String,
+        step: crate::browser_commands::recording::RecordStep,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

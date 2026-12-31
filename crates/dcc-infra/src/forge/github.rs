@@ -1585,7 +1585,7 @@ mod tests {
     }
 }
 
-fn run_hub_gh_json_input(
+pub(crate) fn run_hub_gh_json_input(
     root: &str,
     host: &str,
     login: Option<&str>,

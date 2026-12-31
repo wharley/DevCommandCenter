@@ -29,6 +29,7 @@ pub(crate) mod image;
 pub(crate) mod paced;
 mod permission_panel;
 mod proposal_card;
+pub(crate) mod test_proof;
 mod test_run_card;
 #[cfg(test)]
 mod test_run_card_tests;
@@ -221,6 +222,7 @@ pub struct ConversationView {
     proposals: proposal_card::ProposalCards,
     /// An agent's tests waiting on the person: answers and failures.
     tests: test_run_card::TestCards,
+    proofs: test_proof::Proofs,
     /// What the last turn left broken (`turn_problems`).
     _turn_checks: gpui::Subscription,
     _clock: Task<()>,
@@ -329,6 +331,7 @@ impl ConversationView {
             new_activity: false,
             proposals: Default::default(),
             tests: Default::default(),
+            proofs: Default::default(),
             rewind: Default::default(),
             _turn_checks: {
                 let checks = crate::data::lsp::turns::turn_checks(cx);
@@ -1056,6 +1059,7 @@ impl Render for ConversationView {
                     .children(self.copy_menu(cx))
                     .children(self.selection_bar(cx))
                     .children(self.image_viewer(window, cx))
+                    .children(self.proof_dialog(cx))
                     .children(trail)
                     .children(scroll_jump)
                     .when(!self.loading && !empty, |area| {

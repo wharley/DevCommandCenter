@@ -82,9 +82,20 @@ fn both_serve() -> bool {
 /// Makes sure `gh` or `glab` can sign in from here, installing it when it
 /// cannot. Two asked at once wait for one another.
 pub async fn ensure(program: &'static str) -> Result<(), String> {
+    ensure_that(program, move || cli_copy::serves(program)).await
+}
+
+/// The same for a `gh` that sends files with a comment.
+pub async fn ensure_gh_sends_files() -> Result<(), String> {
+    ensure_that("gh", cli_copy::sends_files).await
+}
+
+async fn ensure_that(
+    program: &'static str,
+    serves: impl Fn() -> bool + Copy + Send + 'static,
+) -> Result<(), String> {
     static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _one = ONE.lock().await;
-    let serves = move || cli_copy::serves(program);
     if tokio::task::spawn_blocking(serves).await.unwrap_or(false) {
         return Ok(());
     }

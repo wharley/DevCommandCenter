@@ -174,6 +174,7 @@ impl ConversationView {
                     .child(body)
                     .children(self.copy_menu(cx))
                     .children(self.image_viewer(window, cx))
+                    .children(self.proof_dialog(cx))
                     .children(jump)
                     .when(!empty, |area| {
                         area.child(ListScrollbar::new(

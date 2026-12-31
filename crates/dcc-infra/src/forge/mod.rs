@@ -15,6 +15,7 @@ pub mod github_commit_deploy;
 pub mod github_head;
 pub mod github_issues;
 pub mod github_merge;
+pub mod github_proof;
 pub mod github_read;
 pub mod github_read_run;
 pub mod github_shipped;

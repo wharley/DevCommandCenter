@@ -46,6 +46,14 @@ pub trait Page {
     fn press(&self, key: &str) -> bool;
     /// The viewport as PNG.
     fn snapshot(&self, reply: futures::channel::oneshot::Sender<Result<Vec<u8>, String>>);
+    /// Whether `frame` gives anything: this computer's own page, on a Mac.
+    fn records(&self) -> bool {
+        false
+    }
+    /// The viewport's pixels, for a video; none when it could not draw.
+    fn frame(&self, reply: futures::channel::oneshot::Sender<Option<crate::data::test_video::Frame>>) {
+        let _ = reply.send(None);
+    }
     /// Imported cookies into the page's store; imported and skipped back.
     fn set_cookies(
         &self,
@@ -333,6 +341,21 @@ impl Page for WryPage {
         let _ = reply.send(Err(
             "Browser screenshots are not supported on this platform".into(),
         ));
+    }
+
+    #[cfg(target_os = "macos")]
+    fn records(&self) -> bool {
+        true
+    }
+
+    #[cfg(target_os = "macos")]
+    fn frame(&self, reply: futures::channel::oneshot::Sender<Option<crate::data::test_video::Frame>>) {
+        super::input::frame(
+            &self.wk(),
+            Box::new(move |frame| {
+                let _ = reply.send(frame);
+            }),
+        );
     }
 
     fn set_cookies(

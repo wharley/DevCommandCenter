@@ -98,15 +98,17 @@ pub(super) async fn act(
         }
         "request" => {
             let input: DeliveryRequestInput = body(&raw)?;
-            done(
-                workspace_delivery::delivery_create_request(
-                    state,
-                    &backend.sessions,
-                    &workspace_id,
-                    input,
-                )
-                .await,
+            let created = workspace_delivery::delivery_create_request(
+                state,
+                &backend.sessions,
+                &workspace_id,
+                input,
             )
+            .await;
+            if created.is_ok() {
+                test_proof::request_opened(&backend, &workspace_id);
+            }
+            done(created)
         }
         "complete" => done(workspace_delivery::delivery_complete(state, &workspace_id).await),
         "archive" => done(workspace_delivery::delivery_archive(state, &workspace_id).await),

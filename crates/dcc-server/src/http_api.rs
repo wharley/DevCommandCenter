@@ -85,6 +85,7 @@ mod conversation_rewind;
 mod side_questions;
 mod test_accounts;
 mod test_environments;
+mod test_proof;
 mod test_runs;
 mod decision_provider;
 mod delegation_review;
@@ -1158,6 +1159,8 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         )
         .route("/api/v1/tests/:id/answer", post(test_runs::answer))
         .route("/api/v1/tests/:id/shots/:number", get(test_runs::shot))
+        .route("/api/v1/tests/:id/proof", post(test_proof::act))
+        .route("/api/v1/workspaces/:workspace_id/test-proof", post(test_proof::alone))
         .route("/api/v1/git/stage-file", post(git_changes::stage_file))
         .route("/api/v1/git/unstage-file", post(git_changes::unstage_file))
         .route("/api/v1/git/discard-file", post(git_changes::discard_file))
@@ -2381,6 +2384,8 @@ async fn root_handler(State(config): State<Arc<RwLock<HttpConfig>>>) -> Json<Val
             "POST /api/v1/tests/sign-in/take-over",
             "POST /api/v1/tests/:id/answer",
             "GET /api/v1/tests/:id/shots/:number",
+            "POST /api/v1/tests/:id/proof",
+            "POST /api/v1/workspaces/:workspace_id/test-proof",
             "POST /api/v1/sessions/:session_id/agent",
             "POST /api/v1/agents/:agent_id",
             "POST /api/v1/agents/:agent_id/delete",

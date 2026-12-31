@@ -11,6 +11,7 @@ use std::time::Duration;
 use dcc_core::domain::browser::validate_browser_url;
 use dcc_core::domain::project_testing::{ProjectTesting, TestAddress, TestEnvironment};
 use dcc_core::domain::session::SessionId;
+use dcc_core::domain::test_proof::{TestVideo, TestVideoState};
 use dcc_core::domain::test_run::{
     FlowReport, TestDeployState, TestRun, TestRunFlow, TestRunPhase, TestSignIn, MAX_NOTE_CHARS, MAX_RETRIES, MAX_RUN_FLOWS,
 };
@@ -22,6 +23,7 @@ use serde_json::{json, Value};
 use super::test_run_published::{self as published, Step};
 use super::{BrowserMcpBridge, TokenBinding, ToolDispatch};
 use crate::browser_agent_requests::{BrowserAgentOpenStatus, BrowserAgentRequestScope};
+use crate::browser_commands::recording::Recording;
 use crate::browser_commands::{revoke_browser_approved_lease, BrowserAuditGrantState};
 use crate::test_app::{TestApp, READY_WAIT};
 use crate::test_runs::{forget_old_shots, shots_folder, test_runs, LiveRun, TestAnswer};
@@ -747,6 +749,7 @@ async fn start(
             sign_in,
             flows: flows(&testing, &args.flows),
             commit,
+            local_changes: is_local(&target.url) && head.changed > 0,
             browser: engine().to_string(),
             attempt,
             started_at: now(),
@@ -765,6 +768,7 @@ async fn start(
             })
         },
         app: None,
+        recording: None,
         refused: Vec::new(),
         taken_over: false,
         deploy_origins: Vec::new(),
@@ -868,7 +872,26 @@ async fn start(
             &published::arrive(bridge, binding, &id, &testing, environment, &kept, &url).await,
         );
     }
+    if opened.is_ok() {
+        record_video(bridge, binding, &id).await;
+    }
     Ok(plan(&testing, &live.run, opened, &about))
+}
+
+/// The page is recorded from here to the report, where DCC records.
+async fn record_video(bridge: &BrowserMcpBridge, binding: &TokenBinding, id: &str) {
+    let page = bridge
+        .browser
+        .page(&binding.workspace_id, Some(&binding.session_id));
+    let (task, session) = (&binding.workspace_id, &binding.session_id);
+    let started = Recording::start(&page, &bridge.sessions, task, session, id).await;
+    test_runs().change(id, |live| match started {
+        Ok(recording) => live.recording = recording.map(Arc::new),
+        Err(error) => {
+            eprintln!("[DCC] the test is not recorded: {error}");
+            live.run.video.state = TestVideoState::Failed;
+        }
+    });
 }
 
 async fn needs_person(
@@ -890,6 +913,10 @@ async fn needs_person(
             live.run.needs = args.reason.trim().to_string();
         })
         .ok_or_else(|| GONE.to_string())?;
+    // What the person does on the page is theirs.
+    if let Some(recording) = &live.recording {
+        recording.hold(true);
+    }
     record(sessions, &live).await?;
     let answer = ask(sessions, id).await;
     if matches!(answer, Some(TestAnswer::Stop | TestAnswer::Decline)) {
@@ -904,6 +931,9 @@ async fn needs_person(
             live.run.needs = String::new();
         })
         .ok_or_else(|| STOPPED.to_string())?;
+    if let Some(recording) = live.recording.as_ref().filter(|_| answer.is_some()) {
+        recording.hold(false);
+    }
     record(sessions, &live).await?;
     Ok(match answer {
         Some(_) => "The person says it is done. Read dcc_browser_context and go on; if the page still asks for it, say so.".to_string(),
@@ -929,6 +959,21 @@ async fn report(
     let shots = live.run.shots;
     live.run.accept(&args.flows, &args.not_tested, opened, shots)?;
     live.run.ended_at = Some(now());
+    if let Some(recording) = live.recording.take() {
+        live.run.video = match recording.finish().await {
+            Ok(seconds) => TestVideo {
+                state: TestVideoState::Kept,
+                seconds,
+            },
+            Err(error) => {
+                eprintln!("[DCC] the test's video was not kept: {error}");
+                TestVideo {
+                    state: TestVideoState::Failed,
+                    seconds: 0,
+                }
+            }
+        };
+    }
     record(&bridge.sessions, &live).await?;
     test_runs().end(id);
     let left = (MAX_RETRIES + 1).saturating_sub(live.run.attempt);

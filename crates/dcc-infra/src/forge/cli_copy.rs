@@ -8,6 +8,8 @@ use crate::forge::{resolve_cli_binary, run_forge_cli_command};
 
 /// `glab auth login --device` came with this one.
 const GLAB_WITH_CODES: (u32, u32, u32) = (1, 98, 1);
+/// `gh pr comment --attach` came with this one.
+const GH_WITH_FILES: (u32, u32, u32) = (2, 99, 0);
 
 pub fn dir() -> Option<PathBuf> {
     let home = std::env::var_os("HOME").filter(|home| !home.is_empty())?;
@@ -25,15 +27,21 @@ pub fn serves(program: &str) -> bool {
     let Ok(cli) = resolve_cli_binary(program) else {
         return false;
     };
-    if program != "glab" {
-        return true;
-    }
-    run_forge_cli_command(&cli, |command| {
+    program != "glab" || is_at_least(&cli, GLAB_WITH_CODES)
+}
+
+/// Whether this computer's `gh` sends files with a comment.
+pub fn sends_files() -> bool {
+    resolve_cli_binary("gh").is_ok_and(|cli| is_at_least(&cli, GH_WITH_FILES))
+}
+
+fn is_at_least(cli: &std::path::Path, wanted: (u32, u32, u32)) -> bool {
+    run_forge_cli_command(cli, |command| {
         command.arg("--version");
     })
     .ok()
     .and_then(|output| version(&String::from_utf8_lossy(&output.stdout)))
-    .is_some_and(|version| version >= GLAB_WITH_CODES)
+    .is_some_and(|version| version >= wanted)
 }
 
 /// "glab 1.95.0 (…)", "glab version 1.36.0 (…)".
@@ -55,5 +63,7 @@ mod tests {
         assert!(version("glab version 1.53.0 (2025-02-20)").unwrap() < GLAB_WITH_CODES);
         assert!(version("glab 1.141.0 (ab12)").unwrap() > GLAB_WITH_CODES);
         assert_eq!(version("glab DEV"), None);
+        assert!(version("gh version 2.92.0 (2026-04-28)").unwrap() < GH_WITH_FILES);
+        assert!(version("gh version 2.108.0 (2026-12-10)").unwrap() > GH_WITH_FILES);
     }
 }

@@ -410,8 +410,11 @@ fn refused(open: bool, allowed: bool, kind: &BridgeOpKind) -> Option<&'static st
         );
     }
     // The sign-ins here are the person's: a machine writes none.
-    matches!(kind, BridgeOpKind::Cookies { .. })
-        .then_some("cookies are not written from another machine")
+    match kind {
+        BridgeOpKind::Cookies { .. } => Some("cookies are not written from another machine"),
+        BridgeOpKind::Record { .. } => Some(crate::browser_commands::recording::NOT_HERE),
+        _ => None,
+    }
 }
 
 /// To an address of the machine's: once its ports are here. When it cannot

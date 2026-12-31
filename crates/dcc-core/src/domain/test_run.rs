@@ -8,6 +8,8 @@
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use super::test_proof::{TestProof, TestVideo};
+
 pub const MAX_RUN_FLOWS: usize = 12;
 pub const MAX_NOTE_CHARS: usize = 400;
 /// The pictures one test keeps, for its card.
@@ -133,10 +135,16 @@ pub struct TestRun {
     pub needs: String,
     /// The commit the checkout was on.
     pub commit: String,
+    /// It ran on that commit with local changes on top.
+    pub local_changes: bool,
     /// The engine that opened the page: it is not every browser.
     pub browser: String,
     /// How many pictures were kept; they are read by number.
     pub shots: u32,
+    /// The page as it was used, recorded by DCC.
+    pub video: TestVideo,
+    /// What became of this result on the pull request.
+    pub proof: TestProof,
     /// 1 on the first try, more when it is run again after a fix.
     pub attempt: u32,
     pub started_at: String,

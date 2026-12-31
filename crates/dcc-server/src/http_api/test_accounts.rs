@@ -128,6 +128,9 @@ pub(super) async fn take_over(
     let runs = crate::test_runs::test_runs();
     if let Some(live) = runs.in_session(&input.session_id) {
         runs.change(&live.run.id, |live| live.taken_over = true);
+        if let Some(recording) = &live.recording {
+            recording.hold(true);
+        }
     }
     Ok(Json(json!({ "ok": true })))
 }

@@ -149,7 +149,7 @@ impl BrowserSurface {
         }
     }
 
-    fn answer(&self, op_id: u64, result: Result<String, String>) {
+    pub(super) fn answer(&self, op_id: u64, result: Result<String, String>) {
         if let Some(bridge) = &self.bridge {
             let _ = bridge.outbox.send(Outgoing::Reply(op_id, result));
         }
@@ -163,6 +163,11 @@ impl BrowserSurface {
         }
         if self.page.is_none() {
             self.answer(op.op_id, Err("browser is not open".into()));
+            return;
+        }
+        // Watching the page is not using it.
+        if let BridgeOpKind::Record { test, step } = op.kind {
+            self.record(op.op_id, test, step, cx);
             return;
         }
         // Behind another task, a page reads, captures and loads hidden
@@ -265,6 +270,7 @@ impl BrowserSurface {
             }
             BridgeOpKind::SigningIn { name } => {
                 self.signing_in = name;
+                self.recording_turns();
                 cx.notify();
                 self.answer(op.op_id, Ok("true".to_string()));
             }
@@ -296,6 +302,8 @@ impl BrowserSurface {
                 })
                 .detach();
             }
+            // Taken before anything is drawn for it (`run_op`).
+            BridgeOpKind::Record { .. } => {}
             BridgeOpKind::Snapshot => {
                 let (reply, image) = futures::channel::oneshot::channel();
                 page.snapshot(reply);

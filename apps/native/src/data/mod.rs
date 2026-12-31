@@ -188,6 +188,7 @@ pub mod task_place;
 pub mod test_accounts;
 pub mod test_environments;
 pub mod test_runs;
+pub mod test_video;
 #[cfg(test)]
 mod task_place_guard;
 pub mod task_proposal;
