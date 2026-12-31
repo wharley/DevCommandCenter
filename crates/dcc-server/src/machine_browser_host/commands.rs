@@ -51,6 +51,8 @@ pub enum Command {
         scope: Scope,
         title: String,
     },
+    /// A waiting test's page on the person's phone.
+    Phone(super::phone::PhoneStep),
     /// A finished download: its name and where it is.
     Download {
         id: String,

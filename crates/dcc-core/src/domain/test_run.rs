@@ -157,6 +157,9 @@ pub struct TestRun {
     pub needs: String,
     /// Whether that is a code DCC types for them.
     pub code: TestCode,
+    /// The page it waits on is in this machine's own browser, so the phone
+    /// can show it.
+    pub phone_page: bool,
     /// How many times it stopped for the person, so each one notifies.
     pub stops: u32,
     /// The commit the checkout was on.

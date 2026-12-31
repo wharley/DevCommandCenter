@@ -89,6 +89,19 @@ pub fn size(width: u32, height: u32) -> (u32, u32) {
 /// Sizes the page to the panel and (re)starts its picture at that size.
 pub async fn fit(cdp: &PipeCdp, session: &str, width: u32, height: u32) {
     let (width, height) = size(width, height);
+    resize(cdp, session, width, height).await;
+    watch(cdp, session, width, height).await;
+}
+
+/// The size these acts leave the page with, when they change it.
+pub fn resized(acts: &[Act]) -> Option<(u32, u32)> {
+    acts.iter().rev().find_map(|act| match act {
+        Act::Resize { width, height } => Some(size(*width, *height)),
+        _ => None,
+    })
+}
+
+pub async fn resize(cdp: &PipeCdp, session: &str, width: u32, height: u32) {
     let _ = cdp
         .call(
             "Emulation.setDeviceMetricsOverride",
@@ -96,7 +109,6 @@ pub async fn fit(cdp: &PipeCdp, session: &str, width: u32, height: u32) {
             Some(session),
         )
         .await;
-    watch(cdp, session, width, height).await;
 }
 
 /// Starts sending the page's picture, as sharp as the panel draws it.

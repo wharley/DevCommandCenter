@@ -16,6 +16,8 @@ use crate::test_runs::{test_runs, LiveRun, TestAnswer};
 
 /// After a code the page did not take, at least this long for another.
 const ANOTHER_CODE: Duration = Duration::from_secs(90);
+/// With the page open on the phone, the wait goes on by this much at a time.
+const STILL_AT_IT: Duration = Duration::from_secs(20);
 /// Never past what the tool itself may take, typing included.
 const LONGEST: Duration = Duration::from_secs(6 * 60 + 30);
 
@@ -68,6 +70,27 @@ impl Sites {
     }
 }
 
+/// Whether the phone can show the page: only one in this machine's own
+/// browser (`test_page`); on the Mac the person has it in front of them.
+async fn on_phone(_task: &str, _session: &str) -> bool {
+    #[cfg(unix)]
+    return crate::test_page::can_show(_task, _session).await;
+    #[cfg(not(unix))]
+    false
+}
+
+async fn seen(_id: &str) -> bool {
+    #[cfg(unix)]
+    return crate::test_page::is_seen(_id).await;
+    #[cfg(not(unix))]
+    false
+}
+
+async fn off_phone(_id: &str) {
+    #[cfg(unix)]
+    crate::test_page::leave(_id).await;
+}
+
 pub(super) async fn needs_person(
     bridge: &BrowserMcpBridge,
     binding: &TokenBinding,
@@ -90,6 +113,7 @@ pub(super) async fn needs_person(
         .page(&binding.workspace_id, Some(&binding.session_id));
     let (task, session) = (&binding.workspace_id, &binding.session_id);
     let sites = Sites::of(bridge, &live).await;
+    let on_phone = on_phone(task, session).await;
     let asks = asks_for_code(&page, sessions, task, session, |at| sites.enters(at)).await;
     let live = test_runs()
         .change(id, |live| {
@@ -97,6 +121,7 @@ pub(super) async fn needs_person(
             live.run.needs = reason.trim().to_string();
             live.run.stops += 1;
             live.run.code = if asks { TestCode::Asked } else { TestCode::None };
+            live.run.phone_page = on_phone;
         })
         .ok_or_else(|| GONE.to_string())?;
     record(sessions, &live).await?;
@@ -108,6 +133,11 @@ pub(super) async fn needs_person(
     let answer = loop {
         let left = until.saturating_duration_since(Instant::now());
         let answer = ask(sessions, id, left).await;
+        // They are at it, on the phone.
+        if answer.is_none() && Instant::now() < started + LONGEST && seen(id).await {
+            until = (Instant::now() + STILL_AT_IT).min(started + LONGEST);
+            continue;
+        }
         if answer != Some(TestAnswer::Code) {
             break answer;
         }
@@ -134,18 +164,23 @@ pub(super) async fn needs_person(
         until = until.max(Instant::now() + ANOTHER_CODE).min(started + LONGEST);
     };
     if matches!(answer, Some(TestAnswer::Stop | TestAnswer::Decline)) {
-        if let Some(live) = test_runs().end(id) {
+        let ended = test_runs().end(id);
+        off_phone(id).await;
+        if let Some(live) = ended {
             close(sessions, live, TestRunPhase::Stopped).await;
         }
         return Err(STOPPED.to_string());
     }
-    let live = test_runs()
-        .change(id, |live| {
-            live.run.phase = TestRunPhase::Running;
-            live.run.needs = String::new();
-            live.run.code = TestCode::None;
-        })
-        .ok_or_else(|| STOPPED.to_string())?;
+    let next = test_runs().change(id, |live| {
+        live.run.phase = TestRunPhase::Running;
+        live.run.needs = String::new();
+        live.run.code = TestCode::None;
+        live.run.phone_page = false;
+    });
+    // Only now that it no longer waits, or the phone would open it again: the
+    // page has its own size back before the agent, or the video, goes on.
+    off_phone(id).await;
+    let live = next.ok_or_else(|| STOPPED.to_string())?;
     if let Some(recording) = live.recording.as_ref().filter(|_| answer.is_some()) {
         recording.hold(false);
     }

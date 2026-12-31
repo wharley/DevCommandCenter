@@ -15,6 +15,7 @@ mod files;
 mod launch;
 mod page;
 mod person;
+pub mod phone;
 mod pipe;
 mod recording;
 mod reports;
@@ -45,6 +46,7 @@ use tabs::{Scope, Tab, Tabs};
 
 pub use commands::{ask, Command};
 pub use person::Act;
+pub use views::Watching;
 
 /// The most a request carries of the person's files, either way.
 pub fn files_limit() -> usize {
@@ -101,6 +103,8 @@ struct Host {
     downloads: files::Downloads,
     /// The tests being recorded, by their tab.
     recorders: HashMap<Scope, recording::Recorder>,
+    /// The pages a phone shows, for a test that waits (`test_page`).
+    phones: HashMap<Scope, phone::OnPhone>,
 }
 
 impl Host {
@@ -116,6 +120,7 @@ impl Host {
             views: views::Views::default(),
             downloads: files::Downloads::default(),
             recorders: HashMap::new(),
+            phones: HashMap::new(),
         }
     }
 
@@ -430,6 +435,7 @@ impl Host {
                 session,
                 token: None,
                 heading: None,
+                size: launch::VIEWPORT,
                 used: Instant::now(),
             },
         );

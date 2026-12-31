@@ -134,6 +134,8 @@ function Routes() {
 				    when the commit footer floats over it. */}
 				<Stack.Screen name="delivery/[id]" options={{ presentation: "modal", contentStyle: { backgroundColor: color.bg } }} />
 				<Stack.Screen name="file" options={{ presentation: "fullScreenModal" }} />
+				{/* Not a modal: a notification opens its conversation over it. */}
+				<Stack.Screen name="test-page" />
 				<Stack.Screen name="ui-gallery" options={sheetOptions(color)} />
 			</Stack.Protected>
 			<Stack.Screen name="pair" options={{ presentation: ready ? "modal" : "card", gestureEnabled: ready }} />

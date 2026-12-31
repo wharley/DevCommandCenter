@@ -272,6 +272,10 @@ mod tests {
             target_of("/api/v1/mobile/sessions/s-1/tests/test-1/code"),
             session("s-1")
         );
+        assert_eq!(
+            target_of("/api/v1/mobile/sessions/s-1/tests/test-1/page"),
+            session("s-1")
+        );
         assert_eq!(target_of("/api/v1/mobile/sessions/s-1/other"), None);
     }
 }

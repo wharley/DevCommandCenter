@@ -28,6 +28,8 @@ pub struct Tab {
     pub token: Option<u64>,
     /// Where an agent's open is taking it, until the page says something.
     pub heading: Option<String>,
+    /// The page's, in CSS pixels, as it was last asked for.
+    pub size: (u32, u32),
     pub used: Instant,
 }
 
@@ -133,6 +135,7 @@ mod tests {
             session: format!("S{n}"),
             token: Some(n as u64),
             heading: None,
+            size: (1280, 800),
             used,
         }
     }

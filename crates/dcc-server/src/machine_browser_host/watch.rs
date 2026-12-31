@@ -37,6 +37,9 @@ impl Host {
                 };
                 if let Some(tab) = self.tabs.get_mut(&scope) {
                     tab.used = Instant::now();
+                    if let Some(size) = person::resized(&acts) {
+                        tab.size = size;
+                    }
                 }
                 tokio::spawn(async move {
                     let _ = reply.send(person::apply(&cdp, &session, acts).await);
@@ -96,6 +99,7 @@ impl Host {
                     );
                 });
             }
+            Command::Phone(step) => self.phone(step).await,
             Command::Title { scope, title } => self.views.title(&scope, title),
             Command::Download { id, reply } => {
                 let _ = reply.send(self.downloads.file(&self.home, &id));
@@ -114,7 +118,7 @@ impl Host {
     }
 
     /// Which pages a person is seeing: a test being recorded is not one.
-    fn say_watched(&self) {
+    pub(super) fn say_watched(&self) {
         let recorders: Vec<u64> = self.recorders.values().map(|one| one.view).collect();
         crate::browser_lend::place::set_watched(self.views.seen_by_others_than(&recorders));
     }
@@ -176,7 +180,10 @@ impl Host {
             crate::browser_lend::borrowed::borrowed().opened_here(scope.clone());
         }
         let watching = self.views.attach(scope.clone());
-        let (width, height) = size;
+        let (width, height) = person::size(size.0, size.1);
+        if let Some(tab) = self.tabs.get_mut(&scope) {
+            tab.size = (width, height);
+        }
         person::fit(&cdp, &session, width, height).await;
         if let Some(url) = url {
             let _ = cdp

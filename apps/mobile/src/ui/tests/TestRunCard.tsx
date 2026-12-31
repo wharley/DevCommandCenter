@@ -15,6 +15,7 @@ import {
 	type TestRun,
 } from "@dcc/mobile-core";
 import Feather from "@expo/vector-icons/Feather";
+import { router } from "expo-router";
 import { useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { isOldComputer, isTestGone, TestRunApi } from "../../backend/testRuns";
@@ -85,6 +86,22 @@ export function TestRunCard({ backend, sessionId, run, outdated, machine, latest
 		<Button label={label} variant={variant} busy={busy === what} disabled={busy !== null} style={what === "done" ? undefined : { flex: 1 }} onPress={() => answer(what)} />
 	);
 
+	const stop = (
+		<Pressable
+			onPress={() => answer("stop")}
+			disabled={busy !== null}
+			hitSlop={8}
+			style={{ alignSelf: "center", paddingVertical: 4 }}
+			accessibilityRole="button"
+		>
+			<Text style={styles.stop}>{t("testRun.stopTest")}</Text>
+		</Pressable>
+	);
+	const openPage = () => {
+		haptic("tap");
+		router.push({ pathname: "/test-page", params: { session: sessionId, test: run.id } });
+	};
+
 	switch (run.phase) {
 		case "asking":
 			return (
@@ -122,22 +139,25 @@ export function TestRunCard({ backend, sessionId, run, outdated, machine, latest
 				<View style={[styles.card, styles.waits]}>
 					<Text style={styles.title}>{t("testRun.needs")}</Text>
 					{run.needs ? <Text style={styles.reason}>{run.needs}</Text> : null}
-					{run.code === "none" ? (
+					{run.code === "none" && run.phonePage ? (
+						<Button label="Abrir a página" icon="eye" variant="wait" disabled={busy !== null} onPress={openPage} />
+					) : run.code === "none" ? (
 						<Text style={styles.text}>Faça na página do teste, no DCC do computador.</Text>
 					) : (
 						<CodeField state={run.code} busy={busy === "code"} onUse={(code) => act("code", () => api.code(code))} />
 					)}
 					{said}
-					{run.code === "none" ? reply("done", t("testRun.done"), "wait") : null}
-					<Pressable
-						onPress={() => answer("stop")}
-						disabled={busy !== null}
-						hitSlop={8}
-						style={{ alignSelf: "center", paddingVertical: 4 }}
-						accessibilityRole="button"
-					>
-						<Text style={styles.stop}>{t("testRun.stopTest")}</Text>
-					</Pressable>
+					{run.code === "none" && run.phonePage ? (
+						<View style={[styles.buttons, { alignItems: "center" }]}>
+							<Button label={t("testRun.done")} variant="soft" busy={busy === "done"} disabled={busy !== null} style={{ flex: 1 }} onPress={() => answer("done")} />
+							<View style={{ flex: 1 }}>{stop}</View>
+						</View>
+					) : (
+						<>
+							{run.code === "none" ? reply("done", t("testRun.done"), "wait") : null}
+							{stop}
+						</>
+					)}
 				</View>
 			);
 		case "running":

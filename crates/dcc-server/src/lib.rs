@@ -124,5 +124,7 @@ pub mod terminals;
 pub mod test_account_store;
 pub mod test_app;
 pub mod test_deploy;
+#[cfg(unix)]
+pub mod test_page;
 pub mod test_runs;
 pub mod test_secrets;

@@ -36,6 +36,8 @@ export type TestRun = {
 	notTested: string[];
 	needs: string;
 	code: TestCode;
+	/** The page it waits on can be opened on the phone. */
+	phonePage: boolean;
 	commit: string;
 	shots: number;
 	video: { state: string; seconds: number };
@@ -85,6 +87,7 @@ export function readTestRun(value: unknown): TestRun | null {
 		notTested: (Array.isArray(run.notTested) ? run.notTested : []).map(text).filter(Boolean),
 		needs: text(run.needs),
 		code: (text(run.code) || "none") as TestCode,
+		phonePage: run.phonePage === true,
 		commit: text(run.commit),
 		shots: count(run.shots),
 		video: { state: text(video.state) || "none", seconds: count(video.seconds) },

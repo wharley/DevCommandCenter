@@ -161,6 +161,8 @@ mod mobile_room_named;
 mod mobile_room_send;
 mod room_facts;
 mod mobile_rooms;
+#[cfg(unix)]
+mod mobile_test_page;
 mod mobile_tests;
 mod pr_review_requests;
 pub(crate) mod pr_watch;
@@ -8602,7 +8604,7 @@ mod tests {
 /// The person's side of this machine's browser, where one can run.
 fn machine_browser_person_routes() -> Router<HttpState> {
     #[cfg(unix)]
-    return machine_browser_person::routes();
+    return machine_browser_person::routes().merge(mobile_test_page::routes());
     #[cfg(not(unix))]
     Router::new()
 }
