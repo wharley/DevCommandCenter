@@ -459,8 +459,8 @@ pub(super) async fn run_step(
             page.insert_text(&text)
                 .await
                 .map_err(|error| error.to_string())?;
-            let now = page_element(page, &record, ElementMode::Value, "", anchor).await?;
-            if now["value"].as_str() != Some(text.as_str()) {
+            let now = page_element(page, &record, ElementMode::Value, &text, anchor).await?;
+            if now["same"] != true {
                 return Err("the field did not take the text as written (the page changed it); read the page again".into());
             }
             Ok(())

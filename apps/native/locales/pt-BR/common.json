@@ -8328,7 +8328,7 @@
     "steps_other": "{{count}} passos",
     "needs": "O teste precisa de você",
     "needsHint": "Faça na página ao lado. O agente continua assim que você avisar.",
-    "done": "Já entrei",
+    "done": "Já fiz",
     "stopTest": "Parar o teste",
     "passed": "Passou",
     "failed": "Falhou",

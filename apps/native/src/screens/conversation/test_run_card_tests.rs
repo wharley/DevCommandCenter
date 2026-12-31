@@ -1,4 +1,4 @@
-//! A test's card driven headlessly: the OK it asks for, "Já entrei" and
+//! A test's card driven headlessly: the OK it asks for, "Já fiz" and
 //! "Parar" on the wire, an answer that came too late, and what a finished
 //! test shows. The picture test draws every phase with Metal:
 //! `DCC_TEST_CARD_PICTURE=/tmp/card cargo test test_card_picture -- --ignored`.

@@ -13,7 +13,7 @@ use super::desktop_api::{ApiError, DesktopApi};
 pub enum TestAnswer {
     Start,
     Decline,
-    /// "Já entrei": what only the person could do is done.
+    /// "Já fiz": what only the person could do is done.
     Done,
     Stop,
 }

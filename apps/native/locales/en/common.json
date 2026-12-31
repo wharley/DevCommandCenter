@@ -8328,7 +8328,7 @@
     "steps_other": "{{count}} steps",
     "needs": "The test needs you",
     "needsHint": "Do it on the page beside. The agent goes on as soon as you say so.",
-    "done": "I'm in",
+    "done": "Done",
     "stopTest": "Stop the test",
     "passed": "Passed",
     "failed": "Failed",

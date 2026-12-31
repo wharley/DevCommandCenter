@@ -3293,6 +3293,24 @@ fn tool_error(error: &str) -> Value {
             "The page shows the test account's password as text, so DCC takes no picture of it.",
             "Do not retry on this page. Go on by reading dcc_browser_context, and take pictures of other pages. A page that shows a password may be a defect worth reporting.",
         )
+    } else if error.contains("target is incompatible") {
+        (
+            "browser_target_incompatible",
+            "This element does not take this action: a heading or plain text is not clicked, and only text fields are filled.",
+            "Call dcc_browser_context and pick the control itself. If the control is not in the map, look at dcc_browser_screenshot and tell the user which one is missing.",
+        )
+    } else if error.contains("target is disabled") {
+        (
+            "browser_target_disabled",
+            "This control is disabled or read-only now.",
+            "Do not retry it as it is. Find what the page still asks for, then call dcc_browser_context.",
+        )
+    } else if error.contains("did not take the text") {
+        (
+            "browser_field_refused_text",
+            "The field did not keep the text as typed: its format or length refuses it.",
+            "Check the format the field shows, call dcc_browser_context, and try once in that format.",
+        )
     } else if error.contains("shutting down") {
         (
             "browser_bridge_unavailable",
@@ -4783,6 +4801,13 @@ mod tests {
         assert!(loading["structuredContent"]["nextStep"]
             .as_str()
             .is_some_and(|step| step.contains("dcc_browser_open")));
+        for (error, code) in [
+            ("browser action target is incompatible", "browser_target_incompatible"),
+            ("browser action target is disabled", "browser_target_disabled"),
+            ("browser field did not take the text", "browser_field_refused_text"),
+        ] {
+            assert_eq!(tool_error(error)["structuredContent"]["code"], code);
+        }
         assert_eq!(
             tool_error("browser page context timed out")["structuredContent"]["code"],
             "browser_page_busy"

@@ -27,7 +27,7 @@ pub enum TestAnswer {
     Start,
     /// "Agora não".
     Decline,
-    /// "Já entrei".
+    /// "Já fiz".
     Done,
     /// "Parar".
     Stop,

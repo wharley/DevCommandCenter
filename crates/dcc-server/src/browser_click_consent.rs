@@ -86,6 +86,15 @@ fn pressed(role: &str, key: &str) -> Pressed {
     }
 }
 
+/// The person already said so of this test environment: no card for it.
+pub fn already_allowed(anchor: &BrowserActionAnchor, label: &str) -> bool {
+    !is_deletion(label)
+        && anchor
+            .session_id
+            .as_deref()
+            .is_some_and(|session| crate::test_runs::test_runs().unasked(session, &anchor.url))
+}
+
 async fn ask_person(
     anchor: &BrowserActionAnchor,
     label: String,
@@ -94,8 +103,7 @@ async fn ask_person(
     let Some(session_id) = anchor.session_id.as_deref() else {
         return Err(needs_person());
     };
-    // The person already said so of this test environment.
-    if !is_deletion(&label) && crate::test_runs::test_runs().unasked(session_id, &anchor.url) {
+    if already_allowed(anchor, &label) {
         return Ok(None);
     }
     let listening = crate::http_api::native_browser_opens().connected();

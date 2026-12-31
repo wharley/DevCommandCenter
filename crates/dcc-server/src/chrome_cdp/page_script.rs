@@ -12,6 +12,7 @@ use dcc_core::domain::browser_context::{
     MAX_BROWSER_SEMANTIC_DESTINATION_CHARS, MAX_BROWSER_SEMANTIC_NAME_CHARS,
     MAX_BROWSER_SEMANTIC_NAME_TEXT_NODES, MAX_BROWSER_SEMANTIC_SCAN_NODES,
 };
+use dcc_core::domain::browser_page_js::{looks_clickable_script, HOLDS_TYPED_SCRIPT};
 
 /// What the script prepares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,6 +59,7 @@ pub fn element_script(
         return Err("page document identity is unavailable".to_string());
     }
     let mode = mode.name();
+    let looks_clickable = looks_clickable_script();
     Ok(format!(
         r#"(() => {{
   try {{
@@ -158,6 +160,8 @@ pub fn element_script(
     if (inputType === "file") return "file-input";
     return "textbox";
   }};
+  {looks_clickable}
+  {HOLDS_TYPED_SCRIPT}
   const booleanState = (element, property, ariaName) => {{
     const aria = element.getAttribute(ariaName);
     if (aria === "true") return true;
@@ -175,7 +179,8 @@ pub fn element_script(
   if (!candidate || scanned !== expected.ordinal || !isVisible(candidate)) return result(false, "stale");
   const tag = candidate.tagName.toLowerCase();
   const inputType = tag === "input" ? (candidate.getAttribute("type") || "text").toLowerCase() : null;
-  const role = canonicalRole(candidate);
+  const known = canonicalRole(candidate);
+  const role = (!known || known === "heading") && expected.role === "button" && looksClickable(candidate) ? "button" : known;
   const destination = role === "link"
     ? (() => {{ try {{ const url = new URL(candidate.href, window.location.href); if (!["http:", "https:"].includes(url.protocol)) return null; url.username = ""; url.password = ""; url.search = ""; url.hash = ""; return clean(url.toString(), maxDestinationChars); }} catch (_) {{ return null; }} }})()
     : null;
@@ -193,6 +198,7 @@ pub fn element_script(
   const clickCompatible = customControl && ["button", "link", "checkbox", "radio", "switch", "select", "option", "tab", "menuitem"].includes(actual.role)
     || actual.role === "button" && actual.tag === "input" && ["button", "submit", "reset", "image"].includes(actual.inputType)
     || actual.role === "link" && actual.tag === "a" && Boolean(actual.destination)
+    || actual.role === "button" && actual.tag === "a"
     || ["checkbox", "radio", "switch"].includes(actual.role) && actual.tag === "input" && ["checkbox", "radio"].includes(actual.inputType);
   const fillCompatible = actual.contentEditable && actual.role === "textbox" || !actual.contentEditable && (actual.role === "textbox" && (actual.tag === "textarea"
     || actual.tag === "input" && ["text", "search", "email", "tel", "url"].includes(actual.inputType))
@@ -252,7 +258,7 @@ pub fn element_script(
   }}
   if (mode === "value") {{
     if (!fillCompatible) return result(false, "incompatible");
-    return {{ ok: true, reason: "ok", value: actual.contentEditable ? candidate.textContent : candidate.value }};
+    return {{ ok: true, reason: "ok", same: actual.contentEditable ? candidate.textContent === fillText : holdsTyped(candidate.value, fillText) }};
   }}
   return result(false, "incompatible");
   }} catch (_) {{

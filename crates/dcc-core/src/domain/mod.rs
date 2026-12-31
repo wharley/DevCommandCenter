@@ -37,6 +37,7 @@ pub mod agent_trigger;
 pub mod attention;
 pub mod browser;
 pub mod browser_context;
+pub mod browser_page_js;
 pub mod browser_evidence;
 pub mod check_in;
 pub mod code_annotation;

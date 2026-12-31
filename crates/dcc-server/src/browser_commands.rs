@@ -5,6 +5,7 @@
 
 // The URL policy lives in dcc-core, shared with the native app's Browser.
 pub use dcc_core::domain::browser::validate_browser_url;
+use dcc_core::domain::browser_page_js::{looks_clickable_script, HOLDS_TYPED_SCRIPT};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -1477,6 +1478,7 @@ fn browser_element_action_script(
     if !expected_document_identity.is_finite() || expected_document_identity <= 0.0 {
         return Err("browser document identity is unavailable".to_string());
     }
+    let looks_clickable = looks_clickable_script();
     Ok(format!(
         r#"(() => {{
   try {{
@@ -1577,6 +1579,8 @@ fn browser_element_action_script(
     if (inputType === "file") return "file-input";
     return "textbox";
   }};
+  {looks_clickable}
+  {HOLDS_TYPED_SCRIPT}
   const booleanState = (element, property, ariaName) => {{
     const aria = element.getAttribute(ariaName);
     if (aria === "true") return true;
@@ -1594,7 +1598,8 @@ fn browser_element_action_script(
   if (!candidate || scanned !== expected.ordinal || !isVisible(candidate)) return result(false, "stale");
   const tag = candidate.tagName.toLowerCase();
   const inputType = tag === "input" ? (candidate.getAttribute("type") || "text").toLowerCase() : null;
-  const role = canonicalRole(candidate);
+  const known = canonicalRole(candidate);
+  const role = (!known || known === "heading") && expected.role === "button" && looksClickable(candidate) ? "button" : known;
   const destination = role === "link"
     ? (() => {{ try {{ const url = new URL(candidate.href, window.location.href); if (!["http:", "https:"].includes(url.protocol)) return null; url.username = ""; url.password = ""; url.search = ""; url.hash = ""; return clean(url.toString(), maxDestinationChars); }} catch (_) {{ return null; }} }})()
     : null;
@@ -1612,6 +1617,7 @@ fn browser_element_action_script(
   const clickCompatible = customControl && ["button", "link", "checkbox", "radio", "switch", "select", "option", "tab", "menuitem"].includes(actual.role)
     || actual.role === "button" && actual.tag === "input" && ["button", "submit", "reset", "image"].includes(actual.inputType)
     || actual.role === "link" && actual.tag === "a" && Boolean(actual.destination)
+    || actual.role === "button" && actual.tag === "a"
     || ["checkbox", "radio", "switch"].includes(actual.role) && actual.tag === "input" && ["checkbox", "radio"].includes(actual.inputType);
   const fillCompatible = actual.contentEditable && actual.role === "textbox" || !actual.contentEditable && (actual.role === "textbox" && (actual.tag === "textarea"
     || actual.tag === "input" && ["text", "search", "email", "tel", "url"].includes(actual.inputType))
@@ -1672,8 +1678,14 @@ fn browser_element_action_script(
   if (candidate.readOnly) return result(false, "disabled");
   candidate.focus();
   setter.call(candidate, fillText);
-  if (candidate.value !== fillText) return result(false, "incompatible");
+  const plain = candidate.value === fillText;
   candidate.dispatchEvent(new Event("input", {{ bubbles: true, composed: true }}));
+  if (!plain && !holdsTyped(candidate.value, fillText)) {{
+    // A masked field that ignores a value set by script takes typed text.
+    candidate.select();
+    document.execCommand("insertText", false, fillText);
+    if (!holdsTyped(candidate.value, fillText)) return result(false, "refused");
+  }}
   candidate.dispatchEvent(new Event("change", {{ bubbles: true, composed: true }}));
   return result(true, "ok");
   }} catch (_) {{
@@ -1706,6 +1718,7 @@ fn parse_browser_action_callback(raw: &str) -> Result<(), String> {
         Some("stale") => Err("browser action anchor is stale".to_string()),
         Some("disabled") => Err("browser action target is disabled".to_string()),
         Some("incompatible") => Err("browser action target is incompatible".to_string()),
+        Some("refused") => Err("browser field did not take the text".to_string()),
         _ => Err("browser action failed".to_string()),
     }
 }
@@ -1835,6 +1848,7 @@ fn click_target_is_compatible(target: &BrowserSemanticTargetRecord) -> bool {
         return true;
     }
     match target.role.as_str() {
+        "button" if target.tag == "a" => true,
         "button" => {
             target.tag == "input"
                 && target
@@ -5212,6 +5226,28 @@ mod tests {
         assert!(fill_target_is_compatible(&editable));
         editable.disabled = Some(true);
         assert!(!fill_target_is_compatible(&editable));
+    }
+
+    #[test]
+    fn a_masked_field_and_a_plain_clickable_area_are_not_refused() {
+        let mut area = target("button", "div", None);
+        assert!(click_target_is_compatible(&area));
+        area.tag = "a".into();
+        assert!(click_target_is_compatible(&area));
+        area.role = "heading".into();
+        assert!(!click_target_is_compatible(&area));
+
+        let script = browser_semantic_action_script(
+            &target("textbox", "input", Some("text")),
+            Some("4111111111111111"),
+            "https://a.test/",
+            1.0,
+        )
+        .unwrap();
+        assert!(script.contains("holdsTyped(candidate.value, fillText)"));
+        assert!(script.contains("const looksClickable"));
+        let error = parse_browser_action_callback(r#"{"ok":false,"reason":"refused"}"#);
+        assert_eq!(error.unwrap_err(), "browser field did not take the text");
     }
 
     #[test]

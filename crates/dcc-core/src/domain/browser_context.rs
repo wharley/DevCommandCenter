@@ -21,6 +21,8 @@ pub const MAX_BROWSER_SEMANTIC_ANCESTORS: usize = 64;
 pub const MAX_BROWSER_CONTEXT_TEXT_NODES: usize = 600;
 pub const MAX_BROWSER_SEMANTIC_NAME_TEXT_NODES: usize = 24;
 pub const MAX_BROWSER_SEMANTIC_ITEMS: usize = 80;
+/// Clickable areas without a role kept in one map.
+pub const MAX_LOOKS_CLICKABLE: usize = 20;
 pub const MAX_BROWSER_SEMANTIC_NAME_CHARS: usize = 120;
 pub const MAX_BROWSER_SEMANTIC_DESTINATION_CHARS: usize = 180;
 pub const MAX_BROWSER_SEMANTIC_SERIALIZED_CHARS: usize = 5_000;
@@ -391,6 +393,7 @@ pub fn normalize_browser_semantic_map(
 pub fn browser_context_script() -> String {
     // This code is initiated by the Rust command after scope validation. It
     // does not expose an IPC bridge or a callable DCC API to the remote page.
+    let looks_clickable = super::browser_page_js::looks_clickable_script();
     format!(
         r#"(() => {{
   try {{
@@ -647,10 +650,13 @@ pub fn browser_context_script() -> String {
         return typeof element[property] === "boolean" ? element[property] : undefined;
       }} catch (_) {{ return undefined; }}
     }};
+    {looks_clickable}
+    let looked = 0;
     const isCandidate = (element) => {{
       const tag = element.tagName.toLowerCase();
       if ((element.isContentEditable && !element.parentElement?.isContentEditable) || ["button", "input", "textarea", "select"].includes(tag) || (tag === "a" && element.hasAttribute("href")) || /^h[1-6]$/.test(tag)) return true;
-      return ["heading", "button", "link", "textbox", "searchbox", "combobox", "listbox", "checkbox", "radio", "switch", "slider", "spinbutton", "option", "tab", "menuitem"].includes((element.getAttribute("role") || "").toLowerCase());
+      return ["heading", "button", "link", "textbox", "searchbox", "combobox", "listbox", "checkbox", "radio", "switch", "slider", "spinbutton", "option", "tab", "menuitem"].includes((element.getAttribute("role") || "").toLowerCase())
+        || looksClickable(element);
     }};
     const map = {{ items: [], truncated: false }};
     // The actionable semantic map intentionally stays in the document tree:
@@ -667,7 +673,13 @@ pub fn browser_context_script() -> String {
       if (candidates > maxCandidates) {{ map.truncated = true; break; }}
       if (map.items.length >= maxItems) {{ map.truncated = true; break; }}
       if (!isVisible(element)) continue;
-      const role = canonicalRole(element);
+      let role = canonicalRole(element);
+      if ((!role || role === "heading") && looksClickable(element)) {{
+        // Lists full of clickable rows must not push the page's controls out.
+        looked += 1;
+        if (looked > {MAX_LOOKS_CLICKABLE}) {{ map.truncated = true; if (!role) continue; }}
+        else role = "button";
+      }}
       if (!role) continue;
       const tag = element.tagName.toLowerCase();
       const inputType = tag === "input"

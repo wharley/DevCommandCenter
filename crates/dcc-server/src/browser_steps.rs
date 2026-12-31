@@ -217,6 +217,9 @@ pub(super) async fn run(
         // the person already answered is remembered, so it does not ask again.
         let mut reference = reference;
         let mut retried = false;
+        // Read before it runs: the click may leave the page.
+        let asked = step.asks_the_person(role, name)
+            && !crate::browser_click_consent::already_allowed(&anchor, name);
         let dispatched = loop {
             let dispatched = action_result(
                 bridge,
@@ -249,7 +252,7 @@ pub(super) async fn run(
             break;
         }
         ran += 1;
-        if step.asks_the_person(role, name) {
+        if asked {
             report.push(format!("{line}: ok, after the person approved it in DCC"));
         } else {
             report.push(format!("{line}: ok"));
