@@ -148,6 +148,9 @@ impl Host {
     }
 }
 
+/// The video's frames in a second.
+const RATE: u32 = 10;
+
 /// What is being kept of the page.
 struct Kept {
     folder: PathBuf,
@@ -218,16 +221,19 @@ fn decoded(jpeg: &[u8]) -> Option<Frame> {
     frame.is_whole().then_some(frame)
 }
 
-/// `ffconcat`: each picture and how long it shows. The last is said twice,
-/// or its time is not kept.
+/// `ffconcat`: each picture and how long it shows. The last is said for each
+/// frame of the video until the end: the converter shows a last picture for
+/// one frame, whatever time it is given.
 fn listed(pictures: &[(String, f64)], end: f64) -> String {
     let mut list = String::from("ffconcat version 1.0\n");
     for (at, (name, shows)) in pictures.iter().enumerate() {
-        let until = pictures.get(at + 1).map_or(end, |(_, next)| *next);
-        list.push_str(&format!("file {name}\nduration {:.3}\n", until - shows));
-    }
-    if let Some((name, _)) = pictures.last() {
-        list.push_str(&format!("file {name}\n"));
+        let Some((_, next)) = pictures.get(at + 1) else {
+            let frames = ((end - shows) * f64::from(RATE)).ceil().max(1.0) as usize;
+            let each = format!("file {name}\nduration {:.3}\n", 1.0 / f64::from(RATE));
+            list.push_str(&each.repeat(frames));
+            break;
+        };
+        list.push_str(&format!("file {name}\nduration {:.3}\n", next - shows));
     }
     list
 }
@@ -319,7 +325,7 @@ fn encode(ffmpeg: &Path, kept: &mut Kept, video: &Path) -> Result<u32, String> {
     let output = Command::new(ffmpeg)
         .args(["-nostdin", "-v", "error", "-y", "-f", "concat", "-i"])
         .arg(kept.folder.join("list"))
-        .args(["-vf", &fit, "-fps_mode", "cfr", "-r", "10", "-an"])
+        .args(["-vf", &fit, "-fps_mode", "cfr", "-r", &RATE.to_string(), "-an"])
         .args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "26"])
         .args(["-maxrate", "300k", "-bufsize", "3M", "-threads", "2"])
         .args(["-t", &format!("{end:.3}"), "-movflags", "+faststart"])
@@ -447,8 +453,8 @@ mod tests {
     fn the_list_says_how_long_each_picture_shows() {
         let pictures = [("00001.jpg".to_string(), 0.0), ("00002.jpg".to_string(), 1.2)];
         assert_eq!(
-            listed(&pictures, 2.7),
-            "ffconcat version 1.0\nfile 00001.jpg\nduration 1.200\nfile 00002.jpg\nduration 1.500\nfile 00002.jpg\n"
+            listed(&pictures, 1.4),
+            "ffconcat version 1.0\nfile 00001.jpg\nduration 1.200\nfile 00002.jpg\nduration 0.100\nfile 00002.jpg\nduration 0.100\n"
         );
         assert_eq!(video_size(2560, 1601), (1280, 800));
         assert_eq!(video_size(391, 843), (390, 842));
@@ -475,6 +481,11 @@ mod tests {
         let seconds = kept.recv_timeout(Duration::from_secs(30)).unwrap().unwrap();
         assert!((1..=4).contains(&seconds), "{seconds}");
         run.thread.join().unwrap();
+        // How it ended stays on screen, not for one frame.
+        let told = Command::new(ffmpeg).arg("-i").arg(&run.video).output().unwrap();
+        let told = String::from_utf8_lossy(&told.stderr).into_owned();
+        let length = told.split("Duration: 00:00:").nth(1).unwrap()[..5].parse::<f64>();
+        assert!(length.unwrap() >= LAST_SHOWS + 0.1, "{told}");
         let video = std::fs::read(&run.video).unwrap();
         assert_eq!(&video[4..8], b"ftyp");
         assert_eq!(
