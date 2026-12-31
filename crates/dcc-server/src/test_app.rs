@@ -16,12 +16,13 @@ pub const READY_WAIT: Duration = Duration::from_secs(120);
 const LOOK_EVERY: Duration = Duration::from_millis(250);
 /// Holds until DCC lets go of its input (on purpose, or by ending in any
 /// way), then asks the app's group to close, and closes it 3 s later.
+/// `-s`: Ubuntu's `sh` (dash) takes a group in no other way.
 #[cfg(unix)]
 const WATCHER: &str = r#"trap '' TERM INT HUP
 while read -r _; do :; done
-kill -TERM -- "-$1" 2>/dev/null || exit 0
-for _ in 1 2 3 4 5 6; do sleep 0.5; kill -0 -- "-$1" 2>/dev/null || exit 0; done
-kill -KILL -- "-$1" 2>/dev/null"#;
+kill -s TERM -- "-$1" 2>/dev/null || exit 0
+for _ in 1 2 3 4 5 6; do sleep 0.5; kill -s 0 -- "-$1" 2>/dev/null || exit 0; done
+kill -s KILL -- "-$1" 2>/dev/null"#;
 const OUTPUT_KEPT: usize = 4000;
 
 pub struct TestApp {
@@ -34,8 +35,13 @@ pub struct TestApp {
 /// The app's group goes down when this one's input closes.
 #[cfg(unix)]
 fn watcher(group: u32) -> std::io::Result<Child> {
+    watcher_in("/bin/sh", group)
+}
+
+#[cfg(unix)]
+fn watcher_in(shell: &str, group: u32) -> std::io::Result<Child> {
     use std::os::unix::process::CommandExt;
-    Command::new("/bin/sh")
+    Command::new(shell)
         .args(["-c", WATCHER, "dcc-test-app", &group.to_string()])
         .process_group(0)
         .stdin(Stdio::piped())
@@ -248,6 +254,33 @@ mod tests {
             tokio::time::sleep(LOOK_EVERY).await;
         }
         assert!(!answers(&url), "nothing is left running");
+    }
+
+    /// `/bin/sh` is bash on a Mac and dash on Ubuntu, a machine's system.
+    #[test]
+    fn every_systems_shell_takes_the_app_down() {
+        use std::os::unix::process::CommandExt;
+        for shell in ["/bin/sh", "/bin/dash", "/bin/bash"] {
+            if !std::path::Path::new(shell).exists() {
+                continue;
+            }
+            let mut app = Command::new("sleep").arg("60").process_group(0).spawn().unwrap();
+            let mut watching = watcher_in(shell, app.id()).unwrap();
+            drop(watching.stdin.take());
+            let since = Instant::now();
+            let gone = loop {
+                if app.try_wait().unwrap().is_some() {
+                    break true;
+                }
+                if since.elapsed() > Duration::from_secs(8) {
+                    break false;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            };
+            let _ = app.kill();
+            let _ = (app.wait(), watching.wait());
+            assert!(gone, "{shell} left the app running");
+        }
     }
 
     #[tokio::test]
