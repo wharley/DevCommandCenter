@@ -7,9 +7,13 @@
 //! `POST /api/v1/machine/test-secrets` is the machine's side, for a paired
 //! computer and never a phone (`remote_connector::path_allowed_for`); it
 //! says which it has and of which revision, and no secret ever comes back.
+//!
+//! A project goes by its remote (`remote_key`), never by its id: the same
+//! repository cloned on two computers has an id of its own on each.
 
 use std::collections::HashMap;
 
+use dcc_core::domain::repository::{remote_key, Repository};
 use dcc_core::ports::RepositoryRepo;
 use dcc_infra::db::SqliteWorkspaceRepo;
 use dcc_infra::test_accounts::{self, TestAccount};
@@ -17,7 +21,6 @@ use dcc_infra::test_environments::{self, KeptEnvironment};
 
 use super::machine_lists::{lists, Reach};
 use super::machine_tasks::{machine_json, operator};
-use super::memory_exchange::shared;
 use super::test_accounts::project_of;
 use super::*;
 use crate::test_account_store::store;
@@ -64,12 +67,71 @@ async fn project_id(backend: &HttpBackend, project: &Project) -> Result<String, 
 
 async fn repositories(
     backend: &HttpBackend,
-) -> Result<Vec<dcc_core::domain::repository::Repository>, HttpApiError> {
+) -> Result<Vec<Repository>, HttpApiError> {
     SqliteWorkspaceRepo::open(backend.sessions.database_file())
         .map_err(|error| HttpApiError::bad_request(error.to_string()))?
         .list_repositories()
         .await
         .map_err(|error| HttpApiError::bad_request(error.to_string()))
+}
+
+fn key_of(repository: &Repository) -> Option<String> {
+    repository.remote_url.as_deref().and_then(remote_key)
+}
+
+/// The project as every computer knows it; none without a remote.
+fn key_in(repositories: &[Repository], project: &str) -> Option<String> {
+    repositories
+        .iter()
+        .filter(|one| one.project_id.0 == project)
+        .find_map(key_of)
+}
+
+/// This computer's own ids of that repository: one for each clone.
+fn projects_of(repositories: &[Repository], key: &str) -> Vec<String> {
+    let mut found: Vec<String> = repositories
+        .iter()
+        .filter(|one| key_of(one).as_deref() == Some(key))
+        .map(|one| one.project_id.0.clone())
+        .collect();
+    found.sort();
+    found.dedup();
+    found
+}
+
+async fn key_here(backend: &HttpBackend, project: &str) -> Result<String, String> {
+    let here = repositories(backend)
+        .await
+        .map_err(|_| "this computer's projects could not be read".to_string())?;
+    key_in(&here, project).ok_or_else(|| "this project has no remote repository".to_string())
+}
+
+/// What all the clones have. One missing it, or with another, makes the
+/// copy an old one: sending it again puts them right.
+fn together(clones: Vec<Revisions>) -> Revisions {
+    let all = clones.len();
+    let join = |maps: Vec<HashMap<String, String>>| {
+        let mut found: HashMap<String, Vec<String>> = HashMap::new();
+        for (name, revision) in maps.into_iter().flatten() {
+            found.entry(name).or_default().push(revision);
+        }
+        found
+            .into_iter()
+            .map(|(name, revisions)| {
+                let same = revisions.len() == all && revisions.iter().all(|one| *one == revisions[0]);
+                let revision = if same { revisions[0].clone() } else { "mixed".into() };
+                (name, revision)
+            })
+            .collect()
+    };
+    let (accounts, environments) = clones
+        .into_iter()
+        .map(|one| (one.accounts, one.environments))
+        .unzip();
+    Revisions {
+        accounts: join(accounts),
+        environments: join(environments),
+    }
 }
 
 /// One name's copy on a machine.
@@ -139,14 +201,18 @@ async fn look(
     for name in input.accounts.iter().take(MAX_NAMES) {
         kept.push(test_accounts::summary(store().as_ref(), &project, name).await);
     }
+    let key = key_in(&here, &project);
     let question = json!({
-        "act": "look", "project": project,
+        "act": "look", "project": key,
         "accounts": input.accounts, "environments": input.environments,
     });
     let with_it = lists()
         .all()
         .into_iter()
-        .filter(|machine| shared(&here, &machine.list.repositories).contains(&project));
+        .filter(|machine| {
+            key.as_ref()
+                .is_some_and(|key| !projects_of(&machine.list.repositories, key).is_empty())
+        });
     let asked = with_it.map(|machine| {
         let (backend, question, mine, project) = (&backend, &question, &mine, &project);
         async move {
@@ -298,10 +364,11 @@ async fn send(
             json!(kept)
         }
     };
+    let key = key_here(backend, project).await?;
     // Marked first: a send whose answer is lost may have arrived.
     mark(project, machine, kind, name, true).await?;
     let body = json!({
-        "act": "keep", "project": project, "kind": kind, "name": name, "value": value,
+        "act": "keep", "project": key, "kind": kind, "name": name, "value": value,
     });
     machine_json(backend, machine, "POST", THERE, Some(&body))
         .await
@@ -315,7 +382,8 @@ async fn remove(
     kind: Kind,
     name: &str,
 ) -> Result<(), String> {
-    let body = json!({ "act": "forget", "project": project, "kind": kind, "name": name });
+    let key = key_here(backend, project).await?;
+    let body = json!({ "act": "forget", "project": key, "kind": kind, "name": name });
     machine_json(backend, machine, "POST", THERE, Some(&body)).await?;
     mark(project, machine, kind, name, false).await
 }
@@ -389,22 +457,27 @@ async fn there(
     Json(input): Json<ThereInput>,
 ) -> Result<Json<Value>, HttpApiError> {
     let store = store();
+    let known = repositories(&backend).await?;
     match input {
         ThereInput::Look {
             project,
             accounts,
             environments,
-        } => Ok(Json(json!(
-            revisions(&project, &accounts, &environments).await
-        ))),
+        } => {
+            let mut clones = Vec::new();
+            for id in projects_of(&known, &project) {
+                clones.push(revisions(&id, &accounts, &environments).await);
+            }
+            Ok(Json(json!(together(clones))))
+        }
         ThereInput::Keep {
             project,
             kind,
             name,
             value,
         } => {
-            let known = repositories(&backend).await?;
-            if name.trim().is_empty() || !known.iter().any(|one| one.project_id.0 == project) {
+            let projects = projects_of(&known, &project);
+            if name.trim().is_empty() || projects.is_empty() {
                 return Err(HttpApiError::bad_request("this machine has no such project"));
             }
             // Never serde's own words: they may quote the value.
@@ -412,14 +485,21 @@ async fn there(
             match kind {
                 Kind::Account => {
                     let sent: TestAccount = serde_json::from_value(value).map_err(unread)?;
-                    test_accounts::receive(store.as_ref(), &project, &name, sent).await
+                    for id in &projects {
+                        test_accounts::receive(store.as_ref(), id, &name, sent.clone())
+                            .await
+                            .map_err(HttpApiError::bad_request)?;
+                    }
                 }
                 Kind::Environment => {
                     let sent: KeptEnvironment = serde_json::from_value(value).map_err(unread)?;
-                    test_environments::receive(store.as_ref(), &project, &name, sent).await
+                    for id in &projects {
+                        test_environments::receive(store.as_ref(), id, &name, sent.clone())
+                            .await
+                            .map_err(HttpApiError::bad_request)?;
+                    }
                 }
             }
-            .map_err(HttpApiError::bad_request)?;
             Ok(Json(json!({ "ok": true })))
         }
         ThereInput::Forget {
@@ -427,13 +507,15 @@ async fn there(
             kind,
             name,
         } => {
-            match kind {
-                Kind::Account => test_accounts::delete(store.as_ref(), &project, &name).await,
-                Kind::Environment => {
-                    test_environments::delete(store.as_ref(), &project, &name).await
+            for id in projects_of(&known, &project) {
+                match kind {
+                    Kind::Account => test_accounts::delete(store.as_ref(), &id, &name).await,
+                    Kind::Environment => {
+                        test_environments::delete(store.as_ref(), &id, &name).await
+                    }
                 }
+                .map_err(HttpApiError::bad_request)?;
             }
-            .map_err(HttpApiError::bad_request)?;
             Ok(Json(json!({ "ok": true })))
         }
     }
@@ -450,6 +532,41 @@ mod tests {
         assert_eq!(copy("b", Some(&"a".to_string())), Copy::Changed);
         // Kept before revisions existed, on both sides.
         assert_eq!(copy("", Some(&String::new())), Copy::Sent);
+    }
+
+    #[test]
+    fn a_project_is_the_same_wherever_it_was_cloned() {
+        let clone = |id: &str, remote: Option<&str>| -> Repository {
+            serde_json::from_value(json!({
+                "id": format!("/{id}"), "projectId": id, "name": id, "rootPath": format!("/{id}"),
+                "baseBranch": "main", "remoteUrl": remote, "createdAt": "", "updatedAt": "",
+            }))
+            .unwrap()
+        };
+        let here = [clone("mac", Some("git@github.com:Loja/App.git"))];
+        let there = [
+            clone("vps-1", Some("https://github.com/loja/app")),
+            clone("vps-2", Some("https://github.com/loja/app.git")),
+            clone("other", Some("https://github.com/loja/outro.git")),
+            clone("folder", None),
+        ];
+        let key = key_in(&here, "mac").unwrap();
+        assert_eq!(projects_of(&there, &key), ["vps-1", "vps-2"]);
+        assert_eq!(key_in(&there, "folder"), None, "no remote is no other's");
+    }
+
+    #[test]
+    fn a_clone_without_the_copy_makes_it_an_old_one() {
+        let with = |revision: &str| Revisions {
+            accounts: HashMap::from([("Lojista".to_string(), revision.to_string())]),
+            ..Default::default()
+        };
+        let read = |clones| together(clones).accounts.get("Lojista").cloned();
+        assert_eq!(read(vec![with("a"), with("a")]).as_deref(), Some("a"));
+        for clones in [vec![with("a"), with("b")], vec![with("a"), Revisions::default()]] {
+            assert_eq!(copy("a", read(clones).as_ref()), Copy::Changed);
+        }
+        assert_eq!(read(vec![Revisions::default()]), None);
     }
 
     #[tokio::test]
