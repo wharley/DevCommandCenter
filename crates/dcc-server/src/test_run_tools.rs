@@ -453,6 +453,9 @@ fn plan(
         format!("\nIf it asks to sign in, for a code or a CAPTCHA, call {NEEDS_PERSON}: the sign-in stays in this test profile.")
     });
     out.push_str(&format!(
+        " Try every step yourself in this test before you call {NEEDS_PERSON}, also one that an earlier test could not do: it may work now."
+    ));
+    out.push_str(&format!(
         " Take a dcc_browser_screenshot where each flow's result shows. End with {REPORT}, testId {}.",
         run.id
     ));
