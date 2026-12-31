@@ -231,7 +231,7 @@ impl Skills {
         cx: &mut Context<Self>,
     ) {
         self.testing_write(
-            move |api, root, task| api.testing_change(root, task, &change),
+            move |api, root, task| api.testing_change(root, task, &change).map(|_| Vec::new()),
             picked,
             done,
             cx,
@@ -240,7 +240,7 @@ impl Skills {
 
     pub(super) fn testing_write(
         &mut self,
-        write: impl FnOnce(&DesktopApi, &str, &str) -> Result<(), ApiError> + Send + 'static,
+        write: impl FnOnce(&DesktopApi, &str, &str) -> Result<Vec<String>, ApiError> + Send + 'static,
         picked: Option<String>,
         done: SharedString,
         cx: &mut Context<Self>,
@@ -263,8 +263,15 @@ impl Skills {
             let _ = this.update(cx, |skills, cx| {
                 skills.busy = false;
                 match result {
-                    Ok(()) => {
-                        Toaster::success(done, cx);
+                    Ok(left) => {
+                        if left.is_empty() {
+                            Toaster::success(done, cx);
+                        } else {
+                            // Gone here; a machine that is away may have it.
+                            let args = Args::default().with("machines", left.join(", "));
+                            let text = Translate::t_with(&**cx, "skills.testing.copy.left", &args);
+                            Toaster::error(text, cx);
+                        }
                         skills.testing_form = None;
                         if skills.section == Section::Testing {
                             skills.picked = picked;

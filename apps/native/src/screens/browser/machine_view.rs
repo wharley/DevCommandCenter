@@ -147,6 +147,8 @@ impl BrowserSurface {
         match event {
             ViewEvent::Connected => {
                 state.connected = true;
+                // Said again right after, when it still is.
+                self.signing_in = None;
                 // What loads from here comes as its own events.
                 self.loading = false;
                 state.unavailable = None;
@@ -214,6 +216,7 @@ impl BrowserSurface {
                     sending: false,
                 });
             }
+            ViewEvent::SigningIn { name } => self.signing_in = name,
             ViewEvent::Download { id, name, size } => {
                 state.download = Some(super::machine_overlays::Offer {
                     id,

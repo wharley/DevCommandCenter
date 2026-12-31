@@ -226,6 +226,10 @@ impl Render for Skills {
             self.form = Some(form);
             self.side("skills-form", content, Some(foot), cx)
         };
-        list_page("skills-page", above, list, detail, window, cx)
+        div()
+            .size_full()
+            .child(list_page("skills-page", above, list, detail, window, cx))
+            .children(self.send_dialog(cx))
+            .into_any_element()
     }
 }

@@ -2,6 +2,7 @@
 //! project's file (`dcc_infra::test_environments`), on this computer. The
 //! header never comes back, and a paired phone does not reach these.
 use super::test_accounts::{only_here, project_of, Phone};
+use super::test_secrets_carry::{remove_from, sent_to, Kind};
 use super::*;
 use crate::test_account_store::store;
 use dcc_core::domain::project_testing::{TestEnvironment, TestingChange};
@@ -57,6 +58,11 @@ pub(super) async fn save(
     };
     project_rules::write_testing(&backend, input.workspace_id, &input.checkout_root, change)
         .await?;
+    let before = match input.previous.trim() {
+        "" => input.environment.name.clone(),
+        previous => previous.to_string(),
+    };
+    let sent = sent_to(&project, Kind::Environment, &before).await;
     test_environments::save(
         store().as_ref(),
         &project,
@@ -66,7 +72,11 @@ pub(super) async fn save(
     )
     .await
     .map_err(HttpApiError::bad_request)?;
-    Ok(Json(json!({ "ok": true })))
+    // Renamed, or with nothing kept of it any more: gone from there too.
+    let still = sent_to(&project, Kind::Environment, &before).await;
+    let gone = sent.into_iter().filter(|one| !still.contains(one)).collect();
+    let left = remove_from(&backend, gone, &project, Kind::Environment, &before).await;
+    Ok(Json(json!({ "ok": true, "left": left })))
 }
 
 #[derive(Deserialize)]
@@ -84,11 +94,13 @@ pub(super) async fn delete(
 ) -> Result<Json<Value>, HttpApiError> {
     only_here(&phone)?;
     let project = project_of(&backend, &input.workspace_id).await?;
+    let sent = sent_to(&project, Kind::Environment, &input.name).await;
     test_environments::delete(store().as_ref(), &project, &input.name)
         .await
         .map_err(HttpApiError::bad_request)?;
+    let left = remove_from(&backend, sent, &project, Kind::Environment, &input.name).await;
     let change = TestingChange::DeleteEnvironment { name: input.name };
     project_rules::write_testing(&backend, input.workspace_id, &input.checkout_root, change)
         .await?;
-    Ok(Json(json!({ "ok": true })))
+    Ok(Json(json!({ "ok": true, "left": left })))
 }

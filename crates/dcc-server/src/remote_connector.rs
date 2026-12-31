@@ -1384,6 +1384,9 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
         // brings, are never the phone's.
         && (client == ClientKind::Desktop
             || !route.starts_with("/api/v1/machine/code-accounts"))
+        // Nor are the accounts its tests sign in with, and who signs in.
+        && (client == ClientKind::Desktop || route != "/api/v1/machine/test-secrets")
+        && (client == ClientKind::Desktop || route != "/api/v1/tests/sign-in/take-over")
         // What a machine keeps on (commands, AWS access) is the paired
         // desktop's "Sempre ligados".
         && (client == ClientKind::Desktop || !route.starts_with("/api/v1/machine/always-on"))

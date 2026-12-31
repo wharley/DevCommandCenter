@@ -41,6 +41,8 @@ const ALLOWED_METHODS: &[&str] = &[
     "Input.dispatchKeyEvent",
     "Input.dispatchMouseEvent",
     "Input.insertText",
+    // Only a deploy's own cookies, from the access header the person kept.
+    "Network.setCookies",
     "Page.captureScreenshot",
     "Page.enable",
     "Page.getLayoutMetrics",

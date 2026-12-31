@@ -25,6 +25,11 @@ pub struct TestAccount {
     pub totp: Zeroizing<String>,
     /// The exact origins the password may be typed in.
     pub sites: Vec<String>,
+    /// Another one at each change, so a copy on a machine is known to be of
+    /// before it without looking at a secret. Empty: never changed since.
+    pub revision: String,
+    /// The machines it was sent to, by id. Said only on this computer.
+    pub machines: Vec<String>,
 }
 
 impl std::fmt::Debug for TestAccount {
@@ -146,6 +151,9 @@ impl TestAccount {
         if next.sites.len() > MAX_SITES {
             return Err("too many addresses".into());
         }
+        if next != *self {
+            next.revision = uuid::Uuid::new_v4().to_string();
+        }
         Ok(next)
     }
 }
@@ -207,14 +215,13 @@ pub async fn save(
 ) -> Result<(), String> {
     let from = if previous.trim().is_empty() { name } else { previous };
     let before = load(store, project_id, from).await?.unwrap_or_default();
-    let next = before.edited(edit)?;
-    let bytes = serde_json::to_vec(&next).map_err(|_| "the account could not be kept".to_string())?;
-    let secret = SecretValue::new(bytes).map_err(|error| error.to_string())?;
+    let mut next = before.edited(edit)?;
     let (old, new) = (reference(project_id, from), reference(project_id, name));
-    store
-        .store_secret(&new, secret)
-        .await
-        .map_err(|error| error.to_string())?;
+    if old != new {
+        // A machine knows it by the old name.
+        next.machines.clear();
+    }
+    put(store, project_id, name, &next).await?;
     if old != new {
         store
             .delete_secret(&old)
@@ -222,6 +229,44 @@ pub async fn save(
             .map_err(|error| error.to_string())?;
     }
     Ok(())
+}
+
+/// Keeps `account` whole under `name`: what `save` checked, or what the
+/// person's other computer sent.
+pub async fn put(
+    store: &dyn CredentialStore,
+    project_id: &str,
+    name: &str,
+    account: &TestAccount,
+) -> Result<(), String> {
+    let bytes = Zeroizing::new(
+        serde_json::to_vec(account).map_err(|_| "the account could not be kept".to_string())?,
+    );
+    let secret = SecretValue::new(bytes.to_vec()).map_err(|error| error.to_string())?;
+    store
+        .store_secret(&reference(project_id, name), secret)
+        .await
+        .map_err(|error| error.to_string())
+        .map(|_| ())
+}
+
+/// An account another computer sent, checked as one written here.
+pub async fn receive(
+    store: &dyn CredentialStore,
+    project_id: &str,
+    name: &str,
+    sent: TestAccount,
+) -> Result<(), String> {
+    let edit = AccountEdit {
+        login: sent.login,
+        password: sent.password,
+        totp: sent.totp,
+        forget_totp: false,
+        sites: sent.sites,
+    };
+    let mut account = TestAccount::default().edited(&edit)?;
+    account.revision = sent.revision;
+    put(store, project_id, name, &account).await
 }
 
 pub async fn delete(store: &dyn CredentialStore, project_id: &str, name: &str) -> Result<(), String> {
@@ -275,6 +320,33 @@ mod tests {
         assert!(!summary(&store, "p-1", "Vendedor").await.has_totp);
         delete(&store, "p-1", "Vendedor").await.unwrap();
         assert!(!summary(&store, "p-1", "Vendedor").await.kept);
+    }
+
+    #[tokio::test]
+    async fn a_copy_elsewhere_is_known_to_be_of_before_a_change() {
+        let (here, there) = (InMemoryCredentialStore::default(), InMemoryCredentialStore::default());
+        let first = edit("s3nha", &["localhost:3000"]);
+        save(&here, "p", "", "A", &first).await.unwrap();
+        let mut kept = load(&here, "p", "A").await.unwrap().unwrap();
+        kept.machines.push("m-1".into());
+        put(&here, "p", "A", &kept).await.unwrap();
+        receive(&there, "p", "A", kept.clone()).await.unwrap();
+        let copy = load(&there, "p", "A").await.unwrap().unwrap();
+        assert_eq!((&copy.revision, &copy.password), (&kept.revision, &kept.password));
+        assert!(copy.machines.is_empty());
+
+        // Saved with nothing changed it is the same one; changed, another.
+        save(&here, "p", "A", "A", &first).await.unwrap();
+        assert_eq!(load(&here, "p", "A").await.unwrap().unwrap(), kept);
+        save(&here, "p", "A", "A", &edit("outra", &["localhost:3000"])).await.unwrap();
+        let changed = load(&here, "p", "A").await.unwrap().unwrap();
+        assert_ne!(changed.revision, copy.revision);
+        assert_eq!(changed.machines, ["m-1"]);
+        save(&here, "p", "A", "B", &edit("", &["localhost:3000"])).await.unwrap();
+        assert!(load(&here, "p", "B").await.unwrap().unwrap().machines.is_empty());
+
+        kept.sites = vec!["https://*.loja.com".into()];
+        assert!(receive(&there, "p", "A", kept).await.is_err(), "checked there too");
     }
 
     #[tokio::test]

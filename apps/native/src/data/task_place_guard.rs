@@ -57,6 +57,10 @@ const THIS_MACS: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "asks this Mac to bring the files the machine has",
+        &["screens/conversation/test_files.rs"],
+    ),
+    (
         "this Mac's projects, and where a new task starts",
         &[
             "data/notes.rs",

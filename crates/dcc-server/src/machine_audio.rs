@@ -10,29 +10,12 @@ use std::path::{Path, PathBuf};
 use dcc_infra::machine_audio::{ready, tools_dir, transcriber};
 use serde::Serialize;
 
-use crate::machine_download::FETCH;
+use crate::machine_ffmpeg::FFMPEG;
 
 /// Whisper large-v3-turbo (q5_0): the smaller ones get too many words wrong.
 const MODEL_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin";
 const MODEL_SHA256: &str = "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2";
 const MODEL_BYTES: u64 = 574_041_195;
-
-/// Static ffmpeg 6.1.1: (`uname -m`, asset, sha256, bytes).
-const FFMPEG_URL: &str = "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1";
-const FFMPEG: [(&str, &str, &str, u64); 2] = [
-    (
-        "x86_64",
-        "ffmpeg-linux-x64.gz",
-        "bfe8a8fc511530457b528c48d77b5737527b504a3797a9bc4866aeca69c2dffa",
-        29_354_986,
-    ),
-    (
-        "aarch64",
-        "ffmpeg-linux-arm64.gz",
-        "754a678672298bc68156adff58aa7385a592c2b30b1d0ae8750c45c915c4bac0",
-        25_568_691,
-    ),
-];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase", tag = "state")]
@@ -97,10 +80,7 @@ fn percent(dir: &Path) -> u8 {
 /// Downloads, checks and tries it out. What it prints when it fails is what
 /// the person reads.
 pub fn installer() -> String {
-    let arches: String = FFMPEG
-        .iter()
-        .map(|(arch, asset, sum, _)| format!("  {arch}) asset={asset}; sum={sum} ;;\n"))
-        .collect();
+    let converter = crate::machine_ffmpeg::steps();
     format!(
         r#"set -euo pipefail
 dir="$HOME/.dcc/tools/audio"
@@ -112,17 +92,7 @@ cd "$dir"
 exec 9>lock
 flock 9
 rm -f ready
-case "$(uname -m)" in
-{arches}  *) echo "Processador sem suporte: $(uname -m)"; exit 1 ;;
-esac
-{FETCH}if ! ./ffmpeg -version >/dev/null 2>&1; then
-  fetch "{FFMPEG_URL}/$asset" "$sum" ffmpeg.gz
-  gzip -dc ffmpeg.gz > ffmpeg.new || {{ rm -f ffmpeg.new; echo "Faltou espaço em disco"; exit 1; }}
-  chmod 755 ffmpeg.new
-  mv -f ffmpeg.new ffmpeg
-  rm -f ffmpeg.gz
-fi
-fetch "{MODEL_URL}" "{MODEL_SHA256}" model.bin
+{converter}fetch "{MODEL_URL}" "{MODEL_SHA256}" model.bin
 # One second of silence through all of it: this processor runs it.
 try=$(mktemp -d)
 trap 'rm -rf "$try"' EXIT

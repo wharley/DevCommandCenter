@@ -6,6 +6,7 @@
 //! the page (`place.rs`); a project with no task is only read.
 
 mod account;
+mod copies;
 mod detail;
 mod environment;
 mod form;
@@ -100,6 +101,8 @@ pub struct Skills {
     /// What the person decided here of the file's published environments.
     environments: Vec<dcc_infra::test_environments::EnvironmentSummary>,
     _environments: Option<Task<()>>,
+    /// Which of them the machines have (`copies.rs`).
+    copies: copies::Copies,
     detections: Vec<SkillContextDetection>,
     loading: bool,
     form: Option<Form>,
@@ -161,6 +164,7 @@ impl Skills {
             _accounts: None,
             environments: Vec::new(),
             _environments: None,
+            copies: Default::default(),
             detections: Vec::new(),
             loading: false,
             form: None,
@@ -222,6 +226,7 @@ impl Skills {
                         skills.testing = read.testing;
                         skills.read_accounts(cx);
                         skills.read_environments(cx);
+                        skills.read_copies(cx);
                     }
                     Err(error) => Toaster::error(error, cx),
                 }

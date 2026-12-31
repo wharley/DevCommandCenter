@@ -62,6 +62,7 @@ pub mod machine_browser_install;
 #[cfg(unix)]
 pub mod machine_browser_host;
 mod machine_download;
+mod machine_ffmpeg;
 pub mod machine_prepare;
 pub mod machine_sign_in;
 pub mod machine_ports;

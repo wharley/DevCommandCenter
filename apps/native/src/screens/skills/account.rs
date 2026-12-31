@@ -15,6 +15,7 @@ use crate::data::desktop_api::DesktopApi;
 use crate::data::project_testing::lines;
 use crate::data::task_place::TaskPlace;
 use crate::data::test_accounts::WrittenAccount;
+use crate::data::test_copies::CopyKind;
 use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
 use crate::ui::text_input::{TextInput, TextInputEvent};
@@ -52,7 +53,8 @@ fn kept_key() -> &'static str {
 }
 
 impl Skills {
-    /// Accounts are kept where the person is: a machine's task has none yet.
+    /// Accounts are written where the person is: a machine's task uses the
+    /// copy that was sent to it (`copies.rs`).
     pub(super) fn keeps_accounts(&self) -> bool {
         self.can_write()
             && self
@@ -65,6 +67,13 @@ impl Skills {
         self.accounts
             .iter()
             .find(|account| account.kept && account.name == name)
+    }
+
+    /// The account as this Mac keeps it, whichever computer the task is on.
+    pub(super) fn kept_account(&self, name: &str) -> Option<&AccountSummary> {
+        let sent = &self.copies.read.accounts;
+        self.account(name)
+            .or_else(|| sent.iter().find(|one| one.kept && one.name == name))
     }
 
     /// Asks this computer what it keeps of the accounts in the file.
@@ -90,7 +99,9 @@ impl Skills {
     }
 
     pub(super) fn account_line(&self, name: &str, cx: &gpui::App) -> SharedString {
-        cx.t(match self.account(name) {
+        let signs_in = self.keeps_accounts()
+            || self.copy_here(CopyKind::Account, name) != crate::data::test_copies::Copy::None;
+        cx.t(match self.kept_account(name).filter(|_| signs_in) {
             Some(account) if account.has_totp => "skills.testing.accountAloneTotp",
             Some(_) => "skills.testing.accountAlone",
             None => "skills.testing.accountLine",
@@ -353,10 +364,12 @@ impl Skills {
 
     pub(super) fn account_detail(&self, name: &str, cx: &mut Context<Self>) -> AnyElement {
         let keeps = self.keeps_accounts();
-        let kept = self.account(name).cloned();
+        let kept = self.kept_account(name).cloned();
+        let signs_in = keeps
+            || self.copy_here(CopyKind::Account, name) != crate::data::test_copies::Copy::None;
         let mut parts = vec![title(
             name.to_string().into(),
-            cx.t(if kept.is_some() {
+            cx.t(if kept.is_some() && signs_in {
                 "skills.testing.accountKeptText"
             } else {
                 "skills.testing.accountText"
@@ -383,6 +396,7 @@ impl Skills {
                     sites.push(cx.t("skills.testing.sitesDeploys").to_string());
                 }
                 parts.push(labelled(cx.t("skills.testing.sites"), sites.join(", "), cx));
+                parts.extend(self.copy_rows(CopyKind::Account, name, cx));
                 parts.push(hint(cx.t(kept_key()), cx));
             }
             None if keeps => parts.push(hint(cx.t("skills.testing.accountHint"), cx)),
@@ -391,7 +405,7 @@ impl Skills {
         parts.push(path(TESTING_FILE.into(), cx));
         let (edit, gone, now) = (name.to_string(), name.to_string(), name.to_string());
         let blocked = self.blocked();
-        let first = if kept.is_some() {
+        let first = if kept.is_some() && signs_in {
             Some(
                 Button::new("testing-sign-in")
                     .size(ButtonSize::Sm)
@@ -414,7 +428,7 @@ impl Skills {
                     .child(cx.t("skills.testing.keepAccount"))
             })
         };
-        let actions = if kept.is_some() {
+        let actions = if kept.is_some() && keeps {
             self.actions(
                 ["testing-edit", "testing-delete"],
                 move |skills, window, cx| skills.open_testing(Kind::Account, &edit, window, cx),
@@ -447,7 +461,7 @@ impl Skills {
     /// else its first address. Said outright, for a task that was testing
     /// somewhere else.
     fn sign_in_place(&self, name: &str) -> String {
-        let sites = self.account(name).map_or(&[][..], |account| &account.sites);
+        let sites = self.kept_account(name).map_or(&[][..], |account| &account.sites);
         let environment = self
             .testing
             .testing

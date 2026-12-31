@@ -16,6 +16,7 @@ mod launch;
 mod page;
 mod person;
 mod pipe;
+mod recording;
 mod reports;
 pub mod stream;
 mod tabs;
@@ -36,7 +37,8 @@ use tokio::sync::{broadcast, mpsc};
 use crate::browser_lend::borrowed::{borrowed, dropped, Holder};
 use crate::host::browser::HostBrowser;
 use crate::http_api::{
-    native_browser_bridge, native_browser_opens, BridgeOp, BridgeReply, DesktopBrowser,
+    native_browser_bridge, native_browser_opens, BridgeOp, BridgeOpKind, BridgeReply,
+    DesktopBrowser,
 };
 use crate::machine_browser::{self, BrowserStep};
 use tabs::{Scope, Tab, Tabs};
@@ -97,6 +99,8 @@ struct Host {
     /// Another computer's Browser panels watching a tab.
     views: views::Views,
     downloads: files::Downloads,
+    /// The tests being recorded, by their tab.
+    recorders: HashMap<Scope, recording::Recorder>,
 }
 
 impl Host {
@@ -111,6 +115,7 @@ impl Host {
             popups: HashMap::new(),
             views: views::Views::default(),
             downloads: files::Downloads::default(),
+            recorders: HashMap::new(),
         }
     }
 
@@ -186,6 +191,13 @@ impl Host {
             }
             Holder::None => {}
         }
+        match op.kind {
+            BridgeOpKind::Record { test, step } => {
+                return self.record(op.op_id, op.token, test, step);
+            }
+            BridgeOpKind::SigningIn { ref name } => self.signing_in(op.token, name.clone()),
+            _ => {}
+        }
         let cdp = self.running.as_ref().map(|running| running.cdp.clone());
         let (Some(tab), Some(cdp)) = (self.tabs.by_token(op.token), cdp) else {
             native_browser_bridge().reply(
@@ -202,7 +214,7 @@ impl Host {
         let session = tab.session.clone();
         let desktop = self.desktop.clone();
         tokio::spawn(async move {
-            let reads = matches!(op.kind, crate::http_api::BridgeOpKind::Eval { .. });
+            let reads = matches!(op.kind, BridgeOpKind::Eval { .. });
             if let Some(answer) = page::run(&cdp, &session, op.kind).await {
                 // The agent reads the page with its title as it is now: the
                 // browser does not say when a page names itself.
@@ -430,6 +442,7 @@ impl Host {
             return;
         };
         borrowed().closed_here(scope);
+        self.stop_recording(scope);
         self.views.closed(scope);
         self.urls.remove(&tab.session);
         self.popups.retain(|_, opener| opener != scope);
@@ -450,6 +463,7 @@ impl Host {
         self.urls.clear();
         self.popups.clear();
         for scope in self.views.scopes() {
+            self.stop_recording(&scope);
             self.views.closed(&scope);
         }
         borrowed().all_closed_here();
@@ -594,6 +608,7 @@ impl Host {
                 self.popups.remove(target);
                 if let Some(scope) = self.tabs.scope_of_target(target) {
                     // The page is gone: its Browser closes, a new open makes another.
+                    self.stop_recording(&scope);
                     self.views.closed(&scope);
                     borrowed().closed_here(&scope);
                     if let Some(tab) = self.tabs.remove(&scope, Instant::now()) {
@@ -624,7 +639,7 @@ async fn next_event(running: &mut Option<Running>) -> Option<pipe::Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::http_api::{BridgeOpKind, PageReport};
+    use crate::http_api::PageReport;
     use tokio::io::AsyncWriteExt;
 
     /// A click names the title; Enter on the focused button clicks it again

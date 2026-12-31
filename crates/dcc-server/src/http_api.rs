@@ -85,6 +85,8 @@ mod conversation_rewind;
 mod side_questions;
 mod test_accounts;
 mod test_environments;
+mod test_files;
+mod test_secrets_carry;
 mod test_proof;
 mod test_runs;
 mod decision_provider;
@@ -1518,6 +1520,8 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .merge(machine_sign_in::routes())
         .merge(code_accounts::routes())
         .merge(code_accounts_carry::routes())
+        .merge(test_secrets_carry::routes())
+        .merge(test_files::routes())
         .merge(machine_clone::routes())
         .merge(machine_ssh::routes())
         .merge(device_lend::routes())

@@ -43,6 +43,8 @@ pub enum ViewEvent {
     Failed { url: String },
     /// A file field asked for files (`DOM.setFileInputFiles` on `id`).
     FileChooser { id: i64, multiple: bool },
+    /// DCC signs this test account in on the page; none: no longer.
+    SigningIn { name: Option<String> },
     /// A download finished on the machine (`size`) or is still coming.
     Download {
         id: String,
@@ -259,6 +261,9 @@ fn event(name: &str, data: &Value) -> Option<ViewEvent> {
             id: data["id"].as_i64()?,
             multiple: data["multiple"].as_bool().unwrap_or(false),
         },
+        "signingIn" => ViewEvent::SigningIn {
+            name: text(data, "name"),
+        },
         "download" => ViewEvent::Download {
             id: text(data, "id")?,
             name: text(data, "name")?,
@@ -352,6 +357,14 @@ mod tests {
                 &json!({ "id": "g", "name": "a.csv", "size": null })
             ),
             Some(ViewEvent::Download { size: None, .. })
+        ));
+        assert!(matches!(
+            event("signingIn", &json!({ "name": "Lojista" })),
+            Some(ViewEvent::SigningIn { name: Some(name) }) if name == "Lojista"
+        ));
+        assert!(matches!(
+            event("signingIn", &json!({ "name": null })),
+            Some(ViewEvent::SigningIn { name: None })
         ));
         assert!(matches!(
             event(

@@ -37,6 +37,11 @@ pub(crate) fn size_of(path: &str, cx: &mut App) -> Option<(f32, f32)> {
     size
 }
 
+/// The file came after it was looked for.
+pub(super) fn forget_size(path: &str, cx: &mut App) {
+    cx.default_global::<Sizes>().0.remove(path);
+}
+
 /// The size that fits `width`×`height` in `max_width`×`max_height`, never
 /// enlarged.
 pub(crate) fn fit(size: (f32, f32), max_width: f32, max_height: f32) -> (f32, f32) {

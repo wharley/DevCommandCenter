@@ -14,6 +14,7 @@ use gpui::{
 
 use super::ConversationView;
 use super::system_rows::centered;
+use super::test_files::Bringing;
 use super::test_proof::{Kept, kept, proof_parts, thirds, tile};
 use crate::data::desktop_api::{ApiError, DesktopApi};
 use crate::data::test_runs::TestAnswer;
@@ -128,6 +129,15 @@ fn origin(run: &TestRun, cx: &gpui::App) -> SharedString {
         commit
     } else {
         format!("{} · {commit}", run.environment).into()
+    }
+}
+
+/// With the machine that tests, said first.
+fn on_machine(view: &ConversationView, text: SharedString) -> SharedString {
+    match view.test_machine() {
+        Some((_, name)) if text.is_empty() => name.into(),
+        Some((_, name)) => format!("{name} · {text}").into(),
+        None => text,
     }
 }
 
@@ -663,7 +673,7 @@ fn ended(
     parts.push(header(
         sign(status, 17.0, cx).into_any_element(),
         cx.t(title),
-        deploy_problem(run, cx).unwrap_or_else(|| origin(run, cx)),
+        deploy_problem(run, cx).unwrap_or_else(|| on_machine(view, origin(run, cx))),
         None,
         cx,
     ));
@@ -674,6 +684,23 @@ fn ended(
     if !kept.is_empty() {
         let shown = if all { kept.len() } else { FIRST_SHOTS };
         parts.push(pictures(&kept[..shown.min(kept.len())], cx));
+    }
+    let machine = view.test_machine().map(|(_, name)| name);
+    let coming = match view.bring_test(run, &kept, cx) {
+        Some(Bringing::Now) => Some("testRun.bringing"),
+        Some(Bringing::Away) => Some("testRun.filesAway"),
+        _ => None,
+    };
+    if let (Some(key), Some(machine)) = (coming, &machine) {
+        let text = cx.t_with(key, &Args::default().with("machine", machine.clone()));
+        parts.push(
+            div()
+                .debug_selector(|| "test-run-files".into())
+                .px(px(15.0))
+                .pb(px(11.0))
+                .child(quiet(text, cx))
+                .into_any_element(),
+        );
     }
     // Nothing of them was tried when there was no deploy to open.
     if !no_deploy {
@@ -687,10 +714,13 @@ fn ended(
         ));
     }
     if !run.browser.is_empty() && !no_deploy {
-        about.push(cx.t_with(
-            "testRun.browser",
-            &Args::default().with("name", run.browser.clone()),
-        ));
+        let args = Args::default().with("name", run.browser.clone());
+        about.push(match &machine {
+            Some(machine) => {
+                cx.t_with("testRun.browserOn", &args.with("machine", machine.clone()))
+            }
+            None => cx.t_with("testRun.browser", &args),
+        });
     }
     if run.video.state == TestVideoState::Failed {
         about.push(cx.t("testRun.noVideo"));

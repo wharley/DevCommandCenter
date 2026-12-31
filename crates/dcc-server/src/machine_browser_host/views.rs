@@ -33,6 +33,8 @@ pub struct Views {
     last: HashMap<Scope, Value>,
     /// Each watched tab's title as last read (the page sets it at will).
     titles: HashMap<Scope, String>,
+    /// The test account DCC is signing in on each tab, by name.
+    signing: HashMap<Scope, String>,
 }
 
 impl Views {
@@ -46,6 +48,9 @@ impl Views {
         }
         if let Some(title) = self.titles.get(&scope) {
             let _ = events.send(("page".into(), serde_json::json!({ "title": title })));
+        }
+        if let Some(name) = self.signing.get(&scope) {
+            let _ = events.send(("signingIn".into(), serde_json::json!({ "name": name })));
         }
         self.watchers.insert(
             self.next,
@@ -78,6 +83,28 @@ impl Views {
         self.watchers
             .values()
             .any(|watcher| &watcher.scope == scope)
+    }
+
+    /// The tabs watched by anyone but these watchers.
+    pub fn seen_by_others_than(&self, ids: &[u64]) -> Vec<Scope> {
+        let mut scopes: Vec<Scope> = self
+            .watchers
+            .iter()
+            .filter(|(id, _)| !ids.contains(id))
+            .map(|(_, watcher)| watcher.scope.clone())
+            .collect();
+        scopes.sort();
+        scopes.dedup();
+        scopes
+    }
+
+    /// DCC signs an account in on the tab (`Some`), or no longer does.
+    pub fn signing_in(&mut self, scope: &Scope, name: Option<String>) {
+        self.send(scope, "signingIn", serde_json::json!({ "name": name }));
+        match name {
+            Some(name) => self.signing.insert(scope.clone(), name),
+            None => self.signing.remove(scope),
+        };
     }
 
     pub fn scopes(&self) -> Vec<Scope> {
@@ -128,6 +155,7 @@ impl Views {
         self.send(scope, "closed", Value::Object(Default::default()));
         self.last.remove(scope);
         self.titles.remove(scope);
+        self.signing.remove(scope);
     }
 }
 
@@ -169,6 +197,24 @@ mod tests {
         assert_eq!(views.detach(first.id), None);
         assert_eq!(views.detach(second.id), Some(scope("w")));
         assert!(views.scopes().is_empty());
+    }
+
+    #[test]
+    fn a_recorder_is_nobody_seeing_the_page() {
+        let mut views = Views::default();
+        let recorder = views.attach(scope("w")).id;
+        assert!(views.watched(&scope("w")), "its picture is drawn");
+        assert!(views.seen_by_others_than(&[recorder]).is_empty());
+        views.signing_in(&scope("w"), Some("Lojista".into()));
+        // Who comes in the middle sees the strip too.
+        let mut panel = views.attach(scope("w"));
+        assert_eq!(views.seen_by_others_than(&[recorder]), [scope("w")]);
+        assert_eq!(
+            panel.events.try_recv().unwrap(),
+            ("signingIn".into(), json!({ "name": "Lojista" }))
+        );
+        views.signing_in(&scope("w"), None);
+        assert_eq!(panel.events.try_recv().unwrap().1, json!({ "name": null }));
     }
 
     #[test]

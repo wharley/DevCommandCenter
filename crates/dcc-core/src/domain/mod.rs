@@ -96,6 +96,7 @@ pub mod team_room_steps;
 pub mod thread;
 pub mod test_proof;
 pub mod test_run;
+pub mod test_video;
 pub mod timeline;
 pub mod turn_instructions;
 pub mod turn_review;

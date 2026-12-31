@@ -118,6 +118,17 @@ pub async fn watch(cdp: &PipeCdp, session: &str, width: u32, height: u32) {
         .await;
 }
 
+/// The page's picture at the page's own size, for whoever only keeps it.
+pub async fn watch_small(cdp: &PipeCdp, session: &str, width: u32) {
+    let _ = cdp
+        .call(
+            "Page.startScreencast",
+            json!({ "format": "jpeg", "quality": QUALITY, "maxWidth": width, "maxHeight": width * 2 }),
+            Some(session),
+        )
+        .await;
+}
+
 pub async fn unwatch(cdp: &PipeCdp, session: &str) {
     let _ = cdp
         .call("Page.stopScreencast", json!({}), Some(session))

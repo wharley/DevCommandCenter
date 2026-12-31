@@ -23,6 +23,9 @@ pub struct KeptEnvironment {
     /// `Name: value`; empty: none.
     header: Zeroizing<String>,
     unasked: bool,
+    /// As a test account's (`test_accounts::TestAccount`).
+    pub revision: String,
+    pub machines: Vec<String>,
 }
 
 impl std::fmt::Debug for KeptEnvironment {
@@ -90,7 +93,7 @@ pub fn address_key(environment: &TestEnvironment) -> String {
     }
 }
 
-async fn read(
+pub async fn read(
     store: &dyn CredentialStore,
     project_id: &str,
     name: &str,
@@ -171,26 +174,27 @@ pub async fn save(
     } else if edit.forget_header {
         Zeroizing::default()
     } else {
-        before.header
+        before.header.clone()
     };
-    let next = KeptEnvironment {
+    let mut next = KeptEnvironment {
         address: key,
         header,
         unasked: edit.unasked,
+        ..before.clone()
     };
+    if next != before {
+        next.revision = uuid::Uuid::new_v4().to_string();
+    }
     let (old, new) = (
         named_reference(KIND, project_id, from),
         named_reference(KIND, project_id, &environment.name),
     );
+    if old != new {
+        next.machines.clear();
+    }
     let worth = !next.address.is_empty() && (next.unasked || !next.header.is_empty());
     if worth {
-        let bytes = serde_json::to_vec(&next)
-            .map_err(|_| "the environment could not be kept".to_string())?;
-        let secret = SecretValue::new(bytes).map_err(|error| error.to_string())?;
-        store
-            .store_secret(&new, secret)
-            .await
-            .map_err(|error| error.to_string())?;
+        put(store, project_id, &environment.name, &next).await?;
     }
     for gone in [(!worth).then_some(&new), (old != new).then_some(&old)] {
         if let Some(gone) = gone {
@@ -201,6 +205,39 @@ pub async fn save(
         }
     }
     Ok(())
+}
+
+pub async fn put(
+    store: &dyn CredentialStore,
+    project_id: &str,
+    name: &str,
+    kept: &KeptEnvironment,
+) -> Result<(), String> {
+    let bytes = Zeroizing::new(
+        serde_json::to_vec(kept).map_err(|_| "the environment could not be kept".to_string())?,
+    );
+    let secret = SecretValue::new(bytes.to_vec()).map_err(|error| error.to_string())?;
+    store
+        .store_secret(&named_reference(KIND, project_id, name), secret)
+        .await
+        .map_err(|error| error.to_string())
+        .map(|_| ())
+}
+
+/// What another computer sent, checked. It holds, there too, only for the
+/// address it was given for.
+pub async fn receive(
+    store: &dyn CredentialStore,
+    project_id: &str,
+    name: &str,
+    mut sent: KeptEnvironment,
+) -> Result<(), String> {
+    let whole = sent.header.is_empty() || sent.header().is_some();
+    if sent.address.is_empty() || !whole {
+        return Err("nothing of this environment to keep".into());
+    }
+    sent.machines.clear();
+    put(store, project_id, name, &sent).await
 }
 
 pub async fn delete(store: &dyn CredentialStore, project_id: &str, name: &str) -> Result<(), String> {

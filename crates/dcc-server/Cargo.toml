@@ -35,6 +35,7 @@ sha2 = "0.10"
 hex = "0.4"
 async-trait = "0.1"
 base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 rand = "0.8"
 subtle = "2.5"
 zeroize = "1"

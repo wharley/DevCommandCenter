@@ -69,6 +69,13 @@ impl Tabs {
             .find(|tab| tab.token == Some(token))
     }
 
+    pub fn scope_of_token(&self, token: u64) -> Option<Scope> {
+        self.by_scope
+            .iter()
+            .find(|(_, tab)| tab.token == Some(token))
+            .map(|(scope, _)| scope.clone())
+    }
+
     pub fn scope_of_session(&self, session: &str) -> Option<Scope> {
         self.by_scope
             .iter()

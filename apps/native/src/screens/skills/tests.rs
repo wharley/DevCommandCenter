@@ -549,3 +549,65 @@ fn the_page_follows_the_open_task_and_a_draft_holds_it(cx: &mut TestAppContext) 
     click(cx, "skills-edit");
     assert!(skills.read_with(cx, |skills, _| skills.form.is_none()));
 }
+
+/// A test account goes to a machine only after the person sees what goes.
+#[gpui::test]
+fn an_account_is_sent_to_a_machine_only_after_the_ok(cx: &mut TestAppContext) {
+    use crate::data::test_copies::{Copy, CopyKind};
+    let dir = checkout();
+    let root = dir.path().to_string_lossy().into_owned();
+    let folder = dir.path().join(".devcommandcenter");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("testing.md"), "## Account: Lojista\n").unwrap();
+    let (skills, cx) = open(Some(root.clone()), cx);
+    click(cx, "skills-section-4");
+    let copies = |state: &str| {
+        let body = format!(
+            r#"{{"accounts":[],"machines":[{{"id":"m-1","name":"VPS","online":true,"old":false,"accounts":{{"Lojista":"{state}"}},"environments":{{}}}}]}}"#
+        );
+        ("/api/v1/testing/machines", 200, body)
+    };
+    const SEND: &str = "/api/v1/machines/m-1/test-secrets";
+    let ok = || (SEND, 200, r#"{"ok":true}"#.to_string());
+    let (port, server) =
+        fake_desktop_routes(vec![ok(), copies("sent"), ok(), copies("none")]);
+    skills.update(cx, |skills, cx| {
+        skills.set_api(DesktopApi::new(port, "k"));
+        skills.accounts = vec![dcc_infra::test_accounts::AccountSummary {
+            name: "Lojista".into(),
+            kept: true,
+            login: "ana@loja.test".into(),
+            has_totp: true,
+            sites: vec!["http://localhost:3000".into()],
+        }];
+        skills.show_copies(serde_json::from_str(&copies("none").2).unwrap(), None);
+        cx.notify();
+    });
+    let press = |cx: &mut VisualTestContext, id: &'static str| {
+        cx.run_until_parked();
+        click(cx, id);
+        cx.run_until_parked();
+    };
+    let state = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        skills.read_with(cx, |skills, _| {
+            skills.copies.read.machines[0].of(CopyKind::Account, "Lojista")
+        })
+    };
+    press(cx, "testing-send-m-1");
+    assert!(cx.debug_bounds("testing-send-dialog").is_some());
+    press(cx, "testing-send-cancel");
+    assert!(cx.debug_bounds("testing-send-dialog").is_none());
+    assert_eq!(state(cx), Copy::None, "nothing went");
+    press(cx, "testing-send-m-1");
+    press(cx, "testing-send-confirm");
+    assert_eq!(state(cx), Copy::Sent);
+    press(cx, "testing-remove-m-1");
+    assert_eq!(state(cx), Copy::None);
+
+    let sent = server.join().unwrap();
+    let body = |at: usize| serde_json::from_str::<serde_json::Value>(&sent[at].1).unwrap();
+    assert_eq!((body(0)["act"].clone(), body(2)["act"].clone()), ("send".into(), "remove".into()));
+    assert_eq!(body(0)["name"], "Lojista");
+    assert!(body(0)["workspaceId"].is_string());
+}

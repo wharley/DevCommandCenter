@@ -23,18 +23,12 @@ impl Host {
                 reply,
             } => {
                 let view = self.view(scope, url, fallback, size).await;
-                crate::browser_lend::place::set_watched(self.views.scopes());
+                self.say_watched();
                 let _ = reply.send(view);
             }
             Command::Unview { id } => {
-                let left = self.views.detach(id);
-                crate::browser_lend::place::set_watched(self.views.scopes());
-                let Some(scope) = left else {
-                    return;
-                };
-                if let Some((cdp, session)) = self.page_of(&scope) {
-                    tokio::spawn(async move { person::unwatch(&cdp, &session).await });
-                }
+                self.leave(id);
+                self.say_watched();
             }
             Command::Act { scope, acts, reply } => {
                 let Some((cdp, session)) = self.page_of(&scope) else {
@@ -107,6 +101,22 @@ impl Host {
                 let _ = reply.send(self.downloads.file(&self.home, &id));
             }
         }
+    }
+
+    /// A watcher left; with no other, the tab stops drawing its picture.
+    pub(super) fn leave(&mut self, id: u64) {
+        let Some(scope) = self.views.detach(id) else {
+            return;
+        };
+        if let Some((cdp, session)) = self.page_of(&scope) {
+            tokio::spawn(async move { person::unwatch(&cdp, &session).await });
+        }
+    }
+
+    /// Which pages a person is seeing: a test being recorded is not one.
+    fn say_watched(&self) {
+        let recorders: Vec<u64> = self.recorders.values().map(|one| one.view).collect();
+        crate::browser_lend::place::set_watched(self.views.seen_by_others_than(&recorders));
     }
 
     /// The panel's start: the tab (opened, sized to the panel), watched.

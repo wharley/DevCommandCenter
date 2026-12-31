@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::desktop_api::{ApiError, DesktopApi};
+use super::test_copies::left;
 
 /// What the form has; an empty header keeps the one there.
 #[derive(Clone, Default)]
@@ -46,7 +47,7 @@ impl DesktopApi {
         previous: &str,
         environment: &TestEnvironment,
         kept: &WrittenEnvironment,
-    ) -> Result<(), ApiError> {
+    ) -> Result<Vec<String>, ApiError> {
         self.post(
             "/api/v1/testing/environments/save",
             &json!({
@@ -61,7 +62,7 @@ impl DesktopApi {
                 },
             }),
         )
-        .map(|_| ())
+        .map(|answer| left(&answer))
     }
 
     pub fn delete_test_environment(
@@ -69,11 +70,11 @@ impl DesktopApi {
         root: &str,
         task: &str,
         name: &str,
-    ) -> Result<(), ApiError> {
+    ) -> Result<Vec<String>, ApiError> {
         self.post(
             "/api/v1/testing/environments/delete",
             &json!({ "checkoutRoot": root, "workspaceId": task, "name": name }),
         )
-        .map(|_| ())
+        .map(|answer| left(&answer))
     }
 }

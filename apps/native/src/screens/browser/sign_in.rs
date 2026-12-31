@@ -4,6 +4,7 @@
 use gpui::{AnyElement, Context, FontWeight, div, prelude::*, px};
 
 use super::surface::BrowserSurface;
+use crate::data::task_place::TaskPlace;
 use crate::i18n::{Args, Translate};
 use crate::ui::{Button, ButtonSize, ButtonVariant, spinner};
 
@@ -43,9 +44,16 @@ impl BrowserSurface {
     fn take_over(&mut self, cx: &mut Context<Self>) {
         self.signing_in = None;
         cx.notify();
-        let (Some(api), Some(session)) =
-            (self.bridge_api.clone(), self.request.session_id.clone())
-        else {
+        let Some(session) = self.request.session_id.clone() else {
+            return;
+        };
+        // The page's own computer signs in on it.
+        let api = if self.machine.is_some() {
+            TaskPlace::api_of_session(&session).ok()
+        } else {
+            self.bridge_api.clone()
+        };
+        let Some(api) = api else {
             return;
         };
         cx.background_executor()

@@ -1825,6 +1825,7 @@ dependencies = [
  "futures",
  "futures-util",
  "hex",
+ "image",
  "libc",
  "png 0.17.16",
  "portable-pty",

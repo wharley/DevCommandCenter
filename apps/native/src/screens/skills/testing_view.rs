@@ -13,6 +13,7 @@ use super::list::Row;
 use super::testing::{DRAFT, Kind, NEVER, account_key, environment_key, flow_key};
 use crate::data::project_rules::joined;
 use crate::data::project_testing::address_label;
+use crate::data::test_copies::CopyKind;
 use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
 use crate::ui::{Button, ButtonSize, ButtonVariant, Icon};
@@ -440,6 +441,12 @@ impl Skills {
         }
         if let Some(unasked) = self.unasked_line(&environment.name, cx) {
             parts.push(told(cx.t("skills.testing.unasked"), unasked, cx));
+        }
+        let decided = self
+            .environment_summary(&environment.name)
+            .is_some_and(|kept| !kept.header.is_empty() || kept.unasked);
+        if decided && !environment.production {
+            parts.extend(self.copy_rows(CopyKind::Environment, &environment.name, cx));
         }
         parts.push(path(TESTING_FILE.into(), cx));
         let (name, gone) = (environment.name.clone(), environment.name);

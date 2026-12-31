@@ -10,6 +10,7 @@ use gpui::{AppContext, WindowAppearance, px, size};
 
 use super::testing::Kind;
 use super::{Section, Skills};
+use crate::data::test_copies::{CopyKind, TestCopies};
 use crate::data::skill_places::{SkillPlaces, SkillProject, SkillTask};
 use crate::theme::{Theme, ThemePreference};
 
@@ -101,6 +102,28 @@ fn write_testing(root: &str, file: &str) {
     std::fs::write(folder.join(file), text).unwrap();
 }
 
+/// A machine in each state, one with a long name.
+fn copies(name: &str) -> TestCopies {
+    let machine = |id: &str, machine: &str, online: bool, old: bool, copy: &str| {
+        let kept = serde_json::json!({ name: copy });
+        serde_json::json!({
+            "id": id, "name": machine, "online": online, "old": old,
+            "accounts": kept, "environments": kept,
+        })
+    };
+    serde_json::from_value(serde_json::json!({
+        "accounts": [],
+        "machines": [
+            machine("m-1", "VPS Hostinger", true, false, "none"),
+            machine("m-2", "Servidor de homologação da equipe de integrações", true, false, "changed"),
+            machine("m-3", "Reserva", true, false, "sent"),
+            machine("m-4", "Mac mini do escritório", false, false, "sent"),
+            machine("m-5", "Servidor antigo", true, true, "none"),
+        ],
+    }))
+    .unwrap()
+}
+
 #[test]
 #[ignore = "renders with the GPU"]
 fn skills_picture() {
@@ -136,6 +159,10 @@ fn skills_picture() {
             (1130.0, "testing-draft"),
             (1130.0, "testing-account"),
             (1130.0, "testing-account-form"),
+            (1130.0, "testing-copies"),
+            (770.0, "testing-copies"),
+            (1130.0, "testing-copies-send"),
+            (770.0, "testing-deploy-send"),
             (770.0, "testing-account-form"),
             (770.0, "testing-flow-form"),
             (1130.0, "testing-site-form"),
@@ -169,7 +196,7 @@ fn skills_picture() {
                 _ => {}
             }
             let window = cx
-                .open_window(size(px(width), px(if matches!(what, "testing-account-form" | "testing-deploy-form") { 940.0 } else { 700.0 })), |window, cx| {
+                .open_window(size(px(width), px(if matches!(what, "testing-account-form" | "testing-deploy-form" | "testing-copies" | "testing-deploy-send") { 940.0 } else { 700.0 })), |window, cx| {
                     let skills = cx.new(|cx| Skills::new(window, cx));
                     skills.update(cx, |skills, cx| {
                         skills.set_places(places, cx);
@@ -188,7 +215,7 @@ fn skills_picture() {
             cx.run_until_parked();
             cx.update(|cx| {
                 window.update(cx, |skills, window, cx| match what {
-                    "testing-account" | "testing-account-form" => {
+                    "testing-account" | "testing-account-form" | "testing-copies" | "testing-copies-send" => {
                         skills.accounts = vec![dcc_infra::test_accounts::AccountSummary {
                             name: "Lojista de teste".into(),
                             kept: true,
@@ -199,7 +226,12 @@ fn skills_picture() {
                                 "https://homologacao.checkout-integracao-trevofy-v2.loja-exemplo.com".into(),
                             ],
                         }];
-                        if what == "testing-account" {
+                        if what.starts_with("testing-copies") {
+                            let asking = (what == "testing-copies-send")
+                                .then_some((CopyKind::Account, "Lojista de teste"));
+                            skills.show_copies(copies("Lojista de teste"), asking);
+                        }
+                        if what != "testing-account-form" {
                             skills.picked =
                                 Some(super::testing::account_key("Lojista de teste"));
                             cx.notify();
@@ -207,7 +239,7 @@ fn skills_picture() {
                             skills.open_testing(Kind::Account, "Lojista de teste", window, cx)
                         }
                     }
-                    "testing-deploy" | "testing-deploy-form" => {
+                    "testing-deploy" | "testing-deploy-form" | "testing-deploy-send" => {
                         const NAME: &str = "Preview do repositório";
                         skills.environments =
                             vec![dcc_infra::test_environments::EnvironmentSummary {
@@ -215,7 +247,11 @@ fn skills_picture() {
                                 header: "x-vercel-protection-bypass".into(),
                                 unasked: true,
                             }];
-                        if what == "testing-deploy" {
+                        if what == "testing-deploy-send" {
+                            let asking = Some((CopyKind::Environment, NAME));
+                            skills.show_copies(copies(NAME), asking);
+                        }
+                        if what != "testing-deploy-form" {
                             skills.picked = Some(super::testing::environment_key(NAME));
                             cx.notify();
                         } else {

@@ -1,16 +1,16 @@
 //! The video of a test: DCC's Browser in the app records its own page (its
 //! frames, not the screen, so no permission is asked) from when the test's
 //! page opens to its report. It stops while DCC signs an account in and
-//! while the person acts on the page. A page a machine opens is not
-//! recorded: the video stays where the pictures are.
+//! while the person acts on the page. A machine's browser records too
+//! (`machine_browser_host::recording`): the video stays where the pictures are.
 
 use super::page_ops::acting_page;
 use super::*;
 
 /// What a Browser that records nothing answers.
 pub const NOT_HERE: &str = "this Browser does not record";
-/// Writing what is left of a long test.
-const FINISH_WAIT: Duration = Duration::from_secs(20);
+/// Writing what is left of a long test; a machine makes all of it then.
+const FINISH_WAIT: Duration = Duration::from_secs(90);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

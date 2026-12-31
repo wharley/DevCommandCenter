@@ -165,11 +165,10 @@ pub async fn run(
             .map(|_| "true".to_string())
             .map_err(|_| "this Browser cannot change its width".to_string()),
         ),
-        // Its strip is drawn where the person watches, not on the page.
+        // Told to whoever watches (`Host::signing_in`), not on the page.
         BridgeOpKind::SigningIn { .. } => Some(Ok("true".to_string())),
-        BridgeOpKind::Record { .. } => {
-            Some(Err(crate::browser_commands::recording::NOT_HERE.to_string()))
-        }
+        // The host's own (`Host::record`).
+        BridgeOpKind::Record { .. } => None,
         BridgeOpKind::Cookies { cookies } => Some(
             call("Network.setCookies", json!({ "cookies": cookies.iter().map(cookie).collect::<Vec<_>>() }))
                 .await

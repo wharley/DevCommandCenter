@@ -10,92 +10,21 @@ mod encode;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
+pub use dcc_core::domain::test_video::Frame;
+use dcc_core::domain::test_video::{Cut, LAST_SHOWS};
+
 /// The widest video; a phone's page keeps its own width.
 pub const MAX_WIDTH: u32 = 1280;
-/// The longest wait between two frames of the video, in seconds.
-const MAX_GAP: f64 = 1.2;
-/// How long the last frame stays.
-const LAST_SHOWS: f64 = 1.5;
-/// Past this the video only gets its last frame: GitHub takes 10 MB.
-const MAX_SECONDS: f64 = 240.0;
-/// Every how many pixels two frames are compared.
-const SAMPLE: usize = 4;
-/// Sampled pixels that may differ in "the same" frame: a caret blinks.
-const SAME: usize = 6;
 
-/// The page as it is now, RGBA.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Frame {
-    pub width: usize,
-    pub height: usize,
-    pub stride: usize,
-    pub pixels: Vec<u8>,
-}
-
-impl Frame {
-    /// Whether the numbers hold together.
-    fn is_whole(&self) -> bool {
-        self.width > 0
-            && self.height > 0
-            && self.stride >= self.width * 4
-            && self.pixels.len() >= self.stride * self.height
-    }
-
-    fn same_as(&self, other: &Self) -> bool {
-        if (self.width, self.height) != (other.width, other.height) {
-            return false;
-        }
-        let mut changed = 0;
-        for y in (0..self.height).step_by(SAMPLE) {
-            for x in (0..self.width).step_by(SAMPLE) {
-                let (one, two) = (y * self.stride + x * 4, y * other.stride + x * 4);
-                if self.pixels[one..one + 3] != other.pixels[two..two + 3] {
-                    changed += 1;
-                    if changed > SAME {
-                        return false;
-                    }
-                }
-            }
-        }
-        true
-    }
-
-    fn save_png(&self, path: &Path) -> Option<()> {
-        let rows: Vec<u8> = (0..self.height)
-            .flat_map(|y| &self.pixels[y * self.stride..y * self.stride + self.width * 4])
-            .copied()
-            .collect();
-        image::RgbaImage::from_raw(self.width as u32, self.height as u32, rows)?
-            .save(path)
-            .ok()
-    }
-}
-
-/// Where each frame goes in the video.
-#[derive(Debug, Default)]
-struct Cut {
-    /// The last frame written: when it came and where it is.
-    last: Option<(f64, f64)>,
-}
-
-impl Cut {
-    /// A frame that shows something new came `now`; none past the end.
-    fn place(&mut self, now: f64) -> Option<f64> {
-        let at = match self.last {
-            None => 0.0,
-            Some((came, at)) => at + (now - came).clamp(0.02, MAX_GAP),
-        };
-        if at > MAX_SECONDS {
-            return None;
-        }
-        self.last = Some((now, at));
-        Some(at)
-    }
-
-    /// Where the video ends.
-    fn end(&self) -> f64 {
-        self.last.map_or(0.0, |(_, at)| at + LAST_SHOWS)
-    }
+/// RGBA pixels as a picture.
+fn save_png(frame: &Frame, path: &Path) -> Option<()> {
+    let rows: Vec<u8> = (0..frame.height)
+        .flat_map(|y| &frame.pixels[y * frame.stride..y * frame.stride + frame.width * 4])
+        .copied()
+        .collect();
+    image::RgbaImage::from_raw(frame.width as u32, frame.height as u32, rows)?
+        .save(path)
+        .ok()
 }
 
 enum Message {
@@ -215,7 +144,7 @@ fn keep(
     }
     file.finish(end)?;
     // Without a poster the card shows the play mark alone.
-    let _ = last.save_png(&folder.join("video.png"));
+    let _ = save_png(last, &folder.join("video.png"));
     std::fs::rename(part, folder.join("video.mp4")).map_err(|error| error.to_string())?;
     Ok(end.round().max(1.0) as u32)
 }
@@ -262,28 +191,6 @@ mod tests {
             stride: width * 4,
             pixels,
         }
-    }
-
-    #[test]
-    fn a_blinking_caret_is_not_news_and_a_new_line_is() {
-        let still = page(250, 0);
-        assert!(still.same_as(&page(250, 4)), "a caret");
-        assert!(!still.same_as(&page(250, 20)), "a word");
-        assert!(!still.same_as(&page(10, 0)));
-    }
-
-    #[test]
-    fn waits_are_cut_and_the_end_stays_for_a_moment() {
-        let mut cut = Cut::default();
-        assert_eq!(cut.place(3.0), Some(0.0));
-        assert_eq!(cut.place(3.5), Some(0.5));
-        assert_eq!(cut.place(63.5), Some(0.5 + MAX_GAP));
-        assert_eq!(cut.end(), 0.5 + MAX_GAP + LAST_SHOWS);
-        let mut long = Cut {
-            last: Some((0.0, MAX_SECONDS)),
-        };
-        assert_eq!(long.place(1.0), None);
-        assert_eq!(long.end(), MAX_SECONDS + LAST_SHOWS);
     }
 
     #[test]

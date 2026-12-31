@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::desktop_api::{ApiError, DesktopApi};
+use super::test_copies::left;
 
 /// What the form has; an empty secret keeps the one there.
 #[derive(Clone, Default)]
@@ -46,7 +47,7 @@ impl DesktopApi {
         root: &str,
         task: &str,
         account: &WrittenAccount,
-    ) -> Result<(), ApiError> {
+    ) -> Result<Vec<String>, ApiError> {
         self.post(
             "/api/v1/testing/accounts/save",
             &json!({
@@ -63,15 +64,15 @@ impl DesktopApi {
                 },
             }),
         )
-        .map(|_| ())
+        .map(|answer| left(&answer))
     }
 
-    pub fn delete_test_account(&self, root: &str, task: &str, name: &str) -> Result<(), ApiError> {
+    pub fn delete_test_account(&self, root: &str, task: &str, name: &str) -> Result<Vec<String>, ApiError> {
         self.post(
             "/api/v1/testing/accounts/delete",
             &json!({ "checkoutRoot": root, "workspaceId": task, "name": name }),
         )
-        .map(|_| ())
+        .map(|answer| left(&answer))
     }
 
     /// "Assumir": DCC stops filling and the person signs in.

@@ -1,6 +1,7 @@
 //! Skills › Testes › Conta: the person writes a project's test account on
 //! this computer. What was written never comes back (`AccountSummary`), and
 //! a paired phone does not reach these.
+use super::test_secrets_carry::{remove_from, sent_to, Kind};
 use super::*;
 use axum::Extension;
 use crate::http_auth::PairedDeviceIdentity;
@@ -94,6 +95,12 @@ pub(super) async fn save(
             .map_err(HttpApiError::bad_request)?;
         after.accounts != testing.accounts
     };
+    let renamed = input.previous.trim().to_lowercase() != input.name.trim().to_lowercase();
+    let sent = if renamed && !input.previous.trim().is_empty() {
+        sent_to(&project, Kind::Account, &input.previous).await
+    } else {
+        Vec::new()
+    };
     test_accounts::save(
         store().as_ref(),
         &project,
@@ -110,7 +117,8 @@ pub(super) async fn save(
         };
         project_rules::write_testing(&backend, input.workspace_id.clone(), &input.checkout_root, change).await?;
     }
-    Ok(Json(json!({ "ok": true })))
+    let left = remove_from(&backend, sent, &project, Kind::Account, &input.previous).await;
+    Ok(Json(json!({ "ok": true, "left": left })))
 }
 
 #[derive(Deserialize)]
@@ -120,11 +128,11 @@ pub(super) struct TakeOverInput {
 }
 
 /// "Assumir", on the Browser's strip.
+/// The person may be at a paired computer, over a machine's page; a phone
+/// never gets here (`remote_connector::path_allowed_for`).
 pub(super) async fn take_over(
-    phone: Phone,
     Json(input): Json<TakeOverInput>,
 ) -> Result<Json<Value>, HttpApiError> {
-    only_here(&phone)?;
     let runs = crate::test_runs::test_runs();
     if let Some(live) = runs.in_session(&input.session_id) {
         runs.change(&live.run.id, |live| live.taken_over = true);
@@ -150,10 +158,12 @@ pub(super) async fn delete(
 ) -> Result<Json<Value>, HttpApiError> {
     only_here(&phone)?;
     let project = project_of(&backend, &input.workspace_id).await?;
+    let sent = sent_to(&project, Kind::Account, &input.name).await;
     test_accounts::delete(store().as_ref(), &project, &input.name)
         .await
         .map_err(HttpApiError::bad_request)?;
+    let left = remove_from(&backend, sent, &project, Kind::Account, &input.name).await;
     let change = TestingChange::DeleteAccount { name: input.name };
     project_rules::write_testing(&backend, input.workspace_id, &input.checkout_root, change).await?;
-    Ok(Json(json!({ "ok": true })))
+    Ok(Json(json!({ "ok": true, "left": left })))
 }

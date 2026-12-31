@@ -12,6 +12,7 @@ use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowAppearance};
 use serde_json::{Value, json};
 
 use super::ConversationView;
+use super::test_files::Bringing;
 use crate::data::conversation::Conversation;
 use crate::data::desktop_api::DesktopApi;
 use crate::test_support::fake_desktop_routes;
@@ -364,6 +365,42 @@ fn failed_deploy() -> Value {
     failed
 }
 
+const ID_AWAY: &str = "test-fedcba9876543210fedcba9876543210";
+
+/// A test whose pictures are on the machine that ran it.
+fn on_machine() -> Value {
+    let mut run = ended("passed", "passed", "Pedido 1048 como “Pago”");
+    run["id"] = json!(ID_AWAY);
+    run["browser"] = json!("Chrome");
+    run["shots"] = json!(3);
+    run["video"] = json!({ "state": "kept", "seconds": 22 });
+    run
+}
+
+#[gpui::test]
+fn a_machines_test_says_where_its_pictures_are(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
+        crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
+        crate::ui::text_input::bind_keys(cx);
+    });
+    crate::data::task_place::TaskPlace::learn("w-files", Some("s-files"), "m-files");
+    let (view, cx) = cx.add_window_view(ConversationView::new);
+    show(&view, on_machine(), false, cx);
+    assert!(cx.debug_bounds("test-run-files").is_none(), "this Mac's own, gone");
+    view.update(cx, |view, cx| {
+        let mut there = conversation(on_machine(), false);
+        there.session_id = Some("s-files".into());
+        view.apply(Rc::new(there), cx);
+    });
+    cx.run_until_parked();
+    // Nobody answers in a test: it is said, and nothing is drawn empty.
+    assert!(cx.debug_bounds("test-run-files").is_some());
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.bringing(ID_AWAY), Some(Bringing::Away));
+    });
+}
+
 #[test]
 #[ignore = "renders with the GPU"]
 fn test_card_picture() {
@@ -448,7 +485,12 @@ fn test_card_picture() {
         ("fixing", ended("failed", "failed", "O total veio sem o cupom"), true),
         ("blocked", ended("blocked", "blocked", "O cartão de teste foi recusado"), false),
         ("stopped", run("stopped"), false),
+        ("machine-asking", run("asking"), true),
+        ("machine-passed", ended("passed", "passed", "Pedido 1048 como “Pago”"), false),
+        ("machine-bringing", on_machine(), false),
+        ("machine-away", on_machine(), false),
     ];
+    crate::data::task_place::TaskPlace::learn("w-1", Some("s-machine"), "m-card");
     for (theme, appearance, name) in [
         (ThemePreference::Light, WindowAppearance::Light, "light"),
         (ThemePreference::Dark, WindowAppearance::Dark, "dark"),
@@ -461,7 +503,15 @@ fn test_card_picture() {
                     view.update(cx, |view, cx| {
                         view.task_id = Some("w-1".into());
                         view.loading = false;
-                        view.apply(Rc::new(conversation(run.clone(), *open)), cx);
+                        let mut shown = conversation(run.clone(), *open);
+                        if what.starts_with("machine-") {
+                            shown.session_id = Some("s-machine".into());
+                            view.show_bringing(ID_AWAY, match *what {
+                                "machine-away" => Bringing::Away,
+                                _ => Bringing::Now,
+                            });
+                        }
+                        view.apply(Rc::new(shown), cx);
                         // Waiting ones have none yet: nothing is sent here.
                         view.show_proof(what.strip_prefix("dialog-"), *what != "proof-waiting", cx);
                     });
