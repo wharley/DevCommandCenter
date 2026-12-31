@@ -75,7 +75,8 @@ pub struct CheckoutHead {
     pub sha: String,
     /// A remote branch this computer knows holds it.
     pub pushed: bool,
-    /// Tracked files changed since.
+    /// What changed since, new files too (a new folder counts once). How the
+    /// project is tested is not what is under test.
     pub changed: usize,
 }
 
@@ -92,7 +93,14 @@ pub fn checkout_head(checkout: &str) -> CheckoutHead {
         return CheckoutHead::default();
     }
     let holds = read(&["for-each-ref", "--count=1", "--contains", &sha, "refs/remotes"]);
-    let changed = read(&["status", "--porcelain", "--untracked-files=no"]);
+    let changed = read(&[
+        "status",
+        "--porcelain",
+        "--untracked-files=normal",
+        "--",
+        &format!(":(exclude){TESTING_FILE}"),
+        &format!(":(exclude){TESTING_DRAFT_FILE}"),
+    ]);
     CheckoutHead {
         pushed: !holds.is_empty(),
         changed: changed.lines().count(),
@@ -227,7 +235,8 @@ mod tests {
         git(&["update-ref", "refs/remotes/origin/work", "HEAD"]);
         std::fs::write(dir.path().join("a"), "2").unwrap();
         std::fs::write(dir.path().join("new"), "x").unwrap();
+        change_testing(&folder, flow("Comprar")).unwrap();
         let head = checkout_head(&folder);
-        assert_eq!((head.pushed, head.changed), (true, 1));
+        assert_eq!((head.pushed, head.changed), (true, 2), "the edit and the new file");
     }
 }
