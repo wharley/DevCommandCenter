@@ -1716,7 +1716,7 @@ dependencies = [
 
 [[package]]
 name = "dcc-native"
-version = "0.3.29"
+version = "0.3.30"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -1810,7 +1810,7 @@ dependencies = [
 
 [[package]]
 name = "dcc-server"
-version = "0.3.29"
+version = "0.3.30"
 dependencies = [
  "async-trait",
  "axum",
