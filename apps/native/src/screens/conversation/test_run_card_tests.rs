@@ -162,6 +162,53 @@ fn the_person_answers_a_test_where_it_is_asked(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_code_goes_to_the_page_from_the_card(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
+        crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
+        crate::ui::text_input::bind_keys(cx);
+    });
+    const PATH: &str = "/api/v1/tests/test-0123456789abcdef0123456789abcdef/code";
+    let (port, server) = fake_desktop_routes(vec![
+        (PATH, 500, r#"{"error":{"code":"internal","message":"x"}}"#.into()),
+        (PATH, 200, r#"{"ok":true}"#.into()),
+    ]);
+    let (view, cx) = cx.add_window_view(ConversationView::new);
+    view.update(cx, |view, cx| {
+        view.composer.update(cx, |composer, _| {
+            composer.endpoint = Some(DesktopApi::new(port, "k"));
+        })
+    });
+    show(&view, run("needs_person"), true, cx);
+    assert!(cx.debug_bounds("test-code-field").is_none(), "a CAPTCHA");
+    let with = |code: &str| {
+        let mut run = run("needs_person");
+        run["needs"] = json!("Digite o código que chegou por SMS");
+        run["code"] = json!(code);
+        run
+    };
+    show(&view, with("asked"), true, cx);
+    click(cx, "test-code-field");
+    cx.simulate_input("12");
+    click(cx, "test-code-use");
+    click(cx, "test-code-field");
+    cx.simulate_input("3 456");
+    click(cx, "test-code-use");
+    assert!(cx.debug_bounds("test-run-error").is_some());
+    // It did not get there: what was typed is still there to send.
+    click(cx, "test-code-use");
+    assert!(cx.debug_bounds("test-run-error").is_none());
+    show(&view, with("typing"), true, cx);
+    assert!(cx.debug_bounds("test-code-typing").is_some());
+    assert!(cx.debug_bounds("test-code-field").is_none());
+    show(&view, with("refused"), true, cx);
+    assert!(cx.debug_bounds("test-code-refused").is_some());
+    let sent = server.join().unwrap();
+    let bodies: Vec<&str> = sent.iter().map(|(_, body)| body.as_str()).collect();
+    assert_eq!(bodies, [r#"{"code":"123456"}"#; 2]);
+}
+
+#[gpui::test]
 fn a_finished_test_says_what_was_left_out_and_can_run_again(cx: &mut TestAppContext) {
     cx.update(|cx| {
         cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
@@ -414,6 +461,12 @@ fn test_card_picture() {
     cx.update(|cx| crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx));
     let mut needs = run("needs_person");
     needs["needs"] = json!("O site pediu um código por SMS");
+    let code = |state: &str| {
+        let mut run = run("needs_person");
+        run["needs"] = json!("Digite o código de seis números que chegou por SMS no telefone com final 4410");
+        run["code"] = json!(state);
+        run
+    };
     // `DCC_APP_DATA_DIR`: a folder to draw pictures from, never the app's.
     let mut passed = ended("passed", "passed", "3 parcelas, pedido 1048 como “Pago”");
     if let Some(dir) = std::env::var_os("DCC_APP_DATA_DIR") {
@@ -481,6 +534,9 @@ fn test_card_picture() {
         ("entering", entering, true),
         ("taken-over", taken, true),
         ("needs", needs, true),
+        ("needs-code", code("asked"), true),
+        ("needs-code-typing", code("typing"), true),
+        ("needs-code-refused", code("refused"), true),
         ("passed", passed, false),
         ("fixing", ended("failed", "failed", "O total veio sem o cupom"), true),
         ("blocked", ended("blocked", "blocked", "O cartão de teste foi recusado"), false),

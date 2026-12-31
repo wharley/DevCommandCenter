@@ -16,6 +16,10 @@ use zeroize::Zeroizing;
 use super::page_ops::acting_page;
 use super::*;
 
+/// The code only the person gets (`browser_message_code`).
+#[path = "browser_message_code.rs"]
+pub mod message_code;
+
 const SCRIPT: &str = include_str!("browser_sign_in_script.js");
 const LOOK_EVERY: Duration = Duration::from_millis(400);
 /// A form that is still coming up.
@@ -310,68 +314,97 @@ async fn walk(
         if let Some(end) = ended() {
             return Ok(end);
         }
-        let sent = now.clone();
-        let filled = hand.run("fill", Some(&sent)).await?;
-        if !filled.as_ref().is_some_and(|look| look.ok) {
-            // The page moved on between the look and the typing.
-            return Ok(SignInEnd::Refused(sent.step));
-        }
-        // The page takes the typing in before its button; some send alone.
-        let since = Instant::now();
-        let mut pressed = false;
-        let mut steady: Option<(Step, f64, Instant)> = None;
-        now = loop {
-            tokio::time::sleep(LOOK_EVERY).await;
-            if let Some(end) = ended() {
-                return Ok(end);
-            }
-            let look = match hand.look().await? {
-                Some(look) => look,
-                None => {
-                    steady = None;
-                    if since.elapsed() >= STEP_WAIT {
-                        return Ok(SignInEnd::Refused(sent.step));
-                    }
-                    continue;
-                }
-            };
-            if !pressed && look.step == sent.step && look.load == sent.load {
-                let press = hand.run("submit", Some(&look)).await?;
-                match press.map(|look| look.press).unwrap_or_default().as_str() {
-                    "wait" if since.elapsed() < FORM_WAIT => {}
-                    "enter" => {
-                        pressed = true;
-                        deliver_press(hand.state, "Enter").await?;
-                    }
-                    _ => pressed = true,
-                }
-                continue;
-            }
-            let at = match steady {
-                Some((step, load, at)) if step == look.step && load == look.load => at,
-                _ => {
-                    let at = Instant::now();
-                    steady = Some((look.step, look.load, at));
-                    at
-                }
-            };
-            match after(&sent, &look, since.elapsed(), at.elapsed()) {
-                After::Wait if since.elapsed() >= STEP_WAIT => {
-                    return Ok(SignInEnd::Refused(sent.step))
-                }
-                After::Wait => {}
-                After::Next => break look,
-                After::Past if look.captcha => return Ok(SignInEnd::Captcha),
-                After::Past if sent.step == Step::User => return Ok(SignInEnd::Elsewhere),
-                After::Past => return Ok(SignInEnd::Entered),
-                After::Refused if look.captcha => return Ok(SignInEnd::Captcha),
-                // An old or already used code: the next one is tried once.
-                After::Refused if sent.step == Step::Code && codes < MAX_CODES => break look,
-                After::Refused => return Ok(SignInEnd::Refused(sent.step)),
-            }
+        let sent = now;
+        now = match send(hand, &sent, STEP_WAIT, &ended).await? {
+            Sent::Next(look) => look,
+            Sent::Ended(end) => return Ok(end),
+            Sent::Past if sent.step == Step::User => return Ok(SignInEnd::Elsewhere),
+            Sent::Past => return Ok(SignInEnd::Entered),
+            // An old or already used code: the next one is tried once.
+            Sent::Refused(Some(look)) if sent.step == Step::Code && codes < MAX_CODES => look,
+            Sent::Refused(_) => return Ok(SignInEnd::Refused(sent.step)),
         };
     }
     Ok(SignInEnd::Refused(now.step))
+}
+
+/// What the page did with a step.
+enum Sent {
+    /// Another step shows.
+    Next(Look),
+    /// No form any more.
+    Past,
+    /// Not taken; with the page as it is, when it still shows the step.
+    Refused(Option<Look>),
+    Ended(SignInEnd),
+}
+
+/// Types the step `sent` shows and sends it; a page that shows nothing new
+/// for `patience` did not take it.
+async fn send(
+    hand: &Hand<'_>,
+    sent: &Look,
+    patience: Duration,
+    ended: &impl Fn() -> Option<SignInEnd>,
+) -> Result<Sent, String> {
+    let filled = hand.run("fill", Some(sent)).await?;
+    if !filled.as_ref().is_some_and(|look| look.ok) {
+        // The page moved on between the look and the typing.
+        return Ok(Sent::Refused(None));
+    }
+    // The page takes the typing in before its button; some send alone.
+    let since = Instant::now();
+    let mut pressed = false;
+    let mut steady: Option<(Step, f64, Instant)> = None;
+    loop {
+        tokio::time::sleep(LOOK_EVERY).await;
+        if let Some(end) = ended() {
+            return Ok(Sent::Ended(end));
+        }
+        let look = match hand.look().await? {
+            Some(look) => look,
+            None => {
+                steady = None;
+                if since.elapsed() >= STEP_WAIT {
+                    return Ok(Sent::Refused(None));
+                }
+                continue;
+            }
+        };
+        if !pressed && look.step == sent.step && look.load == sent.load {
+            let press = hand.run("submit", Some(&look)).await?;
+            match press.map(|look| look.press).unwrap_or_default().as_str() {
+                "wait" if since.elapsed() < FORM_WAIT => {}
+                "enter" => {
+                    pressed = true;
+                    deliver_press(hand.state, "Enter").await?;
+                }
+                _ => pressed = true,
+            }
+            continue;
+        }
+        let at = match steady {
+            Some((step, load, at)) if step == look.step && load == look.load => at,
+            _ => {
+                let at = Instant::now();
+                steady = Some((look.step, look.load, at));
+                at
+            }
+        };
+        match after(sent, &look, since.elapsed(), at.elapsed()) {
+            After::Wait if since.elapsed() >= STEP_WAIT => return Ok(Sent::Refused(None)),
+            After::Wait if look.step == sent.step && since.elapsed() >= patience => {
+                return Ok(Sent::Refused(Some(look)))
+            }
+            After::Wait => {}
+            After::Next => return Ok(Sent::Next(look)),
+            After::Past | After::Refused if look.captcha => {
+                return Ok(Sent::Ended(SignInEnd::Captcha))
+            }
+            After::Past => return Ok(Sent::Past),
+            After::Refused => return Ok(Sent::Refused(Some(look))),
+        }
+    }
 }
 
 /// Why a picture was not taken; `safe_browser_error` words it for agents.

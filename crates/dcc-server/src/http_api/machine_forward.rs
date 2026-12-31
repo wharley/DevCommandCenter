@@ -25,10 +25,11 @@ enum Target {
 
 /// The task a path acts on, when it is one a machine's task answers.
 fn target_of(path: &str) -> Option<Target> {
-    // The phone's preview of an image a prompt of the session attached.
+    // The phone's preview of an image a prompt of the session attached, and
+    // its card of a test the session's agent does.
     if let Some(rest) = path.strip_prefix("/api/v1/mobile/sessions/") {
         let (session, action) = rest.split_once('/')?;
-        return (action == "attachment" && id(session).is_ok())
+        return ((action == "attachment" || action.starts_with("tests/")) && id(session).is_ok())
             .then(|| Target::Session(session.to_string()));
     }
     if let Some(rest) = path.strip_prefix("/api/v1/sessions/") {
@@ -265,6 +266,10 @@ mod tests {
         );
         assert_eq!(
             target_of("/api/v1/mobile/sessions/s-1/attachment"),
+            session("s-1")
+        );
+        assert_eq!(
+            target_of("/api/v1/mobile/sessions/s-1/tests/test-1/code"),
             session("s-1")
         );
         assert_eq!(target_of("/api/v1/mobile/sessions/s-1/other"), None);

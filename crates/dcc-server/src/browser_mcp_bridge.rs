@@ -50,6 +50,8 @@ mod browser_sign_in_tool;
 pub(crate) mod test_run_tools;
 #[path = "test_run_published.rs"]
 mod test_run_published;
+#[path = "test_run_person.rs"]
+mod test_run_person;
 use crate::browser_commands::{
     append_browser_audit, browser_approved_lease_matches, browser_audit_active_grant_state,
     browser_audit_grant_state, browser_audit_outcome, capture_browser_viewport_for_lease,

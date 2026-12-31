@@ -41,6 +41,13 @@ impl DesktopApi {
         .map(|_| ())
     }
 
+    /// The code the page waits for: DCC types it there, and it is kept
+    /// nowhere.
+    pub fn give_test_code(&self, id: &str, code: &str) -> Result<(), ApiError> {
+        self.post(&format!("/api/v1/tests/{id}/code"), &json!({ "code": code }))
+            .map(|_| ())
+    }
+
     fn proof(&self, id: &str, body: &Value) -> Result<Value, ApiError> {
         let path = format!("/api/v1/tests/{id}/proof");
         self.request_waiting("POST", &path, Some(body), PROOF_WAIT)

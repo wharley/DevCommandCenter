@@ -29,6 +29,7 @@ pub(crate) mod image;
 pub(crate) mod paced;
 mod permission_panel;
 mod proposal_card;
+mod test_code;
 mod test_files;
 pub(crate) mod test_proof;
 mod test_run_card;
@@ -225,6 +226,7 @@ pub struct ConversationView {
     tests: test_run_card::TestCards,
     proofs: test_proof::Proofs,
     test_files: test_files::TestFiles,
+    test_code: test_code::CodeField,
     /// What the last turn left broken (`turn_problems`).
     _turn_checks: gpui::Subscription,
     _clock: Task<()>,
@@ -335,6 +337,7 @@ impl ConversationView {
             tests: Default::default(),
             proofs: Default::default(),
             test_files: Default::default(),
+            test_code: Default::default(),
             rewind: Default::default(),
             _turn_checks: {
                 let checks = crate::data::lsp::turns::turn_checks(cx);
@@ -904,7 +907,7 @@ fn row_element(
         },
         Role::Assistant => assistant_row::assistant_row(view, data, message, window, cx),
         Role::System => match (&message.delegation, &message.test_run) {
-            (_, Some(run)) => test_run_card::test_run_card(view, run, cx),
+            (_, Some(run)) => test_run_card::test_run_card(view, run, window, cx),
             (Some(delegation), _) => {
                 delegation_card::delegation_card(view, data, message, delegation, window, cx)
             }

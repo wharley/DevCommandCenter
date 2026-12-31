@@ -13,7 +13,9 @@
 //! `permission`, `input`, `completed` and `aborted`), and a task stopped by
 //! its plan's usage limit with nothing that resumes it by itself
 //! (`usageLimit`). A task that waits for its limit to reset and continues by
-//! itself does not notify — not even as "interrupted". Besides those, the
+//! itself does not notify — not even as "interrupted". So does an agent's
+//! test that waits for the person's OK or for what only they can do
+//! (`TestRun::phase`). Besides those, the
 //! HTTP backend's watcher (`http_api::attention`) hands over a Browser or
 //! computer-use request from an agent (`agent_requests`) and a task that
 //! newly has a git conflict (local or in its PR) or failing checks — each
@@ -50,6 +52,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
+use dcc_core::domain::test_run::TestRunPhase;
 use dcc_core::ports::events::CoreEvent;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -153,6 +156,12 @@ pub enum AttentionKind {
     UsageLimit,
     /// An agent proposed a task (`dcc_propose_task`) for the person to start.
     TaskProposed,
+    /// A test as a person asks for their OK before it starts.
+    TestAsks,
+    /// It stopped at a code only they get.
+    TestCode,
+    /// It stopped at something else only they can do.
+    TestNeeds,
     /// Stopped by the usage limit, continuing by itself after the reset.
     /// Never sent: it only claims the turn's key so the "interrupted" push
     /// for the same turn does not go out.
@@ -241,6 +250,18 @@ impl Attention {
                 session_id,
                 format!("turn:{session_id}:{turn_id}"),
             ),
+            // Written again at each change: one stop notifies once.
+            CoreEvent::SessionTestRunUpdated {
+                session_id, run, ..
+            } if run.phase.waits() => (
+                match run.phase {
+                    TestRunPhase::Asking => AttentionKind::TestAsks,
+                    _ if run.code.is_wanted() => AttentionKind::TestCode,
+                    _ => AttentionKind::TestNeeds,
+                },
+                session_id,
+                format!("test:{session_id}:{}:{}", run.id, run.stops),
+            ),
             // Every delegation announces itself this way; only a waiting task
             // proposal is kept, once the record is looked up.
             CoreEvent::SessionDelegationRequested {
@@ -294,8 +315,32 @@ pub fn notification_text(kind: AttentionKind, project: Option<&str>) -> (String,
         }
         (AttentionKind::TaskProposed, Some(project)) => format!("{project}: tarefa proposta"),
         (AttentionKind::TaskProposed, None) => "Uma tarefa foi proposta".to_string(),
+        (AttentionKind::TestAsks, project) => {
+            of(project, "o agente quer testar como uma pessoa")
+        }
+        (AttentionKind::TestCode, project) => of(project, "digite o código que você recebeu"),
+        (AttentionKind::TestNeeds, project) => of(project, "falta um passo que só você faz"),
     };
-    (TITLE.to_string(), body)
+    let title = match kind {
+        AttentionKind::TestAsks => "Testar como uma pessoa?",
+        AttentionKind::TestCode | AttentionKind::TestNeeds => "O teste precisa de você",
+        _ => TITLE,
+    };
+    (title.to_string(), body)
+}
+
+/// "loja: digite o código…", or the sentence by itself.
+fn of(project: Option<String>, text: &str) -> String {
+    match project {
+        Some(project) => format!("{project}: {text}"),
+        None => {
+            let mut letters = text.chars();
+            letters
+                .next()
+                .map(|first| first.to_uppercase().chain(letters).collect())
+                .unwrap_or_default()
+        }
+    }
 }
 
 fn display_project(name: &str) -> Option<String> {
@@ -950,6 +995,7 @@ pub fn system_idle() -> Option<Duration> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dcc_core::domain::test_run::TestCode;
     use axum::extract::State;
     use axum::http::StatusCode;
     use axum::response::{IntoResponse, Response};
@@ -1405,6 +1451,43 @@ mod tests {
         assert_eq!(
             Attention::from_event(&question).unwrap().kind,
             AttentionKind::Question
+        );
+        let test = |phase, code, stops| {
+            let run = dcc_core::domain::test_run::TestRun {
+                id: "test-1".to_string(),
+                phase,
+                needs: "Digite o código que chegou em ana@loja.com".to_string(),
+                code,
+                stops,
+                ..Default::default()
+            };
+            Attention::from_event(&CoreEvent::SessionTestRunUpdated {
+                session_id: "s1".to_string(),
+                turn_id: "t1".to_string(),
+                run,
+            })
+        };
+        let asks = test(TestRunPhase::Asking, TestCode::None, 0).unwrap();
+        assert_eq!(asks.kind, AttentionKind::TestAsks);
+        assert!(test(TestRunPhase::Running, TestCode::None, 0).is_none());
+        let code = test(TestRunPhase::NeedsPerson, TestCode::Asked, 1).unwrap();
+        assert_eq!(code.kind, AttentionKind::TestCode);
+        assert_ne!(code.key, asks.key);
+        let typing = test(TestRunPhase::NeedsPerson, TestCode::Typing, 1).unwrap();
+        assert_eq!(typing.key, code.key, "the same stop notifies once");
+        let again = test(TestRunPhase::NeedsPerson, TestCode::None, 2).unwrap();
+        assert_eq!(again.kind, AttentionKind::TestNeeds);
+        assert_ne!(again.key, code.key);
+        assert_eq!(
+            notification_text(code.kind, Some("loja")),
+            (
+                "O teste precisa de você".to_string(),
+                "loja: digite o código que você recebeu".to_string()
+            )
+        );
+        assert_eq!(
+            notification_text(asks.kind, None).1,
+            "O agente quer testar como uma pessoa"
         );
         let aborted = CoreEvent::SessionTurnAborted {
             session_id: "s1".to_string(),

@@ -13,13 +13,14 @@ use dcc_core::domain::project_testing::{ProjectTesting, TestAddress, TestEnviron
 use dcc_core::domain::session::SessionId;
 use dcc_core::domain::test_proof::{TestVideo, TestVideoState};
 use dcc_core::domain::test_run::{
-    FlowReport, TestDeployState, TestRun, TestRunFlow, TestRunPhase, TestSignIn, MAX_NOTE_CHARS, MAX_RETRIES, MAX_RUN_FLOWS,
+    FlowReport, TestCode, TestDeployState, TestRun, TestRunFlow, TestRunPhase, TestSignIn, MAX_NOTE_CHARS, MAX_RETRIES, MAX_RUN_FLOWS,
 };
 use dcc_core::ports::{SessionRepo, WorkspaceRepo};
 use dcc_tauri::state::SessionCommandState;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use super::test_run_person::needs_person;
 use super::test_run_published::{self as published, Step};
 use super::{BrowserMcpBridge, TokenBinding, ToolDispatch};
 use crate::browser_agent_requests::{BrowserAgentOpenStatus, BrowserAgentRequestScope};
@@ -35,7 +36,7 @@ pub(super) const REPORT: &str = "dcc_test_report";
 pub(super) const NAMES: [&str; 3] = [START, NEEDS_PERSON, REPORT];
 
 /// How long a card waits for the person, within the tool's own time.
-const ASK_WAIT: Duration = Duration::from_secs(5 * 60);
+pub(super) const ASK_WAIT: Duration = Duration::from_secs(5 * 60);
 /// Asking, having the app up, then opening the page.
 const RPC_TIMEOUT: Duration = Duration::from_secs(5 * 60 + 120 + 60);
 const MAX_NAME_CHARS: usize = 120;
@@ -154,7 +155,7 @@ pub(super) fn definitions() -> [Value; 3] {
         }),
         json!({
             "name": NEEDS_PERSON,
-            "description": "During a test, stop at something only the person can do in the DCC Browser: signing in, a code by SMS or e-mail, a CAPTCHA, a passkey. The card asks them; this waits until they say it is done, or stop the test. The test profile keeps the sign-in for the next tests of this project. Never ask for a password or a code in the conversation, and never type one yourself.",
+            "description": "During a test, stop at something only the person can do in the DCC Browser: signing in, a code by SMS or e-mail, a CAPTCHA, a passkey. The card asks them, here and on their phone. Bring the page to that point first: once it shows the field for a code, they may give the code on the card and DCC types it. This waits until they say it is done, or stop the test. The test profile keeps the sign-in for the next tests of this project. Never ask for a password or a code in the conversation, and never type one yourself.",
             "inputSchema": {"type":"object","additionalProperties":false,"properties":{
                 "testId":{"type":"string","minLength":1,"maxLength":64},
                 "reason":{"type":"string","minLength":1,"maxLength":MAX_REASON_CHARS,"description":"What they have to do, in one sentence, in their language."}
@@ -450,9 +451,9 @@ fn plan(
         out.push_str("\nThis is production, with real data: look only. Create, change, pay, send and delete nothing.\n");
     }
     out.push_str(&if run.sign_in == TestSignIn::Ready {
-        format!("\nIf it asks to sign in, open its sign-in form and call dcc_browser_sign_in: DCC signs in with the test account ({}). Call {NEEDS_PERSON} only for what that leaves to the person, such as a CAPTCHA or a code by message.", run.account)
+        format!("\nIf it asks to sign in, open its sign-in form and call dcc_browser_sign_in: DCC signs in with the test account ({}). Call {NEEDS_PERSON} only for what that leaves to the person, such as a CAPTCHA or a code by message, and once the page shows it: they may be away from it, on their phone.", run.account)
     } else {
-        format!("\nIf it asks to sign in, for a code or a CAPTCHA, call {NEEDS_PERSON}: the sign-in stays in this test profile.")
+        format!("\nIf it asks to sign in, for a code or a CAPTCHA, call {NEEDS_PERSON}: the sign-in stays in this test profile. A test phone or e-mail that the project gives, with no password, you type and send yourself: call it for the code only once the page shows its field, since the person may be away from the page, on their phone.")
     });
     out.push_str(&format!(
         " Try every step yourself in this test before you call {NEEDS_PERSON}, also one that an earlier test could not do: it may work now."
@@ -503,7 +504,9 @@ pub(super) async fn run(
     }
     let result = match call {
         Call::Start(args) => start(bridge, binding, args).await,
-        Call::NeedsPerson(args) => needs_person(bridge, binding, args).await,
+        Call::NeedsPerson(args) => {
+            needs_person(bridge, binding, &args.test_id, &args.reason).await
+        }
         Call::Report(args) => report(bridge, binding, args).await,
     };
     match result {
@@ -528,6 +531,7 @@ pub(super) async fn record(sessions: &SessionCommandState, live: &LiveRun) -> Re
 pub(crate) async fn close(sessions: &SessionCommandState, mut live: LiveRun, phase: TestRunPhase) {
     live.run.phase = phase;
     live.run.needs = String::new();
+    live.run.code = TestCode::None;
     live.run.ended_at = Some(now());
     // Not wanting a test takes nothing back; stopping one does.
     if phase == TestRunPhase::Stopped {
@@ -561,14 +565,18 @@ impl Drop for Waiting<'_> {
 }
 
 /// The person's answer to the card, none when they did not give one in time.
-async fn ask(sessions: &SessionCommandState, id: &str) -> Option<TestAnswer> {
+pub(super) async fn ask(
+    sessions: &SessionCommandState,
+    id: &str,
+    wait: Duration,
+) -> Option<TestAnswer> {
     let answer = test_runs().wait(id);
     let mut waiting = Waiting {
         sessions,
         id,
         answered: false,
     };
-    let answer = tokio::time::timeout(ASK_WAIT, answer).await;
+    let answer = tokio::time::timeout(wait, answer).await;
     waiting.answered = true;
     match answer {
         Ok(Ok(answer)) => Some(answer),
@@ -786,7 +794,7 @@ async fn start(
         }
     }
     if asks {
-        match ask(sessions, &id).await {
+        match ask(sessions, &id, ASK_WAIT).await {
             Some(TestAnswer::Start | TestAnswer::Done) => {}
             answer => {
                 let phase = match answer {
@@ -892,53 +900,6 @@ async fn record_video(bridge: &BrowserMcpBridge, binding: &TokenBinding, id: &st
             live.run.video.state = TestVideoState::Failed;
         }
     });
-}
-
-async fn needs_person(
-    bridge: &BrowserMcpBridge,
-    binding: &TokenBinding,
-    args: NeedsArgs,
-) -> Result<String, String> {
-    let sessions = &bridge.sessions;
-    let id = args.test_id.as_str();
-    let live = test_runs()
-        .of(id, &binding.session_id)
-        .ok_or_else(|| GONE.to_string())?;
-    if live.run.phase != TestRunPhase::Running {
-        return Err("this test is already waiting for the person".to_string());
-    }
-    let live = test_runs()
-        .change(id, |live| {
-            live.run.phase = TestRunPhase::NeedsPerson;
-            live.run.needs = args.reason.trim().to_string();
-        })
-        .ok_or_else(|| GONE.to_string())?;
-    // What the person does on the page is theirs.
-    if let Some(recording) = &live.recording {
-        recording.hold(true);
-    }
-    record(sessions, &live).await?;
-    let answer = ask(sessions, id).await;
-    if matches!(answer, Some(TestAnswer::Stop | TestAnswer::Decline)) {
-        if let Some(live) = test_runs().end(id) {
-            close(sessions, live, TestRunPhase::Stopped).await;
-        }
-        return Err(STOPPED.to_string());
-    }
-    let live = test_runs()
-        .change(id, |live| {
-            live.run.phase = TestRunPhase::Running;
-            live.run.needs = String::new();
-        })
-        .ok_or_else(|| STOPPED.to_string())?;
-    if let Some(recording) = live.recording.as_ref().filter(|_| answer.is_some()) {
-        recording.hold(false);
-    }
-    record(sessions, &live).await?;
-    Ok(match answer {
-        Some(_) => "The person says it is done. Read dcc_browser_context and go on; if the page still asks for it, say so.".to_string(),
-        None => format!("The person has not answered. End with {REPORT}: what depended on it is not_tested, and the note says what is missing."),
-    })
 }
 
 async fn report(

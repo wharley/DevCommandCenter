@@ -6,14 +6,15 @@ use std::collections::HashMap;
 
 use dcc_core::domain::test_proof::TestVideoState;
 use dcc_core::domain::test_run::{
-    MAX_RETRIES, TestDeployState, TestFlowStatus, TestRun, TestRunFlow, TestRunPhase, TestSignIn,
+    MAX_RETRIES, TestCode, TestDeployState, TestFlowStatus, TestRun, TestRunFlow, TestRunPhase, TestSignIn,
 };
 use gpui::{
-    AnyElement, Context, FontWeight, Hsla, SharedString, div, prelude::*, px,
+    AnyElement, Context, FontWeight, Hsla, SharedString, Window, div, prelude::*, px,
 };
 
 use super::ConversationView;
 use super::system_rows::centered;
+use super::test_code::code_row;
 use super::test_files::Bringing;
 use super::test_proof::{Kept, kept, proof_parts, thirds, tile};
 use crate::data::desktop_api::{ApiError, DesktopApi};
@@ -45,6 +46,21 @@ impl TestCards {
 
 impl ConversationView {
     fn answer_test(&mut self, id: String, answer: TestAnswer, cx: &mut Context<Self>) {
+        let test = id.clone();
+        self.send_to_test(id, cx, move |api| api.answer_test(&test, answer));
+    }
+
+    pub(super) fn test_busy(&self) -> bool {
+        self.tests.busy.is_some()
+    }
+
+    /// One thing at a time from the card of `id` to the test.
+    pub(super) fn send_to_test(
+        &mut self,
+        id: String,
+        cx: &mut Context<Self>,
+        send: impl FnOnce(DesktopApi) -> Result<(), ApiError> + Send + 'static,
+    ) {
         if self.tests.busy.is_some() {
             return;
         }
@@ -58,13 +74,9 @@ impl ConversationView {
         self.tests.errors.remove(&id);
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let sent = id.clone();
             let result = cx
                 .background_executor()
-                .spawn(async move {
-                    api.ok_or(ApiError::DesktopClosed)?
-                        .answer_test(&sent, answer)
-                })
+                .spawn(async move { send(api.ok_or(ApiError::DesktopClosed)?) })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 view.tests.busy = None;
@@ -74,6 +86,9 @@ impl ConversationView {
                         other => SharedString::from(other.to_string()),
                     };
                     view.tests.errors.insert(id, text);
+                } else {
+                    // One that did not get there stays, to be sent again.
+                    view.forget_code();
                 }
                 view.refresh_now(cx);
                 cx.notify();
@@ -410,6 +425,7 @@ fn pictures(all: &[Kept], cx: &mut Context<ConversationView>) -> AnyElement {
 pub(super) fn test_run_card(
     view: &ConversationView,
     run: &TestRun,
+    window: &mut Window,
     cx: &mut Context<ConversationView>,
 ) -> AnyElement {
     let mut parts: Vec<AnyElement> = Vec::new();
@@ -438,10 +454,16 @@ pub(super) fn test_run_card(
             parts.extend(run.flows.iter().map(|flow| flow_row(flow, cx)));
         }
         TestRunPhase::NeedsPerson => {
-            let title: SharedString = if run.needs.is_empty() {
+            let code = run.code != TestCode::None;
+            let title: SharedString = if code || run.needs.is_empty() {
                 cx.t("testRun.needs")
             } else {
                 run.needs.clone().into()
+            };
+            let text = if code {
+                run.needs.clone().into()
+            } else {
+                cx.t("testRun.needsHint")
             };
             parts.push(header(
                 Icon::new("user-round-check")
@@ -449,10 +471,26 @@ pub(super) fn test_run_card(
                     .color(tone(TestFlowStatus::Blocked, cx))
                     .into_any_element(),
                 title,
-                cx.t("testRun.needsHint"),
+                text,
                 None,
                 cx,
             ));
+            if code {
+                parts.push(code_row(view, run, window, cx));
+                parts.push(
+                    div()
+                        .px(px(15.0))
+                        .pb(px(11.0))
+                        .child(quiet(cx.t("testRun.orOnPage"), cx))
+                        .into_any_element(),
+                );
+            }
+            // With a code to give, "Usar código" is the way forward.
+            let done = if code {
+                ButtonVariant::Outline
+            } else {
+                ButtonVariant::Default
+            };
             let items = vec![
                 answer(
                     view,
@@ -460,7 +498,7 @@ pub(super) fn test_run_card(
                     "done",
                     "testRun.done",
                     TestAnswer::Done,
-                    ButtonVariant::Default,
+                    done,
                     cx,
                 ),
                 answer(

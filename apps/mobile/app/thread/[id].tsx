@@ -6,6 +6,7 @@ import {
 	queuePath,
 	queuedTurnPath,
 	steerFellBack,
+	testWaits,
 	steerPath,
 	applyFileMention,
 	createThreadState,
@@ -42,6 +43,7 @@ import { useMachineReach } from "@/screens/threadMachine";
 import { alpha, makeStyles, useTheme } from "@/theme";
 import { AgentRequestCard } from "@/ui/AgentRequestCard";
 import { TaskProposalCard } from "@/ui/TaskProposalCard";
+import { TestRunCard } from "@/ui/tests/TestRunCard";
 import { ConnectionBanner } from "@/ui/ConnectionBanner";
 import { AwayLine, ConversationAway } from "@/ui/DesktopAway";
 import { AttachmentTray, DictationStatus, MicButton, useAttachments } from "@/ui/ComposerTools";
@@ -218,10 +220,19 @@ export default function ThreadScreen() {
 		[taskProposals.proposals, threadId],
 	);
 	const { state, questions } = snapshot;
-	const items = useMemo(() => groupMessages(state.messages), [state.messages]);
+	// A test that waits for the person goes to the end, with the other
+	// requests: the agent's steps since it began would push it out of sight.
+	const tests = useMemo(() => state.messages.flatMap((m) => (m.kind === "test" ? [m] : [])), [state.messages]);
+	const lastTest = tests.at(-1);
+	const waitingTest = lastTest && testWaits(lastTest.run.phase) ? lastTest : null;
+	const items = useMemo(
+		() => groupMessages(waitingTest ? state.messages.filter((m) => m !== waitingTest) : state.messages),
+		[state.messages, waitingTest],
+	);
 	const running = useMemo(() => isThreadRunning(state), [state]);
 	const title = useMemo(() => meta?.threadTitle?.trim() || threadTitle(state.messages) || "Sessão", [meta, state.messages]);
 	const waitingOnYou =
+		waitingTest !== null ||
 		questions.length > 0 ||
 		threadRequests.length > 0 ||
 		threadProposals.length > 0 ||
@@ -478,6 +489,20 @@ export default function ThreadScreen() {
 		);
 	};
 
+	const renderTest = (test: (typeof tests)[number]) => (
+		<TestRunCard
+			key={test.run.id}
+			backend={backend}
+			sessionId={threadId}
+			run={test.run}
+			outdated={test.outdated}
+			machine={meta?.machine ?? null}
+			latest={test === lastTest}
+			running={running}
+			onChanged={() => sync.current?.nudge()}
+		/>
+	);
+
 	const renderBody = (item: RenderItem) => {
 		if (item.type === "trace") return <TraceBlock steps={item.steps} />;
 		const message = item.message;
@@ -488,6 +513,8 @@ export default function ThreadScreen() {
 				return <AssistantBlock message={message} />;
 			case "system":
 				return <SystemRow text={message.text} />;
+			case "test":
+				return renderTest(message);
 			case "permission":
 				return (
 					<PermissionCard
@@ -542,7 +569,7 @@ export default function ThreadScreen() {
 						data={items}
 						keyExtractor={(item) => item.key}
 						renderItem={renderItem}
-						extraData={`${liveHead}/${mascotState}/${agentLabel}`}
+						extraData={`${liveHead}/${mascotState}/${agentLabel}/${running}/${meta?.machine}`}
 						contentContainerStyle={[styles.listContent, { paddingTop: headerSpace, paddingBottom: dockHeight + dockBottom + 20 }]}
 						scrollIndicatorInsets={{ top: headerSpace - insets.top, bottom: dockHeight }}
 						ListHeaderComponent={banner}
@@ -561,11 +588,13 @@ export default function ThreadScreen() {
 						keyboardShouldPersistTaps="handled"
 						ListFooterComponent={
 							awaitingFirstOutput ||
+							waitingTest ||
 							questions.length > 0 ||
 							threadRequests.length > 0 ||
 							threadProposals.length > 0 ? (
 								<View style={{ gap: 12, marginTop: 12 }}>
 									{awaitingFirstOutput ? <AgentHeader meta={meta} label={agentLabel} state={mascotState} /> : null}
+									{waitingTest ? renderTest(waitingTest) : null}
 									{threadRequests.map((request) => (
 										<AgentRequestCard
 											key={request.requestId}

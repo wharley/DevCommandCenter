@@ -161,6 +161,7 @@ mod mobile_room_named;
 mod mobile_room_send;
 mod room_facts;
 mod mobile_rooms;
+mod mobile_tests;
 mod pr_review_requests;
 pub(crate) mod pr_watch;
 mod provider_accounts;
@@ -854,6 +855,22 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
             get(mobile::attachment_preview),
         )
         .route(
+            "/api/v1/mobile/sessions/:session_id/tests/:id/answer",
+            post(mobile_tests::answer),
+        )
+        .route(
+            "/api/v1/mobile/sessions/:session_id/tests/:id/code",
+            post(mobile_tests::code),
+        )
+        .route(
+            "/api/v1/mobile/sessions/:session_id/tests/:id/shots/:number",
+            get(mobile_tests::shot),
+        )
+        .route(
+            "/api/v1/mobile/sessions/:session_id/tests/:id/proof",
+            post(mobile_tests::proof),
+        )
+        .route(
             "/api/v1/mobile/agent-requests",
             get(attention::list_agent_requests),
         )
@@ -1160,6 +1177,7 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
             post(test_accounts::take_over),
         )
         .route("/api/v1/tests/:id/answer", post(test_runs::answer))
+        .route("/api/v1/tests/:id/code", post(test_runs::code))
         .route("/api/v1/tests/:id/shots/:number", get(test_runs::shot))
         .route("/api/v1/tests/:id/proof", post(test_proof::act))
         .route("/api/v1/workspaces/:workspace_id/test-proof", post(test_proof::alone))

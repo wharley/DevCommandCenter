@@ -145,8 +145,10 @@ export function Button({
 	disabled,
 	style,
 	accessibilityLabel,
+	icon,
 }: {
 	label: string;
+	icon?: keyof typeof Feather.glyphMap;
 	onPress: () => void;
 	/** `soft`: a borderless neutral fill, for the secondary action beside a primary one. */
 	variant?: "primary" | "wait" | "ghost" | "soft" | "danger";
@@ -179,7 +181,14 @@ export function Button({
 				style,
 			]}
 		>
-			{busy ? <ActivityIndicator size="small" color={palette.fg} /> : <Text style={[styles.buttonText, { color: palette.fg }]}>{label}</Text>}
+			{busy ? (
+				<ActivityIndicator size="small" color={palette.fg} />
+			) : (
+				<>
+					{icon ? <Feather name={icon} size={15} color={palette.fg} /> : null}
+					<Text style={[styles.buttonText, { color: palette.fg }]}>{label}</Text>
+				</>
+			)}
 		</Pressable>
 	);
 }
@@ -239,6 +248,8 @@ export const useStyles = makeStyles((color) =>
 			borderRadius: radius.md,
 			borderWidth: 1,
 			paddingHorizontal: 14,
+			flexDirection: "row",
+			gap: 7,
 			alignItems: "center",
 			justifyContent: "center",
 		},

@@ -8,12 +8,11 @@
  * the link as the answer wrote it.
  */
 import { isRemoteImage, t, type ReplyImage } from "@dcc/mobile-core";
-import Feather from "@expo/vector-icons/Feather";
 import { useEffect, useState } from "react";
-import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { useBackend } from "@/backend/session";
 import { haptic } from "@/ui/haptics";
+import { ImageViewer } from "@/ui/ImageViewer";
 import { makeStyles, radius } from "@/theme";
 import { loadPreview } from "./PromptAttachments";
 
@@ -82,7 +81,6 @@ function Tile({ image, sessionId, onOpen }: { image: ReplyImage; sessionId: stri
 
 export function ReplyImages({ images, sessionId }: { images: ReplyImage[]; sessionId: string }) {
 	const styles = useStyles();
-	const insets = useSafeAreaInsets();
 	const [open, setOpen] = useState<{ uri: string; label: string } | null>(null);
 	if (images.length === 0) return null;
 	return (
@@ -90,35 +88,7 @@ export function ReplyImages({ images, sessionId }: { images: ReplyImage[]; sessi
 			{images.map((image) => (
 				<Tile key={image.src} image={image} sessionId={sessionId} onOpen={(uri) => setOpen({ uri, label: image.label })} />
 			))}
-			<Modal visible={open !== null} animationType="fade" onRequestClose={() => setOpen(null)} statusBarTranslucent>
-				<View style={[styles.viewer, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-					<View style={styles.bar}>
-						<Text style={styles.name} numberOfLines={1}>
-							{open?.label}
-						</Text>
-						<Pressable
-							onPress={() => setOpen(null)}
-							accessibilityRole="button"
-							accessibilityLabel={t("agents.info.close")}
-							hitSlop={10}
-							style={styles.close}
-						>
-							<Feather name="x" size={16} color="#fff" />
-						</Pressable>
-					</View>
-					<ScrollView
-						style={styles.zoom}
-						contentContainerStyle={styles.zoomContent}
-						maximumZoomScale={4}
-						minimumZoomScale={1}
-						centerContent
-						showsHorizontalScrollIndicator={false}
-						showsVerticalScrollIndicator={false}
-					>
-						{open ? <Image source={{ uri: open.uri }} style={styles.full} resizeMode="contain" accessibilityLabel={open.label} /> : null}
-					</ScrollView>
-				</View>
-			</Modal>
+			<ImageViewer image={open} onClose={() => setOpen(null)} />
 		</View>
 	);
 }
@@ -133,12 +103,5 @@ const useStyles = makeStyles((color) =>
 		brokenText: { color: color.mute, fontSize: 11, textAlign: "center" },
 		written: { color: color.info, fontSize: 10.5, textAlign: "center", textDecorationLine: "underline" },
 		label: { color: color.mute, fontSize: 11.5 },
-		viewer: { flex: 1, backgroundColor: "#000" },
-		bar: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingVertical: 10 },
-		name: { flex: 1, color: "#fff", fontSize: 14 },
-		close: { width: 30, height: 30, borderRadius: 15, backgroundColor: "rgba(255,255,255,0.16)", alignItems: "center", justifyContent: "center" },
-		zoom: { flex: 1 },
-		zoomContent: { flexGrow: 1, alignItems: "center", justifyContent: "center", padding: 10 },
-		full: { width: "100%", height: "100%" },
 	}),
 );

@@ -64,6 +64,28 @@ pub enum TestSignIn {
     TakenOver,
 }
 
+/// The code the page waits for, when that is what the person has to give.
+/// Never the code itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum TestCode {
+    /// Something else is needed, or nothing.
+    #[default]
+    None,
+    Asked,
+    /// DCC is typing the one the person gave.
+    Typing,
+    /// The page did not take the last one; another may be given.
+    Refused,
+}
+
+impl TestCode {
+    /// Whether the person may give one now.
+    pub fn is_wanted(self) -> bool {
+        matches!(self, Self::Asked | Self::Refused)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum TestFlowStatus {
@@ -133,6 +155,10 @@ pub struct TestRun {
     pub not_tested: Vec<String>,
     /// What the person has to do, while `NeedsPerson`.
     pub needs: String,
+    /// Whether that is a code DCC types for them.
+    pub code: TestCode,
+    /// How many times it stopped for the person, so each one notifies.
+    pub stops: u32,
     /// The commit the checkout was on.
     pub commit: String,
     /// It ran on that commit with local changes on top.

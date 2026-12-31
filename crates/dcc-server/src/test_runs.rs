@@ -13,12 +13,16 @@ use dcc_core::domain::session::TurnId;
 use dcc_core::domain::test_run::{TestRun, TestRunPhase, MAX_RUN_SHOTS};
 use serde::Deserialize;
 use tokio::sync::oneshot;
+use zeroize::Zeroizing;
 
 use crate::browser_commands::recording::Recording;
 use crate::test_app::TestApp;
 
 /// Pictures older than this go when another test starts.
 const SHOTS_KEPT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+const MIN_CODE_CHARS: usize = 4;
+const MAX_CODE_CHARS: usize = 10;
 
 /// What the person says on a test's card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -32,6 +36,9 @@ pub enum TestAnswer {
     Done,
     /// "Parar".
     Stop,
+    /// "Usar código", only by `give_code`: the code waits in `take_code`.
+    #[serde(skip)]
+    Code,
 }
 
 /// Takes the Browser back from the agent.
@@ -67,6 +74,9 @@ pub struct LiveRun {
 struct Inner {
     live: HashMap<String, LiveRun>,
     waiting: HashMap<String, oneshot::Sender<TestAnswer>>,
+    /// The code the person gave to a test, until DCC types it. Only here:
+    /// no event, log or file has it.
+    codes: HashMap<String, Zeroizing<String>>,
     /// Tasks whose tests the person already allowed.
     allowed: HashSet<String>,
     /// The commands they saw and allowed, each for its task only.
@@ -136,6 +146,7 @@ impl TestRuns {
     pub fn end(&self, id: &str) -> Option<LiveRun> {
         self.with(|inner| {
             inner.waiting.remove(id);
+            inner.codes.remove(id);
             inner.live.remove(id)
         })
     }
@@ -172,6 +183,29 @@ impl TestRuns {
                 .remove(id)
                 .map(|live| Answered::Stopped(Box::new(live)))
         })
+    }
+
+    /// Hands the person's code to the test that asks for one. False: none
+    /// is asked for now.
+    pub fn give_code(&self, id: &str, code: Zeroizing<String>) -> bool {
+        self.with(|inner| {
+            let wanted = inner.live.get(id).is_some_and(|live| {
+                live.run.phase == TestRunPhase::NeedsPerson && live.run.code.is_wanted()
+            });
+            let Some(waiting) = wanted.then(|| inner.waiting.remove(id)).flatten() else {
+                return false;
+            };
+            inner.codes.insert(id.to_string(), code);
+            let given = waiting.send(TestAnswer::Code).is_ok();
+            if !given {
+                inner.codes.remove(id);
+            }
+            given
+        })
+    }
+
+    pub fn take_code(&self, id: &str) -> Option<Zeroizing<String>> {
+        self.with(|inner| inner.codes.remove(id))
     }
 
     /// The session's test, whatever it is doing.
@@ -222,6 +256,7 @@ impl TestRuns {
     pub fn close_all(&self) {
         let live = self.with(|inner| {
             inner.waiting.clear();
+            inner.codes.clear();
             std::mem::take(&mut inner.live)
         });
         drop(live);
@@ -263,6 +298,19 @@ impl TestRuns {
             self.change(&id, |live| live.run.shots = live.run.shots.max(number));
         }
     }
+}
+
+/// A code as people type or paste one ("123 456", "AB-1234"); none when it
+/// is not one.
+pub fn plain_code(text: &str) -> Option<Zeroizing<String>> {
+    let code: Zeroizing<String> = Zeroizing::new(
+        text.chars()
+            .filter(|one| !one.is_whitespace() && *one != '-')
+            .take(MAX_CODE_CHARS + 1)
+            .collect(),
+    );
+    let fits = (MIN_CODE_CHARS..=MAX_CODE_CHARS).contains(&code.chars().count());
+    (fits && code.chars().all(|one| one.is_ascii_alphanumeric())).then_some(code)
 }
 
 /// `command` with the port of `url` left open: an agent takes another free
@@ -333,6 +381,7 @@ pub fn forget_old_shots(folder: &Path, now: SystemTime) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dcc_core::domain::test_run::TestCode;
 
     fn live(id: &str, session: &str, phase: TestRunPhase) -> LiveRun {
         LiveRun {
@@ -401,6 +450,32 @@ mod tests {
             Some(Answered::Stopped(_))
         ));
         assert!(runs.answer(ONE, TestAnswer::Stop).is_none(), "gone");
+    }
+
+    #[test]
+    fn a_code_reaches_only_a_test_that_asks_for_one_and_is_read_once() {
+        let runs = TestRuns::default();
+        let code = || plain_code(" 123 456 ").unwrap();
+        runs.begin(live(ONE, "s-1", TestRunPhase::NeedsPerson));
+        let mut waiting = runs.wait(ONE);
+        assert!(!runs.give_code(ONE, code()), "a CAPTCHA, not a code");
+        runs.change(ONE, |live| live.run.code = TestCode::Asked);
+        assert!(!runs.give_code("other", code()));
+        assert!(runs.give_code(ONE, code()));
+        assert_eq!(waiting.try_recv(), Ok(TestAnswer::Code));
+        assert!(!runs.give_code(ONE, code()), "one at a time");
+        assert_eq!(runs.take_code(ONE).unwrap().as_str(), "123456");
+        assert!(runs.take_code(ONE).is_none());
+        // Nobody says "code" by the ordinary answer.
+        assert!(serde_json::from_str::<TestAnswer>("\"code\"").is_err());
+    }
+
+    #[test]
+    fn what_is_not_a_code_is_not_typed() {
+        assert_eq!(plain_code("ab-12cd").unwrap().as_str(), "ab12cd");
+        for text in ["", "123", "12345678901", "12<34>", "minha senha é", "１２３４"] {
+            assert!(plain_code(text).is_none(), "{text}");
+        }
     }
 
     #[test]

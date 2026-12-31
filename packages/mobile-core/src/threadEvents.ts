@@ -1,4 +1,5 @@
-import { t } from "./labels.ts";
+import { classifyToolAction, t } from "./labels.ts";
+import { readTestRun, testIsOpen, type TestRun } from "./testRun.ts";
 import { applyQueueEvent, type QueuedTurn } from "./turnQueue.ts";
 
 /**
@@ -97,6 +98,15 @@ export type ChatMessage =
 			id: string;
 			text: string;
 			at: string;
+	  }
+	| {
+			/** An agent's test, as its last record says. */
+			kind: "test";
+			turnId: string;
+			run: TestRun;
+			/** The code changed after this result. */
+			outdated: boolean;
+			at: string;
 	  };
 
 export type ThreadState = {
@@ -109,6 +119,7 @@ export type ThreadState = {
 	byTool: Map<string, number>;
 	byReasoning: Map<string, number>;
 	byPermission: Map<string, number>;
+	byTest: Map<string, number>;
 	/**
 	 * The turn in flight, as the desktop counts it: opened by `turn_started`,
 	 * closed by that turn's `turn_completed`/`turn_aborted` or the session's
@@ -129,6 +140,7 @@ export function createThreadState(): ThreadState {
 		byTool: new Map(),
 		byReasoning: new Map(),
 		byPermission: new Map(),
+		byTest: new Map(),
 		openTurnId: null,
 		queue: [],
 	};
@@ -154,6 +166,19 @@ function closeTurn(state: ThreadState, turnId: string | null) {
 			state.messages[i] = { ...msg, completed: true };
 		} else if (msg.kind === "tool" && msg.turnId === closing && msg.status === "running") {
 			state.messages[i] = { ...msg, status: "completed" };
+		} else if (msg.kind === "test" && msg.turnId === closing && testIsOpen(msg.run.phase)) {
+			// A test its turn left without a report ended with it.
+			state.messages[i] = { ...msg, run: { ...msg.run, phase: "stopped" } };
+		}
+	}
+}
+
+/** The code changed: what was tested before is of the code as it was. */
+function outdateTests(state: ThreadState) {
+	for (const index of state.byTest.values()) {
+		const msg = state.messages[index];
+		if (msg?.kind === "test" && !msg.outdated && (msg.run.phase === "passed" || msg.run.phase === "failed")) {
+			state.messages[index] = { ...msg, outdated: true };
 		}
 	}
 }
@@ -171,6 +196,7 @@ export function applyEvents(state: ThreadState, events: RawSessionEvent[]): Thre
 		byTool: new Map(state.byTool),
 		byReasoning: new Map(state.byReasoning),
 		byPermission: new Map(state.byPermission),
+		byTest: new Map(state.byTest),
 		openTurnId: state.openTurnId ?? null,
 		queue: state.queue ?? [],
 	};
@@ -677,6 +703,23 @@ function applyOne(state: ThreadState, event: RawSessionEvent) {
 				at: event.occurredAt,
 			});
 			state.byTool.set(id, state.messages.length - 1);
+			const started = state.messages[state.messages.length - 1];
+			if (started?.kind === "tool" && classifyToolAction(started.toolName) === "edit") outdateTests(state);
+			break;
+		}
+
+		case "test_run_updated": {
+			const run = readTestRun(kind.run);
+			if (!run) break;
+			const index = state.byTest.get(run.id);
+			const known = index === undefined ? undefined : state.messages[index];
+			if (index !== undefined && known?.kind === "test") {
+				// Taking the result to the pull request does not make it newer.
+				state.messages[index] = { ...known, run, outdated: known.outdated && !testIsOpen(run.phase) };
+				break;
+			}
+			state.messages.push({ kind: "test", turnId, run, outdated: false, at: event.occurredAt });
+			state.byTest.set(run.id, state.messages.length - 1);
 			break;
 		}
 

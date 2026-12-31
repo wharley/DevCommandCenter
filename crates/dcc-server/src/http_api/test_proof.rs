@@ -26,7 +26,7 @@ use crate::test_runs::{shot_path, shots_folder, video_path};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum Act {
+pub(super) enum Act {
     /// What the person sees before sending.
     Look,
     /// Now, or when the pull request opens.
@@ -39,6 +39,13 @@ enum Act {
 #[serde(rename_all = "camelCase")]
 pub(super) struct Input {
     session_id: String,
+    #[serde(flatten)]
+    asked: Asked,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Asked {
     act: Act,
     #[serde(default)]
     pick: ProofPick,
@@ -271,7 +278,16 @@ pub(super) async fn act(
     axum::extract::Path(id): axum::extract::Path<String>,
     Json(input): Json<Input>,
 ) -> Result<Json<Value>, HttpApiError> {
-    let session = SessionId(input.session_id);
+    take(backend, input.session_id, id, input.asked).await
+}
+
+pub(super) async fn take(
+    backend: Arc<HttpBackend>,
+    session: String,
+    id: String,
+    input: Asked,
+) -> Result<Json<Value>, HttpApiError> {
+    let session = SessionId(session);
     let known = tests_of(&backend, &session)
         .await
         .map_err(HttpApiError::internal)?

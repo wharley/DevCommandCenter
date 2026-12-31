@@ -34,6 +34,8 @@ export function messageKey(msg: ChatMessage, fallbackIndex: number): string {
 			return `perm-${msg.requestId}`;
 		case "system":
 			return `sys-${msg.id}`;
+		case "test":
+			return `test-${msg.run.id}`;
 		default:
 			return `evt-${fallbackIndex}`;
 	}
@@ -85,7 +87,7 @@ export function agentTurnHeads(items: RenderItem[]): string[] {
 			open = true;
 			continue;
 		}
-		if (kind === "system") continue;
+		if (kind === "system" || kind === "test") continue;
 		if (open) {
 			heads.push(item.key);
 			open = false;
