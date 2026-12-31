@@ -6,7 +6,9 @@
 //! listening for the opens like the native app does
 //! (`native_browser_opens`). Approvals, lifecycle, audit and evidence stay
 //! the desktop's own (`HostBrowser`). When the browser cannot run here the
-//! agent hears why at once.
+//! agent hears why at once. While DCC is open on a paired computer the
+//! pages open there instead (`browser_lend`): here stay the tests, and what
+//! cannot open there.
 
 mod commands;
 mod files;
@@ -31,6 +33,7 @@ use tokio::io::AsyncReadExt;
 use tokio::process::Child;
 use tokio::sync::{broadcast, mpsc};
 
+use crate::browser_lend::borrowed::{borrowed, dropped, Holder};
 use crate::host::browser::HostBrowser;
 use crate::http_api::{
     native_browser_bridge, native_browser_opens, BridgeOp, BridgeReply, DesktopBrowser,
@@ -51,19 +54,12 @@ const START_TIMEOUT: Duration = Duration::from_secs(15);
 /// What is kept of the browser's own output, to say why it did not start.
 const STDERR_KEPT: usize = 8 * 1024;
 
-static HOSTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Whether this server opens the pages itself, in Chrome.
-pub fn hosts_pages() -> bool {
-    HOSTS.load(std::sync::atomic::Ordering::Relaxed)
-}
-
 /// Starts it for the life of the server. Only on Linux, outside the plugin.
 pub fn start(host: HostBrowser) {
     let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
         return;
     };
-    HOSTS.store(true, std::sync::atomic::Ordering::Relaxed);
+    crate::browser_lend::place::set_hosts_pages();
     tokio::spawn(Host::new(host, home).run());
 }
 
@@ -77,6 +73,8 @@ struct Request {
     url: String,
     #[serde(default)]
     preapproved: bool,
+    #[serde(default)]
+    test_profile: Option<String>,
 }
 
 struct Running {
@@ -179,6 +177,15 @@ impl Host {
 
     /// An agent's operation on its page, run beside the others.
     fn op(&mut self, op: BridgeOp) {
+        // A page on the person's computer: its connection carries it.
+        match borrowed().holder(op.token) {
+            Holder::Here(_) => return,
+            Holder::Away => {
+                native_browser_bridge().reply(op.op_id, dropped());
+                return;
+            }
+            Holder::None => {}
+        }
         let cdp = self.running.as_ref().map(|running| running.cdp.clone());
         let (Some(tab), Some(cdp)) = (self.tabs.by_token(op.token), cdp) else {
             native_browser_bridge().reply(
@@ -258,6 +265,10 @@ impl Host {
             return;
         };
         tab.token = Some(token);
+        borrowed().opened_here(scope.clone());
+        if request.test_profile.is_some() {
+            borrowed().stays_here(scope.clone(), crate::browser_lend::place::TEST.into());
+        }
         tab.used = Instant::now();
         let session = tab.session.clone();
         // A panel that comes to watch right now finds the page it is going
@@ -268,6 +279,7 @@ impl Host {
             "workspaceId": request.workspace_id,
             "sessionId": request.session_id,
             "url": request.url,
+            "testProfile": request.test_profile.clone().unwrap_or_default(),
         }));
         // Its load comes back as events; a slow server holds no other task.
         if let Some(cdp) = self.running.as_ref().map(|running| running.cdp.clone()) {
@@ -417,6 +429,7 @@ impl Host {
         let Some(tab) = self.tabs.remove(scope, Instant::now()) else {
             return;
         };
+        borrowed().closed_here(scope);
         self.views.closed(scope);
         self.urls.remove(&tab.session);
         self.popups.retain(|_, opener| opener != scope);
@@ -439,6 +452,7 @@ impl Host {
         for scope in self.views.scopes() {
             self.views.closed(&scope);
         }
+        borrowed().all_closed_here();
         for tab in self.tabs.drain(Instant::now()) {
             if let Some(token) = tab.token {
                 let _ = self.desktop.close(token).await;
@@ -448,6 +462,8 @@ impl Host {
 
     async fn tick(&mut self) {
         let now = Instant::now();
+        // The person's own computer first, while DCC is open there.
+        crate::browser_lend::placement::offer_waiting(&self.desktop.broker);
         // What waits for the person: answered now when it cannot open here,
         // opened at once when the task needs no prompt.
         if let Ok(requests) = serde_json::from_value::<Vec<Request>>(self.desktop.open_requests()) {
@@ -579,6 +595,7 @@ impl Host {
                 if let Some(scope) = self.tabs.scope_of_target(target) {
                     // The page is gone: its Browser closes, a new open makes another.
                     self.views.closed(&scope);
+                    borrowed().closed_here(&scope);
                     if let Some(tab) = self.tabs.remove(&scope, Instant::now()) {
                         self.urls.remove(&tab.session);
                         if let Some(token) = tab.token {

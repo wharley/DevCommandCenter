@@ -180,7 +180,7 @@ async fn run(backend: &Arc<HttpBackend>, machine: &str, call: &Call) -> Result<V
 
 /// The machine's own conversation the call is for: another's, or one of
 /// this Mac's, is refused.
-async fn conversation(
+pub(super) async fn conversation(
     backend: &Arc<HttpBackend>,
     machine: &str,
     session: &str,

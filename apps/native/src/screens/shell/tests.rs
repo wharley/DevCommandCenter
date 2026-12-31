@@ -667,11 +667,21 @@ fn an_allowed_open_goes_to_its_conversation_and_opens_the_browser_there(cx: &mut
         ..OpenRequest::default()
     };
     shell.update_in(cx, |shell, window, cx| {
+        // The machine opened it in its own browser: that one shows.
         shell.show_opened(opened("s-2"), window, cx);
-        assert!(shell.browser.open.as_ref().unwrap().surface == before);
-        let kept = shell.browser.open.take();
+        let there = shell.browser.open.as_ref().unwrap().surface.clone();
+        assert!(there != before);
+        shell.show_opened(opened("s-2"), window, cx);
+        assert!(shell.browser.open.as_ref().unwrap().surface == there);
+        shell.open_browser_on(Some("https://a.test/".into()), false, None, window, cx);
+        let mut kept = shell.browser.open.take();
+        kept.as_mut().unwrap().approval = Some(opened("s-2"));
         shell.show_opened(opened("s-1"), window, cx);
         assert!(shell.browser.open.is_none(), "not the one on screen");
+        assert_eq!(shell.browser.waiting.len(), 1, "it shows once there");
+        shell.show_opened(opened("s-1"), window, cx);
+        assert_eq!(shell.browser.waiting.len(), 1, "one per conversation");
+        shell.browser.waiting.clear();
         shell.show_opened(opened("s-2"), window, cx);
         let shown = shell.browser.open.as_ref().expect("its panel");
         assert!(shown.approval.is_none());
@@ -689,6 +699,67 @@ fn an_allowed_open_goes_to_its_conversation_and_opens_the_browser_there(cx: &mut
     assert!(shell.read_with(cx, |shell, _| {
         shell.browser.open.as_ref().unwrap().approval.is_none()
     }));
+}
+
+/// A machine opened a page while the person was elsewhere: they hear of it
+/// once, and going to its conversation shows it.
+#[gpui::test]
+fn a_machines_page_is_told_and_waits_for_its_conversation(cx: &mut TestAppContext) {
+    use crate::data::browser_opens::OpenRequest;
+    use crate::screens::browser::page::{FakePage, Page};
+    let (shell, cx, _dir) = open_shell(cx, Prefs::default());
+    let conversation = shell.read_with(cx, |shell, _| shell.conversation.clone());
+    let loaded = |session: &str| crate::data::conversation::Conversation {
+        task_id: "t".into(),
+        session_id: Some(session.into()),
+        root_path: Some("/tmp/dcc-browser-test".into()),
+        last_sequence: 1,
+        ..Default::default()
+    };
+    conversation.update(cx, |view, cx| view.show_loaded(loaded("s-1"), cx));
+    cx.run_until_parked();
+    let opened = |session: &str, test: &str| OpenRequest {
+        request_id: "r-1".into(),
+        workspace_id: "t".into(),
+        session_id: session.into(),
+        url: "https://vercel.com/login?next=x".into(),
+        test_profile: test.into(),
+        machine: "Servidor".into(),
+        machine_id: "m-1".into(),
+        ..OpenRequest::default()
+    };
+    crate::ui::attention::take_sent();
+    shell.update_in(cx, |shell, window, cx| {
+        shell.browser.pages = std::rc::Rc::new(|_, _, _, _| {
+            Ok(std::rc::Rc::new(FakePage::default()) as std::rc::Rc<dyn Page>)
+        });
+        shell.show_opened(opened("s-3", "p-1"), window, cx);
+        assert!(crate::ui::attention::take_sent().is_empty(), "a test");
+        shell.show_opened(opened("s-2", ""), window, cx);
+        shell.show_opened(opened("s-2", ""), window, cx);
+        assert!(shell.browser.open.is_none());
+    });
+    assert_eq!(
+        crate::ui::attention::take_sent(),
+        [(
+            "Servidor abriu uma página".to_string(),
+            "vercel.com".to_string(),
+            true
+        )]
+    );
+    conversation.update(cx, |view, cx| view.show_loaded(loaded("s-2"), cx));
+    cx.run_until_parked();
+    shell.read_with(cx, |shell, cx| {
+        let open = shell.browser.open.as_ref().expect("its panel");
+        assert!(open.surface.read(cx).request.opened_there);
+        assert!(open.approval.is_none());
+    });
+    // Looking at it: the panel is enough.
+    shell.update_in(cx, |shell, window, cx| {
+        shell.browser.notices = Default::default();
+        shell.show_opened(opened("s-2", ""), window, cx);
+    });
+    assert!(crate::ui::attention::take_sent().is_empty());
 }
 
 #[gpui::test]

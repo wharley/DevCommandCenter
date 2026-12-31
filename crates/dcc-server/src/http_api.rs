@@ -75,6 +75,8 @@ mod attention;
 mod automation;
 mod ci_failing;
 mod browser_bridge;
+mod browser_lend;
+pub(crate) mod browser_lender;
 mod browser_opens;
 mod code_accounts;
 mod code_accounts_carry;
@@ -1517,6 +1519,7 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
         .merge(machine_ssh::routes())
         .merge(device_lend::routes())
         .merge(device_lender::routes())
+        .merge(browser_lend::routes())
         .merge(machine_upkeep::routes())
         .merge(screen_only::routes())
         .merge(task_delete::routes())
@@ -1532,6 +1535,7 @@ pub fn build_router(config: Arc<RwLock<HttpConfig>>, backend: Arc<HttpBackend>) 
             .merge(terminals::routes())
             .merge(browser_bridge::routes())
             .merge(browser_opens::routes())
+            .merge(browser_lender::routes())
             .merge(computer_bridge::routes())
     }
     // After the auth check: a machine's task answers from its machine.

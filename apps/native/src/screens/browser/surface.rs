@@ -16,6 +16,7 @@ use futures::channel::mpsc::{UnboundedSender, unbounded};
 use gpui::{AppContext, Context, Entity, EventEmitter, Subscription, Task, Window};
 
 use super::address;
+use super::machine_port::is_own_server;
 use super::page::{Page, PageEvent, WryPage};
 use crate::ui::text_input::{TextInput, TextInputEvent};
 
@@ -87,7 +88,7 @@ pub struct BrowserSurface {
     pub loading: bool,
     pub error: Option<String>,
     /// The URL the page opens on, until it exists.
-    pending: Option<String>,
+    pub(super) pending: Option<String>,
     pub(super) page: Option<Rc<dyn Page>>,
     make_page: PageFactory,
     events: Option<UnboundedSender<PageEvent>>,
@@ -134,6 +135,11 @@ pub struct BrowserSurface {
     pub(super) _evidence_tick: Option<Task<()>>,
     /// The machine a machine task's page lives on (its picture shows here).
     pub(super) machine_id: Option<String>,
+    /// The machine's port of the first address is on this Mac already.
+    pub(super) port_here: bool,
+    /// Asked for with nothing drawn (`make_hidden_page`).
+    pub(super) made_hidden: bool,
+    pub(super) _port: Option<Task<()>>,
     pub machine: Option<super::machine_view::MachineState>,
     /// "Atividade do navegador".
     pub audit: super::audit::AuditPanel,
@@ -210,6 +216,9 @@ impl BrowserSurface {
             _evidence: None,
             _evidence_tick: None,
             machine_id,
+            port_here: false,
+            made_hidden: false,
+            _port: None,
             machine: None,
             audit: Default::default(),
             db_path,
@@ -279,6 +288,7 @@ impl BrowserSurface {
             return;
         };
         self._restore = None;
+        self.made_hidden = true;
         match select_open_url(Some(&url), None, None, false) {
             Ok(url) => {
                 let url = url.to_string();
@@ -317,9 +327,14 @@ impl BrowserSurface {
             return;
         };
         if let Some(machine) = self.machine_id.clone() {
-            let explicit = self.request.initial_url.is_some() && !self.request.opened_there;
-            self.open_machine_page(machine, url, explicit, cx);
-            return;
+            if self.request.opened_there {
+                self.open_machine_page(machine, url, false, cx);
+                return;
+            }
+            if is_own_server(&url) && !self.port_here {
+                self.bring_port_for_page(url, window, cx);
+                return;
+            }
         }
         // WebKitGTK needs GTK, started once and run between GPUI's frames.
         #[cfg(all(target_os = "linux", not(test)))]
@@ -453,6 +468,11 @@ impl BrowserSurface {
         }
         self.set_address(&url, cx);
         match validate_browser_url(&url) {
+            Ok(url) if self.needs_port(url.as_str()) => {
+                self.error = None;
+                self.loading = true;
+                self.bring_port_to_go(url.to_string(), cx);
+            }
             Ok(url) => {
                 self.error = None;
                 self.loading = true;
@@ -502,6 +522,21 @@ impl BrowserSurface {
             page.set_visible(visible);
         }
         self.report(crate::data::browser_bridge::PageReport::Visibility(visible));
+    }
+
+    /// The page goes and what it reported to with it; the surface stays.
+    pub(super) fn leave_page(&mut self) {
+        self.show_page(false);
+        if let Some(page) = self.page.take() {
+            page.blur();
+            page.set_visible(false);
+        }
+        self.bridge = None;
+        self.events = None;
+        self._page_events = None;
+        self._url_watch = None;
+        self.shown = false;
+        self.error = None;
     }
 
     pub fn close(&mut self, cx: &mut Context<Self>) {

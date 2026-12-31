@@ -18,6 +18,7 @@ mod input;
 mod machine;
 mod machine_input;
 mod machine_overlays;
+mod machine_port;
 pub mod machine_view;
 mod out_of_view;
 pub mod layout;

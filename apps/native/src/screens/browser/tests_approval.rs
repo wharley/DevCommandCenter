@@ -271,3 +271,38 @@ fn a_machine_asks_for_this_macs_simulator(cx: &mut TestAppContext) {
     assert!(seen[0].1.contains("true"));
     assert!(opened.borrow().is_empty());
 }
+
+#[gpui::test]
+fn a_machines_task_asks_to_open_here_and_the_desktop_says_when(cx: &mut TestAppContext) {
+    let (port, server) = fake_desktop_routes(vec![(
+        "/api/v1/mobile/agent-requests/bl-1/respond",
+        200,
+        "{}".into(),
+    )]);
+    let (approvals, cx, opened) = host(cx, port);
+    let lent = |preapproved| OpenRequest {
+        kind: "lend".into(),
+        machine: "Servidor".into(),
+        machine_id: "m-1".into(),
+        here: true,
+        ..request("bl-1", "s-1", preapproved)
+    };
+    let apply = |cx: &mut VisualTestContext, event: OpensEvent| {
+        cx.update(|_, cx| approvals.update(cx, |approvals, cx| approvals.apply(event, cx)));
+        cx.run_until_parked();
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    };
+    apply(cx, OpensEvent::Waiting(vec![lent(false)]));
+    assert!(cx.debug_bounds("browser-approval-machine").is_some());
+    let button = cx.debug_bounds("browser-approval-allow").expect("the card");
+    cx.simulate_click(button.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(opened.borrow().is_empty(), "its ports come first");
+    apply(cx, OpensEvent::Waiting(Vec::new()));
+    apply(cx, OpensEvent::Approved(lent(false)));
+    assert_eq!(*opened.borrow(), ["bl-1"]);
+    let answers = server.join().unwrap();
+    let body: serde_json::Value = serde_json::from_str(&answers[0].1).unwrap();
+    assert_eq!(body["allow"], true);
+}

@@ -465,7 +465,7 @@ fn now() -> String {
 
 /// The engine of the page: a test in it is not a test in every browser.
 fn engine() -> &'static str {
-    if crate::machine_browser_host::hosts_pages() {
+    if crate::browser_lend::place::hosts_pages() {
         "Chrome"
     } else if cfg!(windows) {
         "Edge WebView2"

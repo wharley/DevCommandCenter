@@ -10,6 +10,7 @@ mod bootstrap;
 mod browser;
 mod browser_agents;
 mod browser_kept;
+mod browser_notices;
 mod browser_opens;
 mod cached;
 mod check_in;

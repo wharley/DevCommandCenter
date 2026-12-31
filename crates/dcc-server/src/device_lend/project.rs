@@ -139,6 +139,7 @@ pub fn keep(held: impl Fn(&str) -> bool) {
             .by_udid
             .values()
             .any(|open| open.machine == machine && open.target.port == port)
+            || crate::browser_lend::ports::uses(machine, port)
     });
 }
 

@@ -143,6 +143,7 @@ pub(super) async fn forget_machine(backend: &HttpBackend, id: &str) -> Result<bo
     let _ = crate::machine_ssh::forget(&crate::server_install::ssh::ssh_dir(), &id);
     crate::machine_ports::close_all(&id);
     let _ = crate::device_lend::permission::permission().set(&id, false);
+    crate::browser_lend::permission::permission().forget_machine(&id);
     crate::machine_direct::forget(&id);
     Ok(removed)
 }

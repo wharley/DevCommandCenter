@@ -36,6 +36,8 @@ pub(super) struct BrowserState {
     pub pages: PageFactory,
     /// Allowed opens waiting for their conversation to show.
     pub waiting: Vec<crate::data::browser_opens::OpenRequest>,
+    /// The pages machines opened that the person heard of.
+    pub notices: super::browser_notices::BrowserNotices,
     /// Other tasks' Browsers, hidden.
     pub kept: super::browser_kept::KeptBrowsers,
     /// The tasks whose agent is in their Browser now.
@@ -50,6 +52,7 @@ impl BrowserState {
             width: crate::screens::browser::layout::DEFAULT_WIDTH,
             pages: wry_pages(),
             waiting: Vec::new(),
+            notices: Default::default(),
             kept: Default::default(),
             agents: Default::default(),
         }

@@ -19,6 +19,7 @@ pub mod browser_click_approvals;
 pub mod browser_click_consent;
 pub mod browser_commands;
 pub mod browser_input;
+pub mod browser_lend;
 pub mod browser_mcp_bridge;
 pub mod browser_pages;
 pub mod chrome_cdp;

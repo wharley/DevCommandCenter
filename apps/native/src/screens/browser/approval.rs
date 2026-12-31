@@ -14,7 +14,9 @@
 //! A machine that wants this Mac's simulator (`kind: "simulator"`) has a
 //! card of its own (`approval_simulator`), and nothing opens after it.
 //! A paired machine's task asks here too: the card names the machine, whose
-//! own browser opens the page, and the shell only shows it.
+//! own browser opens the page, and the shell only shows it. One that opens
+//! in this Mac's Browser (`here`) asks the same way, once per task, and the
+//! desktop says when to open it.
 
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -181,6 +183,7 @@ impl BrowserApprovals {
         self.current().is_some_and(|request| {
             !request.is_click()
                 && !request.is_simulator()
+                && !request.here
                 && request.preapproved
                 && (Some(&request.session_id) == self.visible_session.as_ref()
                     || (request.is_test() && !request.on_machine()))
@@ -248,7 +251,7 @@ impl BrowserApprovals {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    if answer.on_machine() || answer.is_simulator() {
+                    if answer.on_machine() || answer.here || answer.is_simulator() {
                         api.machine_request_answer(&answer, allow)
                     } else if answer.is_click() {
                         api.browser_click_answer(&answer, allow)
@@ -261,6 +264,8 @@ impl BrowserApprovals {
                 .await;
             let _ = this.update(cx, |approvals, cx| {
                 match result {
+                    // The desktop says when it may open (`open-approved`).
+                    Ok(()) if request.here => {}
                     // Gone from the list once the desktop sees it answered.
                     Ok(()) if allow && !request.is_click() && !request.is_simulator() => {
                         approvals.opened.insert(request.request_id.clone());
@@ -348,7 +353,8 @@ impl Render for BrowserApprovals {
         }
         let muted = colors.muted_foreground;
         let click = request.is_click();
-        let machine = request.on_machine().then(|| request.machine.clone());
+        let here = request.here;
+        let machine = (!request.machine_id.is_empty()).then(|| request.machine.clone());
         let text = |key: &str, cx: &App| {
             if click {
                 cx.t(&format!("browser.approval.click.{key}"))
@@ -376,7 +382,11 @@ impl Render for BrowserApprovals {
                     .text_color(muted)
                     .child(match machine.clone().filter(|_| !click) {
                         Some(machine) => cx.t_with(
-                            "browser.approval.descriptionMachine",
+                            if here {
+                                "browser.approval.descriptionHere"
+                            } else {
+                                "browser.approval.descriptionMachine"
+                            },
                             &Args::default().with("machine", machine),
                         ),
                         None => text("description", cx),
@@ -506,6 +516,8 @@ impl Render for BrowserApprovals {
                             .text_color(muted)
                             .child(if click {
                                 cx.t("browser.approval.click.once")
+                            } else if here {
+                                cx.t("browser.approval.taskWideHere")
                             } else {
                                 cx.t("browser.approval.taskWide")
                             }),

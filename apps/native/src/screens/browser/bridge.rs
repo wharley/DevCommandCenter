@@ -17,6 +17,9 @@ use super::surface::{BrowserEvent, BrowserSurface};
 use crate::data::browser_bridge::{BridgeOp, BridgeOpKind, PageReport};
 use crate::data::desktop_api::DesktopApi;
 
+/// A machine says this conversation's page is in its own browser.
+const ON_MACHINE: &str = "in this machine's own browser";
+
 /// What goes to the desktop, in the order it happened.
 pub(super) enum Outgoing {
     Report(PageReport),
@@ -68,7 +71,7 @@ impl BrowserSurface {
         };
         let (outbox, inbox) = mpsc::channel::<Outgoing>();
         let (ops_sender, mut ops) = futures::channel::mpsc::unbounded::<BridgeOp>();
-        let (token_sender, token) = futures::channel::oneshot::channel::<Option<u64>>();
+        let (token_sender, token) = futures::channel::oneshot::channel::<Result<u64, String>>();
         let socket: Arc<Mutex<Option<TcpStream>>> = Arc::default();
         let held = socket.clone();
         let request = self.request.clone();
@@ -86,9 +89,9 @@ impl BrowserSurface {
                         request.session_id.as_deref(),
                         &url,
                     )
-                    .ok();
-                let _ = token_sender.send(opened);
-                let Some(token) = opened else {
+                    .map_err(|error| error.to_string());
+                let _ = token_sender.send(opened.clone());
+                let Ok(token) = opened else {
                     return;
                 };
                 send_out(&reporter, token, inbox);
@@ -112,8 +115,15 @@ impl BrowserSurface {
             }
         });
         let token_task = cx.spawn(async move |this, cx| {
-            let token = token.await.ok().flatten();
+            let opened = token.await.unwrap_or_else(|_| Err(String::new()));
             let _ = this.update(cx, |surface, cx| {
+                if opened.as_ref().is_err_and(|why| why.contains(ON_MACHINE)) {
+                    // The task's agent is on a page there: that one shows.
+                    let explicit = surface.request.initial_url.is_some();
+                    surface.go_to_machine(explicit, cx);
+                    return;
+                }
+                let token = opened.ok();
                 if let Some(bridge) = surface.bridge.as_mut() {
                     bridge.token = token;
                 }

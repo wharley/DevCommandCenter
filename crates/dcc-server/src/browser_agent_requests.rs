@@ -267,7 +267,8 @@ impl BrowserAgentRequestBroker {
         self.pending_all()
             .into_iter()
             .filter(|request| {
-                !request.preapproved
+                // One going to the person's own computer asks there.
+                !(request.preapproved || crate::browser_lend::borrowed::borrowed().takes(request))
                     || now >= request.expires_at_ms.saturating_sub(ttl) + PREAPPROVED_GRACE_MS
             })
             .collect()
@@ -372,6 +373,35 @@ impl BrowserAgentRequestBroker {
         }
         request.claimed = true;
         Some(request.view.clone())
+    }
+
+    /// Whether the agent still waits for this request, taken or not.
+    pub fn is_open(&self, request_id: &str) -> bool {
+        self.pending
+            .lock()
+            .is_ok_and(|pending| pending.contains_key(request_id))
+    }
+
+    /// Who took it could not open it and nobody answered it: offered again.
+    pub fn unclaim(&self, request_id: &str) {
+        if let Ok(mut pending) = self.pending.lock() {
+            if let Some(request) = pending.get_mut(request_id) {
+                request.claimed = false;
+            }
+        }
+    }
+
+    /// The person's no to a request that was taken to be asked elsewhere.
+    pub fn refuse(&self, request_id: &str) {
+        self.complete_if_pending(
+            request_id,
+            BrowserAgentOpenResult {
+                status: BrowserAgentOpenStatus::Denied,
+                lifecycle_token: None,
+                remaining_ms: 0,
+                message: None,
+            },
+        );
     }
 
     /// Whether the person already allowed a Browser open in this task.

@@ -41,12 +41,15 @@ pub struct OpenRequest {
     /// browser opens the page there. Empty for this Mac's tasks.
     pub machine: String,
     pub machine_id: String,
+    /// That task's page opens in this Mac's Browser, with the person's own
+    /// logins, once they allow the task.
+    pub here: bool,
 }
 
 impl OpenRequest {
     /// Asked by a paired machine's task: the machine opens it.
     pub fn on_machine(&self) -> bool {
-        !self.machine_id.is_empty()
+        !self.machine_id.is_empty() && !self.here
     }
 
     /// A page of a test, in its project's test profile.
@@ -117,6 +120,15 @@ impl Iterator for OpensStream {
 }
 
 impl DesktopApi {
+    /// Brings `url`'s port of the machine the task runs on to this Mac.
+    pub fn browser_machine_port(&self, workspace_id: &str, url: &str) -> Result<(), ApiError> {
+        self.post(
+            "/api/v1/browser/bridge/machine-port",
+            &json!({ "workspaceId": workspace_id, "url": url }),
+        )
+        .map(|_| ())
+    }
+
     pub fn browser_opens(&self) -> Result<OpensStream, ApiError> {
         let (reader, chunked) = self.open_stream(
             "/api/v1/browser/bridge/opens/stream",
@@ -173,7 +185,7 @@ impl DesktopApi {
     }
 
     /// The answer to a machine's request (this Mac's server takes it
-    /// there), or to one for this Mac's simulator.
+    /// there), or to one for this Mac's simulator or Browser.
     pub fn machine_request_answer(
         &self,
         request: &OpenRequest,

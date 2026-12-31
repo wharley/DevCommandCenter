@@ -1396,6 +1396,8 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
         && (client == ClientKind::Desktop || !machine_browser_person(route))
         // This machine's agents on a paired Mac's simulator: that Mac's.
         && (client == ClientKind::Desktop || !route.starts_with("/api/v1/device-lend/"))
+        // Nor their pages in the paired desktop's Browser: that desktop's.
+        && (client == ClientKind::Desktop || !route.starts_with("/api/v1/browser-lend/"))
         && !route.starts_with("/api/v1/browser/bridge/")
         && !route.starts_with("/api/v1/computer/bridge/")
         && !route.starts_with("/api/v1/quick-composer/")
@@ -1657,6 +1659,9 @@ fn dispatch(
             // A Mac that lends its simulator to the agents here.
             let lends = context.client == ClientKind::Desktop
                 && crate::device_lend::stream::is_calls(&subscribe.path);
+            // A computer whose Browser the tasks here open their pages in.
+            let browses = context.client == ClientKind::Desktop
+                && crate::browser_lend::stream::is_calls(&subscribe.path);
             // Another DCC's Browser panel: a task's page here, as a picture.
             #[cfg(unix)]
             let page = context.client == ClientKind::Desktop
@@ -1673,6 +1678,12 @@ fn dispatch(
                 tokio::spawn(crate::lsp_host::stream(client, id, tx.clone()))
             } else if lends {
                 tokio::spawn(crate::device_lend::stream::stream(
+                    subscribe.path.clone(),
+                    id,
+                    tx.clone(),
+                ))
+            } else if browses {
+                tokio::spawn(crate::browser_lend::stream::stream(
                     subscribe.path.clone(),
                     id,
                     tx.clone(),
@@ -2018,6 +2029,7 @@ mod tests {
             "/api/v1/machine/browser/act",
             "/api/v1/machine/browser/files",
             "/api/v1/machine/browser/downloads/abc",
+            "/api/v1/browser-lend/surface",
         ] {
             assert!(path_allowed_for(route, ClientKind::Desktop));
             assert!(!path_allowed_for(route, ClientKind::Phone));

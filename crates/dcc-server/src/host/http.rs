@@ -160,6 +160,8 @@ pub(crate) fn serve(
         // on a machine, whether some Mac lent its own before.
         crate::device_lend::borrowed::borrowed();
         crate::http_api::device_lender::start(server.backend().clone());
+        // This computer's DCC Browser, for the pages of their tasks.
+        crate::http_api::browser_lender::start(server.backend().clone());
         // The memory of the projects a machine also has.
         crate::http_api::memory_exchange::start(server.backend().clone());
         remote

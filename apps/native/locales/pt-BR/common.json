@@ -6860,10 +6860,15 @@
     }
   },
   "browser": {
+    "machineOpened": {
+      "title": "{{machine}} abriu uma página",
+      "show": "Ver página"
+    },
     "approval": {
       "title": "Abrir uma página no navegador?",
       "description": "O agente solicitou esta página na conversa abaixo. Revise o destino exato antes de abri-la no navegador integrado do DCC. Faça login ali com sua própria sessão, se necessário.",
       "descriptionMachine": "O agente solicitou esta página na conversa abaixo. Revise o destino exato antes de abri-la no navegador da {{machine}}. Os logins desse navegador ficam na máquina, separados dos deste Mac.",
+      "descriptionHere": "O agente desta tarefa roda na {{machine}} e quer abrir esta página no navegador deste Mac. Ele vai ver e usar a página com os seus logins daqui. Seus cookies não saem do Mac.",
       "destination": "Destino",
       "conversation": "Conversa",
       "provider": "Provedor",
@@ -6873,6 +6878,7 @@
       "deny": "Negar",
       "allow": "Abrir e permitir",
       "taskWide": "Ao permitir, esta tarefa não pergunta de novo até você desligar o controle do agente.",
+      "taskWideHere": "Ao permitir, as páginas desta tarefa abrem neste Mac sem perguntar de novo, até você desligar o controle do agente.",
       "example": "Exemplo: https://example.com ou http://localhost:5173",
       "click": {
         "title": "Permitir este clique?",

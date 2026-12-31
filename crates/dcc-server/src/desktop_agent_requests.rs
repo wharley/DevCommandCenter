@@ -278,6 +278,44 @@ impl DesktopAgentRequests {
         })
     }
 
+    /// The machines' tasks that want to open a page here (`browser_lend`).
+    fn lend_requests(&self) -> Vec<PendingAgentRequest> {
+        crate::browser_lend::permission::permission()
+            .pending()
+            .into_iter()
+            .map(|view| PendingAgentRequest {
+                request_id: view.request_id,
+                session_id: view.session_id,
+                workspace_id: view.workspace_id,
+                provider_id: view.provider_id,
+                reason: view.reason,
+                expires_at_ms: view.expires_at_ms,
+                detail: AgentRequestDetail::BrowserOpen { url: view.url },
+            })
+            .collect()
+    }
+
+    fn respond_lend(
+        &self,
+        request_id: &str,
+        allow: bool,
+        by: AnswerOrigin,
+    ) -> Option<Result<AgentRequestOutcome, AgentRequestError>> {
+        let permission = crate::browser_lend::permission::permission();
+        permission
+            .pending()
+            .iter()
+            .find(|view| view.request_id == request_id)?;
+        let claim = match self.ledger.claim(request_id, decision(allow), by) {
+            Ok(claim) => claim,
+            Err(outcome) => return Some(Err(AgentRequestError::AlreadyAnswered(outcome))),
+        };
+        Some(match permission.answer(request_id, allow) {
+            Ok(()) => Ok(claim.settle()),
+            Err(error) => Err(AgentRequestError::Failed(error)),
+        })
+    }
+
     fn computer_requests(&self) -> Vec<PendingAgentRequest> {
         let now = now_ms();
         self.computer
@@ -318,6 +356,7 @@ impl AgentRequestSource for DesktopAgentRequests {
             .collect();
         requests.extend(self.click_requests());
         requests.extend(self.simulator_requests());
+        requests.extend(self.lend_requests());
         requests.extend(self.computer_requests());
         sorted(requests)
     }
@@ -398,6 +437,9 @@ impl AgentRequestSource for DesktopAgentRequests {
             return answered;
         }
         if let Some(answered) = self.respond_simulator(request_id, answer.allow, by) {
+            return answered;
+        }
+        if let Some(answered) = self.respond_lend(request_id, answer.allow, by) {
             return answered;
         }
         if self.is_computer_request(request_id) {

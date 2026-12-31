@@ -57,7 +57,7 @@ pub enum BridgeOpKind {
     Snapshot,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BridgeOp {
     pub op_id: u64,
@@ -68,7 +68,7 @@ pub struct BridgeOp {
 }
 
 /// The native Browser's answer to an operation.
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BridgeReply {
     pub ok: bool,
@@ -79,7 +79,7 @@ pub struct BridgeReply {
 }
 
 /// What the native Browser reports about its page.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum PageReport {
     /// A main-frame navigation started.
@@ -169,6 +169,12 @@ impl NativeBrowserBridge {
             .ok()
             .and_then(|mut pending| pending.remove(&op_id));
         waiting.is_some_and(|waiting| waiting.send(reply).is_ok())
+    }
+
+    /// Hands a paired machine's operation to the native app; its answer
+    /// goes back there (`browser_lender`). False when nobody listens.
+    pub fn hand_over(&self, op: BridgeOp) -> bool {
+        self.ops.send(op).is_ok()
     }
 
     /// The operations as they go out (the stream; tests standing in for
@@ -275,11 +281,10 @@ pub(super) fn routes() -> Router<HttpState> {
         .route("/api/v1/browser/bridge/audit", post(audit))
 }
 
-fn host(backend: &HttpBackend) -> Result<Arc<dyn DesktopBrowser>, HttpApiError> {
-    backend
-        .desktop_browser
-        .get()
-        .cloned()
+/// The desktop's Browser state; for a page of a paired machine's task, that
+/// machine's (`browser_lender`).
+pub(super) fn host(backend: &Arc<HttpBackend>) -> Result<Arc<dyn DesktopBrowser>, HttpApiError> {
+    super::browser_lender::browser_of(backend)
         .ok_or_else(|| HttpApiError::internal("the desktop's Browser is not attached"))
 }
 
@@ -328,7 +333,7 @@ async fn close(
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ControlInput {
+pub(super) struct ControlInput {
     workspace_id: String,
     #[serde(default)]
     session_id: Option<String>,
@@ -337,7 +342,7 @@ struct ControlInput {
     armed: Option<bool>,
 }
 
-async fn control(
+pub(super) async fn control(
     State(backend): State<Arc<HttpBackend>>,
     Json(input): Json<ControlInput>,
 ) -> Result<Json<Value>, HttpApiError> {
@@ -355,7 +360,7 @@ async fn control(
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ScopeInput {
+pub(super) struct ScopeInput {
     workspace_id: String,
     #[serde(default)]
     session_id: Option<String>,
@@ -367,7 +372,7 @@ struct ScopeInput {
     limit: Option<usize>,
 }
 
-async fn evidence_start(
+pub(super) async fn evidence_start(
     State(backend): State<Arc<HttpBackend>>,
     Json(input): Json<ScopeInput>,
 ) -> Result<Json<Value>, HttpApiError> {
@@ -378,7 +383,7 @@ async fn evidence_start(
     Ok(Json(started))
 }
 
-async fn evidence_read(
+pub(super) async fn evidence_read(
     State(backend): State<Arc<HttpBackend>>,
     Json(input): Json<ScopeInput>,
 ) -> Result<Json<Value>, HttpApiError> {
@@ -389,7 +394,7 @@ async fn evidence_read(
     Ok(Json(evidence))
 }
 
-async fn audit(
+pub(super) async fn audit(
     State(backend): State<Arc<HttpBackend>>,
     Json(input): Json<ScopeInput>,
 ) -> Result<Json<Value>, HttpApiError> {
@@ -405,7 +410,15 @@ async fn audit(
     Ok(Json(json!({ "records": records })))
 }
 
-async fn reply(Path(op_id): Path<u64>, Json(input): Json<BridgeReply>) -> Json<Value> {
+async fn reply(
+    State(backend): State<Arc<HttpBackend>>,
+    Path(op_id): Path<u64>,
+    Json(input): Json<BridgeReply>,
+) -> Json<Value> {
+    if super::browser_lender::is_lent(op_id) {
+        let delivered = super::browser_lender::reply(&backend, op_id, input).await;
+        return Json(json!({ "delivered": delivered }));
+    }
     Json(json!({ "delivered": native_browser_bridge().reply(op_id, input) }))
 }
 
@@ -454,7 +467,7 @@ async fn stream(
     });
     let stream = OpStream {
         inner: Box::pin(ops),
-        _disconnect: Disconnect(backend.desktop_browser.get().cloned()),
+        _disconnect: Disconnect(host(&backend).ok()),
     };
     Sse::new(stream).keep_alive(
         KeepAlive::new()

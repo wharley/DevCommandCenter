@@ -7,7 +7,7 @@
 //! its Browser's lifecycle token (`opened`). The desktop's own dialog and
 //! panel stay quiet meanwhile. Local clients only, like the rest of the
 //! bridge.
-use super::browser_bridge::DesktopBrowser;
+use super::browser_bridge::{host, DesktopBrowser};
 use super::*;
 use tokio::sync::broadcast;
 
@@ -65,14 +65,6 @@ pub(super) fn routes() -> Router<HttpState> {
         .route("/api/v1/browser/bridge/opens/:id/opened", post(opened))
         .route("/api/v1/browser/bridge/clicks/:id/allow", post(click_allow))
         .route("/api/v1/browser/bridge/clicks/:id/deny", post(click_deny))
-}
-
-fn host(backend: &HttpBackend) -> Result<Arc<dyn DesktopBrowser>, HttpApiError> {
-    backend
-        .desktop_browser
-        .get()
-        .cloned()
-        .ok_or_else(|| HttpApiError::internal("the desktop's Browser is not attached"))
 }
 
 #[derive(Debug, Deserialize)]
@@ -160,6 +152,13 @@ fn waiting(host: Option<&Arc<dyn DesktopBrowser>>) -> String {
     // A machine that wants this Mac's simulator (`kind: "simulator"`).
     requests.extend(
         crate::device_lend::permission::permission()
+            .pending()
+            .into_iter()
+            .filter_map(|request| serde_json::to_value(request).ok()),
+    );
+    // A machine's task that wants to open a page here (`kind: "lend"`).
+    requests.extend(
+        crate::browser_lend::permission::permission()
             .pending()
             .into_iter()
             .filter_map(|request| serde_json::to_value(request).ok()),

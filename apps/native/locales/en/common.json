@@ -6860,10 +6860,15 @@
     }
   },
   "browser": {
+    "machineOpened": {
+      "title": "{{machine}} opened a page",
+      "show": "View page"
+    },
     "approval": {
       "title": "Open a browser page?",
       "description": "The agent requested this page in the conversation below. Review the exact destination before opening it in the integrated DCC Browser. Sign in there with your own session if needed.",
       "descriptionMachine": "The agent requested this page in the conversation below. Review the exact destination before opening it in the browser on {{machine}}. That browser's sign-ins stay on the machine, separate from this Mac's.",
+      "descriptionHere": "This task's agent runs on {{machine}} and wants to open this page in this Mac's browser. It will see and use the page with your sign-ins here. Your cookies stay on this Mac.",
       "destination": "Destination",
       "conversation": "Conversation",
       "provider": "Provider",
@@ -6873,6 +6878,7 @@
       "deny": "Deny",
       "allow": "Open and allow",
       "taskWide": "Once allowed, this task does not ask again until you turn agent control off.",
+      "taskWideHere": "Once allowed, this task's pages open on this Mac without asking again, until you turn agent control off.",
       "example": "Example: https://example.com or http://localhost:5173",
       "click": {
         "title": "Allow this click?",

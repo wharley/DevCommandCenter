@@ -134,3 +134,65 @@ fn an_allowed_test_opens_behind_what_the_person_is_seeing(cx: &mut TestAppContex
         assert_eq!(surface.request.test_profile.as_deref(), Some("p-1"));
     });
 }
+
+#[gpui::test]
+fn a_machines_page_opens_here_behind_and_the_person_hears_of_it(cx: &mut TestAppContext) {
+    use crate::screens::browser::approval::ApprovalEvent;
+    let (shell, cx, _dir) = open_shell(cx, Prefs::default());
+    fake_pages(&shell, cx);
+    open_task_browser(&shell, "t1", cx);
+    let on_screen = shown_surface(&shell, cx).expect("t1's Browser");
+    let lent = |task: &str, preapproved| crate::data::browser_opens::OpenRequest {
+        request_id: "bl-r-1".into(),
+        workspace_id: task.into(),
+        session_id: format!("s-{task}"),
+        url: "https://vercel.com/deploys".into(),
+        machine: "Servidor".into(),
+        machine_id: "m-1".into(),
+        here: true,
+        preapproved,
+        ..Default::default()
+    };
+    let approvals = shell.read_with(cx, |shell, _| shell.browser_approvals.clone());
+    crate::ui::attention::take_sent();
+    approvals.update(cx, |_, cx| cx.emit(ApprovalEvent::Open(lent("t2", true))));
+    cx.run_until_parked();
+    assert_eq!(
+        shown_surface(&shell, cx),
+        Some(on_screen),
+        "nobody was moved"
+    );
+    assert_eq!(kept(&shell, cx), ["t2"]);
+    let sent = crate::ui::attention::take_sent();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].0, "Servidor abriu uma página");
+
+    show_task(&shell, "t2", cx);
+    let surface = shown_surface(&shell, cx).expect("its page");
+    surface.read_with(cx, |surface, _| {
+        assert!(surface.has_page());
+        assert!(!surface.watches_machine(), "this Mac's own page");
+        assert_eq!(surface.request.test_profile, None, "with their logins");
+    });
+}
+
+#[gpui::test]
+fn an_open_allowed_on_its_own_conversation_does_not_load_it_again(cx: &mut TestAppContext) {
+    let (shell, cx, _dir) = open_shell(cx, Prefs::default());
+    fake_pages(&shell, cx);
+    show_task(&shell, "t1", cx);
+    let request = crate::data::browser_opens::OpenRequest {
+        request_id: "r-1".into(),
+        workspace_id: "t1".into(),
+        session_id: "s-t1".into(),
+        url: "https://vercel.com/dashboard".into(),
+        ..Default::default()
+    };
+    shell.update_in(cx, |shell, window, cx| {
+        shell.open_approved(request, window, cx);
+        let view = shell.conversation.read(cx);
+        assert!(view.data().is_some(), "still on screen");
+        assert_eq!(view.shown_session().as_deref(), Some("s-t1"));
+        assert!(shell.browser_open(), "at once, beside it");
+    });
+}

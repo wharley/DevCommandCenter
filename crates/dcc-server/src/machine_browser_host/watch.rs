@@ -22,10 +22,14 @@ impl Host {
                 size,
                 reply,
             } => {
-                let _ = reply.send(self.view(scope, url, fallback, size).await);
+                let view = self.view(scope, url, fallback, size).await;
+                crate::browser_lend::place::set_watched(self.views.scopes());
+                let _ = reply.send(view);
             }
             Command::Unview { id } => {
-                let Some(scope) = self.views.detach(id) else {
+                let left = self.views.detach(id);
+                crate::browser_lend::place::set_watched(self.views.scopes());
+                let Some(scope) = left else {
                     return;
                 };
                 if let Some((cdp, session)) = self.page_of(&scope) {
@@ -159,6 +163,7 @@ impl Host {
             if let Some(tab) = self.tabs.get_mut(&scope) {
                 tab.token = Some(token);
             }
+            crate::browser_lend::borrowed::borrowed().opened_here(scope.clone());
         }
         let watching = self.views.attach(scope.clone());
         let (width, height) = size;

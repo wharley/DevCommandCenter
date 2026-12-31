@@ -36,7 +36,10 @@ use tokio::sync::oneshot;
 use tower::limit::ConcurrencyLimitLayer;
 use url::Url;
 
-use crate::browser_agent_requests::{BrowserAgentRequestBroker, BrowserAgentRequestScope};
+use crate::browser_agent_requests::{
+    BrowserAgentOpenStatus, BrowserAgentRequestBroker, BrowserAgentRequestScope,
+};
+use crate::browser_lend::place;
 #[path = "browser_page_tools.rs"]
 mod browser_page_tools;
 #[path = "browser_steps.rs"]
@@ -2191,7 +2194,7 @@ async fn dispatch_tool(
             .await
             {
                 Ok(snapshot) => {
-                    let status = json!({
+                    let mut status = json!({
                         "open": true,
                         "controlGranted": browser_approved_lease_matches(
                             &bridge.browser.page(&binding.workspace_id, Some(&binding.session_id)),
@@ -2204,6 +2207,7 @@ async fn dispatch_tool(
                         "visible": snapshot.visible,
                         "loading": snapshot.loading,
                     });
+                    place::describe(&mut status, &binding.workspace_id, &binding.session_id);
                     ToolDispatch::executed(
                         json!({"content":[{"type":"text","text":structured_text_content("Browser status.", &status)}],"structuredContent":status}),
                         BrowserAuditGrantState::NotApplicable,
@@ -2255,6 +2259,16 @@ async fn dispatch_tool(
                         crate::test_runs::test_runs().profile_for(&binding.session_id),
                     )
                     .await;
+                let opened = matches!(result.status, BrowserAgentOpenStatus::Approved);
+                let mut result = json!(result);
+                if opened {
+                    place::describe_opened(
+                        &mut result,
+                        &binding.workspace_id,
+                        &binding.session_id,
+                    )
+                    .await;
+                }
                 ToolDispatch::executed(
                     json!({"content":[{"type":"text","text":structured_text_content("Browser open request resolved.", &result)}],"structuredContent":result}),
                     BrowserAuditGrantState::NotApplicable,
@@ -3253,6 +3267,18 @@ fn tool_error(error: &str) -> Value {
             "browser_control_not_armed",
             "Browser control needs user authorization.",
             "Ask the user to authorize control for the open DCC Browser, then call dcc_browser_context.",
+        )
+    } else if error.contains(crate::browser_lend::borrowed::LEFT) {
+        (
+            "browser_computer_away",
+            "The page is on the user's computer, and the connection to it just dropped.",
+            "Wait 20 seconds and call dcc_browser_status. If the page is no longer open, call dcc_browser_open again: it opens in this machine's own browser while their computer is away.",
+        )
+    } else if error.contains("not open") && place::hosts_pages() {
+        (
+            "browser_unavailable",
+            "The DCC Browser has no open page for this session.",
+            "Call dcc_browser_open with the page URL, then dcc_browser_context.",
         )
     } else if error.contains("not open")
         || error.contains("page context is unavailable")
