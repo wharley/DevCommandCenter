@@ -290,6 +290,9 @@ pub(crate) fn header(view: &ConversationView, cx: &mut Context<ConversationView>
         .bg(colors.background.opacity(0.95))
         .px(px(16.0))
         .py(px(8.0))
+        // Cut at the header's edge, not the row's: a count sits over the
+        // corner of its button, above the row.
+        .overflow_hidden()
         .child(
             div()
                 .flex()
@@ -298,7 +301,6 @@ pub(crate) fn header(view: &ConversationView, cx: &mut Context<ConversationView>
                 .items_center()
                 .justify_between()
                 .gap(px(12.0))
-                .overflow_hidden()
                 .child(
                     div()
                         .flex()

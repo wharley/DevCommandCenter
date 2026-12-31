@@ -22,6 +22,10 @@ const GIT_EVERY_MS: i64 = 30_000;
 /// The projects of the task on screen, listed in its code column.
 const SHOWN_GIT_EVERY_MS: i64 = 10_000;
 const PR_EVERY_MS: i64 = 60_000;
+/// A machine's task that is not on screen: each read is a trip there, and
+/// the pull request a forge call of its own.
+const MACHINE_GIT_EVERY_MS: i64 = 60_000;
+const MACHINE_PR_EVERY_MS: i64 = 120_000;
 const DIFF_EVERY_MS: i64 = 60_000;
 
 /// The files a diff changes and their lines.
@@ -114,16 +118,31 @@ fn needs_read(task: &Watched, snapshot: Option<&GitSnapshot>, now: i64) -> bool 
         return true;
     };
     due(snapshot.git_at, git_every(task), now)
-        || due(snapshot.pr_at, PR_EVERY_MS, now)
+        || due(snapshot.pr_at, pr_every(task), now)
         || (wants_diff(task, snapshot) && due(snapshot.diff_at, diff_every(task), now))
 }
 
 fn git_every(task: &Watched) -> i64 {
     if task.project && task.shown {
         SHOWN_GIT_EVERY_MS
+    } else if far(task) {
+        MACHINE_GIT_EVERY_MS
     } else {
         GIT_EVERY_MS
     }
+}
+
+fn pr_every(task: &Watched) -> i64 {
+    if far(task) {
+        MACHINE_PR_EVERY_MS
+    } else {
+        PR_EVERY_MS
+    }
+}
+
+/// A one-project task of a machine that is not on screen.
+fn far(task: &Watched) -> bool {
+    !task.project && !task.shown && TaskPlace::machine_of(&task.root).is_some()
 }
 
 /// A project's branch is read with its status: apart, a commit just sent
@@ -182,9 +201,7 @@ impl Reader<'_> {
 }
 
 /// None while the checkout cannot be read: its folder is gone, or its
-/// machine does not answer. A machine is asked only about the projects of a
-/// multi-project task, whose list needs them: each read is a trip there,
-/// and a forge call of its own.
+/// machine does not answer (what was last read of it stays).
 fn reader<'a>(db_path: &'a Path, task: &'a Watched) -> Option<Reader<'a>> {
     let root = task.root.as_str();
     let place = TaskPlace::of(root, None)?;
@@ -192,8 +209,8 @@ fn reader<'a>(db_path: &'a Path, task: &'a Watched) -> Option<Reader<'a>> {
         None => Path::new(root)
             .is_dir()
             .then_some(Reader::Here(db_path, root)),
-        Some(machine) => (task.project
-            && super::machine_lists::reach(machine) == Some(super::machine_lists::Reach::Online))
+        Some(machine) => (super::machine_lists::reach(machine)
+            == Some(super::machine_lists::Reach::Online))
         .then(|| CheckoutReads::at(&place, db_path.to_path_buf()).ok())
         .flatten()
         .map(Reader::Machine),
@@ -217,7 +234,10 @@ fn refresh_one(
         }
         snapshot.git_at = Some(now);
     }
-    if due(snapshot.pr_at, PR_EVERY_MS, now) {
+    // A machine that did not say its branch: the task's own may be the base,
+    // whose pull request is not the task's.
+    let branch_known = snapshot.git.is_some() || matches!(reader, Reader::Here(..));
+    if branch_known && due(snapshot.pr_at, pr_every(task), now) {
         let branch = snapshot
             .current_branch()
             .unwrap_or(&task.branch)
@@ -484,6 +504,24 @@ mod tests {
             ..no_pr
         };
         assert!(!needs_read(&watched(true), Some(&diff_read), now));
+    }
+
+    #[test]
+    fn a_machines_task_is_asked_less_often_while_not_on_screen() {
+        let now = 1_000_000;
+        let mut task = Watched {
+            root: "dcc-machine://m-1/home/dcc/checkout".into(),
+            ..watched(false)
+        };
+        let read = GitSnapshot {
+            git_at: Some(now - GIT_EVERY_MS),
+            pr_at: Some(now - PR_EVERY_MS),
+            ..snapshot(0, Some("CLEAN"))
+        };
+        assert!(!needs_read(&task, Some(&read), now));
+        assert!(needs_read(&task, Some(&read), now + PR_EVERY_MS));
+        task.shown = true;
+        assert!(needs_read(&task, Some(&read), now));
     }
 
     #[test]
