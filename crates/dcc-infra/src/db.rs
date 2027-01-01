@@ -150,6 +150,14 @@ CREATE TABLE IF NOT EXISTS dcc_local_branch_bindings (
     branch TEXT NOT NULL,
     FOREIGN KEY (workspace_id) REFERENCES dcc_workspaces(id) ON DELETE CASCADE
 );
+
+-- Conversations without a project that were offered to become one: the offer
+-- shows once (`db/conversation.rs`).
+CREATE TABLE IF NOT EXISTS dcc_conversation_offers (
+    workspace_id TEXT PRIMARY KEY NOT NULL,
+    answered_at TEXT NOT NULL,
+    FOREIGN KEY (workspace_id) REFERENCES dcc_workspaces(id) ON DELETE CASCADE
+);
 "#;
 
 const REPOSITORY_TABLE_SQL: &str = r#"
@@ -5811,6 +5819,7 @@ impl SqliteSessionRepo {
                 | SessionEventKind::GoalUpdated { .. }
                 | SessionEventKind::TestRunUpdated { .. }
                 | SessionEventKind::ConversationRewound { .. }
+                | SessionEventKind::ConversationBecameProject { .. }
                 | SessionEventKind::SessionResumed => {}
             }
         }
@@ -6417,7 +6426,10 @@ impl WorkspaceRepo for SqliteWorkspaceRepo {
 				snoozed_until, reopened_at
 			) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
 			ON CONFLICT(id) DO UPDATE SET
-				project_id = excluded.project_id,
+				project_id = CASE
+					WHEN excluded.project_id LIKE 'dcc-conversation-%' THEN dcc_workspaces.project_id
+					ELSE excluded.project_id
+				END,
 				name = excluded.name,
 				root_path = excluded.root_path,
 				base_branch = excluded.base_branch,
@@ -6862,7 +6874,10 @@ impl RepositoryRepo for SqliteWorkspaceRepo {
 			) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
 			ON CONFLICT(root_path) DO UPDATE SET
 				id = excluded.id,
-				project_id = excluded.project_id,
+				project_id = CASE
+					WHEN excluded.project_id LIKE 'dcc-conversation-%' THEN dcc_repositories.project_id
+					ELSE excluded.project_id
+				END,
 				name = excluded.name,
 				display_name = COALESCE(excluded.display_name, dcc_repositories.display_name),
 				icon = COALESCE(excluded.icon, dcc_repositories.icon),
@@ -8681,7 +8696,10 @@ impl SessionRepo for SqliteSessionRepo {
 				state, created_at, updated_at
 			) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
 			ON CONFLICT(id) DO UPDATE SET
-				project_id = excluded.project_id,
+				project_id = CASE
+					WHEN excluded.project_id LIKE 'dcc-conversation-%' THEN dcc_sessions.project_id
+					ELSE excluded.project_id
+				END,
 				workspace_id = excluded.workspace_id,
 				provider_id = excluded.provider_id,
 				model = excluded.model,
@@ -8764,7 +8782,10 @@ impl ThreadRepo for SqliteSessionRepo {
 			INSERT INTO dcc_threads (id, project_id, session_id, title, archived_at)
 			VALUES (?1, ?2, ?3, ?4, ?5)
 			ON CONFLICT(id) DO UPDATE SET
-				project_id = excluded.project_id,
+				project_id = CASE
+					WHEN excluded.project_id LIKE 'dcc-conversation-%' THEN dcc_threads.project_id
+					ELSE excluded.project_id
+				END,
 				session_id = excluded.session_id,
 				title = excluded.title,
 				archived_at = excluded.archived_at

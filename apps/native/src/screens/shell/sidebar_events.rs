@@ -35,6 +35,9 @@ impl Shell {
                 }
             }
             SidebarEvent::ConversationDeleted(task_id) => self.conversation_deleted(task_id, cx),
+            SidebarEvent::ConversationBecameProject { task_id, machine } => {
+                self.conversation_became_project(task_id, machine.as_deref(), cx)
+            }
             SidebarEvent::OpenTask(task_id) => {
                 let task_id = task_id.clone();
                 let focus = self.focus_on_open.as_deref() == Some(task_id.as_str());

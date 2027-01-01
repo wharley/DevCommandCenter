@@ -4,6 +4,9 @@
 use crate::domain::objective::ObjectivePauseReason;
 use crate::domain::session::{RewindProviderContext, SessionEventKind};
 
+/// The row of a conversation that became a project; its text is the name.
+pub const BECAME_PROJECT: &str = "session.conversation.became-project";
+
 /// A note the conversation shows for a session-level event, if it shows one.
 pub(super) fn system_note(kind: &SessionEventKind) -> Option<(&'static str, String)> {
     let note = match kind {
@@ -64,6 +67,7 @@ pub(super) fn system_note(kind: &SessionEventKind) -> Option<(&'static str, Stri
                 ),
             )
         }
+        SessionEventKind::ConversationBecameProject { name } => (BECAME_PROJECT, name.clone()),
         SessionEventKind::CheckpointCreated { label, .. } => {
             ("session.checkpoint.created", label.clone())
         }

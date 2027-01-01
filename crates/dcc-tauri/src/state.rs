@@ -18,6 +18,7 @@ mod agent_watches;
 mod agent_replies;
 mod agent_tools_refresh;
 mod claude_turn_usage;
+mod conversation_project;
 mod pr_review_records;
 mod pr_review_requests;
 mod side_questions;
@@ -8564,7 +8565,7 @@ mod tests {
         }
     }
 
-    fn sample_session(id: &str) -> Session {
+    pub(super) fn sample_session(id: &str) -> Session {
         Session {
             id: SessionId(id.to_string()),
             project_id: ProjectId(format!("project-{id}")),
@@ -8580,7 +8581,7 @@ mod tests {
         }
     }
 
-    async fn save_active_session_thread(state: &SessionCommandState, session: &Session) {
+    pub(super) async fn save_active_session_thread(state: &SessionCommandState, session: &Session) {
         ThreadRepo::save_thread(
             state,
             &Thread {
@@ -8617,7 +8618,7 @@ mod tests {
         }
     }
 
-    fn inert_provider_binding(session_id: &SessionId) -> ProviderSessionBinding {
+    pub(super) fn inert_provider_binding(session_id: &SessionId) -> ProviderSessionBinding {
         inert_provider_binding_for(session_id, "codex")
     }
 
@@ -10546,7 +10547,7 @@ mod tests {
         assert!(second_id.ends_with("synthetic-1"));
     }
 
-    fn sample_workspace(id: &str, root: &str) -> Workspace {
+    pub(super) fn sample_workspace(id: &str, root: &str) -> Workspace {
         Workspace {
             id: WorkspaceId(id.to_string()),
             project_id: ProjectId(format!("project-{id}")),

@@ -166,6 +166,13 @@ impl NewTaskView {
         cx.notify();
     }
 
+    /// A machine has one more project: its list is read again if it shows.
+    pub fn project_added(&mut self, machine: &str, cx: &mut Context<Self>) {
+        if self.place.as_deref() == Some(machine) {
+            self.read_place(machine.to_string(), cx);
+        }
+    }
+
     /// A machine's project was removed: it leaves the list at once, and the
     /// list is read again (it may be offered to clone there now). This Mac's
     /// come with the sidebar's own read.

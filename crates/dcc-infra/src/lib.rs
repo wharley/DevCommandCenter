@@ -6,6 +6,7 @@ pub mod always_on;
 pub mod attachment_folder;
 pub mod connector_icon;
 pub mod consult_clone;
+pub mod conversation_code;
 pub mod conversation_folder;
 pub mod kept_clone;
 pub mod credential_file_store;

@@ -2,19 +2,18 @@
 //! 5, local): the files it made stay in its folder unless the person ticks
 //! that they go too.
 
-use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*, px};
+use gpui::{AnyElement, Context, Window, div, prelude::*, px};
 
-use super::{SidebarDialog, refusal_message};
+use super::{SidebarDialog, conversation_path, refusal_message};
 use crate::data::conversations::Folder;
 use crate::data::deletion::{self, DeleteError, DeleteTask};
 use crate::data::loader;
 use crate::data::task_place::TaskPlace;
 use crate::i18n::{Args, Translate};
 use crate::screens::sidebar::{Sidebar, SidebarEvent};
-use crate::theme::ActiveTheme;
 use crate::ui::{
-    Button, ButtonSize, ButtonVariant, Checkbox, Dialog, Icon, Toaster, dialog_footer,
-    dialog_header, spinner,
+    Button, ButtonSize, ButtonVariant, Checkbox, Dialog, Toaster, dialog_footer, dialog_header,
+    spinner,
 };
 use dcc_infra::workspace_deletion::conversation::CONVERSATION_BUSY;
 
@@ -175,51 +174,19 @@ impl Sidebar {
     }
 }
 
-/// `~/.dcc/conversas/…` instead of the whole home.
-fn short_path(path: &str) -> String {
-    let path = crate::data::machines::remote_path(path).unwrap_or_else(|| path.to_string());
-    match path.find("/.dcc/conversas/") {
-        Some(at) => format!("~{}", &path[at..]),
-        None => path,
-    }
-}
-
 fn files_block(
     dialog: &DeleteConversationDialog,
     folder: &Folder,
     cx: &mut Context<Sidebar>,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let colors = theme.colors.clone();
-    let mono = theme.fonts.mono.clone();
     let (checked, busy) = (dialog.delete_files, dialog.busy);
     div()
         .flex()
         .flex_col()
         .gap(px(14.0))
         .child(
-            div()
-                .debug_selector(|| "delete-conversation-path".into())
-                .flex()
-                .min_w_0()
-                .items_center()
-                .gap(px(8.0))
-                .rounded(px(9.0))
-                .bg(colors.muted)
-                .px(px(10.0))
-                .py(px(8.0))
-                .text_color(colors.muted_foreground)
-                .child(Icon::new("folder").size(14.0).stroke(1.8))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .font_family(mono)
-                        .text_size(px(12.0))
-                        .line_height(px(17.0))
-                        .child(SharedString::from(short_path(&folder.root_path))),
-                ),
+            conversation_path(&folder.root_path, cx)
+                .debug_selector(|| "delete-conversation-path".into()),
         )
         .child(
             div()
@@ -304,22 +271,4 @@ pub fn render(dialog: &DeleteConversationDialog, cx: &mut Context<Sidebar>) -> A
     .children(files)
     .child(footer)
     .into_any_element()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::short_path;
-
-    #[test]
-    fn the_folder_reads_from_the_home() {
-        assert_eq!(
-            short_path("/Users/ana/.dcc/conversas/2027-01-01-planilha-4f2a"),
-            "~/.dcc/conversas/2027-01-01-planilha-4f2a"
-        );
-        assert_eq!(
-            short_path("dcc-machine://m-1/root/.dcc/conversas/2027-01-01-x"),
-            "~/.dcc/conversas/2027-01-01-x"
-        );
-        assert_eq!(short_path("/srv/outra"), "/srv/outra");
-    }
 }

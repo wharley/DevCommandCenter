@@ -8477,7 +8477,21 @@
     "deleting": "Apagando",
     "deleteBusy": "Espere o agente terminar para apagar a conversa.",
     "deleteFailed": "Não deu para apagar a conversa",
-    "folderUnread": "Não deu para ver os arquivos da pasta. Eles continuam lá."
+    "folderUnread": "Não deu para ver os arquivos da pasta. Eles continuam lá.",
+    "makeProject": "Transformar em projeto…",
+    "makeProjectWait": "Espere o agente terminar",
+    "projectTitle": "Transformar em projeto",
+    "projectDescription": "A conversa continua a mesma, com tudo o que já foi feito.",
+    "projectName": "Nome do projeto",
+    "projectFolder": "A pasta fica onde está.",
+    "projectConfirm": "Transformar",
+    "projectMaking": "Transformando",
+    "projectBusy": "Espere o agente terminar para transformar a conversa em projeto.",
+    "projectFailed": "Não deu para transformar a conversa em projeto",
+    "becameProject": "Agora é o projeto {{name}}",
+    "offerTitle": "Isto já tem código",
+    "offerDescription": "Como projeto, ganha mudanças, commit, PR e regras.",
+    "offerLater": "Agora não"
   },
   "newConversation": {
     "name": "Nova conversa",

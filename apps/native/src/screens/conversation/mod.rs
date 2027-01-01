@@ -28,6 +28,7 @@ pub(crate) mod hover_actions;
 pub(crate) mod image;
 pub(crate) mod paced;
 mod permission_panel;
+mod project_offer;
 mod proposal_card;
 mod test_code;
 mod test_files;
@@ -232,6 +233,8 @@ pub struct ConversationView {
     proofs: test_proof::Proofs,
     test_files: test_files::TestFiles,
     test_code: test_code::CodeField,
+    /// "Isto já tem código" (`project_offer`).
+    project_offer: project_offer::ProjectOffer,
     /// What the last turn left broken (`turn_problems`).
     _turn_checks: gpui::Subscription,
     _clock: Task<()>,
@@ -345,9 +348,10 @@ impl ConversationView {
             test_files: Default::default(),
             test_code: Default::default(),
             rewind: Default::default(),
+            project_offer: Default::default(),
             _turn_checks: {
                 let checks = crate::data::lsp::turns::turn_checks(cx);
-                cx.observe(&checks, |view, _, cx| view.turn_checks_changed(cx))
+                cx.observe(&checks, |view, _, cx| view.end_changed(cx))
             },
             _clock: Self::clock_loop(cx),
         }
@@ -649,6 +653,7 @@ impl ConversationView {
             team.set_task(task, machine, cx);
         });
         self.data = Some(next);
+        self.follow_project_offer(cx);
         self.follow_ai_memory(shown, cx);
         if self.find.is_some() {
             self.search(false, cx);
@@ -845,6 +850,7 @@ impl ConversationView {
                     .flex_col()
                     .children(review_strip::review_strips(self, &data, cx))
                     .children(turn_problems::turn_problems(self, cx))
+                    .children(project_offer::project_offer(self, cx))
                     .child(div().h(px(40.0))),
             )
             .into_any_element();

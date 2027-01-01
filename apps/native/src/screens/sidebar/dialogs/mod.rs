@@ -5,21 +5,24 @@
 mod cleanup;
 mod delete_conversation;
 mod delete_task;
+mod make_project;
 mod project_edit;
 mod remove_project;
 mod terminal_lifecycle;
 
-use gpui::{AnyElement, App, Context, Window, div, prelude::*, px};
+use gpui::{AnyElement, App, Context, SharedString, Window, div, prelude::*, px};
 
 use super::Sidebar;
 use crate::data::deletion::DeleteError;
 use crate::data::loader;
 use crate::i18n::Translate;
 use crate::theme::ActiveTheme;
+use crate::ui::Icon;
 
 pub use cleanup::CleanupDialog;
 pub use delete_conversation::DeleteConversationDialog;
 pub use delete_task::DeleteTaskDialog;
+pub use make_project::MakeProjectDialog;
 pub use project_edit::ProjectEditDialog;
 pub use remove_project::RemoveProjectDialog;
 pub use terminal_lifecycle::TerminalLifecycleDialog;
@@ -27,6 +30,7 @@ pub use terminal_lifecycle::TerminalLifecycleDialog;
 pub enum SidebarDialog {
     DeleteTask(DeleteTaskDialog),
     DeleteConversation(DeleteConversationDialog),
+    MakeProject(MakeProjectDialog),
     RemoveProject(RemoveProjectDialog),
     Cleanup(CleanupDialog),
     EditProject(Box<ProjectEditDialog>),
@@ -84,6 +88,41 @@ pub(super) fn fact_box(cx: &App) -> gpui::Div {
         .text_color(colors.muted_foreground)
 }
 
+/// `~/.dcc/conversas/…` instead of the whole home.
+fn short_path(path: &str) -> String {
+    let path = crate::data::machines::remote_path(path).unwrap_or_else(|| path.to_string());
+    match path.find("/.dcc/conversas/") {
+        Some(at) => format!("~{}", &path[at..]),
+        None => path,
+    }
+}
+
+/// A conversation's folder, on one line.
+fn conversation_path(root_path: &str, cx: &App) -> gpui::Div {
+    let theme = cx.theme();
+    div()
+        .flex()
+        .min_w_0()
+        .items_center()
+        .gap(px(8.0))
+        .rounded(px(9.0))
+        .bg(theme.colors.muted)
+        .px(px(10.0))
+        .py(px(8.0))
+        .text_color(theme.colors.muted_foreground)
+        .child(Icon::new("folder").size(14.0).stroke(1.8))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .font_family(theme.fonts.mono.clone())
+                .text_size(px(12.0))
+                .line_height(px(17.0))
+                .child(SharedString::from(short_path(root_path))),
+        )
+}
+
 pub(super) fn amber_box(cx: &App) -> gpui::Div {
     let amber = crate::theme::tailwind::AMBER_500;
     fact_box(cx)
@@ -100,9 +139,28 @@ pub fn render(
     Some(match sidebar.dialog.as_ref()? {
         SidebarDialog::DeleteTask(dialog) => delete_task::render(sidebar, dialog, cx),
         SidebarDialog::DeleteConversation(dialog) => delete_conversation::render(dialog, cx),
+        SidebarDialog::MakeProject(dialog) => make_project::render(dialog, window, cx),
         SidebarDialog::RemoveProject(dialog) => remove_project::render(dialog, cx),
         SidebarDialog::Cleanup(dialog) => cleanup::render(sidebar, dialog, window, cx),
         SidebarDialog::EditProject(dialog) => project_edit::render(sidebar, dialog, window, cx),
         SidebarDialog::TerminalLifecycle(dialog) => terminal_lifecycle::render(dialog, cx),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::short_path;
+
+    #[test]
+    fn the_folder_reads_from_the_home() {
+        assert_eq!(
+            short_path("/Users/ana/.dcc/conversas/2027-01-01-planilha-4f2a"),
+            "~/.dcc/conversas/2027-01-01-planilha-4f2a"
+        );
+        assert_eq!(
+            short_path("dcc-machine://m-1/root/.dcc/conversas/2027-01-01-x"),
+            "~/.dcc/conversas/2027-01-01-x"
+        );
+        assert_eq!(short_path("/srv/outra"), "/srv/outra");
+    }
 }

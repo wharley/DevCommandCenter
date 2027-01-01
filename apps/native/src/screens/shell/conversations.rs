@@ -22,6 +22,25 @@ impl Shell {
         self.conversation.read(cx).without_project()
     }
 
+    /// Its header, columns and composer follow once it is read again; a
+    /// machine's projects are also listed by "Nova tarefa".
+    pub(super) fn conversation_became_project(
+        &mut self,
+        task_id: &str,
+        machine: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        self.conversation.update(cx, |conversation, cx| {
+            if conversation.task_id() == Some(task_id) {
+                conversation.refresh_now(cx);
+            }
+        });
+        if let Some(machine) = machine {
+            self.new_task
+                .update(cx, |new_task, cx| new_task.project_added(machine, cx));
+        }
+    }
+
     /// The one on screen was deleted: "Nova tarefa" takes its place.
     pub(super) fn conversation_deleted(&mut self, task_id: &str, cx: &mut Context<Self>) {
         crate::app::float_chat::close(task_id, cx);

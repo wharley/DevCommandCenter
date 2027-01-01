@@ -60,6 +60,15 @@ pub fn folder_name(day: &str, request: &str, id: &str) -> String {
     }
 }
 
+/// The words [`folder_name`] gave the folder, without the day and the id:
+/// what a project made of it is called until the person says otherwise.
+pub fn words_of_folder(folder: &str) -> Option<&str> {
+    let (day, rest) = folder.split_at_checked(11)?;
+    let dated = day.ends_with('-') && day.chars().all(|c| c.is_ascii_digit() || c == '-');
+    let (words, _) = rest.rsplit_once('-').filter(|_| dated)?;
+    (!words.is_empty()).then_some(words)
+}
+
 fn request_words(request: &str) -> String {
     let plain: String = request
         .chars()
@@ -139,6 +148,13 @@ mod tests {
             folder_name("2027-01-01", "../../.. 日本語", id),
             "2027-01-01-4f2a9c1e"
         );
+        assert_eq!(
+            words_of_folder("2027-01-01-planilha-clientes-vps-4f2a9c1e"),
+            Some("planilha-clientes-vps")
+        );
+        assert_eq!(words_of_folder("2027-01-01-4f2a9c1e"), None);
+        assert_eq!(words_of_folder("meu-projeto-antigo-x"), None);
+        assert_eq!(words_of_folder("ação"), None);
         // One endless word never makes an endless name.
         assert_eq!(
             folder_name("2027-01-01", &"x".repeat(300), id),

@@ -126,6 +126,12 @@ pub enum SidebarEvent {
     TasksCompleted(Vec<String>),
     /// A conversation without a project is gone, with its page if open.
     ConversationDeleted(String),
+    /// A conversation is a project from now on, its folder on `machine` (none:
+    /// this computer).
+    ConversationBecameProject {
+        task_id: String,
+        machine: Option<String>,
+    },
     /// The list is needed on screen (a rename from the header).
     ShowList,
     /// Pull requests an agent asked DCC to review, not taken yet.

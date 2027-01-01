@@ -21,6 +21,7 @@ use crate::ports::provider::{ProviderUserInputAnswer, ProviderUserInputQuestion}
 
 pub use hand_back::{parse_delegation_hand_back, DelegationHandBack, HandBackOutcome};
 pub use pending::pending_permission_requests;
+pub use summary::BECAME_PROJECT;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {

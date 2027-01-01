@@ -561,6 +561,11 @@ pub enum SessionEventKind {
         #[serde(rename = "restoredTurnIds", default)]
         restored_turn_ids: Vec<TurnId>,
     },
+    /// "Turn into project": the conversation had no project and is now the
+    /// first task of `name`, in the folder it already had.
+    ConversationBecameProject {
+        name: String,
+    },
 }
 
 /// How the provider's own memory followed a conversation rewind.
@@ -624,7 +629,8 @@ impl SessionEventKind {
             | Self::ObjectivePaused { .. }
             | Self::UsageLimitResumed { .. }
             | Self::UsageLimitAutoResumeChanged { .. }
-            | Self::ConversationRewound { .. } => None,
+            | Self::ConversationRewound { .. }
+            | Self::ConversationBecameProject { .. } => None,
         }
     }
 }
@@ -853,6 +859,7 @@ impl SessionProjection {
             | SessionEventKind::UsageLimitResumed { .. }
             | SessionEventKind::UsageLimitAutoResumeChanged { .. }
             | SessionEventKind::TestRunUpdated { .. }
+            | SessionEventKind::ConversationBecameProject { .. }
             | SessionEventKind::GoalUpdated { .. } => {}
             SessionEventKind::ConversationRewound { .. } => {
                 self.active_turn_id = None;

@@ -10,6 +10,7 @@ pub mod mcp_conformance;
 pub mod mcp_session_url;
 pub mod mcp_trust;
 pub mod probe_mcp;
+pub mod record_became_project;
 pub mod record_plan_handoff;
 pub mod resolve_session_mcp;
 pub mod restore_session;
@@ -44,6 +45,7 @@ pub use mcp_trust::{
     ActivateMcpDefinitionInput, ActivateMcpDefinitionOutput,
 };
 pub use probe_mcp::probe_mcp_definition;
+pub use record_became_project::record_became_project;
 pub use record_plan_handoff::{
     record_plan_handoff, RecordPlanHandoffInput, RecordPlanHandoffOutput,
 };

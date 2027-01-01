@@ -25,6 +25,10 @@ pub struct Folder {
     /// The hidden project its session starts with.
     pub project_id: String,
     pub files: usize,
+    /// It has code and the person was not asked yet whether to make it a
+    /// project. A DCC from before this never offers.
+    #[serde(default)]
+    pub offer_project: bool,
 }
 
 fn decode<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> Result<T, ApiError> {
@@ -89,6 +93,18 @@ impl DesktopApi {
 
     pub fn conversation_folder(&self, task_id: &str) -> Result<Folder, ApiError> {
         decode(self.get(&format!("/api/v1/conversations/{}/folder", encode(task_id)))?)
+    }
+
+    /// The offer to make it a project was answered: it does not show again.
+    pub fn answer_project_offer(&self, task_id: &str) -> Result<(), ApiError> {
+        let path = format!("/api/v1/conversations/{}/offer", encode(task_id));
+        self.post(&path, &json!({})).map(|_| ())
+    }
+
+    /// Makes it the project `name`, in the folder it has.
+    pub fn make_conversation_a_project(&self, task_id: &str, name: &str) -> Result<(), ApiError> {
+        let path = format!("/api/v1/conversations/{}/project", encode(task_id));
+        self.post(&path, &json!({ "name": name })).map(|_| ())
     }
 }
 

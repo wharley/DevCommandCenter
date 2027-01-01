@@ -2,11 +2,13 @@
 //! (a labelled pill) and `DelegationHandBackRow` (the `[DCC]` turn DCC wrote
 //! to the agent, one line with the text it sent one click away).
 
-use dcc_core::domain::timeline::{DelegationHandBack, HandBackOutcome, TimelineMessage};
+use dcc_core::domain::timeline::{
+    BECAME_PROJECT, DelegationHandBack, HandBackOutcome, TimelineMessage,
+};
 use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
 
 use super::{ConversationView, time_ago};
-use crate::i18n::Translate;
+use crate::i18n::{Args, Translate};
 use crate::theme::ActiveTheme;
 use crate::ui::{Button, ButtonVariant, Icon};
 
@@ -20,11 +22,36 @@ pub(super) fn centered(content: impl IntoElement) -> gpui::Div {
         .child(content)
 }
 
+/// "Agora é o projeto …": one quiet line, where it happened.
+fn became_project_row(name: &str, cx: &mut Context<ConversationView>) -> AnyElement {
+    let text = cx.t_with(
+        "noProject.becameProject",
+        &Args::default().with("name", name),
+    );
+    centered(
+        div()
+            .debug_selector(|| "became-project".into())
+            .flex()
+            .min_w_0()
+            .items_center()
+            .gap(px(8.0))
+            .text_size(px(12.5))
+            .line_height(px(18.0))
+            .text_color(cx.theme().colors.muted_foreground)
+            .child(Icon::new("circle-check").size(14.0).stroke(1.8))
+            .child(div().min_w_0().truncate().child(text)),
+    )
+    .into_any_element()
+}
+
 pub(super) fn system_row(
     view: &ConversationView,
     message: &TimelineMessage,
     cx: &mut Context<ConversationView>,
 ) -> AnyElement {
+    if message.label == BECAME_PROJECT {
+        return became_project_row(&message.content, cx);
+    }
     let theme = cx.theme();
     let colors = theme.colors.clone();
     let mono = theme.fonts.mono.clone();

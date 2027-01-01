@@ -11,6 +11,16 @@ use crate::data::tasks::{TaskStatus, TaskSummary};
 use crate::i18n::Translate;
 use crate::ui::{Icon, MenuEntry, MenuItem};
 
+/// How far a conversation is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Started {
+    /// Nothing was said yet.
+    #[default]
+    No,
+    Idle,
+    Working,
+}
+
 fn item(
     sidebar: &WeakEntity<Sidebar>,
     task: &TaskSummary,
@@ -30,7 +40,7 @@ pub(crate) fn entries(
     sidebar: &WeakEntity<Sidebar>,
     task: &TaskSummary,
     busy: bool,
-    started: bool,
+    started: Started,
     cx: &App,
 ) -> Vec<MenuEntry> {
     let mut entries: Vec<MenuEntry> = Vec::new();
@@ -66,7 +76,7 @@ pub(crate) fn entries(
         .into(),
     );
     // Before its first message there is nothing to follow in a window.
-    if listed && started {
+    if listed && started != Started::No {
         entries.push(
             item(
                 sidebar,
@@ -94,6 +104,28 @@ pub(crate) fn entries(
         );
     }
     entries.push(MenuEntry::Separator);
+    // Before its first message there is nothing to make a project of.
+    if listed && started != Started::No {
+        let working = started == Started::Working;
+        let entry = item(
+            sidebar,
+            task,
+            "folder-git-2",
+            "noProject.makeProject",
+            |sidebar, id, window, cx| sidebar.open_make_project(id, window, cx),
+            cx,
+        )
+        .disabled(busy || working);
+        entries.push(
+            if working {
+                entry.detail(cx.t("noProject.makeProjectWait"))
+            } else {
+                entry
+            }
+            .into(),
+        );
+        entries.push(MenuEntry::Separator);
+    }
     if task.status == TaskStatus::Ready {
         entries.push(
             item(
@@ -141,8 +173,12 @@ impl Sidebar {
         entries(&cx.entity().downgrade(), task, busy, started, cx)
     }
 
-    pub(super) fn conversation_started(&self, task_id: &str) -> bool {
-        self.state.data.activities.contains_key(task_id)
+    pub(super) fn conversation_started(&self, task_id: &str) -> Started {
+        match self.state.data.activities.get(task_id) {
+            None => Started::No,
+            Some(activity) if activity.is_turn_open() => Started::Working,
+            Some(_) => Started::Idle,
+        }
     }
 
     /// Renames on the row, opening a list that is put away.

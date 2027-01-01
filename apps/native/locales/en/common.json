@@ -8477,7 +8477,21 @@
     "deleting": "Deleting",
     "deleteBusy": "Wait for the agent to finish before deleting the conversation.",
     "deleteFailed": "Could not delete the conversation",
-    "folderUnread": "Could not read the folder. Its files stay there."
+    "folderUnread": "Could not read the folder. Its files stay there.",
+    "makeProject": "Turn into project…",
+    "makeProjectWait": "Wait for the agent to finish",
+    "projectTitle": "Turn into project",
+    "projectDescription": "The conversation stays the same, with everything done so far.",
+    "projectName": "Project name",
+    "projectFolder": "The folder stays where it is.",
+    "projectConfirm": "Turn into project",
+    "projectMaking": "Turning into project",
+    "projectBusy": "Wait for the agent to finish before turning the conversation into a project.",
+    "projectFailed": "Could not turn the conversation into a project",
+    "becameProject": "Now the project {{name}}",
+    "offerTitle": "This already has code",
+    "offerDescription": "As a project it gets changes, commits, PRs and rules.",
+    "offerLater": "Not now"
   },
   "newConversation": {
     "name": "New conversation",

@@ -2535,6 +2535,7 @@ fn is_lifecycle_event(event: &CoreEvent) -> bool {
             | CoreEvent::SessionUsageLimitReached { .. }
             | CoreEvent::SessionUsageLimitResumed { .. }
             | CoreEvent::SessionConversationRewound { .. }
+            | CoreEvent::SessionConversationBecameProject { .. }
             | CoreEvent::SessionTurnStarted { .. }
             | CoreEvent::SessionTurnCompleted { .. }
             | CoreEvent::SessionTurnAborted { .. }

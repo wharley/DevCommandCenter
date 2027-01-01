@@ -73,6 +73,10 @@ pub enum CoreEvent {
         provider_context: crate::domain::session::RewindProviderContext,
         restored_turn_ids: Vec<String>,
     },
+    SessionConversationBecameProject {
+        session_id: String,
+        name: String,
+    },
     /// Ephemeral runtime truth. This event is not appended to the durable
     /// session transcript.
     SessionMcpRuntimeStatusChanged {
@@ -323,6 +327,7 @@ impl CoreEvent {
             | Self::SessionUsageLimitAutoResumeChanged { session_id, .. }
             | Self::SessionGoalUpdated { session_id, .. }
             | Self::SessionConversationRewound { session_id, .. }
+            | Self::SessionConversationBecameProject { session_id, .. }
             | Self::SessionMcpRuntimeStatusChanged { session_id, .. }
             | Self::SessionTurnStarted { session_id, .. }
             | Self::SessionTurnSteered { session_id, .. }
@@ -1053,6 +1058,10 @@ impl CoreEvent {
                         .map(|turn_id| turn_id.0.as_str())
                         .eq(actual_restored_turn_ids.iter().map(String::as_str))
             }
+            (
+                SessionEventKind::ConversationBecameProject { name },
+                Self::SessionConversationBecameProject { name: actual, .. },
+            ) => name == actual,
             _ => false,
         }
     }

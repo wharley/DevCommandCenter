@@ -3,6 +3,7 @@
 
 use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowAppearance, px, size};
 
+use super::conversation_menu::Started;
 use super::dialogs::SidebarDialog;
 use super::{Sidebar, conversation_menu};
 use crate::data::desktop_api::DesktopApi;
@@ -49,7 +50,7 @@ fn draw(cx: &mut VisualTestContext) {
 fn labels(
     sidebar: &gpui::Entity<Sidebar>,
     task: &TaskSummary,
-    started: bool,
+    started: Started,
     cx: &mut VisualTestContext,
 ) -> Vec<String> {
     let entries = cx
@@ -71,19 +72,21 @@ fn its_row_says_it_has_no_project_and_its_menu_has_nothing_of_git(cx: &mut TestA
     sidebar.read_with(cx, |sidebar, _| {
         assert!(sidebar.state.watched().is_empty(), "no Git to follow")
     });
-    let shown = labels(&sidebar, &task, true, cx);
-    assert_eq!(shown.len(), 6, "{shown:?}");
+    let shown = labels(&sidebar, &task, Started::Idle, cx);
+    assert_eq!(shown.len(), 7, "{shown:?}");
     assert_eq!(shown[0], "Fixar conversa");
-    assert_eq!(shown[5], "Apagar");
+    assert_eq!(shown[4], "Transformar em projeto…");
+    assert_eq!(shown[6], "Apagar");
+    assert_eq!(labels(&sidebar, &task, Started::Working, cx).len(), 7);
     // Nothing said yet: no window to follow it in.
-    assert_eq!(labels(&sidebar, &task, false, cx).len(), 5);
+    assert_eq!(labels(&sidebar, &task, Started::No, cx).len(), 5);
 
     // A machine's folder is not on this computer.
     task.root_path = "dcc-machine://m-1/root/.dcc/conversas/x".into();
-    assert_eq!(labels(&sidebar, &task, true, cx).len(), 5);
+    assert_eq!(labels(&sidebar, &task, Started::Idle, cx).len(), 6);
     // Done: a new name, its folder, or gone.
     task.status = TaskStatus::Completed;
-    assert_eq!(labels(&sidebar, &task, true, cx).len(), 2);
+    assert_eq!(labels(&sidebar, &task, Started::Idle, cx).len(), 2);
 }
 
 #[gpui::test]
@@ -120,4 +123,44 @@ fn deleting_offers_its_files_only_when_there_are_any(cx: &mut TestAppContext) {
             sidebar.update(cx, |sidebar, _| assert!(ticked(sidebar)));
         }
     }
+}
+
+#[gpui::test]
+fn it_becomes_a_project_with_the_name_given(cx: &mut TestAppContext) {
+    let root = "/Users/ana/.dcc/conversas/2027-01-01-planilha-vps-4f2a9c1e";
+    let (port, server) = fake_desktop(r#"{"projectId":"p"}"#.into());
+    let (sidebar, cx) = open(cx, conversation(root));
+    let named = |sidebar: &Sidebar, cx: &gpui::App| match &sidebar.dialog {
+        Some(SidebarDialog::MakeProject(dialog)) => Some(dialog.name.read(cx).text().to_string()),
+        _ => None,
+    };
+    sidebar.update_in(cx, |sidebar, window, cx| {
+        sidebar.terminal_api = Some(DesktopApi::new(port, "k"));
+        sidebar.open_make_project("c", window, cx);
+    });
+    draw(cx);
+    assert!(cx.debug_bounds("make-project-name").is_some());
+    sidebar.read_with(cx, |sidebar, cx| {
+        assert_eq!(named(sidebar, cx).as_deref(), Some("planilha-vps"));
+    });
+    // Typing at once takes the suggestion's place.
+    cx.simulate_input("vps");
+    sidebar.update(cx, |sidebar, cx| {
+        assert_eq!(named(sidebar, cx).as_deref(), Some("vps"));
+        let Some(SidebarDialog::MakeProject(dialog)) = &sidebar.dialog else {
+            panic!("the dialog")
+        };
+        let name = dialog.name.clone();
+        name.update(cx, |input, cx| input.set_text("  ".to_string(), cx));
+        sidebar.confirm_make_project(cx);
+        assert!(sidebar.dialog.is_some(), "it needs a name");
+        name.update(cx, |input, cx| input.set_text("Clientes".to_string(), cx));
+        sidebar.confirm_make_project(cx);
+    });
+    cx.run_until_parked();
+    let (asked, body) = server.join().unwrap();
+    assert_eq!(asked, "POST /api/v1/conversations/c/project");
+    assert!(body.contains("Clientes"), "{body}");
+    draw(cx);
+    sidebar.update(cx, |sidebar, _| assert!(sidebar.dialog.is_none()));
 }

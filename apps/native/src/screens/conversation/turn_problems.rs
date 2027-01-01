@@ -25,8 +25,8 @@ impl ConversationView {
         turn_checks(cx).read(cx).recap(task_id)
     }
 
-    /// The end of the reading grows or shrinks with the card.
-    pub(super) fn turn_checks_changed(&mut self, cx: &mut Context<Self>) {
+    /// The end of the reading grows or shrinks with its cards.
+    pub(super) fn end_changed(&mut self, cx: &mut Context<Self>) {
         if let Some(data) = self.data.as_ref() {
             let end = data.rows.len() + 1;
             self.list.remeasure_items(end..end + 1);
