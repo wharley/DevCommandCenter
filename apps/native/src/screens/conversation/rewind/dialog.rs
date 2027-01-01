@@ -58,7 +58,7 @@ impl ConversationView {
                 .p(px(10.0))
                 .text_color(tw::AMBER_700.hsla())
                 .child(Icon::new("triangle-alert").size(14.0))
-                .child(div().flex_1().child(format!(
+                .child(div().flex_1().min_w_0().child(format!(
                         "{}{}",
                         project
                             .map(|project| format!("{} ", in_project(project, cx)))

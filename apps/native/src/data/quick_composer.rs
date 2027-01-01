@@ -42,6 +42,8 @@ pub struct Turn {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Request {
+    /// "Sem projeto": no project below, a folder of its own.
+    pub without_project: bool,
     /// The paired machine the task runs on; none is this computer.
     pub machine: Option<String>,
     /// Where that machine clones the project from, when it lacks it.
@@ -250,6 +252,13 @@ impl Steps for DesktopSteps {
     fn create_task(&self, launch: &Launch) -> Result<String, String> {
         let request = &launch.request;
         let name = request.task_name();
+        if request.without_project {
+            return self
+                .api
+                .start_conversation(request.machine.as_deref(), &name, &request.turn.raw_prompt)
+                .map(|created| created.workspace_id)
+                .map_err(message);
+        }
         let task = CreateTaskRequest {
             project_id: request.project_id.clone(),
             workspace_root: request.root_path.clone(),
@@ -272,6 +281,10 @@ impl Steps for DesktopSteps {
         let workspace = launch.workspace_id.as_deref().unwrap_or_default();
         let request = &launch.request;
         let start = match &request.machine {
+            Some(_) if request.without_project => self
+                .there(request)
+                .conversation_start(workspace)
+                .map_err(message)?,
             // The task is in the machine's database, and is of one project.
             Some(_) => ThreadStart {
                 workspace_id: workspace.to_string(),

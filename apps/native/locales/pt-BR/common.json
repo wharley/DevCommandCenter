@@ -1526,6 +1526,7 @@
     "openUsage": "Abrir DCC Usage",
     "manageSkills": "Gerenciar skills",
     "keywords": {
+      "newConversation": "conversar conversa sem projeto perguntar livre",
       "openProject": "abrir projeto workspace",
       "clone": "clonar repositório url",
       "consult": "consultar perguntar ler repositório url validar fluxo",
@@ -7205,6 +7206,7 @@
     "files_one": "1 arquivo",
     "files_other": "{{count}} arquivos",
     "seeChanges": "Ver mudanças",
+    "seeFiles": "Ver arquivos",
     "earlier_one": "1 passo anterior",
     "earlier_other": "{{count}} passos anteriores",
     "placeholder": {
@@ -7213,6 +7215,13 @@
     }
   },
   "quickComposer": {
+    "conversation": {
+      "notCreated": "Não deu para criar a pasta da conversa. Seu texto está guardado.",
+      "notCreatedThere": "{{error}}. Seu texto está guardado.",
+      "createdUnsure": "A conversa foi criada, mas não sei se o pedido chegou.",
+      "interrupted": "O envio parou no meio. Confira se a conversa foi criada antes de enviar de novo.",
+      "open": "Abrir conversa"
+    },
     "title": "Compositor rápido",
     "open": "Abrir",
     "shortcutHint": "Abra sobre qualquer app para pedir uma tarefa, neste computador ou em outra máquina. O DCC precisa estar aberto.",

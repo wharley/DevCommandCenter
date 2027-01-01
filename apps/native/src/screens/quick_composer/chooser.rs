@@ -7,12 +7,11 @@ use gpui::{
     Subscription, Window, div, prelude::*, px,
 };
 
-use super::{QuickComposer, Remote};
+use super::{QuickComposer, Remote, no_project};
 use crate::data::machine_clone::Clonable;
 use crate::data::quick_composer::LOCAL;
 use crate::data::tasks::Project;
 use crate::i18n::{Args, Translate};
-use crate::project::ProjectGlyph;
 use crate::theme::ActiveTheme;
 use crate::theme::color::oklch;
 use crate::ui::{
@@ -32,6 +31,8 @@ pub struct Chooser {
 
 #[derive(Clone)]
 pub enum Row {
+    /// "Sem projeto", the first choice on every computer.
+    WithoutProject,
     Project(Project),
     Clone(Clonable),
 }
@@ -74,7 +75,7 @@ impl QuickComposer {
         let at = self.rows(cx).iter().position(
             |row| matches!(row, Row::Project(project) if Some(&project.project_id) == current.as_ref()),
         );
-        self.highlight(at.unwrap_or(0));
+        self.highlight(at.unwrap_or_else(|| self.first_row()));
         cx.notify();
     }
 
@@ -92,7 +93,8 @@ impl QuickComposer {
         }
     }
 
-    /// The place's projects, then the ones it would clone, as searched.
+    /// "Sem projeto", the place's projects, then the ones it would clone,
+    /// as searched.
     pub fn rows(&self, cx: &gpui::App) -> Vec<Row> {
         let query = self
             .chooser
@@ -104,10 +106,17 @@ impl QuickComposer {
                 || project.display_name.to_lowercase().contains(&query)
                 || project.name.to_lowercase().contains(&query)
         };
+        let without = query.is_empty()
+            || cx
+                .t("noProject.label")
+                .to_lowercase()
+                .contains(query.as_str());
         let here = self.here().iter().filter(|project| found(project));
         let clonable = self.clonable().iter().filter(|row| found(&row.project));
-        here.cloned()
-            .map(Row::Project)
+        without
+            .then_some(Row::WithoutProject)
+            .into_iter()
+            .chain(here.cloned().map(Row::Project))
             .chain(clonable.cloned().map(Row::Clone))
             .collect()
     }
@@ -124,6 +133,7 @@ impl QuickComposer {
 
     fn pick_row(&mut self, row: &Row, window: &mut Window, cx: &mut Context<Self>) {
         match row {
+            Row::WithoutProject => self.pick_without_project(window, cx),
             Row::Project(project) => self.pick_project(project, window, cx),
             Row::Clone(row) => self.pick_to_clone(row, window, cx),
         }
@@ -253,16 +263,21 @@ impl QuickComposer {
     fn row(&self, index: usize, row: &Row, cx: &mut Context<Self>) -> AnyElement {
         let colors = cx.theme().colors.clone();
         let (project, detail, missing) = match row {
+            Row::WithoutProject => (None, cx.t("newTask.conversation.description"), false),
             Row::Project(project) if project.missing => {
-                (project, cx.t("newTask.missingFolder"), true)
+                (Some(project), cx.t("newTask.missingFolder"), true)
             }
-            Row::Project(project) => (project, project.base_branch.clone().into(), false),
-            Row::Clone(row) => (&row.project, cx.t("quickComposer.onlyHere"), false),
+            Row::Project(project) => (Some(project), project.base_branch.clone().into(), false),
+            Row::Clone(row) => (Some(&row.project), cx.t("quickComposer.onlyHere"), false),
         };
-        let picked = self.project().is_some_and(|current| {
-            current.project_id == project.project_id
-                && matches!(row, Row::Clone(_)) == self.selection.clones()
-        });
+        let picked = match project {
+            None => self.selection.without_project,
+            Some(project) => self.project().is_some_and(|current| {
+                current.project_id == project.project_id
+                    && matches!(row, Row::Clone(_)) == self.selection.clones()
+            }),
+        };
+        let (face, name) = no_project::face(project, 28.0, 7.0, cx);
         let highlighted = self
             .chooser
             .as_ref()
@@ -304,7 +319,7 @@ impl QuickComposer {
                         .into_any_element(),
                 )
             }
-            Row::Clone(_) => None,
+            Row::Clone(_) | Row::WithoutProject => None,
         };
         let chosen = row.clone();
         div()
@@ -332,15 +347,7 @@ impl QuickComposer {
                     cx.notify();
                 }
             }))
-            .child(
-                ProjectGlyph::new(
-                    project.icon.as_deref(),
-                    project.color.as_deref(),
-                    Some(project.root_path.as_str()),
-                )
-                .tile(28.0)
-                .radius(px(7.0)),
-            )
+            .child(face)
             .child(
                 div()
                     .flex_1()
@@ -351,7 +358,7 @@ impl QuickComposer {
                             .text_size(px(13.0))
                             .line_height(px(17.0))
                             .font_weight(FontWeight::MEDIUM)
-                            .child(SharedString::from(project.display_name.clone())),
+                            .child(name),
                     )
                     .child(
                         div()
@@ -458,7 +465,9 @@ impl QuickComposer {
         let rows = self.rows(cx);
         let reading = self.selection.machine.is_some() && matches!(self.remote, Remote::Reading)
             || self.loading && self.here().is_empty();
-        let empty = rows.is_empty().then(|| {
+        // "Sem projeto" alone still says what the computer has.
+        let none = rows.iter().all(|row| matches!(row, Row::WithoutProject));
+        let empty = none.then(|| {
             div()
                 .flex()
                 .h(px(ROW))

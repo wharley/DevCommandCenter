@@ -59,8 +59,9 @@ fn labels(palette: &Entity<CommandPalette>, cx: &mut VisualTestContext) -> Vec<S
 #[gpui::test]
 fn without_a_task_only_the_global_actions_and_typing_filters(cx: &mut TestAppContext) {
     let (palette, cx, ran) = open(empty_context(), cx);
-    assert_eq!(labels(&palette, cx).len(), 10);
+    assert_eq!(labels(&palette, cx).len(), 11);
     assert!(labels(&palette, cx).contains(&"Abrir terminal fora de tarefas".to_string()));
+    assert!(labels(&palette, cx).contains(&"Conversar sem projeto".to_string()));
     assert!(labels(&palette, cx).contains(&"Consultar repositório pela URL".to_string()));
     assert!(cx.debug_bounds("command-palette-field").is_some());
     cx.simulate_input("atalhos");
@@ -123,8 +124,8 @@ fn with_a_task_it_lists_commands_tasks_sessions_and_files(cx: &mut TestAppContex
     };
     let (palette, cx, ran) = open(context, cx);
     let found = labels(&palette, cx);
-    // 11 workbench commands + 10 global, 2 tasks, 1 conversation, 1 file.
-    assert_eq!(found.len(), 25, "{found:?}");
+    // 11 workbench commands + 11 global, 2 tasks, 1 conversation, 1 file.
+    assert_eq!(found.len(), 26, "{found:?}");
     assert!(found.contains(&"Abrir Histórico".to_string()));
     assert!(found.contains(&"Abrir detalhes do workspace".to_string()));
     assert!(found.contains(&"Abrir atividade da sessão".to_string()));

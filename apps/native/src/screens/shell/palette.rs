@@ -147,6 +147,7 @@ impl Shell {
                     cx,
                 );
             }
+            PaletteCommand::NewConversation => self.new_conversation(cx),
             PaletteCommand::Shortcuts => {
                 self.shortcuts_open = true;
                 cx.notify();

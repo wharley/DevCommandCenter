@@ -3,15 +3,14 @@
 //! bar and the three keys worth knowing. It is as tall as what it holds.
 
 use gpui::{
-    AnyElement, Context, FontWeight, IntoElement, KeyDownEvent, MouseButton, Render, SharedString,
-    Window, canvas, div, prelude::*, px,
+    AnyElement, Context, FontWeight, IntoElement, KeyDownEvent, MouseButton, Render, Window,
+    canvas, div, prelude::*, px,
 };
 
-use super::QuickComposer;
+use super::{QuickComposer, no_project};
 use crate::app::float_window;
 use crate::data::quick_composer::LOCAL;
 use crate::i18n::Translate;
-use crate::project::ProjectGlyph;
 use crate::screens::shell::quick_open::OpenQuickOpen;
 use crate::theme::ActiveTheme;
 use crate::ui::{Button, ButtonSize, ButtonVariant, Icon, Menu, MenuEntry, MenuItem};
@@ -82,24 +81,18 @@ impl QuickComposer {
     fn project_chip(&self, cx: &mut Context<Self>) -> AnyElement {
         let colors = cx.theme().colors.clone();
         let project = self.project();
-        let name = project
-            .as_ref()
-            .map(|project| SharedString::from(project.display_name.clone()))
-            .unwrap_or_else(|| cx.t("quickComposer.selectProject"));
+        let (face, name) = if project.is_some() || self.selection.without_project {
+            let (face, name) = no_project::face(project.as_ref(), 18.0, 5.0, cx);
+            (Some(face), name)
+        } else {
+            (None, cx.t("quickComposer.selectProject"))
+        };
         self.chip("quick-project", cx)
             .min_w_0()
             .text_color(colors.foreground)
             .when(self.chooser.is_some(), |chip| chip.bg(colors.muted))
             .on_click(cx.listener(|quick, _, window, cx| quick.toggle_chooser(window, cx)))
-            .children(project.map(|project| {
-                ProjectGlyph::new(
-                    project.icon.as_deref(),
-                    project.color.as_deref(),
-                    Some(project.root_path.as_str()),
-                )
-                .tile(18.0)
-                .radius(px(5.0))
-            }))
+            .children(face)
             .child(div().min_w_0().truncate().child(name))
             .child(chevron())
             .into_any_element()

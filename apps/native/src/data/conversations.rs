@@ -5,6 +5,7 @@
 use serde::Deserialize;
 use serde_json::json;
 
+use super::conversation::ThreadStart;
 use super::desktop_api::{ApiError, CreatedTask, DesktopApi, encode};
 
 /// The task is a conversation without a project (nothing of Git shows).
@@ -21,6 +22,8 @@ const MACHINE_OLD: &str =
 #[serde(rename_all = "camelCase")]
 pub struct Folder {
     pub root_path: String,
+    /// The hidden project its session starts with.
+    pub project_id: String,
     pub files: usize,
 }
 
@@ -30,19 +33,22 @@ fn decode<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> Result<T,
 
 impl DesktopApi {
     /// Starts one on `machine` (none: this computer), listed as `name` until
-    /// its first message names it.
+    /// its first message names it. `request` names the folder when what is
+    /// going to be asked is known already.
     pub fn start_conversation(
         &self,
         machine: Option<&str>,
         name: &str,
+        request: &str,
     ) -> Result<CreatedTask, ApiError> {
-        let body = json!({ "name": name });
+        let body = json!({ "name": name, "request": request });
         let Some(machine) = machine else {
             return decode(self.post("/api/v1/conversations", &body)?);
         };
         let path = format!("/api/v1/machines/{}/conversations", encode(machine));
         let created = self.post(&path, &body).map_err(|error| {
-            if error.to_string().contains("HTTP 404") {
+            // `machine_tasks::machine_json`'s words for a route not there.
+            if error.to_string().contains("the machine answered 404") {
                 ApiError::Failed(MACHINE_OLD.into())
             } else {
                 error
@@ -70,7 +76,38 @@ impl DesktopApi {
         .map(|_| ())
     }
 
+    /// What the first message of one in that computer's database starts with.
+    pub fn conversation_start(&self, task_id: &str) -> Result<ThreadStart, ApiError> {
+        Ok(ThreadStart {
+            workspace_id: task_id.to_string(),
+            project_id: self.conversation_folder(task_id)?.project_id,
+            additional_workspace_ids: Vec::new(),
+            name: None,
+            auto_named: false,
+        })
+    }
+
     pub fn conversation_folder(&self, task_id: &str) -> Result<Folder, ApiError> {
         decode(self.get(&format!("/api/v1/conversations/{}/folder", encode(task_id)))?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::fake_desktop_answers;
+
+    #[test]
+    fn a_machine_from_before_conversations_says_it_is_old() {
+        let (port, server) = fake_desktop_answers(vec![
+            (502, r#"{"error":"the machine answered 404"}"#.into()),
+            (502, r#"{"error":"sem espaço em disco"}"#.into()),
+        ]);
+        let api = DesktopApi::new(port, "k");
+        let said = |error: ApiError| error.to_string();
+        let start = || api.start_conversation(Some("m"), "Nova conversa", "");
+        assert_eq!(said(start().unwrap_err()), MACHINE_OLD);
+        assert!(said(start().unwrap_err()).contains("sem espaço em disco"));
+        server.join().unwrap();
     }
 }

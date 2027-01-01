@@ -45,7 +45,7 @@ impl NewTaskView {
                         .or_else(DesktopApi::load)
                         .ok_or(ApiError::DesktopClosed)?;
                     let place = place.unwrap_or_else(|| api.conversation_place());
-                    api.start_conversation(place.as_deref(), &name)
+                    api.start_conversation(place.as_deref(), &name, "")
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {

@@ -68,7 +68,7 @@ fn open(cx: &mut TestAppContext) -> (gpui::Entity<QuickComposer>, &mut VisualTes
 }
 
 #[gpui::test]
-fn without_projects_it_points_to_the_main_window(cx: &mut TestAppContext) {
+fn without_projects_there_is_still_a_conversation_to_start(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let db = crate::test_support::task_database(dir.path(), "w-old", dir.path(), None);
     drop(dcc_infra::db::SqliteSessionRepo::open(&db).unwrap());
@@ -76,6 +76,18 @@ fn without_projects_it_points_to_the_main_window(cx: &mut TestAppContext) {
     quick.update_in(cx, |quick, window, cx| {
         quick.db_path = db;
         quick.refresh(window, cx);
+    });
+    cx.run_until_parked();
+    quick.read_with(cx, |quick, _| {
+        assert!(quick.selection.without_project);
+        assert!(quick.project().is_none());
+    });
+    assert!(cx.debug_bounds("quick-mode").is_none(), "nothing of Git");
+    // A project kept and gone since is never changed in silence.
+    quick.update(cx, |quick, cx| {
+        quick.selection.without_project = false;
+        quick.selection.project_id = "gone".into();
+        cx.notify();
     });
     cx.run_until_parked();
     assert!(cx.debug_bounds("quick-notice").is_some());
@@ -250,6 +262,7 @@ fn a_machine_and_its_project_are_picked_by_keyboard_and_keep_the_text(cx: &mut T
     this_mac.update(cx, |quick, cx| {
         quick.api = Some(DesktopApi::new(port, "k"));
         quick.machines = vec![machine];
+        quick.selection.without_project = false;
         quick.projects = vec![crate::data::tasks::Project::from_repository(
             &serde_json::from_value(repository("app", "https://github.com/a/app")).unwrap(),
         )];
@@ -266,14 +279,19 @@ fn a_machine_and_its_project_are_picked_by_keyboard_and_keep_the_text(cx: &mut T
     let (rows, picked) = quick.read_with(cx, |quick, cx| {
         (quick.rows(cx).len(), quick.project().unwrap().project_id)
     });
-    assert_eq!((rows, picked.as_str()), (3, "p-outro"));
+    assert_eq!((rows, picked.as_str()), (4, "p-outro"));
+    let highlighted = quick.read_with(cx, |quick, _| quick.chooser.as_ref().unwrap().highlighted);
+    assert_eq!(
+        highlighted, 1,
+        "⏎ stays on a project, not on \"Sem projeto\""
+    );
     cx.simulate_input("integ");
     cx.simulate_keystrokes("enter");
     let (request, machine) = quick.read_with(cx, |quick, cx| {
         assert!(quick.chooser.is_none());
         (
             quick.request(
-                quick.project().unwrap(),
+                quick.project(),
                 crate::screens::composer::QuickTurn {
                     prompt: "x".into(),
                     options: Default::default(),
@@ -385,4 +403,113 @@ fn an_interrupted_launch_says_what_is_known(cx: &mut TestAppContext) {
             "A tarefa foi criada, mas não sei se o pedido chegou."
         );
     });
+}
+
+#[gpui::test]
+fn without_a_project_is_the_first_choice_and_goes_along_to_a_machine(cx: &mut TestAppContext) {
+    let (quick, cx) = open(cx);
+    cx.run_until_parked();
+    quick.update(cx, |quick, cx| {
+        quick.machines = vec![vps()];
+        quick.projects = vec![crate::data::tasks::Project::from_repository(
+            &serde_json::from_value(repository("app", "https://github.com/a/app")).unwrap(),
+        )];
+        quick.selection.without_project = false;
+        quick.selection.project_id = "p-app".into();
+        quick.composer.update(cx, |composer, _| {
+            composer.catalog = Some(std::sync::Arc::new(vec![provider()]));
+            composer.catalog_at = Some(std::time::Instant::now());
+        });
+        quick.point_composer(cx);
+    });
+    write(&quick, "Compara os planos", cx);
+    cx.simulate_keystrokes("cmd-p up enter");
+    cx.run_until_parked();
+    quick.read_with(cx, |quick, cx| {
+        assert!(quick.chooser.is_none() && quick.selection.without_project);
+        assert!(!quick.blocked(cx));
+    });
+    assert!(cx.debug_bounds("conversation-tile").is_some());
+    assert!(cx.debug_bounds("quick-mode").is_none(), "nothing of Git");
+    assert!(cx.debug_bounds("composer-no-project").is_none());
+    assert_eq!(written(&quick, cx), "Compara os planos");
+
+    // The computer changes, the choice stays; its options are a project's.
+    cx.simulate_keystrokes("cmd-p tab");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("quick-worktree").is_none());
+    quick.read_with(cx, |quick, cx| {
+        assert_eq!(quick.selection.machine.as_deref(), Some("m-quick"));
+        assert!(quick.selection.without_project);
+        assert_eq!(quick.chooser.as_ref().unwrap().highlighted, 0);
+        let request = quick.request(
+            quick.project(),
+            crate::screens::composer::QuickTurn {
+                prompt: "x".into(),
+                options: Default::default(),
+                provider_id: "codex".into(),
+                model_id: "gpt".into(),
+            },
+        );
+        assert!(request.without_project && request.project_id.is_empty());
+        assert_eq!(request.isolation_mode, "localDirect");
+        assert_eq!(quick.composer.read(cx).prompt(cx), "Compara os planos");
+    });
+}
+
+#[gpui::test]
+fn a_conversation_that_did_not_start_keeps_the_text_and_offers_again(cx: &mut TestAppContext) {
+    let (quick, cx) = open(cx);
+    cx.run_until_parked();
+    quick.update(cx, |quick, cx| {
+        quick.selection.without_project = true;
+        quick.launch = Some(Launch {
+            phase: "failed".into(),
+            error: Some("sem espaço".into()),
+            request: crate::data::quick_composer::Request {
+                without_project: true,
+                ..Default::default()
+            },
+            ..Launch::default()
+        });
+        let said = super::notices::interrupted(quick.launch.as_ref().unwrap(), cx);
+        assert_eq!(
+            said,
+            "Não deu para criar a pasta da conversa. Seu texto está guardado."
+        );
+        cx.notify();
+    });
+    write(&quick, "Compara os planos", cx);
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("quick-recover").is_none());
+    let (port, desktop) = crate::test_support::fake_desktop_routes(vec![(
+        "/api/v1/quick-composer/begin",
+        500,
+        "{}".into(),
+    )]);
+    quick.update(cx, |quick, cx| {
+        quick.api = Some(DesktopApi::new(port, "k"));
+        quick.composer.update(cx, |composer, _| {
+            composer.catalog = Some(std::sync::Arc::new(vec![provider()]));
+            composer.catalog_at = Some(std::time::Instant::now());
+        });
+        quick.point_composer(cx);
+    });
+    // Another destination drops what failed in the last one.
+    quick.update_in(cx, |quick, window, cx| {
+        quick.pick_without_project(window, cx);
+        assert!(!quick.unfinished());
+        quick.reviewed = None;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let again = cx.debug_bounds("quick-start-again").unwrap();
+    cx.simulate_click(again.center(), gpui::Modifiers::none());
+    assert!(crate::test_support::desktop_done(&desktop, || {
+        cx.run_until_parked()
+    }));
+    let begin: serde_json::Value = serde_json::from_str(&desktop.join().unwrap()[0].1).unwrap();
+    assert_eq!(begin["request"]["withoutProject"], true);
+    assert_eq!(begin["request"]["turn"]["rawPrompt"], "Compara os planos");
+    assert_eq!(written(&quick, cx), "Compara os planos");
 }

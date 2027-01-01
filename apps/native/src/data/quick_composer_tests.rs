@@ -49,6 +49,7 @@ impl Steps for Fake {
 
 fn request() -> Request {
     Request {
+        without_project: false,
         machine: None,
         clone_url: None,
         name: "app".into(),
@@ -237,4 +238,62 @@ fn a_project_the_machine_lacks_is_cloned_and_its_task_named() {
     assert!(seen[2].0.ends_with("/sessions/s-9/task-title"));
     let named: Value = serde_json::from_str(&seen[2].1).unwrap();
     assert_eq!(named["title"], "Corrija o login");
+}
+
+/// A launch of "Sem projeto" on `machine`, its task created: the requests.
+fn conversation_steps(
+    machine: Option<&str>,
+    routes: Vec<(&'static str, u16, String)>,
+) -> Vec<(String, String)> {
+    let (port, desktop) = crate::test_support::fake_desktop_routes(routes);
+    let steps = DesktopSteps {
+        api: DesktopApi::new(port, "k"),
+        db_path: "/nonexistent/database.sqlite".into(),
+    };
+    let mut launch = Launch::new(Request {
+        without_project: true,
+        machine: machine.map(str::to_string),
+        project_id: String::new(),
+        ..request()
+    });
+    let task = steps.create_task(&launch).unwrap();
+    assert_eq!(task, "w-1");
+    launch.workspace_id = Some(task);
+    if machine.is_some() {
+        assert_eq!(steps.start_session(&launch).unwrap(), "s-1");
+    }
+    desktop.join().unwrap()
+}
+
+const CREATED: &str = r#"{"workspaceId":"w-1","setupReport":{"status":"pending","steps":[],"message":null},"setupHints":[]}"#;
+
+#[test]
+fn without_a_project_the_folder_is_named_after_the_request() {
+    let calls = conversation_steps(None, vec![("/api/v1/conversations", 200, CREATED.into())]);
+    let body: Value = serde_json::from_str(&calls[0].1).unwrap();
+    assert_eq!(body["name"], "Corrija o login");
+    assert_eq!(body["request"], "  Corrija o login\ncom testes");
+}
+
+#[test]
+fn on_a_machine_its_session_starts_with_the_project_hidden_there() {
+    let calls = conversation_steps(
+        Some("m"),
+        vec![
+            ("/api/v1/machines/m/conversations", 200, CREATED.into()),
+            (
+                "/api/v1/machines/m/proxy/api/v1/conversations/w-1/folder",
+                200,
+                r#"{"rootPath":"/home/dcc/x","projectId":"dcc-conversation-9","files":0}"#.into(),
+            ),
+            (
+                "/api/v1/machines/m/proxy/api/v1/sessions/start",
+                200,
+                r#"{"session":{"id":"s-1"}}"#.into(),
+            ),
+        ],
+    );
+    let start: Value = serde_json::from_str(&calls[2].1).unwrap();
+    assert_eq!(start["projectId"], "dcc-conversation-9");
+    assert_eq!(start["workspaceId"], "w-1");
 }

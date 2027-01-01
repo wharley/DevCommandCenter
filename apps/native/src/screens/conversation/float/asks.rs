@@ -10,6 +10,7 @@ use super::super::approval_reason::short_tool;
 use super::super::requests::Sending;
 use super::{facts, rows};
 use crate::data::conversation::Conversation;
+use crate::data::conversations::is_conversation;
 use crate::i18n::{Args, Translate};
 use crate::theme::tailwind as tw;
 use crate::theme::{ActiveTheme, Appearance};
@@ -202,7 +203,11 @@ pub(super) fn changes(
                 button("float-see-changes".into(), false, cx)
                     .debug_selector(|| "float-see-changes".into())
                     .on_click(cx.listener(|view, _, _, cx| view.see_changes(cx)))
-                    .child(cx.t("floatChat.seeChanges"))
+                    .child(cx.t(if is_conversation(data.project_id.as_deref()) {
+                        "floatChat.seeFiles"
+                    } else {
+                        "floatChat.seeChanges"
+                    }))
                     .child(Icon::new("arrow-up-right").size(12.0)),
             )
             .into_any_element(),

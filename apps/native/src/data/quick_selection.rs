@@ -70,6 +70,8 @@ impl Picked {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Selection {
+    /// "Sem projeto", on whatever computer: only a conversation.
+    pub without_project: bool,
     /// This Mac's project.
     pub project_id: String,
     /// `isolationMode` by project (a machine's under its id, `mode_key`).
@@ -99,6 +101,9 @@ impl Selection {
 
     /// The machine's project picked, when a machine is.
     pub fn picked(&self) -> Option<&Picked> {
+        if self.without_project {
+            return None;
+        }
         self.on_machines.get(self.machine.as_ref()?)
     }
 
@@ -114,7 +119,11 @@ impl Selection {
 
     /// `protectedWorktree` unless `localDirect` was picked for the project.
     /// A project the machine has to clone starts in a worktree there.
+    /// A conversation is in its own folder.
     pub fn mode(&self) -> &'static str {
+        if self.without_project {
+            return LOCAL;
+        }
         let local = self.modes.get(&self.mode_key()).map(String::as_str) == Some(LOCAL);
         if local && !self.clones() {
             LOCAL
@@ -135,7 +144,9 @@ impl Selection {
 
     /// Linked folders are this Mac's: a machine's task has none.
     pub fn includes_linked(&self) -> bool {
-        self.machine.is_none() && !self.without_linked.contains(&self.project_id)
+        !self.without_project
+            && self.machine.is_none()
+            && !self.without_linked.contains(&self.project_id)
     }
 
     pub fn set_linked(&mut self, include: bool) {
@@ -176,6 +187,13 @@ mod tests {
         selection.machine = None;
         selection.set_linked(false);
         assert!(!selection.includes_linked());
+        // "Sem projeto" hides the projects kept, and gives them back.
+        selection.without_project = true;
+        selection.machine = Some("m".into());
+        assert!(selection.picked().is_none() && !selection.clones());
+        assert_eq!(selection.mode(), LOCAL);
+        selection.without_project = false;
+        assert!(selection.picked().is_some());
         let text = serde_json::to_string(&selection).unwrap();
         assert_eq!(serde_json::from_str::<Selection>(&text).unwrap(), selection);
     }

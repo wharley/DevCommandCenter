@@ -90,7 +90,9 @@ fn its_row_says_it_has_no_project_and_its_menu_has_nothing_of_git(cx: &mut TestA
 fn deleting_offers_its_files_only_when_there_are_any(cx: &mut TestAppContext) {
     let root = "/Users/ana/.dcc/conversas/2027-01-01-x-1";
     for (files, offered) in [(0, false), (3, true)] {
-        let (port, server) = fake_desktop(format!(r#"{{"rootPath":"{root}","files":{files}}}"#));
+        let (port, server) = fake_desktop(format!(
+            r#"{{"projectId":"dcc-conversation-1","rootPath":"{root}","files":{files}}}"#
+        ));
         let (sidebar, cx) = open(cx, conversation(root));
         sidebar.update(cx, |sidebar, cx| {
             sidebar.terminal_api = Some(DesktopApi::new(port, "k"));

@@ -1526,6 +1526,7 @@
     "openUsage": "Open DCC Usage",
     "manageSkills": "Manage skills",
     "keywords": {
+      "newConversation": "chat conversation no project ask",
       "openProject": "open project workspace",
       "clone": "clone repository url",
       "consult": "consult ask read repository url validate flow",
@@ -7205,6 +7206,7 @@
     "files_one": "1 file",
     "files_other": "{{count}} files",
     "seeChanges": "See changes",
+    "seeFiles": "See files",
     "earlier_one": "1 earlier step",
     "earlier_other": "{{count}} earlier steps",
     "placeholder": {
@@ -7213,6 +7215,13 @@
     }
   },
   "quickComposer": {
+    "conversation": {
+      "notCreated": "Couldn't create the conversation's folder. Your text is kept.",
+      "notCreatedThere": "{{error}}. Your text is kept.",
+      "createdUnsure": "The conversation was created, but I can't tell whether the request arrived.",
+      "interrupted": "Sending stopped midway. Check whether the conversation was created before sending again.",
+      "open": "Open conversation"
+    },
     "title": "Quick composer",
     "open": "Open",
     "shortcutHint": "Open over any app to ask for a task, on this computer or another machine. DCC must be running.",

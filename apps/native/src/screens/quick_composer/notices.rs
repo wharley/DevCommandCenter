@@ -13,6 +13,18 @@ use crate::ui::{Button, ButtonSize, ButtonVariant, Icon};
 /// What an interrupted launch left, said from what its journal knows.
 pub(super) fn interrupted(launch: &Launch, cx: &gpui::App) -> SharedString {
     let created = launch.workspace_id.is_some();
+    if launch.request.without_project {
+        return match launch.error.as_deref().filter(|error| !error.is_empty()) {
+            _ if created => cx.t("quickComposer.conversation.createdUnsure"),
+            // What went wrong there is the machine's to say.
+            Some(error) if launch.request.machine.is_some() => cx.t_with(
+                "quickComposer.conversation.notCreatedThere",
+                &Args::default().with("error", error.trim_end_matches('.')),
+            ),
+            Some(_) => cx.t("quickComposer.conversation.notCreated"),
+            None => cx.t("quickComposer.conversation.interrupted"),
+        };
+    }
     match launch.error.as_deref().filter(|error| !error.is_empty()) {
         // It failed before there was a task: its own words say why.
         Some(error) if !created => cx.t_with(
@@ -59,10 +71,25 @@ impl QuickComposer {
         if self.unfinished() {
             let launch = self.launch.as_ref()?;
             let text = interrupted(launch, cx);
+            let conversation = launch.request.without_project;
+            // It is known that nothing started: only to try again.
+            if Self::not_started(launch) {
+                let again = self.action(
+                    "quick-start-again",
+                    "quickComposer.tryAgain",
+                    |quick, window, cx| quick.start_again(window, cx),
+                    cx,
+                );
+                return Some(strip("circle-alert", text, vec![again], cx));
+            }
             let open = launch.workspace_id.is_some().then(|| {
                 self.action(
                     "quick-open-task",
-                    "quickComposer.openTask",
+                    if conversation {
+                        "quickComposer.conversation.open"
+                    } else {
+                        "quickComposer.openTask"
+                    },
                     |quick, _, cx| quick.open_task(cx),
                     cx,
                 )
@@ -106,12 +133,17 @@ impl QuickComposer {
         if self.loading || self.chooser.is_some() {
             return None;
         }
-        if self.selection.machine.is_none() && self.projects.is_empty() {
+        if self.selection.machine.is_none()
+            && self.projects.is_empty()
+            && !self.selection.without_project
+        {
             let main = self.open_main(cx);
             let text = cx.t("quickComposer.noProjects");
             return Some(strip("folder", text, vec![main], cx));
         }
-        if self.project().is_some() && self.blocked(cx) && !self.composer.read(cx).reading_agents()
+        if (self.project().is_some() || self.selection.without_project)
+            && self.blocked(cx)
+            && !self.composer.read(cx).reading_agents()
         {
             let main = self.open_main(cx);
             let text = cx.t("quickComposer.selectModel");

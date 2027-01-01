@@ -6,6 +6,7 @@
 //! app's own, in quick mode (its send comes here).
 
 mod chooser;
+mod no_project;
 mod notices;
 mod place;
 #[cfg(test)]
@@ -71,6 +72,9 @@ pub struct QuickComposer {
     pub db_path: PathBuf,
     pub selection_path: Option<PathBuf>,
     pub selection: Selection,
+    /// "Sem projeto" stands because there is nothing else here, not by
+    /// choice: the first project takes its place.
+    only_conversation: bool,
     /// This computer's.
     pub projects: Vec<Project>,
     pub linked: HashMap<String, LinkedFolders>,
@@ -141,6 +145,7 @@ impl QuickComposer {
             },
             selection_path,
             selection,
+            only_conversation: false,
             projects: Vec::new(),
             linked: HashMap::new(),
             machines: Vec::new(),
@@ -214,7 +219,8 @@ impl QuickComposer {
 
     /// No project, or nothing to run it on.
     pub fn blocked(&self, cx: &gpui::App) -> bool {
-        self.project().is_none() || self.composer.read(cx).new_task_pick().is_none()
+        (self.project().is_none() && !self.selection.without_project)
+            || self.composer.read(cx).new_task_pick().is_none()
     }
 
     fn save_selection(&mut self, cx: &gpui::App) {
@@ -234,21 +240,25 @@ impl QuickComposer {
     /// where its files are, and the one draft.
     fn point_composer(&mut self, cx: &mut Context<Self>) {
         let machine = self.selection.machine.clone();
-        let session = self.project().map(|project| ComposerSession {
-            start: Some(ThreadStart {
-                workspace_id: DRAFT.into(),
-                project_id: project.project_id.clone(),
-                additional_workspace_ids: Vec::new(),
-                name: None,
-                auto_named: true,
-            }),
-            workspace_path: Some(match &machine {
-                Some(machine) => machine_path(machine, &project.root_path),
-                None => project.root_path.clone(),
-            }),
-            project_id: Some(project.project_id),
-            ..ComposerSession::default()
-        });
+        let session = if self.selection.without_project {
+            Some(no_project::session())
+        } else {
+            self.project().map(|project| ComposerSession {
+                start: Some(ThreadStart {
+                    workspace_id: DRAFT.into(),
+                    project_id: project.project_id.clone(),
+                    additional_workspace_ids: Vec::new(),
+                    name: None,
+                    auto_named: true,
+                }),
+                workspace_path: Some(match &machine {
+                    Some(machine) => machine_path(machine, &project.root_path),
+                    None => project.root_path.clone(),
+                }),
+                project_id: Some(project.project_id),
+                ..ComposerSession::default()
+            })
+        };
         let endpoint = machine.and_then(|machine| Some(self.api.as_ref()?.on_machine(&machine)));
         self.composer.update(cx, |composer, cx| {
             composer.set_endpoint(endpoint, cx);
@@ -301,11 +311,19 @@ impl QuickComposer {
                         }
                         // Keep a saved choice even when it is gone; never send
                         // somewhere else silently.
-                        if quick.selection.project_id.is_empty()
-                            && let Some(first) = quick.projects.first()
-                        {
-                            quick.selection.project_id = first.project_id.clone();
-                            quick.save_selection(cx);
+                        if quick.selection.project_id.is_empty() {
+                            if let Some(first) = quick.projects.first() {
+                                quick.selection.project_id = first.project_id.clone();
+                                if std::mem::take(&mut quick.only_conversation) {
+                                    quick.selection.without_project = false;
+                                }
+                                quick.save_selection(cx);
+                            } else if quick.selection.machine.is_none()
+                                && !quick.selection.without_project
+                            {
+                                quick.selection.without_project = true;
+                                quick.only_conversation = true;
+                            }
                         }
                         quick.error = None;
                     }
@@ -345,18 +363,30 @@ impl QuickComposer {
         cx.notify();
     }
 
-    fn request(&self, project: Project, turn: QuickTurn) -> Request {
+    /// `project`: none for a conversation.
+    fn request(&self, project: Option<Project>, turn: QuickTurn) -> Request {
         let options = turn.options;
+        let (project_id, name, root_path, base_branch) = project
+            .map(|project| {
+                (
+                    project.project_id,
+                    project.name,
+                    project.root_path,
+                    project.base_branch,
+                )
+            })
+            .unwrap_or_default();
         Request {
+            without_project: self.selection.without_project,
             machine: self.selection.machine.clone(),
             clone_url: self
                 .selection
                 .picked()
                 .and_then(|picked| picked.clone_url.clone()),
-            project_id: project.project_id,
-            name: project.name,
-            root_path: project.root_path,
-            base_branch: project.base_branch,
+            project_id,
+            name,
+            root_path,
+            base_branch,
             isolation_mode: self.selection.mode().to_string(),
             include_linked_folders: self.selection.includes_linked(),
             provider_runtime: if cfg!(test) {
@@ -384,10 +414,14 @@ impl QuickComposer {
         if self.busy || self.unfinished() || self.blocked(cx) || self.away() {
             return;
         }
-        let (Some(api), Some(project)) = (self.api.clone(), self.project()) else {
+        // `blocked` left only "Sem projeto" with none.
+        let (Some(api), project) = (self.api.clone(), self.project()) else {
             return;
         };
-        let shown = project.display_name.clone();
+        let shown = match &project {
+            Some(project) => project.display_name.clone(),
+            None => cx.t("noProject.label").to_string(),
+        };
         let request = self.request(project, turn);
         self.error = None;
         self.set_busy(true, cx);

@@ -14,7 +14,11 @@ use crate::i18n::Translate;
 use crate::screens::new_task::refusal;
 
 impl QuickComposer {
+    /// None for "Sem projeto" too.
     pub fn project(&self) -> Option<Project> {
+        if self.selection.without_project {
+            return None;
+        }
         if self.selection.machine.is_some() {
             return self.selection.picked().map(Picked::project);
         }
@@ -114,11 +118,13 @@ impl QuickComposer {
         }
         self.selection.machine = machine;
         self.refused = None;
+        self.leave_not_started();
         self.save_selection(cx);
         self.read_place(window, cx);
         self.point_composer(cx);
+        let first = self.first_row();
         if let Some(chooser) = &mut self.chooser {
-            chooser.highlighted = 0;
+            chooser.highlighted = first;
         }
         cx.notify();
     }
@@ -209,11 +215,13 @@ impl QuickComposer {
             }
             None => self.selection.project_id = project.project_id.clone(),
         }
+        self.selection.without_project = false;
         self.picked(window, cx);
     }
 
-    fn picked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn picked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.refused = None;
+        self.leave_not_started();
         self.save_selection(cx);
         self.point_composer(cx);
         self.fetch_base(cx);
@@ -256,6 +264,7 @@ impl QuickComposer {
                             .selection
                             .on_machines
                             .insert(machine, Picked::to_clone(&row));
+                        quick.selection.without_project = false;
                         quick.picked(window, cx);
                     }
                 }

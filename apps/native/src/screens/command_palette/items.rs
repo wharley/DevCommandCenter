@@ -37,6 +37,8 @@ pub enum WorkbenchCommand {
 #[derive(Clone, Debug, PartialEq)]
 pub enum PaletteCommand {
     Workbench(WorkbenchCommand),
+    /// "Conversar sem projeto".
+    NewConversation,
     /// "Abrir projeto": `openWorkspaceDialog("open")`.
     OpenProject,
     /// "Clonar a partir de URL": `openWorkspaceDialog("clone")`.
@@ -196,6 +198,12 @@ fn actions(selected: bool, cx: &App) -> Vec<Action> {
             "commandPalette.keywords.floatingTerminal",
             Some(keys(&[command, crate::ui::option_key(), "T"])),
             PaletteCommand::FloatingTerminal,
+        ),
+        action(
+            "shortcutsSheet.newConversation",
+            "commandPalette.keywords.newConversation",
+            Some(keys(&[command, crate::ui::option_key(), "N"])),
+            PaletteCommand::NewConversation,
         ),
         // The desktop shows ⌘O here, though ⌘O opens the editor.
         action(

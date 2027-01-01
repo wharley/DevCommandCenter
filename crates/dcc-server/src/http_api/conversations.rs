@@ -6,7 +6,8 @@
 //! - `POST /api/v1/conversations/:id/folder`: names the folder after the
 //!   first request, before its session starts.
 //! - `GET /api/v1/conversations/:id/folder`: where it is and how many files
-//!   it has, for the dialog that deletes it.
+//!   it has, for the dialog that deletes it, and the project its session
+//!   starts with.
 //! - `POST /api/v1/machines/:id/conversations`: starts one on a machine.
 use super::*;
 use dcc_core::application::{CreateWorkspaceForRepoInput, WorkspaceIsolationMode};
@@ -146,7 +147,11 @@ async fn folder(
             .await
             .map_err(|error| HttpApiError::internal(error.to_string()))?
     };
-    Ok(Json(json!({ "rootPath": root, "files": files })))
+    Ok(Json(json!({
+        "rootPath": root,
+        "projectId": workspace.project_id,
+        "files": files,
+    })))
 }
 
 #[cfg(test)]
