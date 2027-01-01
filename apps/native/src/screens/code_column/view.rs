@@ -91,22 +91,24 @@ impl Render for CodeColumn {
                         0,
                         cx,
                     ))
-                    .child(tab(
-                        self,
-                        "code-column-changes",
-                        CodeColumnTab::Changes,
-                        cx.t("codeColumn.changes"),
-                        changes,
-                        cx,
-                    ))
-                    .child(tab(
-                        self,
-                        "code-column-history",
-                        CodeColumnTab::History,
-                        cx.t("codeColumn.history.tab"),
-                        0,
-                        cx,
-                    )),
+                    .when(!self.without_project, |tabs| {
+                        tabs.child(tab(
+                            self,
+                            "code-column-changes",
+                            CodeColumnTab::Changes,
+                            cx.t("codeColumn.changes"),
+                            changes,
+                            cx,
+                        ))
+                        .child(tab(
+                            self,
+                            "code-column-history",
+                            CodeColumnTab::History,
+                            cx.t("codeColumn.history.tab"),
+                            0,
+                            cx,
+                        ))
+                    }),
             )
             .child(
                 Tooltip::new(

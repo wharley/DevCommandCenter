@@ -40,6 +40,7 @@ pub fn render(
     let unseen = sidebar.unseen_results.contains(task_id);
     let title = task.display_title();
     let several = task.members.len() > 1;
+    let conversation = task.is_conversation();
     let names = several.then(|| {
         let names: Vec<&str> = task
             .members
@@ -50,7 +51,8 @@ pub fn render(
     });
     let project_name = names
         .or_else(|| project.as_ref().map(|project| project.display_name.clone()))
-        .or_else(|| path_leaf(&task.root_path));
+        .or_else(|| path_leaf(&task.root_path))
+        .filter(|_| !conversation);
     // A task of another machine: where it runs comes first, never cut
     // (`docs/mockups/tarefa-na-maquina.html`, screen 1, local).
     let place = crate::data::machine_places::of_path(&task.root_path).map(|(_, place)| place);
@@ -104,6 +106,7 @@ pub fn render(
     let agent_step = running && sidebar.mascot_frame;
 
     let glyph = match &project {
+        _ if conversation => crate::project::conversation_tile(18.0, cx),
         Some(project) => ProjectGlyph::new(
             project.icon.as_deref(),
             project.color.as_deref(),
@@ -194,6 +197,16 @@ pub fn render(
                 .line_height(px(16.0))
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(muted)
+                // Without a project, that comes first, then where it runs.
+                .when(conversation, |line| {
+                    line.child(
+                        div()
+                            .debug_selector(|| "task-row-no-project".into())
+                            .flex_shrink_0()
+                            .child(cx.t("noProject.label")),
+                    )
+                    .child(div().flex_shrink_0().opacity(0.4).child("·"))
+                })
                 .when_some(place, |line, place| {
                     let short = crate::data::machine_places::short(&place.name);
                     line.child(

@@ -1356,6 +1356,9 @@ pub fn path_allowed_for(path: &str, client: ClientKind) -> bool {
                 route,
                 "/api/v1/workspaces/delete-targets" | "/api/v1/workspaces/cleanup-scan"
             ))
+        // Conversations without a project are started and named from the
+        // desktop.
+        && (client == ClientKind::Desktop || !route.starts_with("/api/v1/conversations"))
         // So is removing a project: another DCC's "Remover projeto".
         && (client == ClientKind::Desktop || route != "/api/v1/repositories/remove")
         // The whole list, with this machine's agents as they are set up, is

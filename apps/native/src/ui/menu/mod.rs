@@ -54,6 +54,11 @@ pub struct MenuItem {
 }
 
 impl MenuItem {
+    #[cfg(test)]
+    pub(crate) fn text(&self) -> &str {
+        &self.label
+    }
+
     pub fn new(
         label: impl Into<SharedString>,
         on_select: impl Fn(&mut Window, &mut App) + 'static,

@@ -40,6 +40,9 @@ impl Sidebar {
         let Some(task) = self.state.task(task_id) else {
             return;
         };
+        if task.is_conversation() {
+            return self.open_delete_conversation(task_id, cx);
+        }
         let bundle_id = task.bundle_id.clone();
         self.dialog = Some(SidebarDialog::DeleteTask(DeleteTaskDialog {
             task_id: task_id.to_string(),
@@ -95,6 +98,7 @@ impl Sidebar {
             remote_targets: dialog.targets.clone().unwrap_or_default(),
             // Only after the dialog listed them and the person confirmed again.
             discard_child_edits: dialog.unapplied.is_some(),
+            delete_files: false,
         };
         cx.notify();
         let db_path = loader::database_path();

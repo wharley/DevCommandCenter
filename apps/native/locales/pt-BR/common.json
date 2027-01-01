@@ -2749,7 +2749,12 @@
       "localDescription": "Usa o checkout atual",
       "fixedAfterCreation": "O modo de execução é definido ao criar a tarefa."
     },
-    "missingFolder": "Pasta não encontrada"
+    "missingFolder": "Pasta não encontrada",
+    "conversation": {
+      "or": "ou",
+      "link": "converse sem projeto",
+      "description": "Só conversar, sem repositório"
+    }
   },
   "composer": {
     "machine": {
@@ -2929,7 +2934,9 @@
     "placeholder": {
       "default": "Peça mudanças, mencione arquivos com @ e use /comandos",
       "agent": "Pergunte o que precisa de você ou como vai uma tarefa",
-      "plan": "Descreva o que mudar e depois clique em Solicitar mudanças"
+      "plan": "Descreva o que mudar e depois clique em Solicitar mudanças",
+      "conversation": "Pergunte ou peça qualquer coisa",
+      "conversationNext": "Peça o próximo passo"
     },
     "controls": {
       "plan": "Planejar",
@@ -4503,7 +4510,8 @@
     "steerSession": "Controlar sessão",
     "abortSession": "Abortar sessão",
     "openPreferredEditor": "Abrir editor preferido",
-    "floatingTerminal": "Terminal fora de tarefas"
+    "floatingTerminal": "Terminal fora de tarefas",
+    "newConversation": "Conversar sem projeto"
   },
   "help": {
     "title": "Ajuda",
@@ -8435,5 +8443,35 @@
       "retry": "Tentar de novo",
       "textOnly": "Só o texto"
     }
+  },
+  "noProject": {
+    "label": "Sem projeto",
+    "here": "Este computador",
+    "emptyTitle": "Sobre o que vamos falar?",
+    "emptyDescription": "Esta conversa não está ligada a nenhum repositório.",
+    "pin": "Fixar conversa",
+    "unpin": "Desafixar conversa",
+    "rename": "Renomear",
+    "float": "Abrir em janela flutuante",
+    "reveal": "Mostrar a pasta no Finder",
+    "revealOther": "Mostrar a pasta",
+    "complete": "Concluir",
+    "delete": "Apagar",
+    "files": "Arquivos",
+    "menu": "Mais opções",
+    "deleteTitle": "Apagar esta conversa?",
+    "deleteDescription": "Ela sai da lista e não volta.",
+    "deleteKeeps_one": "Ela sai da lista e não volta. O arquivo criado continua na pasta.",
+    "deleteKeeps_other": "Ela sai da lista e não volta. Os {{count}} arquivos criados continuam na pasta.",
+    "deleteFiles_one": "Apagar também o arquivo",
+    "deleteFiles_other": "Apagar também os {{count}} arquivos",
+    "deleting": "Apagando",
+    "deleteBusy": "Espere o agente terminar para apagar a conversa.",
+    "deleteFailed": "Não deu para apagar a conversa",
+    "folderUnread": "Não deu para ver os arquivos da pasta. Eles continuam lá."
+  },
+  "newConversation": {
+    "name": "Nova conversa",
+    "failed": "Não deu para criar a pasta da conversa."
   }
 }

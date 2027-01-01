@@ -305,6 +305,7 @@ pub(super) fn render(
                 .mx_auto()
                 .w_full()
                 .max_w(px(crate::screens::conversation::CONTENT_WIDTH))
+                .children(super::no_project::context_line(composer, cx))
                 .child(
                     div()
                         .id("composer")

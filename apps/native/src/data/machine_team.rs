@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 
 use dcc_core::domain::agent_conversation::{home_agent_id, home_project_id};
+use dcc_core::domain::no_project::is_persons_project;
 use dcc_core::domain::project_names::project_names;
 use dcc_infra::db::AgentSessionBinding;
 use dcc_server::task_list::TaskList;
@@ -49,7 +50,7 @@ impl MachineTeam {
         self.projects = project_names(
             list.repositories
                 .iter()
-                .filter(|repository| home_agent_id(&repository.project_id.0).is_none())
+                .filter(|repository| is_persons_project(&repository.project_id.0))
                 .map(|repository| {
                     (
                         repository.project_id.0.clone(),

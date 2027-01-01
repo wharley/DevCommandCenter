@@ -25,7 +25,7 @@ pub(super) fn project(id: &str, name: &str) -> Project {
     }
 }
 
-fn open(cx: &mut TestAppContext) -> (gpui::Entity<NewTaskView>, &mut gpui::VisualTestContext) {
+pub(super) fn open(cx: &mut TestAppContext) -> (gpui::Entity<NewTaskView>, &mut gpui::VisualTestContext) {
     cx.update(|cx| {
         cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
         crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);

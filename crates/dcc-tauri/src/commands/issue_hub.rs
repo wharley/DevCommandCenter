@@ -70,14 +70,11 @@ pub async fn issue_hub_list_with_state(
         .and_then(|sessions| sessions.task_issues())
         .unwrap_or_default();
     let tasks = std::sync::Arc::new(open_tasks(&linked, &workspaces));
-    let agent_homes = state.db_path.parent().map(|dir| dir.join("agent-homes"));
     let lookups = repositories
         .into_iter()
         .filter(|repository| !repository.root_path.trim().is_empty())
         .filter(|repository| {
-            agent_homes.as_ref().is_none_or(|homes| {
-                !std::path::Path::new(repository.root_path.trim()).starts_with(homes)
-            })
+            dcc_core::domain::no_project::is_persons_project(&repository.project_id.0)
         })
         .map(|repository| {
             let db_path = state.db_path.clone();

@@ -28,13 +28,13 @@ pub(super) async fn catalog(
             .map_err(HttpApiError::internal)?;
     let repo = SqliteWorkspaceRepo::open(&config.read().await.db_path)
         .map_err(|e| HttpApiError::internal(e.to_string()))?;
-    // The agents' own conversations (their homes) are not projects or tasks.
-    let home =
-        |project: &str| dcc_core::domain::agent_conversation::home_agent_id(project).is_some();
+    // The agents' own conversations (their homes) are not projects or tasks;
+    // the ones without a project have no place on the phone yet.
+    let hidden = |project: &str| !dcc_core::domain::no_project::is_persons_project(project);
     let mut repositories = repo.list_repositories().await.map_err(core_error)?;
-    repositories.retain(|repository| !home(&repository.project_id.0));
+    repositories.retain(|repository| !hidden(&repository.project_id.0));
     let mut workspaces = repo.list_workspaces().await.map_err(core_error)?;
-    workspaces.retain(|workspace| !home(&workspace.project_id.0));
+    workspaces.retain(|workspace| !hidden(&workspace.project_id.0));
     let mine = json!({
         "providers": providers.catalog.providers,
         "repositories": repositories,

@@ -387,9 +387,11 @@ pub(crate) fn load_from(
             .repository
             .as_ref()
             .map(|repository| repository.id.0.clone());
+        // A conversation without a project has one only inside.
         let project = read
             .repository
             .as_ref()
+            .filter(|_| !dcc_core::domain::no_project::is_conversation(&record.project_id.0))
             .map(crate::data::tasks::Project::from_repository);
         conversation.context = Some(ExecutionContext {
             project_label: project.as_ref().map(|project| project.display_name.clone()),

@@ -331,11 +331,10 @@ fn project_menu(view: &NewTaskView, cx: &mut Context<NewTaskView>) -> AnyElement
     let heading = cx.t("newTask.projects");
     let muted = colors.muted_foreground;
     let separator = colors.border;
-    // First, not after a scrolling list: for a first project none of the
-    // listed ones is the answer.
+    let conversation = super::conversation::menu_row(view, cx);
     let open_other = action_row(
         "new-task-open-other",
-        Icon::new("folder-git-2")
+        Icon::new("folder-open")
             .size(16.0)
             .color(muted)
             .into_any_element(),
@@ -363,30 +362,35 @@ fn project_menu(view: &NewTaskView, cx: &mut Context<NewTaskView>) -> AnyElement
         view.menu_open,
         trigger,
         move |_, _| {
+            let line = || div().my(px(4.0)).h(px(1.0)).bg(separator);
+            // "Sem projeto" and "Abrir outro" stay put while a long list
+            // scrolls between them: either may be the answer.
             div()
-                .id("new-task-project-list")
                 .flex()
                 .flex_col()
-                .max_h(px(384.0))
-                .overflow_y_scroll()
-                .when(!remote, |list| {
-                    list.child(open_other)
-                        .child(div().my(px(4.0)).h(px(1.0)).bg(separator))
-                })
+                .child(conversation)
+                .child(line())
                 .child(
                     div()
-                        .px(px(8.0))
-                        .py(px(6.0))
-                        .text_size(px(12.0))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(muted)
-                        .child(heading),
+                        .id("new-task-project-list")
+                        .flex()
+                        .flex_col()
+                        .max_h(px(280.0))
+                        .overflow_y_scroll()
+                        .child(
+                            div()
+                                .px(px(8.0))
+                                .py(px(6.0))
+                                .text_size(px(12.0))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(muted)
+                                .child(heading),
+                        )
+                        .children(rows)
+                        .children(clone_rows),
                 )
-                .children(rows)
-                .children(clone_rows)
                 .when(!remote, |list| {
-                    list.child(div().my(px(4.0)).h(px(1.0)).bg(separator))
-                        .child(several)
+                    list.child(line()).child(several).child(open_other)
                 })
                 .into_any_element()
         },
@@ -670,6 +674,7 @@ impl Render for NewTaskView {
                             )
                             .children(where_row(self, cx))
                             .child(project_menu(self, cx))
+                            .child(super::conversation::link(self, cx))
                             .children(self.clone_line(cx))
                             .child(div().mt(px(12.0)).child(worktree))
                             .children(linked)

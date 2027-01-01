@@ -12,7 +12,10 @@ use crate::data::delivery_rail::Standing;
 impl CodeColumn {
     /// The tab drawn: "Arquivos" in place of an empty "Mudanças".
     pub(crate) fn shown_tab(&self) -> CodeColumnTab {
-        if self.tab == CodeColumnTab::Changes && self.files_while_empty == Some(true) {
+        // A conversation without a project has only files.
+        if self.without_project
+            || self.tab == CodeColumnTab::Changes && self.files_while_empty == Some(true)
+        {
             CodeColumnTab::Files
         } else {
             self.tab
@@ -42,6 +45,14 @@ impl CodeColumn {
             && super::review::threads_section(self, cx).is_none()
             && super::review::pipeline_section(self, cx).is_none();
         self.files_while_empty = Some(empty);
+    }
+
+    /// The task on screen is a conversation without a project.
+    pub(crate) fn set_without_project(&mut self, without: bool, cx: &mut Context<Self>) {
+        if self.without_project != without {
+            self.without_project = without;
+            cx.notify();
+        }
     }
 
     /// The person asked for "Mudanças" themself: it shows, empty or not.
@@ -105,6 +116,27 @@ mod tests {
         std::fs::write(later.path().join("b.rs"), "c").unwrap();
         column.update(cx, |column, cx| column.refresh_git(cx));
         cx.run_until_parked();
+        assert_eq!(shown(&column, cx), CodeColumnTab::Changes);
+    }
+
+    #[gpui::test]
+    fn a_conversation_without_a_project_has_only_files(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            cx.set_global(Theme::new(ThemePreference::Light, WindowAppearance::Light));
+            crate::i18n::I18n::init(crate::i18n::Locale::PtBr, cx);
+        });
+        let dirty = git_checkout(&[("a.md", "a")]);
+        std::fs::write(dirty.path().join("a.md"), "b").unwrap();
+        let root = dirty.path().to_string_lossy().into_owned();
+        let (column, cx) = cx.add_window_view(|_, cx| CodeColumn::new(CodeColumnTab::Changes, cx));
+        column.update(cx, |column, cx| {
+            column.set_without_project(true, cx);
+            column.set_root(Some(root), cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(shown(&column, cx), CodeColumnTab::Files);
+        // The next task finds the person's tab as it was.
+        column.update(cx, |column, cx| column.set_without_project(false, cx));
         assert_eq!(shown(&column, cx), CodeColumnTab::Changes);
     }
 }

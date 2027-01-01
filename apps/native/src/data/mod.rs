@@ -7,6 +7,7 @@ pub mod activity;
 pub mod agent_auto_send;
 pub mod agent_changes;
 pub mod agent_conversation;
+pub mod conversations;
 pub mod agent_line;
 pub mod agent_memory;
 pub mod agent_mentions;

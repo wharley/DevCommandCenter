@@ -184,7 +184,8 @@ fn read_over_limit(repo: &SqliteSessionRepo, team: &Team) -> Result<Vec<String>,
 }
 
 /// The projects as the desktop names them, `(id, name)`: one per project,
-/// after its first checkout; the agents' homes left out.
+/// after its first checkout; the agents' homes and the
+/// conversations without a project left out.
 fn project_names(db_path: &Path) -> Result<Vec<(String, String)>, String> {
     let repo = SqliteWorkspaceRepo::open(db_path).map_err(|error| error.to_string())?;
     let repositories = tokio::runtime::Handle::current()
@@ -193,7 +194,7 @@ fn project_names(db_path: &Path) -> Result<Vec<(String, String)>, String> {
     let mut names: Vec<(String, String)> = Vec::new();
     for repository in &repositories {
         let id = &repository.project_id.0;
-        if dcc_core::domain::agent_conversation::home_agent_id(id).is_some()
+        if !dcc_core::domain::no_project::is_persons_project(id)
             || names.iter().any(|(kept, _)| kept == id)
         {
             continue;

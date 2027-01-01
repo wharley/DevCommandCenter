@@ -97,7 +97,7 @@ fn projects(conn: &Connection, only: &[String]) -> Result<Vec<Value>, rusqlite::
         "SELECT project_id, MIN(COALESCE(NULLIF(display_name, ''), name)) AS label,
                 MIN(remote_url), MIN(root_path)
          FROM dcc_repositories
-         WHERE project_id NOT LIKE 'dcc-agent-%'
+         WHERE project_id NOT LIKE 'dcc-agent-%' AND project_id NOT LIKE 'dcc-conversation-%'
          GROUP BY project_id ORDER BY lower(label)",
     )?;
     let rows = statement
@@ -130,7 +130,8 @@ fn projects(conn: &Connection, only: &[String]) -> Result<Vec<Value>, rusqlite::
         .collect())
 }
 
-/// Every task's name and project, by workspace id; the homes are left out.
+/// Every task's name and project, by workspace id; the homes and the
+/// conversations without a project are left out.
 fn task_labels(conn: &Connection) -> Result<HashMap<String, (String, String)>, rusqlite::Error> {
     let mut statement = conn.prepare(
         "SELECT w.id,
@@ -139,7 +140,7 @@ fn task_labels(conn: &Connection) -> Result<HashMap<String, (String, String)>, r
                    WHERE s.workspace_id = w.id LIMIT 1), w.root_path),
                 COALESCE(r.display_name, r.name, w.root_path)
          FROM dcc_workspaces w LEFT JOIN dcc_repositories r ON r.project_id = w.project_id
-         WHERE w.project_id NOT LIKE 'dcc-agent-%'",
+         WHERE w.project_id NOT LIKE 'dcc-agent-%' AND w.project_id NOT LIKE 'dcc-conversation-%'",
     )?;
     let labels = statement
         .query_map([], |row| {

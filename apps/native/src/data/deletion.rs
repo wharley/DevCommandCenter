@@ -193,6 +193,8 @@ pub struct DeleteTask {
     pub remote_targets: Vec<WorkspaceRemoteBranchDeletionTarget>,
     /// Asked again after the dialog listed the child tasks' edits.
     pub discard_child_edits: bool,
+    /// A conversation without a project: the files it made go too.
+    pub delete_files: bool,
 }
 
 pub fn delete_task(db_path: &Path, task: &DeleteTask) -> Result<(), DeleteError> {
@@ -236,6 +238,7 @@ fn delete_on_machine(machine: &str, task: &DeleteTask) -> Result<(), DeleteError
             "deleteRemoteBranches": task.delete_remote_branches,
             "expectedRemoteTargets": task.remote_targets,
             "discardDelegationChanges": task.discard_child_edits,
+            "deleteFiles": task.delete_files,
         })),
         std::time::Duration::from_secs(120),
     ))
@@ -296,6 +299,7 @@ async fn delete_task_with<R: DeletionRuntime>(
                     delete_remote_branch: task.delete_remote_branches,
                     expected_remote_target: task.remote_targets.first().cloned(),
                     discard_delegation_changes: task.discard_child_edits,
+                    delete_files: task.delete_files,
                 },
             )
             .await

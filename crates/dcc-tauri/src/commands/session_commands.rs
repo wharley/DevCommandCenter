@@ -2545,12 +2545,7 @@ fn normalize_task_title(title: &str) -> Result<String, String> {
 }
 
 fn is_automatic_task_name(name: Option<&str>) -> bool {
-    let Some(name) = name.map(str::trim) else {
-        return true;
-    };
-    name.is_empty()
-        || name.eq_ignore_ascii_case("new task")
-        || name.eq_ignore_ascii_case("nova tarefa")
+    dcc_core::domain::task_title::is_automatic_task_title(name)
 }
 
 fn workspace_accepts_automatic_title(workspace: &Workspace) -> bool {

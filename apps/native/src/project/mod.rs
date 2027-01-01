@@ -1,6 +1,7 @@
 //! A project's face: the mascot, symbol or logo and the color, picked by the
 //! rules in `@dcc/mascots` so a project looks the same on every DCC surface.
 
+mod conversation;
 pub mod editor;
 pub mod file_icon;
 mod glyph;
@@ -8,6 +9,7 @@ mod provider;
 
 use gpui::Hsla;
 
+pub use conversation::conversation_tile;
 pub(crate) use glyph::sprite;
 pub use glyph::{GlyphSize, ProjectGlyph};
 pub use provider::{ProviderIcon, brand_key, model_label, provider_label};

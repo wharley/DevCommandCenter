@@ -30,6 +30,7 @@ mod local_branch;
 mod machine_away;
 pub(crate) mod machine_scope;
 pub(crate) mod mentions;
+mod no_project;
 mod objective;
 pub(crate) mod picker;
 pub(crate) mod picker_composer;

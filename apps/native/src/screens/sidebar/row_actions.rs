@@ -55,6 +55,11 @@ fn menu_entries(
     cx: &mut Context<Sidebar>,
 ) -> Vec<MenuEntry> {
     let entity = cx.entity().downgrade();
+    if task.is_conversation() {
+        let busy = sidebar.pending.contains_key(&task.id);
+        let started = sidebar.conversation_started(&task.id);
+        return super::conversation_menu::entries(&entity, task, busy, started, cx);
+    }
     let id = task.id.clone();
     let selectable = task.status.is_selectable();
     let snoozed = is_snoozed(task, sidebar.state.now_ms);

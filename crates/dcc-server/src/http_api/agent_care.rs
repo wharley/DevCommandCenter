@@ -65,6 +65,9 @@ async fn form(State(config): State<Arc<RwLock<HttpConfig>>>) -> Result<Json<Valu
         let repo = dcc_infra::db::SqliteWorkspaceRepo::open(&db_path)?;
         let projects = futures::executor::block_on(repo.list_repositories())?
             .into_iter()
+            .filter(|repository| {
+                dcc_core::domain::no_project::is_persons_project(&repository.project_id.0)
+            })
             .map(|repository| FormProject {
                 folders: dcc_infra::project_folders::scan_folders(std::path::Path::new(
                     &repository.root_path,

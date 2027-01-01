@@ -36,11 +36,13 @@ pub fn render(input: CardInput, cx: &App) -> AnyElement {
     let colors = &cx.theme().colors;
     let dark = cx.theme().appearance == Appearance::Dark;
     let title = task.display_title();
-    let repository = path_leaf(&task.root_path);
+    let conversation = task.is_conversation();
+    let repository = path_leaf(&task.root_path).filter(|_| !conversation);
     let project_name = input
         .project
         .map(|project| project.display_name.clone())
-        .or_else(|| repository.clone());
+        .or_else(|| repository.clone())
+        .or_else(|| conversation.then(|| cx.t("noProject.label").to_string()));
     let show_repository = match (&repository, &project_name) {
         (Some(repository), Some(project)) => repository.to_lowercase() != project.to_lowercase(),
         _ => false,
@@ -90,6 +92,9 @@ pub fn render(input: CardInput, cx: &App) -> AnyElement {
                             Some(&project.root_path),
                         ))
                     })
+                    .when(conversation, |line| {
+                        line.child(crate::project::conversation_tile(20.0, cx))
+                    })
                     .child(
                         div()
                             .truncate()
@@ -107,7 +112,8 @@ pub fn render(input: CardInput, cx: &App) -> AnyElement {
                 ),
             )
         })
-        .child(
+        .when(!conversation, |details| {
+            details.child(
             line("git-branch", Some(colors.muted_foreground))
                 .child(
                     div()
@@ -128,7 +134,8 @@ pub fn render(input: CardInput, cx: &App) -> AnyElement {
                             )),
                     )
                 }),
-        )
+            )
+        })
         .when_some(
             crate::data::machine_places::of_path(&task.root_path),
             |details, (_, place)| {
@@ -169,11 +176,14 @@ pub fn render(input: CardInput, cx: &App) -> AnyElement {
                 )
             },
         )
-        .child(if worktree {
-            line("shield-check", Some(protected))
-                .child(cx.t("sidebar.workspaceIdentity.protectedWorktree"))
-        } else {
-            line("folder-open", Some(local)).child(cx.t("sidebar.workspaceIdentity.localCheckout"))
+        .when(!conversation, |details| {
+            details.child(if worktree {
+                line("shield-check", Some(protected))
+                    .child(cx.t("sidebar.workspaceIdentity.protectedWorktree"))
+            } else {
+                line("folder-open", Some(local))
+                    .child(cx.t("sidebar.workspaceIdentity.localCheckout"))
+            })
         })
         .when(!task.context_folders.is_empty(), |details| {
             let folders: Vec<String> = task

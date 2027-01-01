@@ -4,7 +4,7 @@
 
 use gpui::{AnyElement, Context, SharedString, prelude::*};
 
-use super::{Sidebar, SidebarEvent, task_menu};
+use super::{conversation_menu, Sidebar, SidebarEvent, task_menu};
 use crate::data::tasks::{Project, TaskSummary};
 use crate::i18n::Translate;
 use crate::ui::{Icon, ItemStyle, Menu, MenuEntry, MenuItem};
@@ -26,6 +26,12 @@ pub fn wrap(
         SharedString::from(format!("project-menu-{}", task.id)),
         row,
         move |_, cx| {
+            if task.is_conversation() {
+                let started = entity
+                    .read_with(cx, |sidebar, _| sidebar.conversation_started(&task.id))
+                    .unwrap_or_default();
+                return conversation_menu::entries(&entity, &task, busy, started, cx);
+            }
             let mut entries = task_menu::entries(&entity, &task, busy, cx);
             let Some(project) = project.clone() else {
                 return entries;

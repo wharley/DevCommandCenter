@@ -232,7 +232,11 @@ fn row_element(
     let branch = task.map(|task| task.branch.clone()).unwrap_or_default();
     let project = task
         .and_then(|task| sidebar.project_for(task))
-        .map(|project| project.display_name.clone());
+        .map(|project| project.display_name.clone())
+        .or_else(|| {
+            task.filter(|task| task.is_conversation())
+                .map(|_| cx.t("noProject.label").to_string())
+        });
     let mut line = reason(row, &branch, cx).to_string();
     if let Some(project) = project {
         line = format!("{line} · {project}");

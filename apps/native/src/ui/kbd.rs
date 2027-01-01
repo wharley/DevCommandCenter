@@ -56,3 +56,18 @@ pub fn shortcut_keys(keys: &[&str], cx: &App) -> AnyElement {
         .children(caps)
         .into_any_element()
 }
+
+/// A whole shortcut in one cap, in the system's own font: Geist has no ⏎.
+pub fn key_cap(key: &'static str, cx: &App) -> AnyElement {
+    let colors = &cx.theme().colors;
+    div()
+        .rounded(px(5.0))
+        .border_1()
+        .border_color(colors.border)
+        .px(px(5.0))
+        .font_family(".SystemUIFont")
+        .text_size(px(11.5))
+        .line_height(px(16.0))
+        .child(key)
+        .into_any_element()
+}

@@ -95,6 +95,7 @@ impl ConversationView {
             && self.data().is_some_and(|data| {
                 data.context.is_some()
                     && !crate::data::agent_conversation::is_agent_home(data.project_id.as_deref())
+                    && !crate::data::conversations::is_conversation(data.project_id.as_deref())
             });
         self.details_wanted = task && !side_open;
         let beside = self.details_wanted && fits(self.stage_width.get());

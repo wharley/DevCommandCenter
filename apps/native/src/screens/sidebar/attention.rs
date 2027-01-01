@@ -103,6 +103,9 @@ fn project_label(sidebar: &Sidebar, item: &AttentionItem, cx: &Context<Sidebar>)
     let Some(task) = sidebar.state.task(&item.workspace_id) else {
         return String::new();
     };
+    if task.is_conversation() {
+        return cx.t("noProject.label").to_string();
+    }
     let mut members: Vec<&str> = Vec::new();
     for name in task.members.iter().map(|member| &member.project_name) {
         if !members.contains(&name.as_str()) {
@@ -137,6 +140,10 @@ fn attention_row(
         .task(&task_id)
         .and_then(|task| sidebar.project_for(task))
         .cloned();
+    let conversation = sidebar
+        .state
+        .task(&task_id)
+        .is_some_and(|task| task.is_conversation());
     let activity = sidebar.state.data.activities.get(&task_id);
     let time =
         activity.and_then(|activity| activity_time(activity, true, sidebar.state.now_ms, cx));
@@ -185,6 +192,9 @@ fn attention_row(
                 this.open_task(&task_id, cx);
             }),
         )
+        .when(conversation, |row| {
+            row.child(crate::project::conversation_tile(18.0, cx))
+        })
         .when_some(project, |row, project| {
             row.child(
                 ProjectGlyph::new(

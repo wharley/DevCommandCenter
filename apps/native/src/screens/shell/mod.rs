@@ -17,6 +17,7 @@ mod check_in;
 mod cli_updates;
 mod cli_updates_machines;
 mod computer;
+mod conversations;
 mod deliver_auto;
 mod delivery;
 #[cfg(target_os = "macos")]
@@ -115,6 +116,8 @@ gpui::actions!(
         ToggleTerminal,
         /// ⌘⌥T: the floating terminal, which belongs to no task.
         ToggleFloatingTerminal,
+        /// ⌥⌘N: a conversation without a project, from anywhere.
+        NewConversation,
         /// ⌘⇧N, and the composer's bulb: a note from the task on screen.
         CaptureNote,
         /// ⌘1…⌘8: the rail's places, in its order.
@@ -137,6 +140,7 @@ pub fn bind_keys(cx: &mut gpui::App) {
         gpui::KeyBinding::new("cmd-shift-h", ToggleCodeHistory, None),
         gpui::KeyBinding::new("cmd-j", ToggleTerminal, None),
         gpui::KeyBinding::new("cmd-alt-t", ToggleFloatingTerminal, None),
+        gpui::KeyBinding::new("cmd-alt-n", NewConversation, None),
         gpui::KeyBinding::new("cmd-shift-n", CaptureNote, None),
         gpui::KeyBinding::new("cmd-1", GoTasks, None),
         gpui::KeyBinding::new("cmd-2", GoPullRequests, None),
@@ -342,6 +346,7 @@ impl Shell {
             // A review the last quit cut short (`review_resume`).
             this.resume_reviews(cx);
         });
+        conversation.update(cx, |view, _| view.sidebar = Some(sidebar.downgrade()));
         let new_task_events = cx.subscribe_in(&new_task, window, Self::on_new_task_event);
         let conversation_events =
             cx.subscribe_in(&conversation, window, Self::on_conversation_event);
@@ -440,7 +445,9 @@ impl Shell {
             this.browser_task_changed(task_id.as_deref(), cx);
             #[cfg(target_os = "macos")]
             this.device_task_changed(cx);
+            let without_project = this.conversation_open(cx);
             this.code_column.update(cx, |column, cx| {
+                column.set_without_project(without_project, cx);
                 column.set_root(root, cx);
                 column.set_reviews(session, waiting, cx);
                 column.set_conversation_state(running, pending, cx);
@@ -686,6 +693,9 @@ impl Shell {
                 #[cfg(target_os = "macos")]
                 self.toggle_device(window, cx);
             }
+            crate::screens::conversation::ConversationEvent::ToggleFiles => {
+                self.set_code_column(!self.prefs.code_column_open, None, cx)
+            }
             // `handleOpenBrowser`: closes an open one, else opens.
             crate::screens::conversation::ConversationEvent::ToggleBrowser => {
                 if self.browser_open() {
@@ -837,6 +847,14 @@ impl Shell {
 
     /// `toggleCodeColumnTab`: shows one list, or closes when it already shows.
     fn toggle_code_column(&mut self, tab: CodeColumnTab, cx: &mut Context<Self>) {
+        // Without a project only the files show, and the tab kept for tasks
+        // stays as it was.
+        if self.conversation_open(cx) {
+            if tab == CodeColumnTab::Files {
+                self.set_code_column(!self.prefs.code_column_open, None, cx);
+            }
+            return;
+        }
         if tab == CodeColumnTab::Changes {
             crate::data::ux_metrics::record("diff_discovered");
         }
@@ -1095,6 +1113,7 @@ impl Render for Shell {
                 }),
             )
             .on_action(cx.listener(|this, _: &CaptureNote, _, cx| this.capture_note(cx)))
+            .on_action(cx.listener(|this, _: &NewConversation, _, cx| this.new_conversation(cx)))
             .on_action(cx.listener(|this, _: &GoTasks, _, cx| this.go(Area::Tasks, cx)))
             .on_action(
                 cx.listener(|this, _: &GoPullRequests, _, cx| this.go(Area::PullRequests, cx)),

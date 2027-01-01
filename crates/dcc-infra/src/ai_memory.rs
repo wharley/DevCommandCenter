@@ -69,8 +69,12 @@ impl AiMemoryConfig {
     ///
     /// The settings UI stores a human-readable project prefix. Automatic
     /// checkpoints and retrieval add the stable DCC project id so two
-    /// repositories cannot accidentally share one memory namespace.
+    /// repositories cannot accidentally share one memory namespace. A
+    /// conversation without a project has no project memory.
     pub fn from_env_for_project(project_id: impl AsRef<str>) -> Option<Self> {
+        if dcc_core::domain::no_project::is_conversation(project_id.as_ref()) {
+            return None;
+        }
         let base_url = std::env::var("DCC_AI_MEMORY_URL").ok()?;
         if base_url.trim().is_empty() {
             return None;

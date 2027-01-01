@@ -5,7 +5,12 @@
 
 const MAX_TASK_TITLE_LENGTH: usize = 56;
 const MAX_TASK_TITLE_WORDS: usize = 8;
-const AUTOMATIC_TASK_TITLES: [&str; 2] = ["new task", "nova tarefa"];
+const AUTOMATIC_TASK_TITLES: [&str; 4] = [
+    "new task",
+    "nova tarefa",
+    "new conversation",
+    "nova conversa",
+];
 
 /// `isAutomaticTaskTitle`: empty, or a localized placeholder.
 pub fn is_automatic_task_title(title: Option<&str>) -> bool {

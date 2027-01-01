@@ -5,6 +5,7 @@
 
 mod clone_account;
 mod clone_rows;
+mod conversation;
 pub(crate) use clone_account::refusal;
 #[cfg(test)]
 mod tests;

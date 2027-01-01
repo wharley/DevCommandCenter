@@ -2749,7 +2749,12 @@
       "localDescription": "Uses the current checkout",
       "fixedAfterCreation": "The execution mode is chosen when the task is created."
     },
-    "missingFolder": "Folder not found"
+    "missingFolder": "Folder not found",
+    "conversation": {
+      "or": "or",
+      "link": "talk without a project",
+      "description": "Just talk, no repository"
+    }
   },
   "composer": {
     "machine": {
@@ -2929,7 +2934,9 @@
     "placeholder": {
       "default": "Ask for changes, @mention files, and run /commands",
       "agent": "Ask what needs you or how a task is going",
-      "plan": "Describe what to change, then click Request Changes"
+      "plan": "Describe what to change, then click Request Changes",
+      "conversation": "Ask or request anything",
+      "conversationNext": "Ask for the next step"
     },
     "controls": {
       "plan": "Plan",
@@ -4503,7 +4510,8 @@
     "steerSession": "Steer session",
     "abortSession": "Abort session",
     "openPreferredEditor": "Open preferred editor",
-    "floatingTerminal": "Standalone terminal"
+    "floatingTerminal": "Standalone terminal",
+    "newConversation": "Talk without a project"
   },
   "help": {
     "title": "Help",
@@ -8435,5 +8443,35 @@
       "retry": "Try again",
       "textOnly": "Text only"
     }
+  },
+  "noProject": {
+    "label": "No project",
+    "here": "This computer",
+    "emptyTitle": "What should we talk about?",
+    "emptyDescription": "This conversation is not tied to any repository.",
+    "pin": "Pin conversation",
+    "unpin": "Unpin conversation",
+    "rename": "Rename",
+    "float": "Open in floating window",
+    "reveal": "Show folder in Finder",
+    "revealOther": "Show folder",
+    "complete": "Complete",
+    "delete": "Delete",
+    "files": "Files",
+    "menu": "More options",
+    "deleteTitle": "Delete this conversation?",
+    "deleteDescription": "It leaves the list for good.",
+    "deleteKeeps_one": "It leaves the list for good. The file it created stays in the folder.",
+    "deleteKeeps_other": "It leaves the list for good. The {{count}} files it created stay in the folder.",
+    "deleteFiles_one": "Delete the file too",
+    "deleteFiles_other": "Delete the {{count}} files too",
+    "deleting": "Deleting",
+    "deleteBusy": "Wait for the agent to finish before deleting the conversation.",
+    "deleteFailed": "Could not delete the conversation",
+    "folderUnread": "Could not read the folder. Its files stay there."
+  },
+  "newConversation": {
+    "name": "New conversation",
+    "failed": "Could not create the conversation folder."
   }
 }

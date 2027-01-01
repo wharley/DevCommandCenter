@@ -4,7 +4,7 @@
 //! the same on both sides when its remote is: `git@github.com:a/b.git` and
 //! `https://github.com/a/b` are one.
 
-use dcc_core::domain::agent_conversation::home_agent_id;
+use dcc_core::domain::no_project::is_persons_project;
 use dcc_core::domain::repository::Repository;
 use serde_json::{Value, json};
 
@@ -86,7 +86,7 @@ fn repositories(api: &DesktopApi) -> Result<Vec<Repository>, ApiError> {
     )
     .map_err(|error| ApiError::Failed(error.to_string()))?;
     // The agents' own conversations (their homes) are not projects.
-    repositories.retain(|repository| home_agent_id(&repository.project_id.0).is_none());
+    repositories.retain(|repository| is_persons_project(&repository.project_id.0));
     Ok(repositories)
 }
 

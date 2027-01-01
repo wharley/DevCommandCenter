@@ -211,4 +211,4 @@ pub(super) async fn delete_repository_with_workspaces<R: DeletionRuntime>(
 
 #[cfg(test)]
 #[path = "project_tests.rs"]
-mod tests;
+pub(super) mod tests;

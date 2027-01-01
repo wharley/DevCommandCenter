@@ -4,7 +4,7 @@
 //! Coordinator, or an agent placed in none); in a task, that task's project.
 
 use chrono::Utc;
-use dcc_core::domain::agent_conversation::home_agent_id;
+use dcc_core::domain::no_project::is_persons_project;
 use dcc_core::domain::project_notes::{project_notes_block, NoteState, NoteTask};
 
 use super::*;
@@ -31,7 +31,7 @@ impl SessionCommandState {
         let names = self.session_repo.project_display_names().unwrap_or_default();
         let mut tasks = Vec::new();
         for binding in self.list_agent_session_bindings()? {
-            if binding.session_id == session_id.0 || home_agent_id(&binding.project_id).is_some() {
+            if binding.session_id == session_id.0 || !is_persons_project(&binding.project_id) {
                 continue;
             }
             let Some(row) = self.session_repo.task_note_row(&binding.workspace_id) else {

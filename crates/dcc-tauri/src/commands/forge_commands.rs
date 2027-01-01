@@ -1576,15 +1576,13 @@ pub async fn pull_request_hub_list_with_state(
             .await
             .map_err(|error| error.to_string())?,
     );
-    // An agent's home is a folder of DCC's, never a repository with a forge.
-    let agent_homes = state.db_path.parent().map(|dir| dir.join("agent-homes"));
+    // An agent's home and a conversation's folder are DCC's, never a
+    // repository with a forge.
     let lookups = repositories
         .into_iter()
         .filter(|repository| !repository.root_path.trim().is_empty())
         .filter(|repository| {
-            agent_homes.as_ref().is_none_or(|homes| {
-                !std::path::Path::new(repository.root_path.trim()).starts_with(homes)
-            })
+            dcc_core::domain::no_project::is_persons_project(&repository.project_id.0)
         })
         .map(|repository| {
             let db_path = state.db_path.clone();

@@ -22,6 +22,10 @@ pub fn rows() -> Vec<(&'static str, Vec<&'static str>)> {
             "shortcutsSheet.floatingTerminal",
             vec![command, crate::ui::option_key(), "T"],
         ),
+        (
+            "shortcutsSheet.newConversation",
+            vec![command, crate::ui::option_key(), "N"],
+        ),
         ("shortcutsSheet.quickOpen", vec![command, "P"]),
         (
             "shortcutsSheet.workspaceSearch",

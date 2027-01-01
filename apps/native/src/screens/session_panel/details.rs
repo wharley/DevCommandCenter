@@ -176,16 +176,17 @@ impl SessionPanel {
             .map_or("idle".to_string(), |facts| facts.state.clone());
         let state_label = cx.t(&format!("workbench.sessionState.{state}"));
         let field = |key: &str, cx: &gpui::App| cx.t(&format!("inspector.fields.{key}"));
-        let workspace = group(
-            cx.t("inspector.groups.workspace"),
-            vec![
-                text_row(field("name", cx), data.workspace_name.clone(), cx),
-                text_row(field("id", cx), Some(data.task_id.clone()), cx),
-                text_row(field("branch", cx), data.branch.clone(), cx),
-                text_row(field("path", cx), data.workspace_path.clone(), cx),
-            ],
-            cx,
-        );
+        let mut rows = vec![
+            text_row(field("name", cx), data.workspace_name.clone(), cx),
+            text_row(field("id", cx), Some(data.task_id.clone()), cx),
+        ];
+        // The repository inside a conversation without a project is not the
+        // person's.
+        if !crate::data::conversations::is_conversation(data.project_id.as_deref()) {
+            rows.push(text_row(field("branch", cx), data.branch.clone(), cx));
+        }
+        rows.push(text_row(field("path", cx), data.workspace_path.clone(), cx));
+        let workspace = group(cx.t("inspector.groups.workspace"), rows, cx);
         let composer_group = group(
             cx.t("inspector.groups.composer"),
             vec![

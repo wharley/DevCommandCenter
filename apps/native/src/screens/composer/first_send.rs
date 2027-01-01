@@ -26,9 +26,15 @@ impl Composer {
         let Some(pick) = self.new_task_pick() else {
             return;
         };
+        let conversation = self.without_project();
+        let untitled = if conversation {
+            "newConversation.name"
+        } else {
+            "sidebar.newWorkspace"
+        };
         let title = start
             .auto_named
-            .then(|| derive_task_title(&prompt, &cx.t("sidebar.newWorkspace")));
+            .then(|| derive_task_title(&prompt, &cx.t(untitled)));
         let thread_title = title.clone().or_else(|| start.name.clone());
         // The session starts on the pick: the turn needs no provider of its own.
         // A task from an issue: the agent reads the issue with this turn.
@@ -51,6 +57,13 @@ impl Composer {
             failure,
             work: Box::new(move |_| {
                 let api = api(endpoint)?;
+                // Before the session: the agent is bound to the folder it
+                // starts in. Extra too: the message goes either way.
+                if conversation
+                    && let Err(error) = api.name_conversation_folder(&start.workspace_id, &prompt)
+                {
+                    eprintln!("[dcc-native] naming the conversation's folder failed: {error}");
+                }
                 let session = api.start_thread(
                     &start,
                     &pick.provider_id,

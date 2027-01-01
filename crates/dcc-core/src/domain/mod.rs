@@ -64,6 +64,7 @@ pub mod mcp_server_name;
 pub mod merge_conflict;
 pub mod model_registry;
 pub mod objective;
+pub mod no_project;
 pub mod pr_review;
 pub mod pr_review_request;
 pub mod project;

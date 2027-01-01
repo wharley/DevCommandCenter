@@ -9,6 +9,7 @@ use gpui::{AnyElement, AppContext, Context, Entity, IntoElement, Subscription, W
 
 use super::{Shell, Surface};
 use crate::data::command_palette::{PaletteSession, PaletteTask};
+use crate::i18n::Translate;
 use crate::screens::code_column::CodeColumnTab;
 use crate::screens::command_palette::{
     CommandPalette, PaletteCommand, PaletteContext, PaletteEvent, WorkbenchCommand,
@@ -37,6 +38,16 @@ pub(super) fn bind_keys(cx: &mut gpui::App) {
 
 pub(super) type OpenPalette = (Entity<CommandPalette>, Subscription);
 
+/// What tells a task apart under its name; the branch of a conversation
+/// without a project means nothing to the person.
+fn shown_branch(task: &crate::data::tasks::TaskSummary, cx: &gpui::App) -> String {
+    if task.is_conversation() {
+        cx.t("noProject.label").to_string()
+    } else {
+        task.branch.clone()
+    }
+}
+
 impl Shell {
     fn palette_context(&self, cx: &gpui::App) -> PaletteContext {
         let conversation = self.conversation.read(cx);
@@ -50,7 +61,7 @@ impl Shell {
             .map(|task| PaletteTask {
                 id: task.id.clone(),
                 name: task.name.clone(),
-                branch: task.branch.clone(),
+                branch: shown_branch(task, cx),
             })
             .collect();
         let open_task = selected_task
@@ -65,7 +76,7 @@ impl Shell {
                         task_id: data.task_id.clone(),
                         title: row.title.clone(),
                         task_name: open_task.map(|task| task.name.clone()),
-                        branch: open_task.map(|task| task.branch.clone()),
+                        branch: open_task.map(|task| shown_branch(task, cx)),
                         snippet: String::new(),
                         archived: row.archived,
                         updated_at: row.updated_at.clone(),
@@ -75,6 +86,7 @@ impl Shell {
             .unwrap_or_default();
         PaletteContext {
             selected_task,
+            without_project: self.conversation_open(cx),
             tasks,
             recent,
             place: self.task_place(cx),

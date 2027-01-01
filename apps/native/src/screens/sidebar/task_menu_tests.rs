@@ -43,11 +43,11 @@ fn a_task_floats_with_its_own_title(cx: &mut TestAppContext) {
     let mut task = TaskSummary::test("t");
     task.name = "Botão de pagar some".into();
     let sidebar = sidebar(cx, vec![task]);
-    sidebar.read_with(cx, |sidebar, _| {
-        let seed = sidebar.seed_of("t").unwrap();
+    sidebar.read_with(cx, |sidebar, cx| {
+        let seed = sidebar.seed_of("t", cx).unwrap();
         assert_eq!((seed.task.as_str(), seed.machine), ("t", None));
         assert_eq!(seed.title, "Botão de pagar some");
-        assert!(sidebar.seed_of("gone").is_none());
+        assert!(sidebar.seed_of("gone", cx).is_none());
     });
 }
 

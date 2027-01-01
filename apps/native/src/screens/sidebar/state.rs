@@ -131,6 +131,8 @@ impl SidebarState {
                     || (!task.members.is_empty()
                         && self.selected_task_id.as_deref() == Some(task.id.as_str()))
             })
+            // Nothing of Git shows for a conversation without a project.
+            .filter(|task| !task.is_conversation())
             .flat_map(|task| {
                 let finished_turn = self
                     .data
@@ -379,6 +381,13 @@ impl SidebarState {
         match section {
             HoldSection::Waiting => self.waiting_open = !self.waiting_open,
             HoldSection::Completed => self.completed_open = !self.completed_open,
+        }
+    }
+
+    /// A task that is gone for good is no longer the open one.
+    pub fn forget(&mut self, task_id: &str) {
+        if self.selected_task_id.as_deref() == Some(task_id) {
+            self.selected_task_id = None;
         }
     }
 

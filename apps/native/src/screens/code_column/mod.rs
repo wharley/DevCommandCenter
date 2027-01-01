@@ -120,6 +120,8 @@ pub struct CodeColumn {
     /// machine's marked with the machine (`place`).
     pub(crate) root: Option<String>,
     pub(crate) tab: CodeColumnTab,
+    /// A conversation without a project: nothing of Git, only its files.
+    pub(crate) without_project: bool,
     /// This task has nothing to deliver and shows its files (`empty_task`).
     pub(crate) files_while_empty: Option<bool>,
     pub(crate) files: Loaded<Files>,
@@ -203,6 +205,7 @@ impl CodeColumn {
             status_error: None,
             status_beat: Default::default(),
             changes: changes::Changes::new(),
+            without_project: false,
             files_while_empty: None,
             delivery: delivery::Delivery::default(),
             requested: None,

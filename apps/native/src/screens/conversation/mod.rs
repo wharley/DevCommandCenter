@@ -109,6 +109,9 @@ pub enum ConversationEvent {
     SeeChanges,
     /// The task's terminal dock, on its worktree.
     OpenTerminal,
+    /// "Arquivos" of a conversation without a project: its files open, or
+    /// close.
+    ToggleFiles,
     /// The header's Globe: the Browser opens, or closes.
     ToggleBrowser,
     /// The task's port: the Browser opens on this address.
@@ -151,6 +154,8 @@ pub struct ConversationView {
     /// "À parte": questions on the side about this conversation.
     pub(crate) side: Entity<side_panel::SidePanel>,
     _side_events: gpui::Subscription,
+    /// The task list, for the menu of a conversation without a project.
+    pub(crate) sidebar: Option<gpui::WeakEntity<crate::screens::sidebar::Sidebar>>,
     task_id: Option<String>,
     wanted_session: Option<String>,
     data: Option<Rc<Conversation>>,
@@ -293,6 +298,7 @@ impl ConversationView {
             _composer_events: composer_events,
             side,
             _side_events: side_events,
+            sidebar: None,
             task_id: None,
             wanted_session: None,
             data: None,
@@ -410,6 +416,20 @@ impl ConversationView {
         let (wake, woken) = futures::channel::mpsc::unbounded();
         self.refresh_wake = Some(wake);
         self._refresh = Some(self.refresh_loop(woken, cx));
+        cx.notify();
+    }
+
+    /// The open task is gone: nothing of it stays on screen.
+    pub(crate) fn close(&mut self, cx: &mut Context<Self>) {
+        self.task_id = None;
+        self.wanted_session = None;
+        self.data = None;
+        self.loading = false;
+        self.find = None;
+        self.list.reset(0);
+        self.requests.clear();
+        self.refresh_wake = None;
+        self._refresh = None;
         cx.notify();
     }
 
@@ -927,12 +947,49 @@ pub(crate) fn time_ago(
     Some(time::distance_to_now(at, view.now_ms(), english).into())
 }
 
+/// A conversation without a project, before its first message.
+fn no_project_state(cx: &mut Context<ConversationView>) -> AnyElement {
+    let colors = cx.theme().colors.clone();
+    div()
+        .debug_selector(|| "conversation-no-project".into())
+        .flex()
+        .flex_1()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(4.0))
+        .px(px(24.0))
+        .text_center()
+        .child(
+            div()
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(colors.foreground)
+                .line_height(px(29.0))
+                .child(crate::ui::Tracked::new(
+                    cx.t("noProject.emptyTitle"),
+                    20.0,
+                    -0.02,
+                )),
+        )
+        .child(
+            div()
+                .text_size(px(13.5))
+                .line_height(px(21.0))
+                .text_color(colors.muted_foreground)
+                .child(cx.t("noProject.emptyDescription")),
+        )
+        .into_any_element()
+}
+
 /// `ConversationLaunchState`: a task starts through its composer, so the
 /// empty viewport only names it.
 fn launch_state(
     start: &crate::data::conversation::ThreadStart,
     cx: &mut Context<ConversationView>,
 ) -> AnyElement {
+    if crate::data::conversations::is_conversation(Some(&start.project_id)) {
+        return no_project_state(cx);
+    }
     let colors = cx.theme().colors.clone();
     let name = start
         .name

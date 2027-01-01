@@ -81,7 +81,7 @@ pub(crate) fn machine_path(machine: &str, path: &str) -> String {
 }
 
 /// The machine's own path of a marked folder; none for a path of this computer.
-pub(super) fn remote_path(path: &str) -> Option<String> {
+pub(crate) fn remote_path(path: &str) -> Option<String> {
     let rest = path.strip_prefix(MACHINE_PATH_SCHEME)?;
     let (_, on_machine) = rest.split_once('/')?;
     Some(format!("/{on_machine}"))

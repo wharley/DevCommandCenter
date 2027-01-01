@@ -3,6 +3,7 @@
 //! state, actions and drawing.
 
 mod cleanup;
+mod delete_conversation;
 mod delete_task;
 mod project_edit;
 mod remove_project;
@@ -17,6 +18,7 @@ use crate::i18n::Translate;
 use crate::theme::ActiveTheme;
 
 pub use cleanup::CleanupDialog;
+pub use delete_conversation::DeleteConversationDialog;
 pub use delete_task::DeleteTaskDialog;
 pub use project_edit::ProjectEditDialog;
 pub use remove_project::RemoveProjectDialog;
@@ -24,6 +26,7 @@ pub use terminal_lifecycle::TerminalLifecycleDialog;
 
 pub enum SidebarDialog {
     DeleteTask(DeleteTaskDialog),
+    DeleteConversation(DeleteConversationDialog),
     RemoveProject(RemoveProjectDialog),
     Cleanup(CleanupDialog),
     EditProject(Box<ProjectEditDialog>),
@@ -96,6 +99,7 @@ pub fn render(
 ) -> Option<AnyElement> {
     Some(match sidebar.dialog.as_ref()? {
         SidebarDialog::DeleteTask(dialog) => delete_task::render(sidebar, dialog, cx),
+        SidebarDialog::DeleteConversation(dialog) => delete_conversation::render(dialog, cx),
         SidebarDialog::RemoveProject(dialog) => remove_project::render(dialog, cx),
         SidebarDialog::Cleanup(dialog) => cleanup::render(sidebar, dialog, window, cx),
         SidebarDialog::EditProject(dialog) => project_edit::render(sidebar, dialog, window, cx),

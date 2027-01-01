@@ -26,6 +26,15 @@ impl Shell {
                 self.save_layout(cx);
                 cx.notify();
             }
+            SidebarEvent::ShowList => {
+                if self.layout.sidebar_collapsed {
+                    self.layout.toggle_sidebar();
+                    sidebar.update(cx, |sidebar, cx| sidebar.set_collapsed(false, cx));
+                    self.save_layout(cx);
+                    cx.notify();
+                }
+            }
+            SidebarEvent::ConversationDeleted(task_id) => self.conversation_deleted(task_id, cx),
             SidebarEvent::OpenTask(task_id) => {
                 let task_id = task_id.clone();
                 let focus = self.focus_on_open.as_deref() == Some(task_id.as_str());

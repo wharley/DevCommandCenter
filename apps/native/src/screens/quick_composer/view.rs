@@ -28,21 +28,6 @@ pub const WIDTH: f32 = CARD + 2.0 * SIDE;
 /// Before the content is measured.
 pub const HEIGHT: f32 = TOP + 184.0 + BOTTOM;
 
-/// A key as the mockup draws it, in the system's own font: Geist has no ⏎.
-fn key_cap(key: &'static str, cx: &gpui::App) -> AnyElement {
-    let colors = &cx.theme().colors;
-    div()
-        .rounded(px(5.0))
-        .border_1()
-        .border_color(colors.border)
-        .px(px(5.0))
-        .font_family(".SystemUIFont")
-        .text_size(px(11.5))
-        .line_height(px(16.0))
-        .child(key)
-        .into_any_element()
-}
-
 fn hints(keys: &[(&'static str, &str)], cx: &gpui::App) -> AnyElement {
     let colors = &cx.theme().colors;
     div()
@@ -64,7 +49,7 @@ fn hints(keys: &[(&'static str, &str)], cx: &gpui::App) -> AnyElement {
                 .gap(px(6.0))
                 .whitespace_nowrap()
                 .child(cx.t(label))
-                .child(key_cap(key, cx))
+                .child(crate::ui::key_cap(key, cx))
         }))
         .into_any_element()
 }

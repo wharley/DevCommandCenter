@@ -4,6 +4,7 @@
 //! memory) comes from [`DeletionRuntime`].
 
 mod consult;
+pub mod conversation;
 pub mod delegation;
 pub mod project;
 pub mod remote_branch;
@@ -128,6 +129,8 @@ pub struct DeleteTaskRequest {
     pub expected_remote_target: Option<WorkspaceRemoteBranchDeletionTarget>,
     /// The person confirmed losing child-task edits that never reached this task.
     pub discard_delegation_changes: bool,
+    /// A conversation without a project: the files it made go too.
+    pub delete_files: bool,
 }
 
 /// How a person confirmed deleting a multi-project task.
@@ -168,6 +171,7 @@ pub async fn delete_workspace<R: DeletionRuntime>(
         .await
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("workspace not found: {}", id.0))?;
+    conversation::refuse_while_working(runtime, &workspace).await?;
     // A destructive delete must not erase a session before its final memory
     // checkpoint has reached ai-memory. If the sidecar is unavailable, leave
     // the task intact and let the user retry after it recovers.
@@ -244,6 +248,14 @@ pub async fn delete_workspace<R: DeletionRuntime>(
     if let Some(worktree_path) = workspace.worktree_path.as_deref() {
         runtime.clear_delivery_failures(worktree_path);
     }
+    conversation::close(
+        runtime,
+        &repo,
+        &session_repo,
+        &workspace,
+        input.delete_files,
+    )
+    .await?;
     consult::close_if_last(runtime, &repo, &session_repo, &workspace.root_path).await
 }
 

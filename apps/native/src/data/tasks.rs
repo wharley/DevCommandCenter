@@ -109,6 +109,11 @@ impl TaskSummary {
         }
     }
 
+    /// A conversation without a project: nothing of Git shows for it.
+    pub fn is_conversation(&self) -> bool {
+        dcc_core::domain::no_project::is_conversation(&self.project_id)
+    }
+
     /// `untitled` is the localized "New task" used when nothing names the task.
     pub fn from_workspace(
         workspace: &Workspace,

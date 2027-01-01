@@ -5,7 +5,7 @@
 //! the project's ai-memory recall, which a turn gets as evidence only.
 
 use super::*;
-use dcc_core::domain::agent_conversation::home_agent_id;
+use dcc_core::domain::no_project::is_persons_project;
 use dcc_core::domain::agent_memory::{
     clean_note, fits, AgentMemoryNote, AgentMemoryVersion, MemoryChange, NoteSource,
     MAX_MEMORY_CHARS, MAX_VERSIONS,
@@ -331,7 +331,8 @@ impl SqliteSessionRepo {
     }
 
     /// The project whose notes a turn of `session_id` carries: its task's
-    /// project; `None` in an agent's own conversation.
+    /// project; `None` in an agent's own conversation and in one without a
+    /// project.
     pub fn memory_project_of_session(&self, session_id: &str) -> Result<Option<String>> {
         let conn = self.conn.lock().map_err(repository_error)?;
         let project: Option<String> = conn
@@ -342,7 +343,7 @@ impl SqliteSessionRepo {
             )
             .optional()
             .map_err(repository_error)?;
-        Ok(project.filter(|project| home_agent_id(project).is_none()))
+        Ok(project.filter(|project| is_persons_project(project)))
     }
 
     /// The project of a checkout (a repository's root or a task's worktree),

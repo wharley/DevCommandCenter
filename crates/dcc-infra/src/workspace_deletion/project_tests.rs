@@ -13,11 +13,22 @@ use futures::executor::block_on;
 use super::*;
 
 /// A process with these tasks' agents at work, whose memory may be off.
-struct Fake {
+pub(crate) struct Fake {
     db: PathBuf,
     running: Vec<String>,
     memory: Result<(), String>,
     saved: Mutex<Vec<String>>,
+}
+
+impl Fake {
+    pub(crate) fn at(db: PathBuf, running: &[&str]) -> Self {
+        Self {
+            db,
+            running: running.iter().map(|id| id.to_string()).collect(),
+            memory: Ok(()),
+            saved: Mutex::default(),
+        }
+    }
 }
 
 impl DeletionRuntime for Fake {
@@ -102,12 +113,7 @@ impl Fixture {
         let db = dir.path().join("dcc.sqlite");
         let repo = SqliteWorkspaceRepo::open(&db).unwrap();
         let fixture = Self {
-            runtime: Fake {
-                db,
-                running: Vec::new(),
-                memory: Ok(()),
-                saved: Mutex::default(),
-            },
+            runtime: Fake::at(db, &[]),
             dir,
             repo,
         };

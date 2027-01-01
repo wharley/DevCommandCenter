@@ -11,6 +11,7 @@ use dcc_infra::db::{SqliteSessionRepo, SqliteWorkspaceRepo};
 use futures::executor::block_on;
 
 use dcc_core::domain::agent_conversation::home_agent_id;
+use dcc_core::domain::no_project::is_persons_project;
 
 use super::activity::{TaskActivity, provider_id, task_activity};
 use super::agent_place::on_machine;
@@ -103,7 +104,7 @@ pub fn project_names(db_path: &Path) -> Vec<(String, String)> {
     };
     let mut projects: Vec<(String, String)> = Vec::new();
     for repository in block_on(workspaces.list_repositories()).unwrap_or_default() {
-        if home_agent_id(&repository.project_id.0).is_some() {
+        if !is_persons_project(&repository.project_id.0) {
             continue;
         }
         if !projects
@@ -149,7 +150,7 @@ pub fn load(db_path: &Path, untitled: &str) -> anyhow::Result<SidebarData> {
     let projects: Vec<Project> = lists[0]
         .repositories
         .iter()
-        .filter(|repository| home_agent_id(&repository.project_id.0).is_none())
+        .filter(|repository| is_persons_project(&repository.project_id.0))
         .map(|repository| Project {
             missing: !std::path::Path::new(&repository.root_path).is_dir(),
             ..Project::from_repository(repository)

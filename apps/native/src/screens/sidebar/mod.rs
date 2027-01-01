@@ -13,6 +13,9 @@ mod app_rail;
 mod arrival;
 mod attention;
 mod child_task_row;
+pub(crate) mod conversation_menu;
+#[cfg(test)]
+mod conversation_tests;
 mod dialogs;
 mod disk_usage;
 mod empty;
@@ -121,6 +124,10 @@ pub enum SidebarEvent {
     OpenNotes,
     /// Tasks just completed (a bundle's members, or the task): their notes may be done.
     TasksCompleted(Vec<String>),
+    /// A conversation without a project is gone, with its page if open.
+    ConversationDeleted(String),
+    /// The list is needed on screen (a rename from the header).
+    ShowList,
     /// Pull requests an agent asked DCC to review, not taken yet.
     ReviewRequests(Vec<dcc_core::domain::pr_review_request::PrReviewRequest>),
     /// A resident agent's page.

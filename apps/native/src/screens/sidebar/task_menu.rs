@@ -68,7 +68,7 @@ pub fn entries(
 
 impl Sidebar {
     /// What the floating window needs to open on a listed task.
-    pub(super) fn seed_of(&self, task_id: &str) -> Option<Seed> {
+    pub(super) fn seed_of(&self, task_id: &str, cx: &gpui::App) -> Option<Seed> {
         let task = self.state.task(task_id)?;
         let names: Vec<&str> = task
             .members
@@ -77,6 +77,8 @@ impl Sidebar {
             .collect();
         let project = if names.len() > 1 {
             names.join(", ")
+        } else if task.is_conversation() {
+            cx.t("noProject.label").to_string()
         } else {
             self.project_for(task)
                 .map(|project| project.display_name.clone())
@@ -93,8 +95,8 @@ impl Sidebar {
     }
 
     /// "Abrir em janela flutuante": the main window stays as it is.
-    fn float_task(&mut self, task_id: &str, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(seed) = self.seed_of(task_id) else {
+    pub(super) fn float_task(&mut self, task_id: &str, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(seed) = self.seed_of(task_id, cx) else {
             return;
         };
         self.wake_quietly(task_id, cx);

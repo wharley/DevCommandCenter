@@ -241,6 +241,12 @@ impl Composer {
         } else if crate::data::agent_conversation::is_agent_home(self.session.project_id.as_deref())
         {
             "composer.placeholder.agent"
+        } else if self.without_project() {
+            if self.session.session_id.is_some() {
+                "composer.placeholder.conversationNext"
+            } else {
+                "composer.placeholder.conversation"
+            }
         } else {
             "composer.placeholder.default"
         }

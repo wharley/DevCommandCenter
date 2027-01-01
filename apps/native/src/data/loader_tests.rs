@@ -75,3 +75,50 @@ fn the_list_joins_this_macs_tasks_with_each_machines_own() {
     );
     assert_eq!(TaskPlace::machine_of_task("local"), None);
 }
+
+/// A conversation without a project is on the list; the project it has
+/// inside is offered nowhere.
+#[test]
+fn a_conversations_hidden_project_is_no_project_of_the_list() {
+    use dcc_core::domain::no_project::conversation_project_id;
+    use dcc_core::domain::repository::{Repository, RepositoryId};
+    use dcc_core::ports::RepositoryRepo;
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("database.sqlite");
+    dcc_infra::db::SqliteSessionRepo::open(&db).unwrap();
+    let repo = SqliteWorkspaceRepo::open(&db).unwrap();
+    let at = "2027-01-01T00:00:00Z";
+    for (id, project, root) in [
+        ("loja", "loja".to_string(), "/code/loja"),
+        ("conversa", conversation_project_id("1"), "/h/.dcc/conversas/x"),
+    ] {
+        let mut workspace = task(id, root, at);
+        workspace.project_id = ProjectId(project.clone());
+        block_on(repo.save_workspace(&workspace)).unwrap();
+        block_on(repo.save_repository(&Repository {
+            id: RepositoryId(root.into()),
+            project_id: ProjectId(project),
+            name: id.into(),
+            display_name: None,
+            icon: None,
+            color: None,
+            logo: None,
+            pinned_at: None,
+            root_path: root.into(),
+            base_branch: "main".into(),
+            remote: None,
+            remote_url: None,
+            forge_provider: None,
+            forge_login: None,
+            created_at: at.into(),
+            updated_at: at.into(),
+        }))
+        .unwrap();
+    }
+    let data = load(&db, "Nova tarefa").unwrap();
+    let projects: Vec<&str> = data.projects.iter().map(|one| one.name.as_str()).collect();
+    assert_eq!(projects, ["loja"]);
+    let talk = data.tasks.iter().find(|task| task.id == "conversa").unwrap();
+    assert!(talk.is_conversation());
+}

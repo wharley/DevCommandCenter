@@ -92,6 +92,7 @@ pub(super) fn open<'a>(
                 ConversationEvent::OpenIssue(_) => "issue",
                 ConversationEvent::ShowProblems { .. } => "problems",
                 ConversationEvent::SeeChanges => "changes",
+                ConversationEvent::ToggleFiles => "files",
             });
         })
         .detach();

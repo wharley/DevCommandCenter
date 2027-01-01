@@ -50,7 +50,7 @@ impl ConversationView {
         )
     }
 
-    fn resume_button(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn resume_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let row = self.shown_row();
         let resumable = can_resume(row);
         let tooltip = match row {
@@ -70,7 +70,7 @@ impl ConversationView {
 
     /// `SquareTerminal` with the count of programs running (sky for this
     /// task's, amber for other tasks' only).
-    fn terminal_button(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn terminal_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let counts = self.header.terminals;
         let label = if counts.total > counts.current {
             cx.t_with(
@@ -130,7 +130,7 @@ impl ConversationView {
         )
     }
 
-    fn browser_button(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn browser_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let open = self.header.browser_open;
         let label = cx.t(if open {
             "browser.close"
@@ -254,6 +254,9 @@ fn code_tools(
 
 /// The header over the conversation of a task.
 pub(crate) fn header(view: &ConversationView, cx: &mut Context<ConversationView>) -> AnyElement {
+    if view.without_project() {
+        return super::conversation::header(view, cx);
+    }
     let colors = cx.theme().colors.clone();
     let data = view.data();
     let title = view

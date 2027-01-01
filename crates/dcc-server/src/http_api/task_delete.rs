@@ -31,6 +31,8 @@ struct DeleteInput {
     expected_remote_targets: Vec<WorkspaceRemoteBranchDeletionTarget>,
     /// The person saw the child tasks' edits that would be lost and said yes.
     discard_delegation_changes: bool,
+    /// A conversation without a project: the files it made go too.
+    delete_files: bool,
 }
 
 async fn delete(
@@ -59,6 +61,7 @@ async fn delete(
                     delete_remote_branch: input.delete_remote_branches,
                     expected_remote_target: input.expected_remote_targets.into_iter().next(),
                     discard_delegation_changes: input.discard_delegation_changes,
+                    delete_files: input.delete_files,
                 },
             )
             .await

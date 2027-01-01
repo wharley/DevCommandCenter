@@ -44,6 +44,7 @@ fn open(
 fn empty_context() -> PaletteContext {
     PaletteContext {
         selected_task: None,
+        without_project: false,
         tasks: Vec::new(),
         recent: Vec::new(),
         place: None,
@@ -103,6 +104,7 @@ fn with_a_task_it_lists_commands_tasks_sessions_and_files(cx: &mut TestAppContex
     };
     let context = PaletteContext {
         selected_task: Some("t-1".into()),
+        without_project: false,
         tasks: vec![
             PaletteTask {
                 id: "t-1".into(),

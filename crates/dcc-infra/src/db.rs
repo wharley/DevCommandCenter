@@ -21,6 +21,7 @@ pub use turn_windows::TurnWindow;
 mod workspace_ports;
 use workspace_ports::WORKSPACE_PORTS_TABLE_SQL;
 mod agent_conversation;
+mod conversation;
 mod agent_memory;
 mod agent_changes;
 mod agent_proposals;

@@ -1,7 +1,7 @@
 //! Every computer's projects by the repository they are of: the same one is
 //! often a project of this computer and of a machine.
 
-use dcc_core::domain::agent_conversation::home_agent_id;
+use dcc_core::domain::no_project::is_persons_project;
 use dcc_core::domain::repository::github_slug;
 use dcc_server::task_list::TaskList;
 
@@ -26,7 +26,7 @@ pub fn of_lists(lists: &[TaskList]) -> Vec<RepositoryPlace> {
     lists
         .iter()
         .flat_map(|list| list.repositories.iter())
-        .filter(|repository| home_agent_id(&repository.project_id.0).is_none())
+        .filter(|repository| is_persons_project(&repository.project_id.0))
         .filter_map(|repository| {
             Some(RepositoryPlace {
                 machine: machine_of_path(&repository.root_path),

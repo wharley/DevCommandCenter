@@ -33,6 +33,8 @@ pub enum PaletteEvent {
 pub struct PaletteContext {
     /// The open task (`selectedWorkspaceId`).
     pub selected_task: Option<String>,
+    /// The open task is a conversation without a project: nothing of Git.
+    pub without_project: bool,
     /// Tasks that can be opened (not archived or completed).
     pub tasks: Vec<PaletteTask>,
     /// The open task's conversations.

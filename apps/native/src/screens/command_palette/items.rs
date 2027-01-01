@@ -294,6 +294,15 @@ pub(super) fn build(palette: &CommandPalette, cx: &App) -> (Vec<Row>, Vec<Item>)
 
     let mut actions: Vec<Item> = actions(selected.is_some(), cx)
         .into_iter()
+        .filter(|action| {
+            !context.without_project
+                || !matches!(
+                    action.command,
+                    PaletteCommand::Workbench(
+                        WorkbenchCommand::Changes | WorkbenchCommand::History
+                    )
+                )
+        })
         .filter(|action| matches_action(&action.label, &action.keywords, deferred))
         .map(|action| Item {
             label: action.label,

@@ -245,8 +245,9 @@ pub async fn workspace_attention_with_state(
             continue;
         }
         // A resident agent's own conversation is not a task: the phone
-        // shows it under "Agentes".
-        if dcc_core::domain::agent_conversation::home_agent_id(&workspace.project_id.0).is_some() {
+        // shows it under "Agentes". One without a project has no place there
+        // yet.
+        if !dcc_core::domain::no_project::is_persons_project(&workspace.project_id.0) {
             continue;
         }
         let summaries = repo

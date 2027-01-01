@@ -65,6 +65,7 @@ const THIS_MACS: &[(&str, &[&str])] = &[
         &[
             "data/notes.rs",
             "screens/new_task/clone_account.rs",
+            "screens/new_task/conversation.rs",
             "screens/new_task/mod.rs",
             "screens/open_project/mod.rs",
             "screens/open_project/sources.rs",

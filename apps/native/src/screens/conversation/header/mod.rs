@@ -8,6 +8,7 @@
 mod actions;
 mod ai_memory;
 mod calling;
+mod conversation;
 pub(crate) mod delivery;
 mod editor;
 mod history;

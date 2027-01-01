@@ -58,10 +58,11 @@ fn row(column: &CodeColumn, index: usize, cx: &mut Context<CodeColumn>) -> AnyEl
     let focused = column.focused == Some(index);
     let ignored = !folder
         && matches!(&column.files, Loaded::Ready(files) if files.ignored.contains(&row.path));
-    let status = (!folder)
+    let marks = !column.without_project;
+    let status = (!folder && marks)
         .then(|| column.by_path.get(&row.path).copied())
         .flatten();
-    let folder_changed = folder && column.changed_folders.contains(&row.path);
+    let folder_changed = folder && marks && column.changed_folders.contains(&row.path);
     let expanded = matches!(row.kind, RowKind::Folder { expanded: true });
     let hover = colors.accent.opacity(0.6);
     let indent = row.depth as f32 * 12.0 + if folder { 6.0 } else { 20.0 };
