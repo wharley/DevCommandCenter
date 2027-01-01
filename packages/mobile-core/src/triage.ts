@@ -4,6 +4,7 @@
  * encrypted relay channel.
  */
 import type { AttentionEntry, RunningTask } from "./attention.ts";
+import { isConversation, noProjectLabel } from "./conversations.ts";
 import { isAgentHome } from "./residentAgents.ts";
 import { pendingQuestions } from "./questions.ts";
 import { permissionQuestion, type RawSessionEvent } from "./threadEvents.ts";
@@ -98,8 +99,11 @@ export function liveSessions(
 		combs.length > 0
 			? new Set(combs.filter((c) => c.status !== "archived").map((c) => c.id))
 			: null;
+	const concluded = new Set(combs.filter((c) => c.status === "completed").map((c) => c.id));
 	return sessions.filter((s) => {
 		if (s.archivedAt) return false;
+		// A concluded conversation has nothing to come back for: no changes, no PR.
+		if (s.workspaceId && concluded.has(s.workspaceId) && isConversation(s.projectId)) return false;
 		// An agent's own conversation is not a task: it is under "Agentes".
 		if (isAgentHome(s.projectId)) return false;
 		if (activeWorkspaces && s.workspaceId && !activeWorkspaces.has(s.workspaceId))
@@ -425,6 +429,7 @@ export function workspaceLabel(s: {
 	workspaceBranch: string | null;
 	machine?: string | null;
 }): string {
+	if (isConversation(s.projectId)) return [noProjectLabel(), s.machine].filter(Boolean).join(" · ");
 	return [s.workspaceName ?? s.projectId, s.workspaceBranch, s.machine ? `na ${s.machine}` : null]
 		.filter(Boolean)
 		.join(" · ");

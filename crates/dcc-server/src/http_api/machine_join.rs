@@ -267,6 +267,7 @@ pub(super) fn join_catalog(mut mine: Value, answers: &[Answer]) -> Value {
                     "providers": answer.value["providers"],
                     "repositories": answer.value["repositories"],
                     "workspaces": answer.value["workspaces"],
+                    "conversations": answer.value["conversations"],
                 })
             })
             .collect(),

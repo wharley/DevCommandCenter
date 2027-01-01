@@ -13,6 +13,7 @@ import {
 	findActiveFileMention,
 	groupMessages,
 	isAccessPolicy,
+	isConversation,
 	isThreadRunning,
 	normalizeProvider,
 	pickAccessPolicy,
@@ -37,7 +38,10 @@ import { markWorkspaceSeen } from "@/backend/seenResults";
 import { cachedCatalog, fetchCatalog } from "@/backend/catalogCache";
 import { useBackend, useComputers } from "@/backend/session";
 import { ApiError, errorMessage, isAlreadyResolved } from "@/backend/types";
-import { AssistantBlock, PermissionCard, QuestionCard, SystemRow, TraceBlock, UserBubble } from "@/screens/ThreadParts";
+import { ConversationSheet, type ConversationStep } from "@/screens/conversation/ConversationSheet";
+import { ProjectOffer } from "@/screens/conversation/ProjectOffer";
+import { useConversation } from "@/screens/conversation/useConversation";
+import { AssistantBlock, BecameProjectRow, PermissionCard, QuestionCard, SystemRow, TraceBlock, UserBubble } from "@/screens/ThreadParts";
 import { ThreadSync, type ThreadSnapshot } from "@/screens/threadSync";
 import { useMachineReach } from "@/screens/threadMachine";
 import { alpha, makeStyles, useTheme } from "@/theme";
@@ -181,7 +185,9 @@ export default function ThreadScreen() {
 	}, [seenWorkspace, finished]);
 
 	// The diff chip: what the workspace changed, read on open and again when a turn starts or ends.
-	const diffWorkspace = meta?.workspaceId ?? null;
+	// A conversation without a project has no changes to deliver.
+	const conversation = isConversation(meta?.projectId);
+	const diffWorkspace = conversation ? null : (meta?.workspaceId ?? null);
 	const turnRunning = isThreadRunning(snapshot.state);
 	useEffect(() => {
 		if (!diffWorkspace) return;
@@ -332,6 +338,20 @@ export default function ThreadScreen() {
 		if (wasAway.current && !machineAway) sync.current?.nudge();
 		wasAway.current = machineAway;
 	}, [machineAway]);
+	const talk = useConversation(backend, conversation ? (meta?.workspaceId ?? null) : null, { running, away: machineAway });
+	const [talkStep, setTalkStep] = useState<ConversationStep | null>(null);
+	// It became a project, here or at the computer: the thread is now a task of it.
+	const became = state.messages.some((m) => m.kind === "system" && m.project !== undefined);
+	useEffect(() => {
+		if (became) readMeta();
+	}, [became, readMeta]);
+	const completeTalk = () => {
+		setTalkStep(null);
+		void talk.complete().then((refused) => {
+			if (refused) setNotice(refused);
+			else goBack();
+		});
+	};
 	const canSend = hasText && !uploading && !sending && !machineAway;
 	const steerable = running && canSteer(provider);
 	const steering = steerable && followUp === "steer";
@@ -512,7 +532,7 @@ export default function ThreadScreen() {
 			case "assistant":
 				return <AssistantBlock message={message} />;
 			case "system":
-				return <SystemRow text={message.text} />;
+				return message.project ? <BecameProjectRow text={message.text} project={message.project} /> : <SystemRow text={message.text} />;
 			case "test":
 				return renderTest(message);
 			case "permission":
@@ -532,7 +552,7 @@ export default function ThreadScreen() {
 	};
 
 	const goBack = () => (router.canGoBack() ? router.back() : router.replace("/"));
-	const openDelivery = meta?.workspaceId
+	const openDelivery = meta?.workspaceId && !conversation
 		? () => router.push({ pathname: "/delivery/[id]", params: { id: meta.workspaceId!, session: threadId, title, origin: "thread" } })
 		: undefined;
 	const stateText = waitingOnYou ? "precisa de você" : running ? "rodando" : "parado";
@@ -591,7 +611,8 @@ export default function ThreadScreen() {
 							waitingTest ||
 							questions.length > 0 ||
 							threadRequests.length > 0 ||
-							threadProposals.length > 0 ? (
+							threadProposals.length > 0 ||
+							talk.offered ? (
 								<View style={{ gap: 12, marginTop: 12 }}>
 									{awaitingFirstOutput ? <AgentHeader meta={meta} label={agentLabel} state={mascotState} /> : null}
 									{waitingTest ? renderTest(waitingTest) : null}
@@ -621,6 +642,9 @@ export default function ThreadScreen() {
 											}
 										/>
 									))}
+									{talk.offered && !running ? (
+										<ProjectOffer onLater={talk.dismissOffer} onMake={() => setTalkStep("name")} />
+									) : null}
 									{questions.map((request) => (
 										<QuestionCard
 											key={request.requestId}
@@ -666,7 +690,9 @@ export default function ThreadScreen() {
 							</View>
 						)}
 					</View>
-					{openDelivery ? (
+					{conversation ? (
+						<GlassButton icon="more-horizontal" accessibilityLabel="Mais opções da conversa" onPress={() => setTalkStep("menu")} />
+					) : openDelivery ? (
 						<GlassButton icon="git-pull-request" accessibilityLabel="Entrega: commit, envio e PR" onPress={openDelivery} />
 					) : (
 						<View style={{ width: 44 }} />
@@ -814,6 +840,23 @@ export default function ThreadScreen() {
 							threadPicks.set(threadId, next);
 						}}
 						onClose={() => setModelOpen(false)}
+					/>
+					<ConversationSheet
+						step={talkStep}
+						running={running}
+						folder={talk.folder}
+						title={title}
+						computer={meta?.machine ?? computers?.home.name ?? "este computador"}
+						onStep={setTalkStep}
+						onComplete={completeTalk}
+						onMake={async (name) => {
+							const refused = await talk.makeProject(name);
+							if (!refused) {
+								sync.current?.nudge();
+								readMeta();
+							}
+							return refused;
+						}}
 					/>
 				</View>
 			</View>

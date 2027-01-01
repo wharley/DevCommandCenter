@@ -1,9 +1,10 @@
-import { latestSessionByWorkspace, projectGroups, searchSessions, sessionTitle, type Comb, type ProjectGroup } from "@dcc/mobile-core";
+import { CONVERSATIONS_SCOPE, conversationsSummary, isConversation, latestSessionByWorkspace, noProjectLabel, projectGroups, searchSessions, sessionTitle, type Comb, type ProjectGroup } from "@dcc/mobile-core";
 import { useHomeData } from "@/screens/homeData";
 import { useHomeScope } from "@/screens/homeScope";
 import { useNewTask } from "@/screens/newTask/NewTaskProvider";
 import { openThread, RecentRow } from "@/screens/rows";
 import { font, makeStyles, useTheme } from "@/theme";
+import { ConversationGlyph } from "@/ui/ConversationGlyph";
 import { haptic } from "@/ui/haptics";
 import { Loading, SectionLabel, StateDot, type AgentState } from "@/ui/primitives";
 import { ProjectGlyph } from "@/ui/sprites";
@@ -22,7 +23,7 @@ export default function ScopeSheet() {
 	const { color } = useTheme();
 	const styles = useStyles();
 	const { scan, attention, combs, catalog } = useHomeData();
-	const { project: current, setScope } = useHomeScope();
+	const { project: current, conversations, setScope } = useHomeScope();
 	const newTask = useNewTask();
 	const [query, setQuery] = useState("");
 	const sessions = useMemo(() => scan?.sessions ?? [], [scan]);
@@ -42,6 +43,11 @@ export default function ScopeSheet() {
 		const session = latest.get(comb.id);
 		return session && scan?.statuses.get(session.sessionId) === "running" ? "live" : "idle";
 	};
+
+	// Running ones and how many there are, as the home lists them.
+	const talks = [...latest.values()].filter((s) => isConversation(s.projectId));
+	const talking = talks.filter((s) => scan?.statuses.get(s.sessionId) === "running").length;
+	const canTalk = talks.length > 0 || !!catalog?.conversations || !!catalog?.machines?.some((m) => m.conversations);
 
 	const pick = (key: string | null) => {
 		haptic("select");
@@ -85,7 +91,7 @@ export default function ScopeSheet() {
 			) : (
 				<>
 					{query.trim() ? null : (
-						<GroupedList>
+						<GroupedList inset={54}>
 							<Row
 								onPress={() => pick(null)}
 								leading={
@@ -95,13 +101,22 @@ export default function ScopeSheet() {
 								}
 								title="Todos os projetos"
 								trailing={
-									current ? (
+									current || conversations ? (
 										<Text style={styles.count}>{sessions.length} tarefas</Text>
 									) : (
 										<Feather name="check" size={18} color={color.accent} />
 									)
 								}
 							/>
+							{canTalk ? (
+								<Row
+									onPress={() => pick(CONVERSATIONS_SCOPE)}
+									leading={<ConversationGlyph size={30} />}
+									title={noProjectLabel()}
+									detail={<Text style={styles.summary}>{conversationsSummary(talks.length, talking)}</Text>}
+									trailing={conversations ? <Feather name="check" size={18} color={color.accent} /> : null}
+								/>
+							) : null}
 						</GroupedList>
 					)}
 					{projects.map((project) => {

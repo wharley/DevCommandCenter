@@ -4,6 +4,7 @@
  */
 import type { ReactNode } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { KeyboardAvoidingView, useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { makeStyles, radius } from "../theme";
 import { SheetHeader } from "./surfaces";
@@ -21,24 +22,29 @@ export function PickerSheet({
 }) {
 	const styles = useStyles();
 	const insets = useSafeAreaInsets();
+	const keyboardOpen = useKeyboardState((keyboard) => keyboard.isVisible);
 	return (
 		<Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-			<Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Fechar" />
-			<View style={[styles.sheet, { paddingBottom: insets.bottom + 12 }]}>
-				<View style={styles.grabber} />
-				<SheetHeader title={title} onClose={onClose} />
-				<ScrollView style={styles.body} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-					{children}
-				</ScrollView>
-			</View>
+			<KeyboardAvoidingView style={styles.root} behavior="padding">
+				<Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Fechar" />
+				<View style={[styles.sheet, { paddingBottom: keyboardOpen ? 16 : insets.bottom + 12 }]}>
+					<View style={styles.grabber} />
+					<SheetHeader title={title} onClose={onClose} />
+					<ScrollView style={styles.body} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+						{children}
+					</ScrollView>
+				</View>
+			</KeyboardAvoidingView>
 		</Modal>
 	);
 }
 
 const useStyles = makeStyles((color) =>
 	StyleSheet.create({
-		scrim: { flex: 1, backgroundColor: color.scrim },
+		root: { flex: 1, justifyContent: "flex-end" },
+		scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: color.scrim },
 		sheet: {
+			flexShrink: 1,
 			maxHeight: "78%",
 			backgroundColor: color.bg,
 			borderTopLeftRadius: radius.sheet,

@@ -940,12 +940,13 @@ pub fn agent_text(kind: AttentionKind, agent: &str) -> Option<String> {
 }
 
 /// The project's display name. A missing table (a bare `dccd-http`
-/// database) or row just means the generic text.
+/// database) or row just means the generic text, and so does a conversation
+/// without a project: its folder's name says nothing to the person.
 fn project_name(conn: &Connection, session_id: &str) -> Option<String> {
     conn.query_row(
         "SELECT COALESCE(NULLIF(TRIM(r.display_name), ''), r.name)
          FROM dcc_sessions s JOIN dcc_repositories r ON r.project_id = s.project_id
-         WHERE s.id = ?1
+         WHERE s.id = ?1 AND s.project_id NOT LIKE 'dcc-conversation-%'
          ORDER BY r.display_name IS NULL, r.created_at
          LIMIT 1",
         params![session_id],
@@ -1123,10 +1124,12 @@ mod tests {
                  name TEXT NOT NULL, display_name TEXT, created_at TEXT);
              CREATE TABLE dcc_delegations (id TEXT PRIMARY KEY, child_session_id TEXT,
                  kind TEXT NOT NULL DEFAULT 'delegation', status TEXT NOT NULL DEFAULT 'running');
-             INSERT INTO dcc_sessions VALUES ('s1', 'p1'), ('s2', 'p2'), ('child', 'p1');
+             INSERT INTO dcc_sessions VALUES ('s1', 'p1'), ('s2', 'p2'), ('child', 'p1'),
+                 ('talk', 'dcc-conversation-1');
              INSERT INTO dcc_repositories VALUES
                  ('r1', 'p1', 'acido', ' Projeto   Ácido ', '2026-01-01'),
-                 ('r2', 'p2', '/Users/me/secret-repo', NULL, '2026-01-01');
+                 ('r2', 'p2', '/Users/me/secret-repo', NULL, '2026-01-01'),
+                 ('r3', 'dcc-conversation-1', '2026-01-01-planos-4f2a', NULL, '2026-01-01');
              INSERT INTO dcc_delegations (id, child_session_id) VALUES ('d1', 'child');",
         )
         .unwrap();
@@ -1351,6 +1354,14 @@ mod tests {
             .map(|m| m["body"].as_str().unwrap())
             .collect();
         assert_eq!(bodies, ["Uma tarefa precisa de você", "Tarefa concluída"]);
+    }
+
+    #[tokio::test]
+    async fn a_conversation_without_a_project_is_not_named_by_its_folder() {
+        let desk = desk().await;
+        desk.phone(1, "ExponentPushToken[aaa]");
+        notify(&desk, &[completed("talk", "t1")]).await;
+        assert_eq!(desk.sent()[0][0]["body"], "Tarefa concluída");
     }
 
     #[test]

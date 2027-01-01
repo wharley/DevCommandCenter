@@ -1,5 +1,7 @@
 /** The projects the home can be scoped to, and the one it is scoped to now. */
 import {
+	CONVERSATIONS_SCOPE,
+	isConversation,
 	projectDiffStat,
 	projectGroups,
 	workspaceDiffStat,
@@ -15,6 +17,8 @@ export function useHomeScope(): {
 	projects: ProjectGroup[] | null;
 	/** Null when the home shows every project (or the scoped one is gone). */
 	project: ProjectGroup | null;
+	/** The home shows only the conversations without a project. */
+	conversations: boolean;
 	workspaces: WorkspaceScope;
 	setScope(projectKey: string | null): void;
 } {
@@ -24,8 +28,12 @@ export function useHomeScope(): {
 		[catalog, combs, scan],
 	);
 	const project = useMemo(() => projects?.find((p) => p.key === scopeKey) ?? null, [projects, scopeKey]);
-	const workspaces = useMemo(() => (project ? new Set(project.combs.map((c) => c.id)) : null), [project]);
-	return { projects, project, workspaces, setScope };
+	const conversations = scopeKey === CONVERSATIONS_SCOPE;
+	const workspaces = useMemo(() => {
+		if (conversations) return new Set((combs ?? []).filter((c) => isConversation(c.projectId)).map((c) => c.id));
+		return project ? new Set(project.combs.map((c) => c.id)) : null;
+	}, [conversations, combs, project]);
+	return { projects, project, conversations, workspaces, setScope };
 }
 
 /** At most this many worktrees are read for the line; the rest stay on the desktop. */

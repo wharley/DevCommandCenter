@@ -1,9 +1,12 @@
 import {
+	conversationPath,
+	isConversation,
 	projectGroups,
 	runScan,
 	taskRequestBody,
 	threadApprovalPolicy,
 	triageGroups,
+	type ConversationFolder,
 	type FileSearchResult,
 	type MobileCatalog,
 	type TaskProgress,
@@ -25,6 +28,41 @@ describe("demo mode", () => {
 		expect(groups.needsYou.map((p) => p.requestId).sort()).toEqual(["demo-p1", "demo-q1"]);
 		expect(groups.running.map((s) => s.sessionId)).toEqual(["demo-s2"]);
 		expect(groups.recent.length).toBeGreaterThan(0);
+		demo.dispose();
+	});
+
+	it("talks without a project and turns the conversation into one", async () => {
+		const demo = new DemoBackend();
+		const ask = async <T>(method: string, path: string, body?: unknown) => {
+			const answer = demo.request<T>(method, path, body);
+			await vi.advanceTimersByTimeAsync(1_000);
+			return answer;
+		};
+		const body = taskRequestBody({
+			requestId: "talk-1",
+			repositoryId: null,
+			prompt: "Planilha de clientes",
+			providerId: "claude",
+			model: null,
+			worktree: true,
+			access: "auto",
+		});
+		await ask("POST", "/api/v1/mobile/tasks", body);
+		await vi.advanceTimersByTimeAsync(20_000);
+		const { workspaceId, sessionId } = await ask<TaskProgress>("GET", "/api/v1/mobile/tasks/talk-1");
+		const row = async () =>
+			(await ask<Array<{ sessionId: string; projectId: string | null }>>("GET", "/api/v1/sessions/search")).find((s) => s.sessionId === sessionId);
+		expect(isConversation((await row())?.projectId)).toBe(true);
+
+		const folder = await ask<ConversationFolder>("GET", conversationPath(workspaceId!));
+		expect(folder).toMatchObject({ offerProject: true, suggestedName: "planilha-de-clientes" });
+		await ask("POST", conversationPath(workspaceId!, "offer"));
+		expect((await ask<ConversationFolder>("GET", conversationPath(workspaceId!))).offerProject).toBe(false);
+
+		await ask("POST", conversationPath(workspaceId!, "project"), { name: "Clientes" });
+		expect(isConversation((await row())?.projectId)).toBe(false);
+		const catalog = await ask<MobileCatalog>("GET", "/api/v1/mobile/catalog");
+		expect(catalog.repositories.map((r) => r.name)).toContain("Clientes");
 		demo.dispose();
 	});
 

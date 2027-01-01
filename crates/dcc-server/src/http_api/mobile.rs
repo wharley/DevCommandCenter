@@ -29,7 +29,8 @@ pub(super) async fn catalog(
     let repo = SqliteWorkspaceRepo::open(&config.read().await.db_path)
         .map_err(|e| HttpApiError::internal(e.to_string()))?;
     // The agents' own conversations (their homes) are not projects or tasks;
-    // the ones without a project have no place on the phone yet.
+    // the ones without a project are not projects either: the phone reads
+    // them in the tasks' list.
     let hidden = |project: &str| !dcc_core::domain::no_project::is_persons_project(project);
     let mut repositories = repo.list_repositories().await.map_err(core_error)?;
     repositories.retain(|repository| !hidden(&repository.project_id.0));
@@ -39,6 +40,8 @@ pub(super) async fn catalog(
         "providers": providers.catalog.providers,
         "repositories": repositories,
         "workspaces": workspaces,
+        // This DCC starts one without a project (`CreateTask::conversation`).
+        "conversations": true,
     });
     let Some(machines) = machines else {
         return Ok(Json(mine));
@@ -75,6 +78,10 @@ pub(super) struct CreateTask {
     /// preference. Skipped when absent, like `approval_policy`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     auto_resume: Option<bool>,
+    /// "Sem projeto": neither a repository nor a workspace, a folder of its
+    /// own. Skipped when absent, like `approval_policy`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    conversation: bool,
 }
 
 fn validate_task(input: &CreateTask) -> Result<(), HttpApiError> {
@@ -83,7 +90,12 @@ fn validate_task(input: &CreateTask) -> Result<(), HttpApiError> {
             "Identificador de criação inválido.".into(),
         ));
     }
-    if input.workspace_id.is_some() == input.repository_id.is_some() {
+    let places = [
+        input.workspace_id.is_some(),
+        input.repository_id.is_some(),
+        input.conversation,
+    ];
+    if places.into_iter().filter(|chosen| *chosen).count() != 1 {
         return Err(HttpApiError::BadRequest(
             "Escolha um workspace ou um repositório para uma nova área isolada.".into(),
         ));
@@ -320,6 +332,9 @@ async fn execute_task(
             ));
         }
         workspace
+    } else if input.conversation {
+        super::conversations::start_for_phone(&backend, &repo, input.title.trim(), &input.prompt)
+            .await?
     } else {
         let repositories = repo.list_repositories().await.map_err(core_error)?;
         let repository = repositories
@@ -1050,6 +1065,30 @@ mod tests {
             turn_approval_policy(&[Ask], None, Some(FullAccess)).unwrap(),
             None
         );
+    }
+
+    #[test]
+    fn a_task_goes_to_one_place_or_to_none_on_purpose() {
+        let input = |place: Value| -> CreateTask {
+            let mut body = json!({
+                "requestId": "8f0d2f4e-8a59-4f0e-9a43-0d1f6f3f2b11",
+                "title": "t", "prompt": "p", "providerId": "codex",
+            });
+            body.as_object_mut()
+                .unwrap()
+                .extend(place.as_object().unwrap().clone());
+            serde_json::from_value(body).unwrap()
+        };
+        let task = input(json!({ "repositoryId": "repo" }));
+        assert!(validate_task(&task).is_ok());
+        // Journaled requests of older phones still match.
+        assert!(!serde_json::to_string(&task)
+            .unwrap()
+            .contains("conversation"));
+        assert!(validate_task(&input(json!({ "conversation": true }))).is_ok());
+        assert!(validate_task(&input(json!({}))).is_err());
+        let both = json!({ "repositoryId": "repo", "conversation": true });
+        assert!(validate_task(&input(both)).is_err());
     }
 
     #[test]

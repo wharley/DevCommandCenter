@@ -3,6 +3,7 @@ import {
 	attentionLabel,
 	formatAgo,
 	formatRelative,
+	isConversation,
 	normalizeProvider,
 	sessionTitle,
 	shortModelName,
@@ -18,6 +19,7 @@ import { router } from "expo-router";
 import { ActionSheetIOS, Alert, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useBackend } from "../backend/session";
 import { errorMessage } from "../backend/types";
+import { ConversationGlyph } from "../ui/ConversationGlyph";
 import { haptic } from "../ui/haptics";
 import { SwipeRow } from "../ui/SwipeRow";
 import { useHomeData } from "./homeData";
@@ -68,15 +70,15 @@ function useTaskActions() {
 				},
 				(error) => fail(error, "A ação falhou."),
 			);
-	const complete = (workspaceId: string) =>
-		Alert.alert("Concluir a tarefa?", "Ela sai das listas de ativas, como no computador.", [
+	const complete = (workspaceId: string, conversation = false) =>
+		Alert.alert(conversation ? "Concluir a conversa?" : "Concluir a tarefa?", "Ela sai das listas de ativas, como no computador.", [
 			{ text: "Cancelar", style: "cancel" },
-			{ text: "Concluir", onPress: () => workspaceAction(workspaceId, "complete", "Tarefa concluída.") },
+			{ text: "Concluir", onPress: () => workspaceAction(workspaceId, "complete", conversation ? "Conversa concluída." : "Tarefa concluída.") },
 		]);
-	const archive = (workspaceId: string) =>
-		Alert.alert("Arquivar a tarefa?", "O workspace fica arquivado no computador. Mudanças não enviadas continuam na pasta.", [
+	const archive = (workspaceId: string, conversation = false) =>
+		Alert.alert(conversation ? "Arquivar a conversa?" : "Arquivar a tarefa?", conversation ? "Ela sai da lista. Os arquivos continuam na pasta." : "O workspace fica arquivado no computador. Mudanças não enviadas continuam na pasta.", [
 			{ text: "Cancelar", style: "cancel" },
-			{ text: "Arquivar", style: "destructive", onPress: () => workspaceAction(workspaceId, "archive", "Tarefa arquivada.") },
+			{ text: "Arquivar", style: "destructive", onPress: () => workspaceAction(workspaceId, "archive", conversation ? "Conversa arquivada." : "Tarefa arquivada.") },
 		]);
 	const delivery = (workspaceId: string) => router.push({ pathname: "/delivery/[id]", params: { id: workspaceId } });
 	return { stop, complete, archive, delivery };
@@ -112,10 +114,11 @@ export function RunningRow({ session }: { session: SessionSearchResult }) {
 	const actions = useTaskActions();
 	const place = workspaceLabel(session);
 	const workspaceId = session.workspaceId;
+	const conversation = isConversation(session.projectId);
 	const menu = () =>
 		showMenu(sessionTitle(session), [
 			{ label: "Abrir a conversa", run: () => openThread(session.sessionId) },
-			...(workspaceId ? [{ label: "Ver mudanças", run: () => actions.delivery(workspaceId) }] : []),
+			...(workspaceId && !conversation ? [{ label: "Ver mudanças", run: () => actions.delivery(workspaceId) }] : []),
 			{ label: "Parar o agente", destructive: true, run: () => actions.stop(session.sessionId) },
 		]);
 	return (
@@ -129,7 +132,7 @@ export function RunningRow({ session }: { session: SessionSearchResult }) {
 				title={sessionTitle(session)}
 				detail={
 					<Mono style={[styles.detail, { color: color.accent }]} numberOfLines={1}>
-						rodando{place ? ` · ${place}` : ""}
+						{conversation ? place : `rodando${place ? ` · ${place}` : ""}`}
 					</Mono>
 				}
 				trailing={<RowMeta session={session} />}
@@ -152,6 +155,7 @@ export function RecentRow({
 	onPress,
 	dated,
 	project,
+	oneLine = false,
 }: {
 	session: SessionSearchResult;
 	status?: LiveStatus;
@@ -159,6 +163,8 @@ export function RecentRow({
 	dated?: boolean;
 	/** Draws the task in one line, led by its project's mascot (the home). */
 	project?: ProjectGroup | null;
+	/** The home's list, where a conversation without a project is one line too. */
+	oneLine?: boolean;
 	/** Defaults to opening the thread. */
 	onPress?: () => void;
 }) {
@@ -167,30 +173,34 @@ export function RecentRow({
 	const actions = useTaskActions();
 	const label = status ? statusText(status, color) : null;
 	const workspaceId = session.workspaceId;
+	const conversation = isConversation(session.projectId);
+	const line = !!project || (oneLine && conversation);
 	const menu = () =>
 		showMenu(sessionTitle(session), [
 			{ label: "Abrir a conversa", run: () => openThread(session.sessionId) },
 			...(workspaceId
 				? [
-						{ label: "Ver mudanças", run: () => actions.delivery(workspaceId) },
-						{ label: "Concluir", run: () => actions.complete(workspaceId) },
-						{ label: "Arquivar", destructive: true, run: () => actions.archive(workspaceId) },
+						...(conversation ? [] : [{ label: "Ver mudanças", run: () => actions.delivery(workspaceId) }]),
+						{ label: "Concluir", run: () => actions.complete(workspaceId, conversation) },
+						{ label: "Arquivar", destructive: true, run: () => actions.archive(workspaceId, conversation) },
 					]
 				: []),
 		]);
 	return (
 		<SwipeRow
-			action={workspaceId ? { label: "Arquivar", icon: "archive", tint: color.waitFill, ink: color.waitInk, onPress: () => actions.archive(workspaceId) } : null}
+			action={workspaceId ? { label: "Arquivar", icon: "archive", tint: color.waitFill, ink: color.waitInk, onPress: () => actions.archive(workspaceId, conversation) } : null}
 		>
 			<Row
 				onLongPress={menu}
 				onPress={onPress ?? (() => openThread(session.sessionId))}
 				accessibilityLabel={`${sessionTitle(session)}${project ? `, ${project.name}` : ""}${label ? `, ${label.text}` : ""}${isAway(session.machineReach) ? ", fora do ar" : ""}`}
 				dimmed={isAway(session.machineReach)}
-				compact={!!project}
+				compact={line}
 				leading={
 					project ? (
 						<ProjectGlyph icon={project.icon} color={project.color} seed={project.rootPath} size={20} />
+					) : conversation ? (
+						<ConversationGlyph size={line ? 20 : 30} />
 					) : (
 						<View style={styles.glyph}>
 							<Feather name={status ? DONE_ICON[status] : "message-square"} size={13} color={status === "aborted" ? color.danger : color.mute} />
@@ -198,8 +208,8 @@ export function RecentRow({
 					)
 				}
 				title={sessionTitle(session)}
-				detail={project ? undefined : workspaceLabel(session) || undefined}
-				trailing={project ? <LineMeta session={session} status={status} dated={dated} /> : <RowMeta session={session} dated={dated} />}
+				detail={line ? undefined : workspaceLabel(session) || undefined}
+				trailing={line ? <LineMeta session={session} status={status} dated={dated} /> : <RowMeta session={session} dated={dated} />}
 			/>
 		</SwipeRow>
 	);

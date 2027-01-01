@@ -6,6 +6,7 @@
  * workspace (a project added on the desktop has none until its first task).
  */
 import { pathBasename, splitPrompt } from "./attachments.ts";
+import { isConversation } from "./conversations.ts";
 import { t } from "./labels.ts";
 import type { Comb, MachineReach, SessionSearchResult } from "./triage.ts";
 
@@ -69,6 +70,8 @@ export type MobileCatalog = {
 	workspaces: CatalogWorkspace[];
 	/** Each paired machine's own agents, projects and tasks, for a task there. */
 	machines?: CatalogMachine[];
+	/** This DCC starts a conversation without a project; absent on older ones. */
+	conversations?: boolean | null;
 };
 
 export type CatalogMachine = {
@@ -78,6 +81,7 @@ export type CatalogMachine = {
 	providers?: CatalogProvider[] | null;
 	repositories?: CatalogRepository[] | null;
 	workspaces?: CatalogWorkspace[] | null;
+	conversations?: boolean | null;
 };
 
 /** What a new task or a task's thread picks from: the computer's own, or a paired machine's. */
@@ -88,6 +92,7 @@ export function catalogOn(catalog: MobileCatalog, machineId: string | null | und
 		providers: machine?.providers ?? [],
 		repositories: machine?.repositories ?? [],
 		workspaces: machine?.workspaces ?? [],
+		conversations: machine?.conversations ?? false,
 	};
 }
 
@@ -183,7 +188,8 @@ export type TaskDraft = {
 	/** The agent shows its plan and waits before editing. */
 	planMode?: boolean;
 	requestId: string;
-	repositoryId: string;
+	/** Null: a conversation without a project. */
+	repositoryId: string | null;
 	prompt: string;
 	providerId: string;
 	model: string | null;
@@ -202,15 +208,18 @@ function titleSource(prompt: string): string {
 }
 
 export function taskRequestBody(draft: TaskDraft) {
+	const place: { conversation?: true; repositoryId?: string; isolationMode?: "protectedWorktree" | "localDirect" } =
+		draft.repositoryId === null
+			? { conversation: true }
+			: { repositoryId: draft.repositoryId, isolationMode: draft.worktree ? "protectedWorktree" : "localDirect" };
 	return {
 		requestId: draft.requestId,
-		repositoryId: draft.repositoryId,
+		...place,
 		// `@/path` attachments are not part of the title.
 		title: taskTitle(titleSource(draft.prompt)),
 		prompt: draft.prompt.trim(),
 		providerId: draft.providerId,
 		model: draft.model,
-		isolationMode: draft.worktree ? "protectedWorktree" : "localDirect",
 		...(draft.access ? { approvalPolicy: draft.access } : {}),
 		...(typeof draft.autoResume === "boolean" ? { autoResume: draft.autoResume } : {}),
 		// "Planejar antes de editar"; left out when off, as older phones sent it.
@@ -268,7 +277,7 @@ export function projectGroups(
 		byProject.set(repo.projectId, key);
 	}
 	for (const comb of combs) {
-		if (comb.status === "archived") continue;
+		if (comb.status === "archived" || isConversation(comb.projectId)) continue;
 		let key =
 			(comb.projectPath ? byRoot.get(comb.projectPath) : undefined) ??
 			(comb.projectId ? byProject.get(comb.projectId) : undefined);

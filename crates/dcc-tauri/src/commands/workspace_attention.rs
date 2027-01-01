@@ -18,7 +18,9 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use dcc_core::{
-    domain::{delegation::DelegationStatus, workspace::WorkspaceState},
+    domain::{
+        agent_conversation::home_agent_id, delegation::DelegationStatus, workspace::WorkspaceState,
+    },
     ports::{DelegationRepo, WorkspaceRepo},
 };
 use dcc_infra::db::{SqliteSessionRepo, SqliteWorkspaceRepo};
@@ -245,9 +247,8 @@ pub async fn workspace_attention_with_state(
             continue;
         }
         // A resident agent's own conversation is not a task: the phone
-        // shows it under "Agentes". One without a project has no place there
-        // yet.
-        if !dcc_core::domain::no_project::is_persons_project(&workspace.project_id.0) {
+        // shows it under "Agentes".
+        if home_agent_id(&workspace.project_id.0).is_some() {
             continue;
         }
         let summaries = repo

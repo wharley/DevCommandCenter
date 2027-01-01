@@ -76,6 +76,7 @@ export function joinAway(route: Exclude<ListRoute, "agents">, path: string, last
 				providers: own.providers ?? [],
 				repositories: own.repositories ?? [],
 				workspaces: own.workspaces ?? [],
+				conversations: own.conversations ?? false,
 				machines: [
 					...others,
 					...machines.map((machine) => ({ ...record(machine.value), id: machine.id, name: machine.name, reach: machine.reach })),

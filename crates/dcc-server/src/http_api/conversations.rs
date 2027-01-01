@@ -12,9 +12,14 @@
 //! - `POST /api/v1/conversations/:id/project`: it becomes a project.
 //!   `{ name }`; 409 `conversation_busy` while an agent works in it.
 //! - `POST /api/v1/machines/:id/conversations`: starts one on a machine.
+//!
+//! The phone starts one as it does a task (`POST /api/v1/mobile/tasks`, with
+//! `conversation`), and reads and answers the rest under
+//! `/api/v1/mobile/workspaces/:id/conversation`, which goes to the machine
+//! that has it like everything else of a task (`machine_forward`).
 use super::*;
 use dcc_core::application::{CreateWorkspaceForRepoInput, WorkspaceIsolationMode};
-use dcc_core::domain::no_project::{conversation_project_id, is_conversation};
+use dcc_core::domain::no_project::{conversation_project_id, is_conversation, words_of_folder};
 use dcc_core::domain::repository::repository_display_name;
 use dcc_core::ports::WorkspaceRepo;
 use dcc_infra::conversation_code::has_code;
@@ -33,6 +38,15 @@ pub(super) fn routes() -> Router<HttpState> {
         .route("/api/v1/conversations/:id/offer", post(answer_offer))
         .route("/api/v1/conversations/:id/project", post(make_project))
         .route("/api/v1/machines/:id/conversations", post(create_there))
+        .route("/api/v1/mobile/workspaces/:id/conversation", get(folder))
+        .route(
+            "/api/v1/mobile/workspaces/:id/conversation/offer",
+            post(answer_offer),
+        )
+        .route(
+            "/api/v1/mobile/workspaces/:id/conversation/project",
+            post(make_project),
+        )
 }
 
 #[derive(Debug, Deserialize)]
@@ -56,6 +70,30 @@ async fn create(
         .await
         .map(Json)
         .map_err(HttpApiError::bad_request)
+}
+
+/// The one a phone asked for, named after its request from the start.
+pub(super) async fn start_for_phone(
+    backend: &HttpBackend,
+    repo: &SqliteWorkspaceRepo,
+    title: &str,
+    request: &str,
+) -> Result<dcc_core::domain::workspace::Workspace, HttpApiError> {
+    screen_only::guard(backend)?;
+    let app = desktop_app(backend)?;
+    let home = conversation_folder::home().map_err(HttpApiError::internal)?;
+    let input = CreateInput {
+        name: title.to_string(),
+        request: request.to_string(),
+    };
+    let made = create_in(&backend.workspace.db_path, &app, &home, input)
+        .await
+        .map_err(HttpApiError::bad_request)?;
+    let id = made["workspaceId"].as_str().unwrap_or_default();
+    repo.get_workspace(&WorkspaceId(id.to_string()))
+        .await
+        .map_err(|error| HttpApiError::internal(error.to_string()))?
+        .ok_or_else(|| HttpApiError::internal("the conversation was not kept"))
 }
 
 async fn create_in(
@@ -162,8 +200,13 @@ async fn folder(
         .await
         .map_err(|error| HttpApiError::internal(error.to_string()))?
     };
+    let suggested = root
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(words_of_folder);
     Ok(Json(json!({
         "rootPath": root,
+        "suggestedName": suggested,
         "projectId": workspace.project_id,
         "files": files,
         "offerProject": offer,

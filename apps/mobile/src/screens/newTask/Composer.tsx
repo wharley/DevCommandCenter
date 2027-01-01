@@ -111,7 +111,7 @@ export function NewTaskComposer({ draft }: { draft: NewTaskDraft }) {
 								setSelection(event.nativeEvent.selection);
 								setForcedSelection(undefined);
 							}}
-							placeholder="O que vamos fazer? Use @ para citar um arquivo"
+							placeholder={draft.conversation ? "Pergunte ou peça qualquer coisa" : "O que vamos fazer? Use @ para citar um arquivo"}
 							placeholderTextColor={color.mute}
 							style={[styles.prompt, { maxHeight: promptMax }]}
 							multiline
@@ -162,7 +162,7 @@ export function NewTaskComposer({ draft }: { draft: NewTaskDraft }) {
 								}}
 								disabled={!draft.ready}
 								accessibilityRole="button"
-								accessibilityLabel="Criar tarefa"
+								accessibilityLabel={draft.conversation ? "Começar a conversa" : "Criar tarefa"}
 								accessibilityState={{ disabled: !draft.ready }}
 								style={({ pressed }) => [styles.send, !draft.ready && { opacity: 0.4 }, pressed && { opacity: 0.8 }]}
 							>
@@ -184,7 +184,7 @@ function Flags({ draft }: { draft: NewTaskDraft }) {
 	const flags = [
 		draft.placeAway ? `${draft.computerName} está fora do ar` : null,
 		draft.access === "full_access" ? accessLabel("full_access") : null,
-		draft.worktree ? null : "Edita direto a pasta do projeto",
+		draft.worktree || draft.conversation ? null : "Edita direto a pasta do projeto",
 	].filter((flag) => flag !== null);
 	if (flags.length === 0 && !draft.planMode) return null;
 	return (

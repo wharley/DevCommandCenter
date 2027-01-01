@@ -62,6 +62,22 @@ export function SystemRow({ text }: { text: string }) {
 	);
 }
 
+/** "Agora é o projeto X": where a conversation without a project stopped being one. */
+export function BecameProjectRow({ text, project }: { text: string; project: string }) {
+	const { color } = useTheme();
+	const styles = useStyles();
+	const at = text.lastIndexOf(project);
+	return (
+		<View style={styles.becameRow}>
+			<Feather name="check-circle" size={14} color={color.mute} style={{ marginTop: 2 }} />
+			<Text style={styles.becameText}>
+				{at > 0 ? text.slice(0, at) : ""}
+				<Text style={styles.becameName}>{project}</Text>
+			</Text>
+		</View>
+	);
+}
+
 export function TraceBlock({ steps }: { steps: TraceStep[] }) {
 	const { color } = useTheme();
 	const styles = useStyles();
@@ -287,6 +303,9 @@ const useStyles = makeStyles((color) =>
 		userText: { color: color.fg, fontSize: 15, lineHeight: 21 },
 		aborted: { fontSize: 10, letterSpacing: 1.8, textTransform: "uppercase", color: alpha(color.danger, 0.8) },
 		systemRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 2 },
+		becameRow: { flexDirection: "row", justifyContent: "center", gap: 7, paddingVertical: 8 },
+		becameText: { flexShrink: 1, color: color.mute, fontSize: 13, lineHeight: 18 },
+		becameName: { color: color.fg, fontWeight: "600" },
 		rule: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: color.border },
 		systemText: { fontSize: 10, color: color.faint, letterSpacing: 1.2, textTransform: "uppercase" },
 		trace: { borderWidth: 1, borderColor: alpha(color.border, 0.9), backgroundColor: alpha(color.panel, 0.6), borderRadius: radius.md, overflow: "hidden" },

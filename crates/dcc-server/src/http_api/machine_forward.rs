@@ -253,7 +253,14 @@ mod tests {
         assert_eq!(target_of("/api/v1/sessions/search"), None);
         assert_eq!(target_of("/api/v1/sessions/s-1/fork"), None);
         assert_eq!(target_of("/api/v1/sessions/..%2Fx/turns"), None);
-        for action in ["files", "tree", "preview", "pr-ask"] {
+        for action in [
+            "files",
+            "tree",
+            "preview",
+            "pr-ask",
+            "conversation",
+            "conversation/project",
+        ] {
             assert_eq!(
                 target_of(&format!("/api/v1/mobile/workspaces/w-1/{action}")),
                 Some(Target::Workspace("w-1".into()))

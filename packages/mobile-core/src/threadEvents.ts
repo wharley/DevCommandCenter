@@ -97,6 +97,8 @@ export type ChatMessage =
 			kind: "system";
 			id: string;
 			text: string;
+			/** The project a conversation without one became: its name stands out. */
+			project?: string;
 			at: string;
 	  }
 	| {
@@ -295,6 +297,8 @@ function coreEventToRawSessionEvent(
 				...base,
 				kind: { type: "session_aborted", reason: stringField(body, "reason") },
 			};
+		case "sessionConversationBecameProject":
+			return { ...base, kind: { type: "conversation_became_project", name: stringField(body, "name") } };
 		case "sessionResumed":
 			return { ...base, kind: { type: "session_resumed" } };
 		case "sessionTurnStarted":
@@ -536,6 +540,13 @@ function applyOne(state: ThreadState, event: RawSessionEvent) {
 			closeTurn(state, null);
 			pushSystem(state, event.eventId, "Sessão abortada", event.occurredAt);
 			break;
+
+		case "conversation_became_project": {
+			const name = typeof kind.name === "string" ? kind.name : "";
+			const text = t("noProject.becameProject", { name });
+			state.messages.push({ kind: "system", id: event.eventId, text, project: name, at: event.occurredAt });
+			break;
+		}
 
 		case "usage_limit_reached": {
 			// One line per stop; a reset reported later updates it.

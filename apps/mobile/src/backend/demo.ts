@@ -4,12 +4,14 @@
  * does, with fictional projects, and plays an agent that streams, asks for a
  * permission and finishes — so every screen works exactly as when paired.
  */
+import { DemoConversations, demoConversationPlace } from "./demoConversations";
 import { DemoTurnQueue, steerWindowClosed } from "./demoQueue";
 import { DemoRooms } from "./demoRooms";
 import {
 	base64Size,
 	classifySession,
 	filterTrackedFiles,
+	isConversation,
 	MAX_ATTACHMENT_BYTES,
 	taskTitle,
 	type CatalogRepository,
@@ -41,6 +43,7 @@ const CORE_NAMES: Record<string, string> = {
 	turn_queued: "sessionTurnQueued",
 	queued_turn_removed: "sessionQueuedTurnRemoved",
 	queued_turn_dispatched: "sessionQueuedTurnDispatched",
+	conversation_became_project: "sessionConversationBecameProject",
 };
 
 type Step = { delayMs: number; kind: RawSessionEvent["kind"] };
@@ -58,6 +61,7 @@ export class DemoBackend implements Backend {
 	readonly mode = "demo" as const;
 	private readonly sessions: DemoSession[];
 	private readonly combs: Comb[];
+	private readonly conversations = new DemoConversations();
 	private readonly repositories: CatalogRepository[];
 	/** Task creations by request id, as the desktop journals them. */
 	private readonly tasks = new Map<string, { input: string; result: TaskProgress }>();
@@ -232,6 +236,8 @@ export class DemoBackend implements Backend {
 		}
 		const prAsk = /^\/api\/v1\/mobile\/workspaces\/([^/]+)\/pr-ask$/.exec(path);
 		if (prAsk) return this.prAskRoute(method, decodeURIComponent(prAsk[1]!), body);
+		const talk = /^\/api\/v1\/mobile\/workspaces\/([^/]+)\/conversation(?:\/(offer|project))?$/.exec(path);
+		if (talk) return this.conversationRoute(decodeURIComponent(talk[1]!), talk[2] ?? null, body);
 		const delivery = /^\/api\/v1\/mobile\/workspaces\/([^/]+)\/delivery(?:\/([a-z-]+))?$/.exec(path);
 		if (delivery) return this.deliveryRoute(method, decodeURIComponent(delivery[1]!), delivery[2] ?? null, body);
 		const agentAnswer = /^\/api\/v1\/mobile\/agent-requests\/([^/]+)\/respond$/.exec(path);
@@ -239,7 +245,7 @@ export class DemoBackend implements Backend {
 		if (method === "GET" && path === "/api/v1/status") {
 			return { running: true, cpuPercent: 7, memoryMb: 412 };
 		}
-		if (method === "GET" && path === "/api/v1/combs") return this.combs;
+		if (method === "GET" && path === "/api/v1/combs") return [...this.combs];
 		if (method === "GET" && path === "/api/v1/mobile/catalog") return this.catalog();
 		if (method === "POST" && path === "/api/v1/mobile/tasks") return this.createTask(body);
 		if (method === "POST" && path === "/api/v1/mobile/attachments") return this.saveAttachment(body);
@@ -399,6 +405,25 @@ export class DemoBackend implements Backend {
 		return { ...held, deliversItself: false };
 	}
 
+	private conversationRoute(workspaceId: string, action: string | null, body: unknown): unknown {
+		const comb = this.combs.find((c) => c.id === workspaceId);
+		const session = this.sessions.find((s) => s.workspaceId === workspaceId);
+		if (!comb || !session || !isConversation(comb.projectId)) throw new ApiError(404, "Conversa não encontrada.");
+		const running = this.openTurn(session) !== null;
+		if (action === null) return this.conversations.folder(comb, !running);
+		if (action === "offer") {
+			this.conversations.answer(comb);
+			return { answered: true };
+		}
+		const name = (body as { name?: unknown } | null)?.name;
+		const project = this.conversations.project(comb, typeof name === "string" ? name : "", running);
+		this.repositories.push(project);
+		Object.assign(comb, { projectId: project.projectId, projectName: project.name });
+		session.projectId = project.projectId;
+		this.append(session, { type: "conversation_became_project", name: project.name });
+		return { projectId: project.projectId, repositoryId: project.id, name: project.name };
+	}
+
 	private deliveryRoute(method: string, workspaceId: string, action: string | null, body: unknown): unknown {
 		// The demo's second project belongs to the checkout task.
 		const comb = this.combs.find((c) => c.id === (workspaceId === DEMO_OTHER_PROJECT.workspaceId ? "demo-w1" : workspaceId));
@@ -506,7 +531,8 @@ export class DemoBackend implements Backend {
 	private catalog(): MobileCatalog {
 		return {
 			providers: DEMO_PROVIDERS,
-			repositories: this.repositories,
+			repositories: [...this.repositories],
+			conversations: true,
 			workspaces: this.combs.map((c) => ({
 				id: c.id,
 				projectId: c.projectId ?? "",
@@ -543,13 +569,16 @@ export class DemoBackend implements Backend {
 			return known.result;
 		}
 		if (!requestId || !prompt) throw new ApiError(400, "Descreva a tarefa.");
-		const repo = this.repositories.find((r) => r.id === input.repositoryId);
-		if (!repo) throw new ApiError(404, "Repositório não encontrado no DCC.");
 		const provider = DEMO_PROVIDERS.find((p) => p.id === input.providerId);
 		if (!provider) throw new ApiError(400, "Agente desconhecido.");
 		const title = typeof input.title === "string" && input.title.trim() ? input.title.trim() : taskTitle(prompt);
-		const worktree = input.isolationMode !== "localDirect";
+		const conversation = input.conversation === true;
+		const worktree = !conversation && input.isolationMode !== "localDirect";
 		const slug = title.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32) || "tarefa";
+		const repo = conversation
+			? demoConversationPlace(`${++this.eventCounter}`, slug)
+			: this.repositories.find((r) => r.id === input.repositoryId);
+		if (!repo) throw new ApiError(404, "Repositório não encontrado no DCC.");
 		const now = new Date().toISOString();
 		const comb: Comb = {
 			id: `demo-w${++this.eventCounter}`,
@@ -573,7 +602,7 @@ export class DemoBackend implements Backend {
 			workspaceName: comb.name,
 			workspaceBranch: comb.branch,
 			workspaceId: comb.id,
-			projectId: repo.name,
+			projectId: conversation ? repo.projectId : repo.name,
 			updatedAt: now,
 			archivedAt: null,
 			events: [],

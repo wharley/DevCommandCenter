@@ -9,8 +9,10 @@
 import {
 	accessPolicies,
 	catalogOn,
+	conversationUnavailableReason,
 	defaultModelId,
 	defaultProviderId,
+	noProjectLabel,
 	pickAccessPolicy,
 	providerUnavailableReason,
 	repositoryLabel,
@@ -33,10 +35,14 @@ import { useNewTask } from "./NewTaskProvider";
 let rememberedPick: { providerId: string; model: string | null } | null = null;
 
 const SAVE_MS = 400;
+/** The conversations share one access choice: each has a project id of its own. */
+const CONVERSATIONS_ACCESS = "dcc-conversations";
 
 export function useNewTaskDraft(
 	/** The project the home shows, if it shows one: an empty composer opens on it. */
 	scopeRepositoryId: string | null,
+	/** The home shows the conversations: an empty composer opens without a project. */
+	scopeConversations = false,
 ) {
 	const backend = useBackend();
 	const computers = useComputers();
@@ -47,6 +53,8 @@ export function useNewTaskDraft(
 	const [prompt, setPrompt] = useState("");
 	const [machineId, setMachineId] = useState<string | null>(null);
 	const [repositoryId, setRepositoryId] = useState<string | null>(null);
+	/** "Sem projeto" was picked; whether this computer can is another matter. */
+	const [withoutProject, setWithoutProject] = useState(false);
 	const [providerId, setProviderId] = useState<string | null>(null);
 	const [model, setModel] = useState<string | null>(null);
 	const [worktree, setWorktree] = useState(true);
@@ -99,6 +107,8 @@ export function useNewTaskDraft(
 		const here = catalogOn(catalog, machineId);
 		// A draft keeps its project, unless another was asked for by name.
 		const target = wanted ?? (empty ? scopeRepositoryId : null);
+		if (target) setWithoutProject(false);
+		else if (empty && scopeConversations) setWithoutProject(true);
 		if (target && !here.repositories.some((r) => r.id === target) && catalog.repositories.some((r) => r.id === target)) {
 			setMachineId(null);
 			startOn(catalog, target);
@@ -114,7 +124,7 @@ export function useNewTaskDraft(
 		const up = desktopAway ? catalog.machines?.find((m) => m.reach === "online") : undefined;
 		setMachineId(up?.id ?? null);
 		startOn(catalogOn(catalog, up?.id));
-	}, [open, catalog, wanted, empty, scopeRepositoryId, machineId, repositoryId, providerId, desktopAway, startOn]);
+	}, [open, catalog, wanted, empty, scopeRepositoryId, scopeConversations, machineId, repositoryId, providerId, desktopAway, startOn]);
 
 	const [loadError, setLoadError] = useState<string | null>(null);
 	const reload = useCallback(() => {
@@ -144,7 +154,11 @@ export function useNewTaskDraft(
 	const machine = machines.find((m) => m.id === machineId) ?? null;
 	const desktopName = desktopAway && computers ? computers.home.name : "Este Mac";
 	const provider = place?.providers.find((p) => p.id === providerId) ?? null;
-	const repository = place?.repositories.find((r) => r.id === repositoryId) ?? null;
+	/** Why this computer starts none, or null when it does. */
+	const conversationRefused = conversationUnavailableReason(place, machineId !== null);
+	// With no project there, talking without one is what is left to do.
+	const conversation = !!place && conversationRefused === null && (withoutProject || place.repositories.length === 0);
+	const repository = conversation ? null : (place?.repositories.find((r) => r.id === repositoryId) ?? null);
 	/** The chosen computer does not answer: the draft stays, nothing goes. */
 	const placeAway = machineId ? isAway(machine?.reach) : desktopAway;
 
@@ -155,7 +169,7 @@ export function useNewTaskDraft(
 	};
 
 	// ---- access: the level last picked for this project on this phone, if this agent offers it ----
-	const projectKey = repository?.projectId ?? null;
+	const projectKey = conversation ? CONVERSATIONS_ACCESS : (repository?.projectId ?? null);
 	const availableAccess = useMemo(() => accessPolicies(provider), [provider]);
 	useEffect(() => {
 		let cancelled = false;
@@ -178,14 +192,14 @@ export function useNewTaskDraft(
 	const uploading = attachments.items.some((item) => item.status === "uploading");
 	const ready =
 		!placeAway &&
-		!!repository &&
+		(conversation || !!repository) &&
 		(!!prompt.trim() || attachments.items.some((item) => item.status === "ready")) &&
 		!uploading &&
 		!!provider &&
 		providerUnavailableReason(provider) === null;
 
 	const send = () => {
-		if (!ready || !repository || !provider) return;
+		if (!ready || !provider) return;
 		// Creating ends the dictation with what was heard: a late word must not
 		// land in the emptied field.
 		dictation.cancel();
@@ -195,7 +209,7 @@ export function useNewTaskDraft(
 				machineId,
 				body: taskRequestBody({
 					requestId: Crypto.randomUUID(),
-					repositoryId: repository.id,
+					repositoryId: repository?.id ?? null,
 					prompt: attachments.queue.prompt(prompt),
 					providerId: provider.id,
 					model,
@@ -205,7 +219,7 @@ export function useNewTaskDraft(
 					planMode,
 				}),
 			},
-			repositoryLabel(repository),
+			repository ? repositoryLabel(repository) : noProjectLabel(),
 		);
 		setPrompt("");
 		saveDraft("");
@@ -240,7 +254,13 @@ export function useNewTaskDraft(
 		placeAway,
 		chooseComputer,
 		repository,
-		setRepositoryId,
+		setRepositoryId: (id: string) => {
+			setWithoutProject(false);
+			setRepositoryId(id);
+		},
+		conversation,
+		conversationRefused,
+		startConversation: () => setWithoutProject(true),
 		provider,
 		model,
 		setAgent: (nextProvider: string, nextModel: string | null) => {

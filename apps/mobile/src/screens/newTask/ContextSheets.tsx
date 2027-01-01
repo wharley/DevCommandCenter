@@ -1,7 +1,9 @@
 /** The sheets behind the composer's chips: project, computer, where it runs, agent and model. */
-import { repositoryLabel, type CatalogMachine } from "@dcc/mobile-core";
+import { noProjectLabel, repositoryLabel, type CatalogMachine } from "@dcc/mobile-core";
 import Feather from "@expo/vector-icons/Feather";
-import { useTheme } from "../../theme";
+import { StyleSheet, Text } from "react-native";
+import { makeStyles, useTheme } from "../../theme";
+import { ConversationGlyph } from "../../ui/ConversationGlyph";
 import { haptic } from "../../ui/haptics";
 import { isAway } from "../../ui/MachineAway";
 import { ModelSheet } from "../../ui/ModelSheet";
@@ -14,6 +16,7 @@ export type ContextPicker = "project" | "computer" | "where" | "agent";
 
 export function ContextSheets({ draft, picker, onClose }: { draft: NewTaskDraft; picker: ContextPicker | null; onClose: () => void }) {
 	const { color } = useTheme();
+	const styles = useStyles();
 	const { place, machines, machineId, desktopName, desktopAway, repository, worktree, provider, model } = draft;
 	const check = <Feather name="check" size={18} color={color.accent} />;
 	const pick = (apply: () => void) => () => {
@@ -24,8 +27,18 @@ export function ContextSheets({ draft, picker, onClose }: { draft: NewTaskDraft;
 	return (
 		<>
 			<PickerSheet visible={picker === "project"} title="Projeto" onClose={onClose}>
-				<GroupedList inset={54}>
-					{(place?.repositories ?? []).map((repo) => (
+				<GroupedList>
+					<Row
+						onPress={draft.conversationRefused ? undefined : pick(draft.startConversation)}
+						dimmed={!!draft.conversationRefused}
+						leading={<ConversationGlyph size={30} />}
+						title={noProjectLabel()}
+						detail={<Text style={styles.detail}>{draft.conversationRefused ?? "Só conversar, sem repositório"}</Text>}
+						trailing={draft.conversation ? check : null}
+					/>
+				</GroupedList>
+				{place?.repositories.length ? <GroupedList inset={54}>
+					{place.repositories.map((repo) => (
 						<Row
 							key={repo.id}
 							onPress={pick(() => draft.setRepositoryId(repo.id))}
@@ -36,7 +49,7 @@ export function ContextSheets({ draft, picker, onClose }: { draft: NewTaskDraft;
 							trailing={repo.id === repository?.id ? check : null}
 						/>
 					))}
-				</GroupedList>
+				</GroupedList> : null}
 			</PickerSheet>
 
 			<PickerSheet visible={picker === "computer"} title="Computador" onClose={onClose}>
@@ -95,6 +108,12 @@ export function ContextSheets({ draft, picker, onClose }: { draft: NewTaskDraft;
 		</>
 	);
 }
+
+const useStyles = makeStyles((color) =>
+	StyleSheet.create({
+		detail: { color: color.mute, fontSize: 13, lineHeight: 18 },
+	}),
+);
 
 /** What the computer knows of a paired machine now. */
 function reachText(machine: CatalogMachine): string {

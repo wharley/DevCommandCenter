@@ -33,6 +33,7 @@ import {
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppState } from "react-native";
 import { cachedCatalog, fetchCatalog } from "../backend/catalogCache";
+import { onConversationChanged } from "../backend/conversationChanges";
 import { loadScope, saveScope } from "../backend/scopeStore";
 import { loadSeenResults, onSeenResults } from "../backend/seenResults";
 import { useBackend } from "../backend/session";
@@ -52,6 +53,7 @@ const LIFECYCLE = new Set([
 	"session_started",
 	"session_completed",
 	"session_aborted",
+	"conversation_became_project",
 ]);
 
 type HomeData = {
@@ -265,7 +267,12 @@ export function HomeDataProvider({ children }: { children: ReactNode }) {
 					setOverlay(next);
 				}
 				soon();
+				if (kind === "conversation_became_project") void loadCatalog();
 			},
+		});
+		const stopChanges = onConversationChanged(() => {
+			soon();
+			void loadCatalog();
 		});
 		// Only desktops that name their state get polled: elsewhere a poll is a full sweep.
 		const poll = setInterval(() => {
@@ -279,6 +286,7 @@ export function HomeDataProvider({ children }: { children: ReactNode }) {
 		});
 		return () => {
 			stop();
+			stopChanges();
 			clearInterval(poll);
 			appState.remove();
 			if (timer) clearTimeout(timer);

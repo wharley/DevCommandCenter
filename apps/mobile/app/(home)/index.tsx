@@ -1,5 +1,6 @@
 import {
 	inScope,
+	noProjectLabel,
 	scopeTriage,
 	triageGroups,
 	triageWithAttention,
@@ -22,6 +23,7 @@ import { openConversation, TeamPage } from "@/screens/TeamPage";
 import { AgentRequestHeader, AttentionCard, NeedsYouCard, RecentRow, RunningRow } from "@/screens/rows";
 import { alpha, makeStyles, useTheme } from "@/theme";
 import { AgentRequestCard } from "@/ui/AgentRequestCard";
+import { ConversationGlyph } from "@/ui/ConversationGlyph";
 import { ConnectionBanner } from "@/ui/ConnectionBanner";
 import { GlassButton, GlassPill } from "@/ui/glass";
 import { haptic } from "@/ui/haptics";
@@ -54,9 +56,9 @@ export default function HomeScreen() {
 	const nobody = !!computers?.nobody;
 	const { shown } = useTeams();
 	const { scan, attention, refreshing, refresh, respond, resolving, showNotice, error, notice, dismissNotice } = useHomeData();
-	const { projects, project, workspaces } = useHomeScope();
+	const { projects, project, conversations, workspaces } = useHomeScope();
 	const newTask = useNewTask();
-	const draft = useNewTaskDraft(project?.repositoryId ?? null);
+	const draft = useNewTaskDraft(project?.repositoryId ?? null, conversations);
 	const diff = useProjectDiff(project);
 	const agentRequests = useAgentRequests();
 	const taskProposals = useTaskProposals();
@@ -179,6 +181,10 @@ export default function HomeScreen() {
 					</TeamPage>
 				) : !groups ? (
 					nobody ? null : <Loading />
+				) : empty && conversations ? (
+					<EmptyState icon="message-circle" title="Nenhuma conversa ainda">
+						Pergunte ou peça qualquer coisa aqui embaixo, sem repositório.
+					</EmptyState>
 				) : empty ? (
 					<EmptyState icon="sun" title={project ? `Nada em ${project.name} ainda` : "Nada por aqui"}>
 						Peça uma tarefa aqui embaixo, ou comece uma no computador.
@@ -272,7 +278,7 @@ export default function HomeScreen() {
 								<SectionLabel>Recentes</SectionLabel>
 								<GroupedList inset={44}>
 									{groups.recent.map((s) => (
-										<RecentRow key={s.sessionId} session={s} status={scan?.statuses.get(s.sessionId)} dated={nobody} project={s.workspaceId ? projectOf.get(s.workspaceId) : null} />
+										<RecentRow key={s.sessionId} session={s} status={scan?.statuses.get(s.sessionId)} dated={nobody} oneLine project={s.workspaceId ? projectOf.get(s.workspaceId) : null} />
 									))}
 								</GroupedList>
 							</View>
@@ -287,18 +293,20 @@ export default function HomeScreen() {
 			<View style={[styles.topBar, { top: insets.top + 6 }]}>
 				<GlassPill
 					onPress={() => router.push("/scope")}
-					accessibilityLabel={`Projeto: ${project?.name ?? "todos os projetos"}. Trocar`}
+					accessibilityLabel={`Projeto: ${conversations ? noProjectLabel() : (project?.name ?? "todos os projetos")}. Trocar`}
 					style={styles.scopePill}
 				>
 					{project ? (
 						<ProjectGlyph icon={project.icon} color={project.color} seed={project.rootPath} size={26} />
+					) : conversations ? (
+						<ConversationGlyph size={26} />
 					) : (
 						<View style={styles.allGlyph}>
 							<Feather name="layers" size={14} color={color.mute} />
 						</View>
 					)}
 					<Text style={styles.scopeText} numberOfLines={1}>
-						{project?.name ?? "Todos os projetos"}
+						{conversations ? noProjectLabel() : (project?.name ?? "Todos os projetos")}
 					</Text>
 					<Feather name="chevron-down" size={15} color={color.mute} />
 				</GlassPill>
@@ -319,10 +327,10 @@ export default function HomeScreen() {
 					) : (
 						<Dock
 							icon="plus"
-							text={project ? `Pedir algo em ${project.name}…` : "Pedir uma nova tarefa…"}
+							text={conversations ? "Conversar sem projeto…" : project ? `Pedir algo em ${project.name}…` : "Pedir uma nova tarefa…"}
 							draft={draft.empty ? null : draft.prompt.trim() || "Anexos sem texto"}
 							disabled={unread}
-							accessibilityLabel={`Nova tarefa${project ? ` em ${project.name}` : ""}`}
+							accessibilityLabel={conversations ? "Conversar sem projeto" : `Nova tarefa${project ? ` em ${project.name}` : ""}`}
 							onPress={() => newTask.start()}
 						/>
 					)}
