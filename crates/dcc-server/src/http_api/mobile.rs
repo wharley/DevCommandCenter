@@ -15,6 +15,7 @@ pub(super) async fn catalog(
     State(config): State<Arc<RwLock<HttpConfig>>>,
     State(backend): State<Arc<HttpBackend>>,
     Query(query): Query<super::machine_join::OwnQuery>,
+    Query(agents): Query<super::known_agents::AgentsQuery>,
 ) -> Result<Json<Value>, HttpApiError> {
     // Each paired machine's own, for a task there, unless one is asking;
     // asked while this computer reads its own (both ask their agents).
@@ -22,10 +23,14 @@ pub(super) async fn catalog(
         let backend = backend.clone();
         tokio::spawn(async move { super::machine_join::machine_catalogs(&backend).await })
     });
-    let providers =
-        dcc_tauri::commands::provider_commands::list_providers_for_state(&backend.sessions)
-            .await
-            .map_err(HttpApiError::internal)?;
+    // A phone opens with the agents last known; this computer's own screens
+    // (`own`) asked because something may have changed.
+    let providers = if query.own() && !agents.known() {
+        super::known_agents::fresh(&backend).await
+    } else {
+        super::known_agents::known(&backend).await
+    }
+    .map_err(HttpApiError::internal)?;
     let repo = SqliteWorkspaceRepo::open(&config.read().await.db_path)
         .map_err(|e| HttpApiError::internal(e.to_string()))?;
     // The agents' own conversations (their homes) are not projects or tasks;

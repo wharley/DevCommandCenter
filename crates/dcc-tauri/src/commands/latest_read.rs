@@ -80,7 +80,8 @@ impl<T: Clone + Send + 'static> LatestRead<T> {
             .map(|(_, value)| value.clone())
     }
 
-    fn keep(&self, value: T) {
+    /// Keeps an answer read elsewhere, for the next `known`.
+    pub fn keep(&self, value: T) {
         if let Ok(mut last) = self.last.lock() {
             *last = Some((Instant::now(), value));
         }
@@ -131,6 +132,13 @@ mod tests {
         assert_eq!(latest.known(Duration::ZERO, || async { Ok(2) }), Some(1));
         settled(&latest).await;
         assert_eq!(latest.known(LONG, || async { Ok(3) }), Some(2));
+    }
+
+    #[tokio::test]
+    async fn an_answer_read_elsewhere_is_the_known_one() {
+        let latest = LatestRead::default();
+        latest.keep(7);
+        assert_eq!(latest.known(LONG, || async { Ok(8) }), Some(7));
     }
 
     #[tokio::test]

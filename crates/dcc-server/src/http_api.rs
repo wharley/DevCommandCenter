@@ -102,6 +102,7 @@ mod git_changes;
 mod git_conflicts;
 mod git_history;
 mod keep_awake;
+mod known_agents;
 mod local_branches;
 mod conversations;
 mod machine_tasks;
@@ -398,6 +399,8 @@ pub struct HttpBackend {
     agent_requests: OnceLock<Arc<dyn crate::agent_requests::AgentRequestSource>>,
     /// The agents' clock (`agent_clock`), for "Rodar agora" and "Ler agora".
     agent_clock: OnceLock<Arc<agent_clock::Clock>>,
+    /// The agents and their models as last read (`known_agents`).
+    known_agents: known_agents::KnownAgents,
     /// The reviewed pull requests' search (`pr_watch`).
     pr_watch: OnceLock<Arc<pr_watch::PrWatch>>,
     /// What a computer without a window does for its agents (`unattended`);
@@ -464,6 +467,7 @@ impl HttpBackend {
             machine_health: OnceLock::new(),
             agent_requests: OnceLock::new(),
             agent_clock: OnceLock::new(),
+            known_agents: Default::default(),
             pr_watch: OnceLock::new(),
             unattended: OnceLock::new(),
             fixture_agent_requests: OnceLock::new(),
@@ -499,6 +503,7 @@ impl HttpBackend {
             machine_health: OnceLock::new(),
             agent_requests: OnceLock::new(),
             agent_clock: OnceLock::new(),
+            known_agents: Default::default(),
             pr_watch: OnceLock::new(),
             unattended: OnceLock::new(),
             fixture_agent_requests: OnceLock::new(),

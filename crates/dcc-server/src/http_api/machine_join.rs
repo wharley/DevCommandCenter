@@ -249,9 +249,15 @@ pub(super) async fn join_combs(backend: &HttpBackend, mine: Value) -> Value {
 }
 
 /// Each machine's own catalog (its agents, projects and tasks), for a new
-/// task there; asked while this computer reads its own.
+/// task there; asked while this computer reads its own. With the agents the
+/// machine last knew, as the phone gets this computer's.
 pub(super) async fn machine_catalogs(backend: &HttpBackend) -> Vec<Answer> {
-    ask_all(backend, "/api/v1/mobile/catalog", CATALOG_DEADLINE).await
+    ask_all(
+        backend,
+        "/api/v1/mobile/catalog?agents=known",
+        CATALOG_DEADLINE,
+    )
+    .await
 }
 
 /// This computer's catalog with each machine's.
