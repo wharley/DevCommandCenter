@@ -46,7 +46,7 @@ import {
 	runTurnWithNativeResume,
 } from "./native-resume.mjs";
 
-const SIDECAR_VERSION = "0.3.32";
+const SIDECAR_VERSION = "0.3.33";
 
 function emit(value) {
 	process.stdout.write(`${JSON.stringify(value)}\n`);
