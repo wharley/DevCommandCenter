@@ -12,7 +12,7 @@ use std::time::Duration;
 use dcc_core::domain::agent_conversation::OVERVIEW_TOOL;
 use dcc_core::domain::attention::{AttentionItem, AttentionReason};
 use dcc_core::domain::session::SessionId;
-use dcc_tauri::commands::workspace_attention::workspace_attention_with_state;
+use dcc_tauri::commands::workspace_attention::{workspace_attention_with_state, BlockersRead};
 use dcc_tauri::state::{SessionCommandState, WorkspaceCommandState};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
@@ -272,7 +272,7 @@ pub async fn dispatch(sessions: &SessionCommandState, session_id: &str) -> Value
         Err(error) => return text(error.to_string(), true),
     }
     let workspace = WorkspaceCommandState::from_session(sessions);
-    let attention = workspace_attention_with_state(&workspace, BLOCKERS_MAX_AGE)
+    let attention = workspace_attention_with_state(&workspace, BlockersRead::Fresh(BLOCKERS_MAX_AGE))
         .await
         .ok()
         .map(|output| {

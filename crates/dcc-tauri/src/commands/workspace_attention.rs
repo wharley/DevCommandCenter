@@ -26,7 +26,10 @@ use dcc_core::{
 use dcc_infra::db::{SqliteSessionRepo, SqliteWorkspaceRepo};
 
 use crate::{
-    commands::forge_commands::{workspace_pr_status_with_state, WorkspacePrStatusInput},
+    commands::{
+        forge_commands::{workspace_pr_status_with_state, WorkspacePrStatusInput},
+        latest_read::LatestRead,
+    },
     state::WorkspaceCommandState,
 };
 
@@ -198,35 +201,44 @@ pub struct WorkspaceAttentionOutput {
     pub requests: Vec<dcc_core::domain::session::SessionEventRecord>,
 }
 
-fn blockers_cache() -> &'static Mutex<Option<(Instant, Vec<WorkspaceBlocker>)>> {
-    static CACHE: OnceLock<Mutex<Option<(Instant, Vec<WorkspaceBlocker>)>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(None))
+/// How an answer gets the blockers: they ask git and the forge about every
+/// task, one by one, which can take most of a minute.
+#[derive(Clone, Copy, Debug)]
+pub enum BlockersRead {
+    /// The last ones known, at once; older than this, they are read again
+    /// behind the answer. For a screen that asks again and again.
+    Known(Duration),
+    /// No older than this, waiting if needed. For an answer given once.
+    Fresh(Duration),
 }
 
-/// The blockers, reused for `max_age` (they run git for every task).
+fn latest_blockers() -> &'static LatestRead<Vec<WorkspaceBlocker>> {
+    static LATEST: OnceLock<LatestRead<Vec<WorkspaceBlocker>>> = OnceLock::new();
+    LATEST.get_or_init(LatestRead::default)
+}
+
+async fn read_blockers(state: WorkspaceCommandState) -> Result<Vec<WorkspaceBlocker>, String> {
+    Ok(workspace_attention_blockers_with_state(&state)
+        .await?
+        .blockers)
+}
+
+/// The blockers, no older than `max_age`.
 pub async fn recent_attention_blockers(
     state: &WorkspaceCommandState,
     max_age: Duration,
 ) -> Result<Vec<WorkspaceBlocker>, String> {
-    if let Some((at, blockers)) = blockers_cache().lock().ok().and_then(|cache| cache.clone()) {
-        if at.elapsed() < max_age {
-            return Ok(blockers);
-        }
-    }
-    let blockers = workspace_attention_blockers_with_state(state)
-        .await?
-        .blockers;
-    if let Ok(mut cache) = blockers_cache().lock() {
-        *cache = Some((Instant::now(), blockers.clone()));
-    }
-    Ok(blockers)
+    let state = state.clone();
+    latest_blockers()
+        .fresh(max_age, || read_blockers(state))
+        .await
 }
 
 /// The phone's "Precisa de você": every active task's reason, newest return
-/// first. Blockers no older than `blockers_max_age`.
+/// first.
 pub async fn workspace_attention_with_state(
     state: &WorkspaceCommandState,
-    blockers_max_age: Duration,
+    blockers: BlockersRead,
 ) -> Result<WorkspaceAttentionOutput, String> {
     let workspaces = SqliteWorkspaceRepo::open(&state.db_path)
         .map_err(|error| error.to_string())?
@@ -306,7 +318,15 @@ pub async fn workspace_attention_with_state(
             .cmp(&left_ms)
             .then_with(|| left.workspace_id.cmp(&right.workspace_id))
     });
-    let blockers = recent_attention_blockers(state, blockers_max_age).await?;
+    let blockers = match blockers {
+        BlockersRead::Fresh(max_age) => recent_attention_blockers(state, max_age).await?,
+        BlockersRead::Known(max_age) => {
+            let state = state.clone();
+            latest_blockers()
+                .known(max_age, || read_blockers(state))
+                .unwrap_or_default()
+        }
+    };
     let items = attention_items(
         &tasks,
         &activities,

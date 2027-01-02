@@ -34,7 +34,8 @@ use crate::remote_push::Attention;
 use std::future::Future;
 
 const WATCH_INTERVAL: Duration = Duration::from_millis(500);
-/// Blockers run git for every task; the phone's list reuses them this long.
+/// Blockers ask git and the forge about every task; the phone's list, which
+/// never waits for them, has them read again when older than this.
 const BLOCKERS_MAX_AGE: Duration = Duration::from_secs(30);
 const BLOCKER_WATCH_INTERVAL: Duration = Duration::from_secs(60);
 
@@ -327,9 +328,10 @@ pub(super) async fn workspace_attention(
     State(backend): State<Arc<HttpBackend>>,
     Query(query): Query<AttentionQuery>,
 ) -> Result<Json<Value>, HttpApiError> {
-    let output = dcc_tauri::commands::workspace_attention::workspace_attention_with_state(
+    use dcc_tauri::commands::workspace_attention::{workspace_attention_with_state, BlockersRead};
+    let output = workspace_attention_with_state(
         &backend.workspace,
-        BLOCKERS_MAX_AGE,
+        BlockersRead::Known(BLOCKERS_MAX_AGE),
     )
     .await
     .map_err(HttpApiError::internal)?;
