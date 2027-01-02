@@ -672,9 +672,12 @@ pub async fn workspace_pr_status(
         .and_then(|context| context.effective_login.as_deref());
     let head_sha = resolve_current_commit_sha(root).ok().flatten();
     let source = imported_workspace_source(db_path, root).await?;
+    // No branch checked out (`HEAD`): a task opened from a pull request is
+    // still that one's.
+    let detached = branch.as_deref().map(str::trim) == Some("HEAD") && source.is_some();
     let branch = match branch
         .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
+        .filter(|value| !value.is_empty() && !detached)
     {
         Some(branch) => branch,
         None if source.is_some() => source
@@ -686,7 +689,14 @@ pub async fn workspace_pr_status(
             Err(_) => return Ok(empty_pr_status(None, None, None)),
         },
     };
-    let branch_hints = workspace_branch_hints(root, Some(&branch));
+    let mut branch_hints = workspace_branch_hints(root, Some(&branch));
+    let imported_number = source
+        .as_ref()
+        .filter(|_| detached)
+        .and_then(|source| source.change_request_number);
+    if let Some(number) = imported_number {
+        branch_hints.insert(0, number.to_string());
+    }
     let resolved = forge_provider::resolve_workspace_change_request_status(
         root,
         &branch,

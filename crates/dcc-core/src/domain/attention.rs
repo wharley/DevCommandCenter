@@ -87,6 +87,19 @@ impl BlockerFirstSeen {
     }
 }
 
+/// The branch whose pull request is the task's. A task opened from a pull
+/// request works on no branch (git says `HEAD`) until it commits: its pull
+/// request is the one it came from, `imported`.
+pub fn pull_request_branch<'a>(
+    current: Option<&'a str>,
+    imported: Option<&'a str>,
+) -> Option<&'a str> {
+    match current.map(str::trim) {
+        None | Some("") | Some("HEAD") => imported.map(str::trim).filter(|name| !name.is_empty()),
+        checked_out => checked_out,
+    }
+}
+
 /// Classifies one task's git and PR state; pure so the rules are testable.
 pub fn classify_git_blockers(
     conflict_count: u32,
@@ -620,6 +633,21 @@ mod tests {
             classify(pr("MERGED", Some("CONFLICTING"), Some("DIRTY"))),
             None
         );
+    }
+
+    #[test]
+    fn a_task_without_a_branch_answers_for_the_pr_it_came_from() {
+        let failing = pr("OPEN", Some("MERGEABLE"), Some("UNSTABLE"));
+        let classify = |current, imported| {
+            let branch = pull_request_branch(current, imported);
+            classify_git_blockers(0, false, branch, Some(&failing))
+        };
+        let blocked = Some((WorkspaceBlockerKind::ChecksFailing, Some(12)));
+        assert_eq!(classify(Some("HEAD"), Some("feature")), blocked);
+        // Not opened from a pull request: a commit in common is not enough.
+        assert_eq!(classify(Some("HEAD"), None), None);
+        // Once on a branch of its own, that one counts.
+        assert_eq!(classify(Some("other"), Some("feature")), None);
     }
 
     #[test]

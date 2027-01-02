@@ -114,6 +114,12 @@ impl TaskSummary {
         dcc_core::domain::no_project::is_conversation(&self.project_id)
     }
 
+    /// The pull request's branch, for a task opened from one (`branch` is the
+    /// base otherwise).
+    pub fn imported_branch(&self) -> Option<String> {
+        (self.branch != self.base_branch).then(|| self.branch.clone())
+    }
+
     /// `untitled` is the localized "New task" used when nothing names the task.
     pub fn from_workspace(
         workspace: &Workspace,

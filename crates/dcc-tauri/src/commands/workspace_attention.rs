@@ -36,7 +36,8 @@ use crate::{
 const PR_STATUS_TTL: Duration = Duration::from_secs(120);
 
 pub use dcc_core::domain::attention::{
-    attention_items, classify_git_blockers, derive_agent_activity, timestamp_ms, AgentActivity,
+    attention_items, classify_git_blockers, derive_agent_activity, pull_request_branch,
+    timestamp_ms, AgentActivity,
     BlockerFirstSeen,
     AgentActivityState, AttentionItem, AttentionReason, AttentionWorkspace, PrSnapshot,
     SessionActivityInput, WorkspaceAttentionBlockersOutput, WorkspaceBlocker, WorkspaceBlockerKind,
@@ -141,14 +142,23 @@ pub async fn workspace_attention_blockers_with_state(
         else {
             continue;
         };
-        let pr = match current_branch.as_deref() {
-            Some(branch) if conflict_count == 0 => cached_pr_status(state, &root, branch).await,
+        let imported = workspace.source.as_ref();
+        let branch = pull_request_branch(
+            current_branch.as_deref(),
+            imported.map(|source| source.head_branch.as_str()),
+        );
+        // Asked by what git says: without a branch, the pull request the
+        // task came from is read by its number.
+        let pr = match (branch, current_branch.as_deref()) {
+            (Some(_), Some(current)) if conflict_count == 0 => {
+                cached_pr_status(state, &root, current).await
+            }
             _ => None,
         };
         if let Some((kind, count)) = classify_git_blockers(
             conflict_count,
             false,
-            current_branch.as_deref(),
+            branch,
             pr.as_ref(),
         ) {
             blockers.push(WorkspaceBlocker {

@@ -7,6 +7,7 @@ use std::path::Path;
 
 use dcc_core::domain::attention::{
     BlockerFirstSeen, PrSnapshot, WorkspaceBlocker, WorkspaceBlockerKind, classify_git_blockers,
+    pull_request_branch,
 };
 use dcc_core::domain::workspace_git::{
     WorkspaceGitBranchDiffOutput, WorkspaceGitStatusOutput, WorkspacePrStatusOutput,
@@ -56,6 +57,8 @@ pub struct GitSnapshot {
     pub git_at: Option<i64>,
     pub pr_at: Option<i64>,
     pub diff_at: Option<i64>,
+    /// `Watched::imported_branch`.
+    pub imported_branch: Option<String>,
 }
 
 impl GitSnapshot {
@@ -80,6 +83,8 @@ pub struct Watched {
     /// The worktree, or the project root for a task without one.
     pub root: String,
     pub branch: String,
+    /// The pull request's branch, for a task opened from one.
+    pub imported_branch: Option<String>,
     /// The desktop asks for the branch diff only for a task whose agent
     /// finished, with a clean checkout and no PR: "ready to open a PR?".
     pub finished_turn: bool,
@@ -223,6 +228,7 @@ fn refresh_one(
     mut snapshot: GitSnapshot,
     now: i64,
 ) -> GitSnapshot {
+    snapshot.imported_branch.clone_from(&task.imported_branch);
     if due(snapshot.git_at, git_every(task), now) {
         if let Ok(git) = reader.status() {
             if task.project && snapshot.git.as_ref() != Some(&git) {
@@ -358,7 +364,10 @@ fn blocked(snapshot: &GitSnapshot) -> Option<(WorkspaceBlockerKind, Option<u64>)
     classify_git_blockers(
         git.conflict_count,
         git.merge_in_progress,
-        git.current_branch.as_deref(),
+        pull_request_branch(
+            git.current_branch.as_deref(),
+            snapshot.imported_branch.as_deref(),
+        ),
         pr.as_ref(),
     )
 }
@@ -461,11 +470,24 @@ mod tests {
         assert!(refreshed.is_empty());
     }
 
+    #[test]
+    fn a_task_opened_from_a_pull_request_shows_its_failing_checks() {
+        let mut read = snapshot(0, Some("UNSTABLE"));
+        read.git.as_mut().unwrap().current_branch = Some("HEAD".into());
+        assert_eq!(blocked(&read), None);
+        read.imported_branch = Some("dcc/task".into());
+        assert_eq!(
+            blocked(&read),
+            Some((WorkspaceBlockerKind::ChecksFailing, Some(9)))
+        );
+    }
+
     fn watched(finished_turn: bool) -> Watched {
         Watched {
             id: "t".into(),
             root: "/nonexistent-checkout".into(),
             branch: "dcc/task".into(),
+            imported_branch: None,
             finished_turn,
             project: false,
             shown: false,

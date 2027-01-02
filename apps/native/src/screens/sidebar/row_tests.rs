@@ -45,6 +45,7 @@ fn ready_to_merge() -> GitSnapshot {
         git_at: Some(1),
         pr_at: Some(1),
         diff_at: Some(1),
+        imported_branch: None,
     }
 }
 

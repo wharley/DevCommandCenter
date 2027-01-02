@@ -148,6 +148,7 @@ impl SidebarState {
                             .clone()
                             .unwrap_or_else(|| task.root_path.clone()),
                         branch: task.branch.clone(),
+                        imported_branch: task.imported_branch(),
                         finished_turn,
                         project: false,
                         shown,
@@ -159,6 +160,7 @@ impl SidebarState {
                         id: member.id.clone(),
                         root: member.checkout().to_string(),
                         branch: member.branch.clone(),
+                        imported_branch: None,
                         finished_turn,
                         project: true,
                         shown,

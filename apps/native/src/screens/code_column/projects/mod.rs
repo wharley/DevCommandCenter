@@ -193,6 +193,7 @@ impl CodeColumn {
             git_at: now,
             pr_at: now,
             diff_at: now,
+            imported_branch: None,
         })
     }
 
